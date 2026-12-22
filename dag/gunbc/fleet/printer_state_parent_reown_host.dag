@@ -1,37 +1,22 @@
 module gunbc.fleet.printer_state_parent_reown_host
 
-import std.types { NonEmptyStr }
-import std.optional { Present }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.host_state_root { HostStateTree }
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.host.host_effect_realize {
-  deploy_apply_directory_observe, run_argv_over_host_effect_transport, run_argv_transport_succeeded,
-}
-import gunbc.executor_privileged_operation { EnsureOwnedDirectory, executor_privileged_operation_elevated_command }
-import gunbc.fleet.printer_state_parent_reown {
-  printer_state_parent_reown, printer_state_parent_reown_target, printer_state_parent_reown_prior,
-  printer_state_parent_pass_gate, ParentPassRefused, ParentPassProceedToFold, ParentPassRunTransition,
-  printer_state_parent_reown_refusal_text,
-  PrinterStartsParentReowned, PrinterStartsParentReownPreconditionFailed, PrinterStartsParentReownRefused,
-}
 
-fn printer_state_parent_identity_leg_on_host(tree: HostStateTree, transport: HostEffectTransport) -> String? {
-  let target = printer_state_parent_reown_target(tree: tree)
-  match printer_state_parent_pass_gate(target: target, observation: deploy_apply_directory_observe(path: owned_directory_path(t: target), transport: transport)) {
-    ParentPassRefused { path: path, cause: cause } =>
-      Present { value: printer_state_parent_reown_refusal_text(path: path, cause: cause) }
-    ParentPassProceedToFold { } => none
-    ParentPassRunTransition { } =>
-      match printer_state_parent_reown(
+fn printer_state_parent_identity_leg_on_host(tree: gunbc.host_state_root.HostStateTree, transport: gunbc.host.host_effect.HostEffectTransport) -> String? {
+  let target = gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_target(tree: tree)
+  match gunbc.fleet.printer_state_parent_reown.printer_state_parent_pass_gate(target: target, observation: gunbc.host.host_effect_realize.deploy_apply_directory_observe(path: gunbc.owned_directory.owned_directory_path(t: target), transport: transport)) {
+    gunbc.fleet.printer_state_parent_reown.ParentPassRefused { path: path, cause: cause } =>
+      std.optional.Present { value: gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_refusal_text(path: path, cause: cause) }
+    gunbc.fleet.printer_state_parent_reown.ParentPassProceedToFold { } => none
+    gunbc.fleet.printer_state_parent_reown.ParentPassRunTransition { } =>
+      match gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown(
           target: target,
-          prior: printer_state_parent_reown_prior(),
-          observe: path => deploy_apply_directory_observe(path: path, transport: transport),
-          apply: plan => run_argv_transport_succeeded(outcome: run_argv_over_host_effect_transport(command: executor_privileged_operation_elevated_command(op: EnsureOwnedDirectory { path: plan.path as String as NonEmptyStr, owner: plan.owner.user, group: plan.owner.group, mode: plan.mode }), transport: transport))
+          prior: gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_prior(),
+          observe: path => gunbc.host.host_effect_realize.deploy_apply_directory_observe(path: path, transport: transport),
+          apply: plan => gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: gunbc.executor_privileged_operation.executor_privileged_operation_elevated_command(op: (gunbc.executor_privileged_operation.EnsureOwnedDirectory { path: plan.path as String as std.types.NonEmptyStr, owner: plan.owner.user, group: plan.owner.group, mode: plan.mode })), transport: transport))
         ) {
-          PrinterStartsParentReowned { path: _, before: _, after: _ } => none
-          PrinterStartsParentReownPreconditionFailed { path, cause } => Present { value: printer_state_parent_reown_refusal_text(path: path, cause: cause) }
-          PrinterStartsParentReownRefused { path, cause } => Present { value: printer_state_parent_reown_refusal_text(path: path, cause: cause) }
+          gunbc.fleet.printer_state_parent_reown.PrinterStartsParentReowned { path: _, before: _, after: _ } => none
+          gunbc.fleet.printer_state_parent_reown.PrinterStartsParentReownPreconditionFailed { path, cause } => std.optional.Present { value: gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_refusal_text(path: path, cause: cause) }
+          gunbc.fleet.printer_state_parent_reown.PrinterStartsParentReownRefused { path, cause } => std.optional.Present { value: gunbc.fleet.printer_state_parent_reown.printer_state_parent_reown_refusal_text(path: path, cause: cause) }
         }
   }
 }

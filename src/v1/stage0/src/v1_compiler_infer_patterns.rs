@@ -13,12 +13,13 @@ use crate::std_syntax::LiteralValue::{LitBool, LitNull};
 pub use crate::std_types::SourceSpan;
 pub use crate::v1_compiler_infer_env::{
     declaration_node_of_ref, declaration_ref_of_declaration_node, declaration_ref_of_type_node,
-    lookup_type_by_name, lookup_type_for, node_with_children, substitute_type_slots_scoped,
-    symbol_index_lookup, TypeEnv,
+    lookup_type_by_name, lookup_type_for, node_with_children, settled_type,
+    substitute_type_slots_scoped, symbol_index_lookup, TypeEnv,
 };
 pub use crate::v1_compiler_infer_resolve::{is_user_generic_use_site, resolve_generic_use_decl};
 pub use crate::v1_compiler_infer_types::{
     child_type_node, declaration_is_std_optional, extract_optional_inner_node,
+    kernel_container_carrier,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -35,8 +36,9 @@ pub use crate::v1_std_core::{
     arm_pattern, authored_name_at, error_type, field_binding_name_at, field_binding_pattern,
     find_child_named, generic_param_name_at, is_compiler_error, kernel_span, make_error_node,
     match_pattern_is_irrefutable, no_span, none_type, qualified_last_segment,
-    with_optional_cardinality, Cardinality, CompilerDiagnostic, Connective, DeclarationMarker,
-    ErrorNode, ExprData, InferredNode, MatchPattern, NewlineIndex, Node,
+    resolved_node_is_kernel_identity_for_name, with_optional_cardinality, Cardinality,
+    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, InferredNode,
+    MatchPattern, NewlineIndex, Node,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -822,24 +824,66 @@ pub fn qualified_head_identity_agrees(
                 env.source_indices.clone(),
                 env.clone(),
             ) {
-                Some(head_ref) => match scrut_node.declaration.clone() {
-                    Some(scrut_ref) => {
-                        crate::std_decl_ref::declaration_ref_eq(head_ref.clone(), scrut_ref.clone())
-                    }
-                    std::option::Option::None => {
-                        match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
-                            scrut_node.clone(),
-                            env.source_indices.clone(),
-                            env.clone(),
-                        ) {
-                            Some(scrut_ref) => crate::std_decl_ref::declaration_ref_eq(
-                                head_ref.clone(),
-                                scrut_ref.clone(),
-                            ),
-                            std::option::Option::None => false,
+                Some(head_ref) => {
+                    let direct = match scrut_node.declaration.clone() {
+                        Some(scrut_ref) => crate::std_decl_ref::declaration_ref_eq(
+                            head_ref.clone(),
+                            scrut_ref.clone(),
+                        ),
+                        std::option::Option::None => {
+                            match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                                scrut_node.clone(),
+                                env.source_indices.clone(),
+                                env.clone(),
+                            ) {
+                                Some(scrut_ref) => crate::std_decl_ref::declaration_ref_eq(
+                                    head_ref.clone(),
+                                    scrut_ref.clone(),
+                                ),
+                                std::option::Option::None => false,
+                            }
+                        }
+                    };
+                    if (direct.clone()
+                        || (scrut_node.return_cardinality.clone() == Cardinality::CardOptional))
+                    {
+                        direct.clone()
+                    } else {
+                        {
+                            let minted_carrier =
+                                if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+                                    scrut_node.clone(),
+                                    scrut_node.name.clone(),
+                                ) {
+                                    crate::v1_compiler_infer_types::kernel_container_carrier(
+                                        scrut_node.name.clone(),
+                                    )
+                                } else {
+                                    std::option::Option::None
+                                };
+                            match minted_carrier.clone() {
+                                Some(carrier) => crate::std_decl_ref::declaration_ref_eq(
+                                    head_ref.clone(),
+                                    carrier.clone(),
+                                ),
+                                std::option::Option::None => {
+                                    match crate::v1_compiler_infer_env::settled_type(
+                                        scrut_node.clone(),
+                                        env.source_indices.clone(),
+                                        env.clone(),
+                                        16,
+                                    ) {
+                                        Some(subject) => crate::std_decl_ref::declaration_ref_eq(
+                                            head_ref.clone(),
+                                            subject.head.clone(),
+                                        ),
+                                        std::option::Option::None => false,
+                                    }
+                                }
+                            }
                         }
                     }
-                },
+                }
                 std::option::Option::None => false,
             }
         }

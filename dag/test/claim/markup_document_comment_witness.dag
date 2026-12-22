@@ -1,32 +1,7 @@
 module test.claim.markup_document_comment_witness
-import test.fixture.markup_render { render_html, render_markup, render_jsx }
 
-import std.markup {
-  Fragment, Element, FragmentText, MarkupComment, MarkupDocument, MarkupMedium, MarkupBracket,
-  EscapeHtml, OmitClose, attr, serialize_fragment_with,
-}
-import extdeps.languages.html {
-  try_serialize_html_source, try_serialize_html_document, EmitOk, EmitRejected,
-  html_markup_medium, html_comment_open_sequence, html_comment_close_sequence,
-  html_comment_terminators, html_doctype_open_sequence, html_doctype_name, canonical_html_spellings,
-}
-import std.markup {
-  HazardFree, HazardFound,
-  comment_body_hazard, CommentGrammar,
-  serialize_document_with, Serialized, Rejected,
-}
-import extdeps.uri_validation { find_first_rejected_url }
-import extdeps.languages.react_jsx {
-  try_serialize_jsx_component, JsxOk, JsxRejected, jsx_markup_medium, jsx_comment_terminators,
-}
-import std.optional { Absent, Present }
-import gunbc.auth.approval_broker_marker {
-  approval_broker_marker_comment, BrokerMarkerComment, MarkerCommentRendered, MarkerCommentRefused,
-}
-import std.types { List, Bool, String, NonEmptyStr }
-import std.algebra { Empty, FreeSemigroup, length }
 
-data jsx_like_bracket: MarkupBracket = MarkupBracket {
+data jsx_like_bracket: std.markup.MarkupBracket = std.markup.MarkupBracket {
   tag_open: "<",
   end_tag_open: "</",
   tag_close: ">",
@@ -35,85 +10,85 @@ data jsx_like_bracket: MarkupBracket = MarkupBracket {
   attr_quote: "\"",
 }
 
-data jsx_like_medium: MarkupMedium = MarkupMedium {
+data jsx_like_medium: std.markup.MarkupMedium = std.markup.MarkupMedium {
   tag_overrides: [],
   bracket: jsx_like_bracket,
-  text_escape: EscapeHtml,
+  text_escape: std.markup.EscapeHtml,
   void_tags: [],
-  void_rendering: OmitClose,
+  void_rendering: std.markup.OmitClose,
   raw_text_tags: [],
-  comment_grammar: CommentGrammar {
+  comment_grammar: std.markup.CommentGrammar {
     open: "{/* ",
     close: " */}",
-    terminators: FreeSemigroup { head: "*/", tail: Empty },
+    terminators: std.algebra.FreeSemigroup { head: "*/", tail: std.algebra.Empty },
   },
   document_grammar: DeclaresDocument {
     open: "<!DOCTYPE ",
-    name_end_whitespace: " " as NonEmptyStr,
+    name_end_whitespace: " " as std.types.NonEmptyStr,
     },
 }
 
-fn comment_node(body: String) -> Fragment {
-  MarkupComment { body: body }
+fn comment_node(body: String) -> std.markup.Fragment {
+  std.markup.MarkupComment { body: body }
 }
 
-fn comment_in_html(body: String) -> Fragment {
-  Element {
+fn comment_in_html(body: String) -> std.markup.Fragment {
+  std.markup.Element {
     tag: "html",
     attributes: [],
     children: [comment_node(body: body)],
   }
 }
 
-fn empty_html() -> Fragment {
-  Element { tag: "html", attributes: [], children: [] }
+fn empty_html() -> std.markup.Fragment {
+  std.markup.Element { tag: "html", attributes: [], children: [] }
 }
 
-fn document_with_root(root: Fragment) -> MarkupDocument {
-  MarkupDocument { doctype: html_doctype_name, root: root }
+fn document_with_root(root: std.markup.Fragment) -> std.markup.MarkupDocument {
+  std.markup.MarkupDocument { doctype: extdeps.languages.html.html_doctype_name, root: root }
 }
 
 test fn witness_comment_renders_with_the_medium_delimiters() -> Bool {
-  render_markup(serialize_fragment_with(frag: comment_node(body: "note"), medium: html_markup_medium())) == "<!-- note -->"
+  test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: comment_node(body: "note"), medium: extdeps.languages.html.html_markup_medium())) == "<!-- note -->"
 }
 
 test fn witness_comment_delimiters_come_from_the_medium() -> Bool {
-  render_markup(serialize_fragment_with(frag: comment_node(body: "note"), medium: jsx_like_medium)) == "{/* note */}"
+  test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: comment_node(body: "note"), medium: jsx_like_medium)) == "{/* note */}"
 }
 
 test fn witness_html_delimiter_rows_match_the_medium() -> Bool {
-  let m = html_markup_medium()
-  m.comment_grammar.open == html_comment_open_sequence && m.comment_grammar.close == html_comment_close_sequence
+  let m = extdeps.languages.html.html_markup_medium()
+  m.comment_grammar.open == extdeps.languages.html.html_comment_open_sequence && m.comment_grammar.close == extdeps.languages.html.html_comment_close_sequence
 }
 
 test fn witness_emitter_delimiter_is_not_the_terminator() -> Bool {
-  html_comment_close_sequence == " -->" && html_comment_terminators.head == "-->"
+  extdeps.languages.html.html_comment_close_sequence == " -->" && extdeps.languages.html.html_comment_terminators.head == "-->"
 }
 
 test fn witness_comment_body_is_emitted_verbatim() -> Bool {
-  render_markup(serialize_fragment_with(frag: comment_node(body: "a & b < c"), medium: html_markup_medium())) == "<!-- a & b < c -->"
+  test.fixture.markup_render.render_markup(std.markup.serialize_fragment_with(frag: comment_node(body: "a & b < c"), medium: extdeps.languages.html.html_markup_medium())) == "<!-- a & b < c -->"
 }
 
 test fn witness_clean_comment_body_is_accepted() -> Bool {
-  match comment_body_hazard(body: "a note about the header", grammar: html_markup_medium().comment_grammar) {
-    HazardFree => true
-    HazardFound { reason: _ } => false
+  match std.markup.comment_body_hazard(body: "a note about the header", grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+    std.markup.HazardFree => true
+    std.markup.HazardFound { reason: _ } => false
   }
 }
 
 test fn witness_comment_terminator_is_refused() -> Bool {
   all(["before --> after", "ends abruptly -->", "a-->b"],
-    b => match comment_body_hazard(body: b, grammar: html_markup_medium().comment_grammar) {
-      HazardFound { reason: _ } => true
-      HazardFree => false
+    b => match std.markup.comment_body_hazard(body: b, grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+      std.markup.HazardFound { reason: _ } => true
+      std.markup.HazardFree => false
     })
 }
 
 test fn witness_bang_terminator_is_refused() -> Bool {
   all(["x--!><script>alert(1)</script>", "--!>", "before --!> after", "ends abruptly --!>", "a--!>b"],
-    b => match comment_body_hazard(body: b, grammar: html_markup_medium().comment_grammar) {
-      HazardFound { reason: _ } => true
-      HazardFree => false
+    b => match std.markup.comment_body_hazard(body: b, grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+      std.markup.HazardFound { reason: _ } => true
+      std.markup.HazardFree => false
     })
 }
 
@@ -121,258 +96,258 @@ test fn witness_every_swept_escape_body_is_refused() -> Bool {
   all([
     "--!>", "---!>", "--!>-", "--!>/", "--!>>", "--!>*", "--!>!", "--!> ", "--!>}", "--!>x",
     "/--!>", ">--!>", "*--!>", "!--!>", " --!>", "}--!>", "x--!>",
-  ], b => match comment_body_hazard(body: b, grammar: html_markup_medium().comment_grammar) {
-    HazardFound { reason: r } => string_contains(s: r, pattern: "--!>")
-    HazardFree => false
+  ], b => match std.markup.comment_body_hazard(body: b, grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+    std.markup.HazardFound { reason: r } => string_contains(s: r, pattern: "--!>")
+    std.markup.HazardFree => false
   })
 }
 
 test fn witness_comment_body_cannot_close_a_raw_text_element() -> Bool {
-  let inside = MarkupComment { body: "</script><img src=x onerror=alert(1)>" }
-  let root = Element { tag: "script", attributes: [], children: [inside] }
-  match try_serialize_html_document(doc: document_with_root(root: root)) {
-    EmitRejected { reason: r } => string_contains(s: r, pattern: "</script")
-    EmitOk { html: _ } => false
+  let inside = std.markup.MarkupComment { body: "</script><img src=x onerror=alert(1)>" }
+  let root = std.markup.Element { tag: "script", attributes: [], children: [inside] }
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: root)) {
+    extdeps.languages.html.EmitRejected { reason: r } => string_contains(s: r, pattern: "</script")
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
 test fn witness_plain_text_cannot_close_its_own_raw_text_element() -> Bool {
-  let payload = FragmentText { content: "var x = 1; </script><img src=x onerror=alert(1)>" }
-  let root = Element { tag: "script", attributes: [], children: [payload] }
-  match try_serialize_html_document(doc: document_with_root(root: root)) {
-    EmitRejected { reason: r } => string_contains(s: r, pattern: "</script")
-    EmitOk { html: _ } => false
+  let payload = std.markup.FragmentText { content: "var x = 1; </script><img src=x onerror=alert(1)>" }
+  let root = std.markup.Element { tag: "script", attributes: [], children: [payload] }
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: root)) {
+    extdeps.languages.html.EmitRejected { reason: r } => string_contains(s: r, pattern: "</script")
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
 test fn witness_nested_element_cannot_close_a_raw_text_element() -> Bool {
-  let payload = FragmentText { content: "</style><img src=x onerror=alert(1)>" }
-  let nested = Element { tag: "span", attributes: [], children: [payload] }
-  let root = Element { tag: "style", attributes: [], children: [nested] }
-  match try_serialize_html_document(doc: document_with_root(root: root)) {
-    EmitRejected { reason: r } => string_contains(s: r, pattern: "</style")
-    EmitOk { html: _ } => false
+  let payload = std.markup.FragmentText { content: "</style><img src=x onerror=alert(1)>" }
+  let nested = std.markup.Element { tag: "span", attributes: [], children: [payload] }
+  let root = std.markup.Element { tag: "style", attributes: [], children: [nested] }
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: root)) {
+    extdeps.languages.html.EmitRejected { reason: r } => string_contains(s: r, pattern: "</style")
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
 test fn witness_legitimate_raw_text_and_ordinary_comments_still_serialize() -> Bool {
-  let css = FragmentText { content: "a { color: red }" }
-  let css_root = Element { tag: "style", attributes: [], children: [css] }
-  let css_ok = match try_serialize_html_document(doc: document_with_root(root: css_root)) {
-    EmitOk { html: h } => string_contains(s: h, pattern: "a { color: red }")
-    EmitRejected { reason: _ } => false
+  let css = std.markup.FragmentText { content: "a { color: red }" }
+  let css_root = std.markup.Element { tag: "style", attributes: [], children: [css] }
+  let css_ok = match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: css_root)) {
+    extdeps.languages.html.EmitOk { html: h } => string_contains(s: h, pattern: "a { color: red }")
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
-  let comment_ok = match try_serialize_html_document(doc: document_with_root(
+  let comment_ok = match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(
     root: comment_in_html(body: "an ordinary note"))) {
-    EmitOk { html: h } => string_contains(s: h, pattern: "<!-- an ordinary note -->")
-    EmitRejected { reason: _ } => false
+    extdeps.languages.html.EmitOk { html: h } => string_contains(s: h, pattern: "<!-- an ordinary note -->")
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
   css_ok && comment_ok
 }
 
 test fn witness_swept_safe_bodies_serialize() -> Bool {
   all(["-", "--", "---", "x-", "x--", "--!", "--!x", "--}", "}--", "a-", "a--", "note--", "!--", "}", "x/"],
-    b => match try_serialize_html_document(doc: document_with_root(root: comment_in_html(body: b))) {
-      EmitOk { html: _ } => true
-      EmitRejected { reason: _ } => false
+    b => match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: comment_in_html(body: b))) {
+      extdeps.languages.html.EmitOk { html: _ } => true
+      extdeps.languages.html.EmitRejected { reason: _ } => false
     })
 }
 
 test fn witness_bang_terminator_refusal_names_the_bang() -> Bool {
-  match comment_body_hazard(body: "x--!>y", grammar: html_markup_medium().comment_grammar) {
-    HazardFound { reason: r } => string_contains(s: r, pattern: "--!>")
-    HazardFree => false
+  match std.markup.comment_body_hazard(body: "x--!>y", grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+    std.markup.HazardFound { reason: r } => string_contains(s: r, pattern: "--!>")
+    std.markup.HazardFree => false
   }
 }
 
 test fn witness_bang_terminator_refused_by_the_document_route() -> Bool {
-  match try_serialize_html_document(doc: document_with_root(
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(
     root: comment_in_html(body: "x--!><script>alert(1)</script>"))) {
-    EmitRejected { reason: r } => string_contains(s: r, pattern: "--!>")
-    EmitOk { html: _ } => false
+    extdeps.languages.html.EmitRejected { reason: r } => string_contains(s: r, pattern: "--!>")
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
 test fn witness_comment_trailing_dash_is_accepted() -> Bool {
   all(["trailing dash-", "-", "--", "---", "note--", "a-"], b =>
-    match comment_body_hazard(body: b, grammar: html_markup_medium().comment_grammar) {
-      HazardFree => true
-      HazardFound { reason: _ } => false
+    match std.markup.comment_body_hazard(body: b, grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+      std.markup.HazardFree => true
+      std.markup.HazardFound { reason: _ } => false
     })
 }
 
 test fn witness_medium_grammar_decides_the_comment_check() -> Bool {
-  let accepted = match comment_body_hazard(body: "trailing dash-", grammar: html_markup_medium().comment_grammar) {
-    HazardFree => true
-    HazardFound { reason: _ } => false
+  let accepted = match std.markup.comment_body_hazard(body: "trailing dash-", grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+    std.markup.HazardFree => true
+    std.markup.HazardFound { reason: _ } => false
   }
-  let broken = CommentGrammar {
+  let broken = std.markup.CommentGrammar {
     open: "<!-- ",
     close: " ~~ ",
-    terminators: FreeSemigroup { head: "-->", tail: Empty },
+    terminators: std.algebra.FreeSemigroup { head: "-->", tail: std.algebra.Empty },
   }
   let refused_everywhere = all(["", "harmless", "-"], b =>
-    match comment_body_hazard(body: b, grammar: broken) {
-      HazardFound { reason: _ } => true
-      HazardFree => false
+    match std.markup.comment_body_hazard(body: b, grammar: broken) {
+      std.markup.HazardFound { reason: _ } => true
+      std.markup.HazardFree => false
     })
   accepted && refused_everywhere
 }
 
 test fn witness_broken_close_names_both_rows() -> Bool {
-  let broken = CommentGrammar {
+  let broken = std.markup.CommentGrammar {
     open: "<!-- ",
     close: " ~~ ",
-    terminators: FreeSemigroup { head: "-->", tail: Empty },
+    terminators: std.algebra.FreeSemigroup { head: "-->", tail: std.algebra.Empty },
   }
-  match comment_body_hazard(body: "x", grammar: broken) {
-    HazardFound { reason: r } =>
-      string_contains(s: r, pattern: "~~") && string_contains(s: r, pattern: html_comment_terminators.head as String)
-    HazardFree => false
+  match std.markup.comment_body_hazard(body: "x", grammar: broken) {
+    std.markup.HazardFound { reason: r } =>
+      string_contains(s: r, pattern: "~~") && string_contains(s: r, pattern: extdeps.languages.html.html_comment_terminators.head as String)
+    std.markup.HazardFree => false
   }
 }
 
 test fn witness_comment_hazard_names_the_terminator() -> Bool {
-  match comment_body_hazard(body: "x --> y", grammar: html_markup_medium().comment_grammar) {
-    HazardFound { reason: r } => r != "" && string_contains(s: r, pattern: html_comment_terminators.head as String)
-    HazardFree => false
+  match std.markup.comment_body_hazard(body: "x --> y", grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+    std.markup.HazardFound { reason: r } => r != "" && string_contains(s: r, pattern: extdeps.languages.html.html_comment_terminators.head as String)
+    std.markup.HazardFree => false
   }
 }
 
 test fn witness_guarded_route_refuses_a_self_terminating_comment() -> Bool {
-  match try_serialize_html_source(node: comment_in_html(body: "a --> <script>alert(1)</script>")) {
-    EmitRejected { reason: r } => string_contains(s: r, pattern: html_comment_terminators.head as String)
-    EmitOk { html: _ } => false
+  match extdeps.languages.html.try_serialize_html_source(node: comment_in_html(body: "a --> <script>alert(1)</script>")) {
+    extdeps.languages.html.EmitRejected { reason: r } => string_contains(s: r, pattern: extdeps.languages.html.html_comment_terminators.head as String)
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
 test fn witness_guarded_route_emits_a_clean_comment() -> Bool {
-  match try_serialize_html_source(node: comment_in_html(body: "ordinary note")) {
-    EmitOk { html: h } => string_contains(s: h, pattern: "<!-- ordinary note -->")
-    EmitRejected { reason: _ } => false
+  match extdeps.languages.html.try_serialize_html_source(node: comment_in_html(body: "ordinary note")) {
+    extdeps.languages.html.EmitOk { html: h } => string_contains(s: h, pattern: "<!-- ordinary note -->")
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
 }
 
 test fn witness_document_declares_its_type_before_the_root() -> Bool {
-  match serialize_document_with(doc: document_with_root(root: empty_html()), medium: html_markup_medium()) {
-    Serialized { html: out } =>
-      out == join([html_doctype_open_sequence as String, html_doctype_name as String, ">", "\n", "<html></html>"], "")
-    Rejected { reason: _ } => false
+  match std.markup.serialize_document_with(doc: document_with_root(root: empty_html()), medium: extdeps.languages.html.html_markup_medium()) {
+    std.markup.Serialized { html: out } =>
+      out == join([extdeps.languages.html.html_doctype_open_sequence as String, extdeps.languages.html.html_doctype_name as String, ">", "\n", "<html></html>"], "")
+    std.markup.Rejected { reason: _ } => false
   }
 }
 
 test fn witness_doctype_line_precedes_the_root_element() -> Bool {
-  let out = match serialize_document_with(
+  let out = match std.markup.serialize_document_with(
     doc: document_with_root(root: comment_in_html(body: "inner")),
-    medium: html_markup_medium(),
+    medium: extdeps.languages.html.html_markup_medium(),
   ) {
-    Serialized { html: h } => h
-    Rejected { reason: _ } => ""
+    std.markup.Serialized { html: h } => h
+    std.markup.Rejected { reason: _ } => ""
   }
-  starts_with(s: out, prefix: join([html_doctype_open_sequence as String, html_doctype_name as String, ">", "\n", "<html"], ""))
+  starts_with(s: out, prefix: join([extdeps.languages.html.html_doctype_open_sequence as String, extdeps.languages.html.html_doctype_name as String, ">", "\n", "<html"], ""))
 }
 
 test fn witness_url_guard_walks_into_the_document() -> Bool {
-  match try_serialize_html_document(doc: document_with_root(root: bad_link_root())) {
-    EmitRejected { reason: _ } => true
-    EmitOk { html: _ } => false
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: bad_link_root())) {
+    extdeps.languages.html.EmitRejected { reason: _ } => true
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
-fn bad_link_root() -> Fragment {
-  Element {
+fn bad_link_root() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "html",
     attributes: [],
     children: [
-      Element {
+      std.markup.Element {
         tag: "a",
-        attributes: [attr(name: "href", value: "javascript:alert(1)")],
-        children: [FragmentText { content: "click" }],
+        attributes: [std.markup.attr(name: "href", value: "javascript:alert(1)")],
+        children: [std.markup.FragmentText { content: "click" }],
       },
     ],
   }
 }
 
 test fn witness_url_guard_passes_a_clean_document() -> Bool {
-  match try_serialize_html_document(doc: document_with_root(root: good_link_root())) {
-    EmitOk { html: _ } => true
-    EmitRejected { reason: _ } => false
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: good_link_root())) {
+    extdeps.languages.html.EmitOk { html: _ } => true
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
 }
 
-fn good_link_root() -> Fragment {
-  Element {
+fn good_link_root() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "html",
     attributes: [],
     children: [
-      Element {
+      std.markup.Element {
         tag: "a",
-        attributes: [attr(name: "href", value: "https://gunb.ai")],
-        children: [FragmentText { content: "site" }],
+        attributes: [std.markup.attr(name: "href", value: "https://gunb.ai")],
+        children: [std.markup.FragmentText { content: "site" }],
       },
     ],
   }
 }
 
 test fn witness_guard_does_not_read_a_comment_as_a_reference() -> Bool {
-  match find_first_rejected_url(node: comment_in_html(body: "see javascript:alert(1) for why")) {
-    Absent => true
-    Present { value: _ } => false
+  match extdeps.uri_validation.find_first_rejected_url(node: comment_in_html(body: "see javascript:alert(1) for why")) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn witness_comment_in_a_document_still_checked_for_early_close() -> Bool {
-  match try_serialize_html_document(doc: document_with_root(root: comment_in_html(body: "x --> y"))) {
-    EmitRejected { reason: _ } => true
-    EmitOk { html: _ } => false
+  match extdeps.languages.html.try_serialize_html_document(doc: document_with_root(root: comment_in_html(body: "x --> y"))) {
+    extdeps.languages.html.EmitRejected { reason: _ } => true
+    extdeps.languages.html.EmitOk { html: _ } => false
   }
 }
 
 test fn witness_clean_doctype_name_is_accepted() -> Bool {
-  match try_serialize_html_document(doc: MarkupDocument { doctype: html_doctype_name, root: empty_html() }) {
-    EmitOk { html: _ } => true
-    EmitRejected { reason: _ } => false
+  match extdeps.languages.html.try_serialize_html_document(doc: (std.markup.MarkupDocument { doctype: extdeps.languages.html.html_doctype_name, root: empty_html() })) {
+    extdeps.languages.html.EmitOk { html: _ } => true
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
 }
 
 test fn witness_doctype_name_rejects_non_token_names() -> Bool {
-  all([("html system" as NonEmptyStr), ("html>" as NonEmptyStr), ("<html" as NonEmptyStr)],
-    k => match try_serialize_html_document(doc: MarkupDocument { doctype: k, root: empty_html() }) {
-      EmitRejected { reason: _ } => true
-      EmitOk { html: _ } => false
+  all([("html system" as std.types.NonEmptyStr), ("html>" as std.types.NonEmptyStr), ("<html" as std.types.NonEmptyStr)],
+    k => match extdeps.languages.html.try_serialize_html_document(doc: (std.markup.MarkupDocument { doctype: k, root: empty_html() })) {
+      extdeps.languages.html.EmitRejected { reason: _ } => true
+      extdeps.languages.html.EmitOk { html: _ } => false
     })
 }
 
 test fn witness_marker_refusal_carries_no_joinable_text() -> Bool {
-  match approval_broker_marker_comment(body: "token --> <script>alert(1)</script>") {
-    MarkerCommentRefused { reason: r } => r != "" && string_contains(s: r, pattern: html_comment_terminators.head as String)
-    MarkerCommentRendered { text: _ } => false
+  match gunbc.auth.approval_broker_marker.approval_broker_marker_comment(body: "token --> <script>alert(1)</script>") {
+    gunbc.auth.approval_broker_marker.MarkerCommentRefused { reason: r } => r != "" && string_contains(s: r, pattern: extdeps.languages.html.html_comment_terminators.head as String)
+    gunbc.auth.approval_broker_marker.MarkerCommentRendered { text: _ } => false
   }
 }
 
 test fn witness_marker_clean_token_renders_as_a_comment() -> Bool {
-  match approval_broker_marker_comment(body: "approval-broker/roadmap/confirm-page") {
-    MarkerCommentRendered { text: t } => t == "<!-- approval-broker/roadmap/confirm-page -->"
-    MarkerCommentRefused { reason: _ } => false
+  match gunbc.auth.approval_broker_marker.approval_broker_marker_comment(body: "approval-broker/roadmap/confirm-page") {
+    gunbc.auth.approval_broker_marker.MarkerCommentRendered { text: t } => t == "<!-- approval-broker/roadmap/confirm-page -->"
+    gunbc.auth.approval_broker_marker.MarkerCommentRefused { reason: _ } => false
   }
 }
 
 test fn witness_marker_token_never_closes_its_comment() -> Bool {
-  all(marker_token_corpus(), s => match comment_body_hazard(body: s, grammar: html_markup_medium().comment_grammar) {
-    HazardFree => true
-    HazardFound { reason: _ } => false
+  all(marker_token_corpus(), s => match std.markup.comment_body_hazard(body: s, grammar: extdeps.languages.html.html_markup_medium().comment_grammar) {
+    std.markup.HazardFree => true
+    std.markup.HazardFound { reason: _ } => false
   })
 }
 
 test fn witness_marker_corpus_is_not_empty() -> Bool {
-  length(xs: marker_token_corpus()) > 0
+  std.algebra.length(xs: marker_token_corpus()) > 0
 }
 
-fn marker_token_corpus() -> List<String> {
+fn marker_token_corpus() -> std.types.List<String> {
   fold(["roadmap", "broker"], init: [], f: (acc, p) => concat(acc, marker_names().map(n => join(["approval-broker/", p, "/", n], ""))))
 }
 
-fn marker_names() -> List<String> {
+fn marker_names() -> std.types.List<String> {
   [
     "confirm-page", "decision", "submission", "status", "store-receipt", "device-enrol",
     "device-redeem", "device-pending", "device-request", "device-enrollment-readback",
@@ -381,40 +356,40 @@ fn marker_names() -> List<String> {
   ]
 }
 
-fn jsx_root_with_comment(body: String) -> Fragment {
-  Element { tag: "div", attributes: [], children: [ MarkupComment { body: body } ] }
+fn jsx_root_with_comment(body: String) -> std.markup.Fragment {
+  std.markup.Element { tag: "div", attributes: [], children: [ std.markup.MarkupComment { body: body } ] }
 }
 
 test fn witness_jsx_guarded_route_refuses_a_comment_that_closes_early() -> Bool {
-  match try_serialize_jsx_component(fn_name: "C", node: jsx_root_with_comment(body: "x */ <b>code</b>")) {
-    JsxRejected { reason: r } => string_contains(s: r, pattern: jsx_comment_terminators.head as String)
-    JsxOk { tsx: _ } => false
+  match extdeps.languages.react_jsx.try_serialize_jsx_component(fn_name: "C", node: jsx_root_with_comment(body: "x */ <b>code</b>")) {
+    extdeps.languages.react_jsx.JsxRejected { reason: r } => string_contains(s: r, pattern: extdeps.languages.react_jsx.jsx_comment_terminators.head as String)
+    extdeps.languages.react_jsx.JsxOk { tsx: _ } => false
   }
 }
 
 test fn witness_a_document_medium_refuses_to_write_a_document() -> Bool {
-  match serialize_document_with(
-    doc: MarkupDocument { doctype: html_doctype_name, root: jsx_root_with_comment(body: "ok") },
-    medium: jsx_markup_medium(),
+  match std.markup.serialize_document_with(
+    doc: (std.markup.MarkupDocument { doctype: extdeps.languages.html.html_doctype_name, root: jsx_root_with_comment(body: "ok") }),
+    medium: extdeps.languages.react_jsx.jsx_markup_medium(),
   ) {
-    Rejected { reason: r } => string_contains(s: r, pattern: "no document grammar")
-    Serialized { html: _ } => false
+    std.markup.Rejected { reason: r } => string_contains(s: r, pattern: "no document grammar")
+    std.markup.Serialized { html: _ } => false
   }
 }
 
 test fn witness_a_declaring_medium_writes_the_document() -> Bool {
-  match serialize_document_with(
-    doc: MarkupDocument { doctype: html_doctype_name, root: jsx_root_with_comment(body: "ok") },
-    medium: html_markup_medium(),
+  match std.markup.serialize_document_with(
+    doc: (std.markup.MarkupDocument { doctype: extdeps.languages.html.html_doctype_name, root: jsx_root_with_comment(body: "ok") }),
+    medium: extdeps.languages.html.html_markup_medium(),
   ) {
-    Serialized { html: _ } => true
-    Rejected { reason: _ } => false
+    std.markup.Serialized { html: _ } => true
+    std.markup.Rejected { reason: _ } => false
   }
 }
 
 test fn witness_jsx_guarded_route_still_accepts_a_clean_component() -> Bool {
-  match try_serialize_jsx_component(fn_name: "C", node: jsx_root_with_comment(body: "a plain note")) {
-    JsxOk { tsx: _ } => true
-    JsxRejected { reason: _ } => false
+  match extdeps.languages.react_jsx.try_serialize_jsx_component(fn_name: "C", node: jsx_root_with_comment(body: "a plain note")) {
+    extdeps.languages.react_jsx.JsxOk { tsx: _ } => true
+    extdeps.languages.react_jsx.JsxRejected { reason: _ } => false
   }
 }

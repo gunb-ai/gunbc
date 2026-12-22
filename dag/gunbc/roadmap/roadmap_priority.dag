@@ -1,12 +1,11 @@
 module gunbc.roadmap.roadmap_priority
 
-import std.types { String, List, Int }
 
 type RoadmapPriority = PriorityP0 | PriorityP1 | PriorityP2 | PriorityP3
 type ProjectPriority { project: String, priority: RoadmapPriority, reason: String }
 type DerivedPriority { priority: RoadmapPriority, reason: String }
 
-data project_priorities: List<ProjectPriority> = [
+data project_priorities: std.types.List<ProjectPriority> = [
   ProjectPriority { project: "v2-compiler-live", priority: PriorityP1, reason: "v2 self-hosting and production-route work" },
   ProjectPriority { project: "dp-m2-shell-residue-retired", priority: PriorityP3, reason: "Non-blocking shell-to-DAG migration debt" },
   ProjectPriority { project: "shell-typed-invocation", priority: PriorityP3, reason: "Non-blocking shell-to-DAG migration debt" }
@@ -21,7 +20,7 @@ fn roadmap_priority_label(priority: RoadmapPriority) -> String {
 fn priority_default(reason: String) -> DerivedPriority {
   DerivedPriority { priority: PriorityP2, reason: reason }
 }
-fn issue_priority_in(node_id: String, policies: List<ProjectPriority>) -> DerivedPriority {
+fn issue_priority_in(node_id: String, policies: std.types.List<ProjectPriority>) -> DerivedPriority {
   let policy: ProjectPriority? = fold(policies, init: none, f: (acc, p) => if p.project == node_id { Present { value: p } } else { acc })
   match policy {
     Present { value: p } => DerivedPriority { priority: p.priority, reason: p.reason }

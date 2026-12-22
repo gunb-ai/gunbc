@@ -1,38 +1,19 @@
 module extdeps.vllm.kv_layout
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import std.measure {
-  TokenCount, token_count, token_count_value,
-  ConcurrentRequestHundredths, concurrent_request_hundredths, concurrent_request_hundredths_count,
-  AllocatorBlockCount, allocator_block_count, allocator_block_count_value,
-  AttentionLayerCount, attention_layer_count, attention_layer_count_value,
-  ByteSize, byte_size, byte_size_count, measure_add,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.nat { Nat, nat_min }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_read }
-import extdeps.vllm.kv_cache { VllmObservedKvPool }
-import extdeps.vllm.log_lines {
-  VllmStartupReading, GpuKvCacheSize, MaximumConcurrency, ResolvedKvCacheFormat,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm/blob/main/vllm/v1/core/kv_cache_utils.py"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.kv_layout",
       decl_name: "ResolvedKvLayout",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,9 +22,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type KvGroupKind
   = FullAttention
-  | SlidingWindowAttention { window: TokenCount }
+  | SlidingWindowAttention { window: std.measure.TokenCount }
   | MambaState
-  | KPoolIndex { pool_every: TokenCount }
+  | KPoolIndex { pool_every: std.measure.TokenCount }
 
 fn kv_group_kind_wire(k: KvGroupKind) -> String {
   match k {
@@ -56,29 +37,29 @@ fn kv_group_kind_wire(k: KvGroupKind) -> String {
 
 type KvGroupLayout {
   kind: KvGroupKind
-  layer_count: AttentionLayerCount
-  block_size: TokenCount
-  page_size_bytes: ByteSize
+  layer_count: std.measure.AttentionLayerCount
+  block_size: std.measure.TokenCount
+  page_size_bytes: std.measure.ByteSize
 }
 
 type ResolvedKvLayout sole_constructor {
-  allocator_blocks: AllocatorBlockCount
-  scheduler_block_size: TokenCount
-  hash_block_size: TokenCount
-  max_model_len: TokenCount
-  max_num_batched_tokens: TokenCount
-  groups: List<KvGroupLayout>
-  established_at_revision: VllmSourceRevision
+  allocator_blocks: std.measure.AllocatorBlockCount
+  scheduler_block_size: std.measure.TokenCount
+  hash_block_size: std.measure.TokenCount
+  max_model_len: std.measure.TokenCount
+  max_num_batched_tokens: std.measure.TokenCount
+  groups: std.types.List<KvGroupLayout>
+  established_at_revision: extdeps.vllm.server.VllmSourceRevision
 }
 
 fn resolved_kv_layout(
-  allocator_blocks: AllocatorBlockCount,
-  scheduler_block_size: TokenCount,
-  hash_block_size: TokenCount,
-  max_model_len: TokenCount,
-  max_num_batched_tokens: TokenCount,
-  groups: List<KvGroupLayout>,
-  established_at_revision: VllmSourceRevision,
+  allocator_blocks: std.measure.AllocatorBlockCount,
+  scheduler_block_size: std.measure.TokenCount,
+  hash_block_size: std.measure.TokenCount,
+  max_model_len: std.measure.TokenCount,
+  max_num_batched_tokens: std.measure.TokenCount,
+  groups: std.types.List<KvGroupLayout>,
+  established_at_revision: extdeps.vllm.server.VllmSourceRevision,
 ) -> ResolvedKvLayout {
   ResolvedKvLayout {
     allocator_blocks: allocator_blocks,
@@ -92,34 +73,34 @@ fn resolved_kv_layout(
 }
 
 type VllmReportedCapacity sole_constructor {
-  pool: VllmObservedKvPool
-  max_concurrency: ConcurrentRequestHundredths
-  observed_at_revision: VllmSourceRevision
+  pool: extdeps.vllm.kv_cache.VllmObservedKvPool
+  max_concurrency: std.measure.ConcurrentRequestHundredths
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
 }
 
 type VllmReportedCapacityAdmission
   = ReportedCapacityAdmitted { capacity: VllmReportedCapacity }
-  | ReportedCapacityRefused { cause: NonEmptyStr }
+  | ReportedCapacityRefused { cause: std.types.NonEmptyStr }
 
-fn observed_revisions_agree(a: VllmSourceRevision, b: VllmSourceRevision) -> Bool {
+fn observed_revisions_agree(a: extdeps.vllm.server.VllmSourceRevision, b: extdeps.vllm.server.VllmSourceRevision) -> Bool {
   (a.repository as String) == (b.repository as String)
     && (a.full_revision as String) == (b.full_revision as String)
 }
 
 fn vllm_reported_capacity(
-  pool: VllmObservedKvPool,
-  max_concurrency: ConcurrentRequestHundredths,
-  reading: VllmStartupReading,
+  pool: extdeps.vllm.kv_cache.VllmObservedKvPool,
+  max_concurrency: std.measure.ConcurrentRequestHundredths,
+  reading: extdeps.vllm.log_lines.VllmStartupReading,
 ) -> VllmReportedCapacityAdmission {
   match reading.line {
-    MaximumConcurrency =>
+    extdeps.vllm.log_lines.MaximumConcurrency =>
       if !observed_revisions_agree(a: reading.observed_at_revision, b: pool.observed_at_revision) {
         ReportedCapacityRefused {
           cause: join([
             "the concurrency reading was taken at ", reading.observed_at_revision.repository as String, "@", reading.observed_at_revision.full_revision as String,
             " but the pool line was taken at ", pool.observed_at_revision.repository as String, "@", pool.observed_at_revision.full_revision as String,
             ", so they do not describe one engine",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       } else {
         ReportedCapacityAdmitted {
@@ -130,67 +111,67 @@ fn vllm_reported_capacity(
           },
         }
       }
-    GpuKvCacheSize =>
+    extdeps.vllm.log_lines.GpuKvCacheSize =>
       ReportedCapacityRefused {
-        cause: "the concurrency figure must be bound to the MaximumConcurrency startup line, not the GPU KV cache size line" as NonEmptyStr,
+        cause: "the concurrency figure must be bound to the MaximumConcurrency startup line, not the GPU KV cache size line" as std.types.NonEmptyStr,
       }
-    ResolvedKvCacheFormat =>
+    extdeps.vllm.log_lines.ResolvedKvCacheFormat =>
       ReportedCapacityRefused {
-        cause: "the concurrency figure must be bound to the MaximumConcurrency startup line, not the resolved KV cache format line" as NonEmptyStr,
+        cause: "the concurrency figure must be bound to the MaximumConcurrency startup line, not the resolved KV cache format line" as std.types.NonEmptyStr,
       }
     MemoryProfileSummary =>
       ReportedCapacityRefused {
-        cause: "the concurrency figure must be bound to the MaximumConcurrency startup line, not the memory-profile summary line -- that line carries the residual the KV budget came OUT of, which is a different fact from the concurrency the budget then supports" as NonEmptyStr,
+        cause: "the concurrency figure must be bound to the MaximumConcurrency startup line, not the memory-profile summary line -- that line carries the residual the KV budget came OUT of, which is a different fact from the concurrency the budget then supports" as std.types.NonEmptyStr,
       }
   }
 }
 
 type BlocksPerRequest
-  = BlocksPerRequestRecovered { blocks: AllocatorBlockCount }
-  | BlocksPerRequestUnrecoverable { cause: NonEmptyStr }
+  = BlocksPerRequestRecovered { blocks: std.measure.AllocatorBlockCount }
+  | BlocksPerRequestUnrecoverable { cause: std.types.NonEmptyStr }
 
 fn recovered_blocks_per_max_length_request(
   layout: ResolvedKvLayout,
   reported: VllmReportedCapacity,
 ) -> BlocksPerRequest {
-  let pool_tokens = token_count_value(t: reported.pool.tokens)
-  let context = token_count_value(t: layout.max_model_len)
-  let inventory = allocator_block_count_value(c: layout.allocator_blocks)
+  let pool_tokens = std.measure.token_count_value(t: reported.pool.tokens)
+  let context = std.measure.token_count_value(t: layout.max_model_len)
+  let inventory = std.measure.allocator_block_count_value(c: layout.allocator_blocks)
   if pool_tokens == 0 {
-    BlocksPerRequestUnrecoverable { cause: "the reported KV cache size is zero, so the engine's per-request block cost cannot be inverted out of it" as NonEmptyStr }
+    BlocksPerRequestUnrecoverable { cause: "the reported KV cache size is zero, so the engine's per-request block cost cannot be inverted out of it" as std.types.NonEmptyStr }
   } else if inventory == 0 {
-    BlocksPerRequestUnrecoverable { cause: "the allocator inventory is zero, so there is no pool to divide" as NonEmptyStr }
+    BlocksPerRequestUnrecoverable { cause: "the allocator inventory is zero, so there is no pool to divide" as std.types.NonEmptyStr }
   } else if context == 0 {
-    BlocksPerRequestUnrecoverable { cause: "the context cap is zero, so the full-context request the reported figures describe does not exist" as NonEmptyStr }
+    BlocksPerRequestUnrecoverable { cause: "the context cap is zero, so the full-context request the reported figures describe does not exist" as std.types.NonEmptyStr }
   } else {
     let recovered = (inventory * context) / pool_tokens
     if recovered == 0 {
-      BlocksPerRequestUnrecoverable { cause: "the inversion produced no whole block, so the reported pool and inventory do not describe the same engine" as NonEmptyStr }
+      BlocksPerRequestUnrecoverable { cause: "the inversion produced no whole block, so the reported pool and inventory do not describe the same engine" as std.types.NonEmptyStr }
     } else {
-      BlocksPerRequestRecovered { blocks: allocator_block_count(count: recovered) }
+      BlocksPerRequestRecovered { blocks: std.measure.allocator_block_count(count: recovered) }
     }
   }
 }
 
 type PrintedLinesAgreement
   = PrintedLinesAgree
-  | PrintedLinesDisagree { implied: ConcurrentRequestHundredths, reported: ConcurrentRequestHundredths }
-  | PrintedLinesUncheckable { cause: NonEmptyStr }
+  | PrintedLinesDisagree { implied: std.measure.ConcurrentRequestHundredths, reported: std.measure.ConcurrentRequestHundredths }
+  | PrintedLinesUncheckable { cause: std.types.NonEmptyStr }
 
-fn hundredths_within_printed_precision(predicted: ConcurrentRequestHundredths, reported: ConcurrentRequestHundredths) -> Bool {
-  let p = concurrent_request_hundredths_count(c: predicted)
-  let r = concurrent_request_hundredths_count(c: reported)
+fn hundredths_within_printed_precision(predicted: std.measure.ConcurrentRequestHundredths, reported: std.measure.ConcurrentRequestHundredths) -> Bool {
+  let p = std.measure.concurrent_request_hundredths_count(c: predicted)
+  let r = std.measure.concurrent_request_hundredths_count(c: reported)
   let delta = if p > r { p - r } else { r - p }
   delta <= 1
 }
 
 fn printed_lines_agree(layout: ResolvedKvLayout, reported: VllmReportedCapacity) -> PrintedLinesAgreement {
-  let context = token_count_value(t: layout.max_model_len)
-  let pool_tokens = token_count_value(t: reported.pool.tokens)
+  let context = std.measure.token_count_value(t: layout.max_model_len)
+  let pool_tokens = std.measure.token_count_value(t: reported.pool.tokens)
   if context == 0 {
-    PrintedLinesUncheckable { cause: "the context cap is zero, so the concurrency the pool line encodes cannot be recovered" as NonEmptyStr }
+    PrintedLinesUncheckable { cause: "the context cap is zero, so the concurrency the pool line encodes cannot be recovered" as std.types.NonEmptyStr }
   } else {
-    let implied = concurrent_request_hundredths(count: (pool_tokens * 100) / context)
+    let implied = std.measure.concurrent_request_hundredths(count: (pool_tokens * 100) / context)
     if hundredths_within_printed_precision(predicted: implied, reported: reported.max_concurrency) {
       PrintedLinesAgree
     } else {
@@ -200,128 +181,128 @@ fn printed_lines_agree(layout: ResolvedKvLayout, reported: VllmReportedCapacity)
 }
 
 type AdmissionCost
-  = AdmissionCostBlocks { blocks: AllocatorBlockCount }
-  | AdmissionCostUnestablished { cause: NonEmptyStr }
+  = AdmissionCostBlocks { blocks: std.measure.AllocatorBlockCount }
+  | AdmissionCostUnestablished { cause: std.types.NonEmptyStr }
 
-fn cold_admission_blocks(layout: ResolvedKvLayout, sequence_budget: TokenCount) -> AdmissionCost {
+fn cold_admission_blocks(layout: ResolvedKvLayout, sequence_budget: std.measure.TokenCount) -> AdmissionCost {
   if length(layout.groups) == 0 {
     AdmissionCostUnestablished {
-      cause: "the resolved cache groups are unobserved, so the per-request block cost cannot be computed from the layout; the engine's group metadata does not currently emit layer count, page size or its calculated blocks-per-max-request" as NonEmptyStr,
+      cause: "the resolved cache groups are unobserved, so the per-request block cost cannot be computed from the layout; the engine's group metadata does not currently emit layer count, page size or its calculated blocks-per-max-request" as std.types.NonEmptyStr,
     }
-  } else if token_count_value(t: sequence_budget) == 0 {
-    AdmissionCostUnestablished { cause: "an empty sequence budget names no admission" as NonEmptyStr }
-  } else if token_count_value(t: sequence_budget) > token_count_value(t: layout.max_model_len) {
-    AdmissionCostUnestablished { cause: "the sequence budget exceeds the engine's context cap, so no admission of it is representable" as NonEmptyStr }
+  } else if std.measure.token_count_value(t: sequence_budget) == 0 {
+    AdmissionCostUnestablished { cause: "an empty sequence budget names no admission" as std.types.NonEmptyStr }
+  } else if std.measure.token_count_value(t: sequence_budget) > std.measure.token_count_value(t: layout.max_model_len) {
+    AdmissionCostUnestablished { cause: "the sequence budget exceeds the engine's context cap, so no admission of it is representable" as std.types.NonEmptyStr }
   } else {
-    match fold(layout.groups, init: Present { value: 0 }, f: (acc, g) =>
+    match fold(layout.groups, init: (std.optional.Present { value: 0 }), f: (acc, g) =>
       match acc {
-        Absent => none
-        Present { value: n } =>
+        std.optional.Absent => none
+        std.optional.Present { value: n } =>
           match group_blocks_for(group: g, sequence: sequence_budget) {
-            Absent => none
-            Present { value: c } => Present { value: n + c }
+            std.optional.Absent => none
+            std.optional.Present { value: c } => (std.optional.Present { value: n + c })
           }
       }
     ) {
-      Absent =>
+      std.optional.Absent =>
         AdmissionCostUnestablished {
-          cause: "a cache group with a zero block size or zero layer count is not a group, so the per-request block cost cannot be computed" as NonEmptyStr,
+          cause: "a cache group with a zero block size or zero layer count is not a group, so the per-request block cost cannot be computed" as std.types.NonEmptyStr,
         }
-      Present { value: n } =>
-        AdmissionCostBlocks { blocks: allocator_block_count(count: n) }
+      std.optional.Present { value: n } =>
+        AdmissionCostBlocks { blocks: std.measure.allocator_block_count(count: n) }
     }
   }
 }
 
 type AdmissionByteCost
-  = AdmissionByteCostBytes { bytes: ByteSize }
-  | AdmissionByteCostUnestablished { cause: NonEmptyStr }
+  = AdmissionByteCostBytes { bytes: std.measure.ByteSize }
+  | AdmissionByteCostUnestablished { cause: std.types.NonEmptyStr }
 
-fn cold_admission_bytes(layout: ResolvedKvLayout, sequence_budget: TokenCount) -> AdmissionByteCost {
+fn cold_admission_bytes(layout: ResolvedKvLayout, sequence_budget: std.measure.TokenCount) -> AdmissionByteCost {
   if length(layout.groups) == 0 {
     AdmissionByteCostUnestablished {
-      cause: "the resolved cache groups are unobserved, so the per-request byte cost cannot be computed from the layout; the engine's group metadata does not currently emit layer count, page size or its calculated blocks-per-max-request" as NonEmptyStr,
+      cause: "the resolved cache groups are unobserved, so the per-request byte cost cannot be computed from the layout; the engine's group metadata does not currently emit layer count, page size or its calculated blocks-per-max-request" as std.types.NonEmptyStr,
     }
-  } else if token_count_value(t: sequence_budget) == 0 {
-    AdmissionByteCostUnestablished { cause: "an empty sequence budget names no admission" as NonEmptyStr }
-  } else if token_count_value(t: sequence_budget) > token_count_value(t: layout.max_model_len) {
-    AdmissionByteCostUnestablished { cause: "the sequence budget exceeds the engine's context cap, so no admission of it is representable" as NonEmptyStr }
+  } else if std.measure.token_count_value(t: sequence_budget) == 0 {
+    AdmissionByteCostUnestablished { cause: "an empty sequence budget names no admission" as std.types.NonEmptyStr }
+  } else if std.measure.token_count_value(t: sequence_budget) > std.measure.token_count_value(t: layout.max_model_len) {
+    AdmissionByteCostUnestablished { cause: "the sequence budget exceeds the engine's context cap, so no admission of it is representable" as std.types.NonEmptyStr }
   } else {
-    match fold(layout.groups, init: Present { value: byte_size(count: 0) }, f: (acc, g) =>
+    match fold(layout.groups, init: (std.optional.Present { value: std.measure.byte_size(count: 0) }), f: (acc, g) =>
       match acc {
-        Absent => none
-        Present { value: n } =>
+        std.optional.Absent => none
+        std.optional.Present { value: n } =>
           match group_bytes_for(group: g, sequence: sequence_budget) {
-            Absent => none
-            Present { value: c } => Present { value: measure_add(a: n, b: c) }
+            std.optional.Absent => none
+            std.optional.Present { value: c } => (std.optional.Present { value: std.measure.measure_add(a: n, b: c) })
           }
       }
     ) {
-      Absent =>
+      std.optional.Absent =>
         AdmissionByteCostUnestablished {
-          cause: "a cache group with a zero block size or zero layer count is not a group, so the per-request byte cost cannot be computed" as NonEmptyStr,
+          cause: "a cache group with a zero block size or zero layer count is not a group, so the per-request byte cost cannot be computed" as std.types.NonEmptyStr,
         }
-      Present { value: n } =>
+      std.optional.Present { value: n } =>
         AdmissionByteCostBytes { bytes: n }
     }
   }
 }
 
-fn group_bytes_for(group: KvGroupLayout, sequence: TokenCount) -> ByteSize? {
+fn group_bytes_for(group: KvGroupLayout, sequence: std.measure.TokenCount) -> std.measure.ByteSize? {
   match group_blocks_for(group: group, sequence: sequence) {
-    Absent => none
-    Present { value: blocks } =>
-      Present { value: byte_size(count: blocks * byte_size_count(b: group.page_size_bytes)) }
+    std.optional.Absent => none
+    std.optional.Present { value: blocks } =>
+      std.optional.Present { value: std.measure.byte_size(count: blocks * std.measure.byte_size_count(b: group.page_size_bytes)) }
   }
 }
 
-fn group_blocks_for(group: KvGroupLayout, sequence: TokenCount) -> Nat? {
-  let layers = attention_layer_count_value(c: group.layer_count)
-  if token_count_value(t: group.block_size) == 0 || layers == 0 {
+fn group_blocks_for(group: KvGroupLayout, sequence: std.measure.TokenCount) -> std.nat.Nat? {
+  let layers = std.measure.attention_layer_count_value(c: group.layer_count)
+  if std.measure.token_count_value(t: group.block_size) == 0 || layers == 0 {
     none
   } else {
     match group.kind {
-      MambaState => Present { value: layers }
+      MambaState => std.optional.Present { value: layers }
       FullAttention =>
-        match ceil_div(numerator: token_count_value(t: sequence), denominator: group.block_size) {
-          Absent => none
-          Present { value: q } => Present { value: q * layers }
+        match ceil_div(numerator: std.measure.token_count_value(t: sequence), denominator: group.block_size) {
+          std.optional.Absent => none
+          std.optional.Present { value: q } => std.optional.Present { value: q * layers }
         }
       SlidingWindowAttention { window: w } =>
-        match ceil_div(numerator: nat_min(a: token_count_value(t: sequence), b: token_count_value(t: w)), denominator: group.block_size) {
-          Absent => none
-          Present { value: q } => Present { value: q * layers }
+        match ceil_div(numerator: std.nat.nat_min(a: std.measure.token_count_value(t: sequence), b: std.measure.token_count_value(t: w)), denominator: group.block_size) {
+          std.optional.Absent => none
+          std.optional.Present { value: q } => std.optional.Present { value: q * layers }
         }
       KPoolIndex { pool_every: p } =>
-        match ceil_div(numerator: token_count_value(t: sequence), denominator: p) {
-          Absent => none
-          Present { value: entries } =>
+        match ceil_div(numerator: std.measure.token_count_value(t: sequence), denominator: p) {
+          std.optional.Absent => none
+          std.optional.Present { value: entries } =>
             match ceil_div(numerator: entries, denominator: group.block_size) {
-              Absent => none
-              Present { value: blocks } => Present { value: blocks * layers }
+              std.optional.Absent => none
+              std.optional.Present { value: blocks } => std.optional.Present { value: blocks * layers }
             }
         }
     }
   }
 }
 
-fn ceil_div(numerator: Nat, denominator: TokenCount) -> Nat? {
-  let d = token_count_value(t: denominator)
+fn ceil_div(numerator: std.nat.Nat, denominator: std.measure.TokenCount) -> std.nat.Nat? {
+  let d = std.measure.token_count_value(t: denominator)
   if d == 0 {
     none
   } else {
-    Present { value: (numerator + d - 1) / d }
+    std.optional.Present { value: (numerator + d - 1) / d }
   }
 }
 
 type LayoutReproduction
-  = LayoutReproducesReported { blocks_per_max_request: AllocatorBlockCount }
-  | LayoutContradictsReported { predicted: ConcurrentRequestHundredths, reported: ConcurrentRequestHundredths }
-  | LayoutReproductionUnavailable { cause: NonEmptyStr }
+  = LayoutReproducesReported { blocks_per_max_request: std.measure.AllocatorBlockCount }
+  | LayoutContradictsReported { predicted: std.measure.ConcurrentRequestHundredths, reported: std.measure.ConcurrentRequestHundredths }
+  | LayoutReproductionUnavailable { cause: std.types.NonEmptyStr }
 
-fn revision_is_modelled(r: VllmSourceRevision) -> Bool {
-  (r.repository as String) == (vllm_source_revision_read.repository as String)
-    && (r.full_revision as String) == (vllm_source_revision_read.full_revision as String)
+fn revision_is_modelled(r: extdeps.vllm.server.VllmSourceRevision) -> Bool {
+  (r.repository as String) == (extdeps.vllm.server.vllm_source_revision_read.repository as String)
+    && (r.full_revision as String) == (extdeps.vllm.server.vllm_source_revision_read.full_revision as String)
 }
 
 fn layout_reproduces_reported(layout: ResolvedKvLayout, reported: VllmReportedCapacity) -> LayoutReproduction {
@@ -329,27 +310,27 @@ fn layout_reproduces_reported(layout: ResolvedKvLayout, reported: VllmReportedCa
     LayoutReproductionUnavailable {
       cause: join([
         "the reading was taken at ", reported.observed_at_revision.repository as String, "@", reported.observed_at_revision.full_revision as String,
-        " but the capacity arithmetic modelled here was established against ", vllm_source_revision_read.repository as String, "@", vllm_source_revision_read.full_revision as String,
+        " but the capacity arithmetic modelled here was established against ", extdeps.vllm.server.vllm_source_revision_read.repository as String, "@", extdeps.vllm.server.vllm_source_revision_read.full_revision as String,
         "; the reproduction is not valid across revisions",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else if !revision_is_modelled(r: layout.established_at_revision) {
     LayoutReproductionUnavailable {
       cause: join([
         "the layout's group arithmetic was established at ", layout.established_at_revision.repository as String, "@", layout.established_at_revision.full_revision as String,
-        " but the capacity arithmetic modelled here was established against ", vllm_source_revision_read.repository as String, "@", vllm_source_revision_read.full_revision as String,
+        " but the capacity arithmetic modelled here was established against ", extdeps.vllm.server.vllm_source_revision_read.repository as String, "@", extdeps.vllm.server.vllm_source_revision_read.full_revision as String,
         "; the reproduction is not valid across revisions",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
     match cold_admission_blocks(layout: layout, sequence_budget: layout.max_model_len) {
       AdmissionCostUnestablished { cause: c } => LayoutReproductionUnavailable { cause: c }
       AdmissionCostBlocks { blocks: derived } => {
-        let cost = allocator_block_count_value(c: derived)
+        let cost = std.measure.allocator_block_count_value(c: derived)
         if cost == 0 {
-          LayoutReproductionUnavailable { cause: "the groups sum to no blocks for a full-context request, so no concurrency can be predicted from them" as NonEmptyStr }
+          LayoutReproductionUnavailable { cause: "the groups sum to no blocks for a full-context request, so no concurrency can be predicted from them" as std.types.NonEmptyStr }
         } else {
-          let predicted = concurrent_request_hundredths(count: (allocator_block_count_value(c: layout.allocator_blocks) * 100) / cost)
+          let predicted = std.measure.concurrent_request_hundredths(count: (std.measure.allocator_block_count_value(c: layout.allocator_blocks) * 100) / cost)
           if hundredths_within_printed_precision(predicted: predicted, reported: reported.max_concurrency) {
             LayoutReproducesReported { blocks_per_max_request: derived }
           } else {
@@ -362,23 +343,23 @@ fn layout_reproduces_reported(layout: ResolvedKvLayout, reported: VllmReportedCa
 }
 
 type AllocatorUsage sole_constructor {
-  referenced_or_retained_blocks: AllocatorBlockCount
-  allocator_blocks: AllocatorBlockCount
+  referenced_or_retained_blocks: std.measure.AllocatorBlockCount
+  allocator_blocks: std.measure.AllocatorBlockCount
 }
 
 type UsageReading
   = UsageRead { usage: AllocatorUsage }
-  | FreeCountImpossible { free_blocks: AllocatorBlockCount, allocator_blocks: AllocatorBlockCount }
+  | FreeCountImpossible { free_blocks: std.measure.AllocatorBlockCount, allocator_blocks: std.measure.AllocatorBlockCount }
 
-fn allocator_usage(layout: ResolvedKvLayout, free_blocks: AllocatorBlockCount) -> UsageReading {
-  let inventory = allocator_block_count_value(c: layout.allocator_blocks)
-  let free = allocator_block_count_value(c: free_blocks)
+fn allocator_usage(layout: ResolvedKvLayout, free_blocks: std.measure.AllocatorBlockCount) -> UsageReading {
+  let inventory = std.measure.allocator_block_count_value(c: layout.allocator_blocks)
+  let free = std.measure.allocator_block_count_value(c: free_blocks)
   if free > inventory {
     FreeCountImpossible { free_blocks: free_blocks, allocator_blocks: layout.allocator_blocks }
   } else {
     UsageRead {
       usage: AllocatorUsage {
-        referenced_or_retained_blocks: allocator_block_count(count: inventory - free),
+        referenced_or_retained_blocks: std.measure.allocator_block_count(count: inventory - free),
         allocator_blocks: layout.allocator_blocks,
       },
     }
@@ -386,27 +367,27 @@ fn allocator_usage(layout: ResolvedKvLayout, free_blocks: AllocatorBlockCount) -
 }
 
 type KvAllocationPlanGroup {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   kind: KvGroupKind
-  layer_identities: List<NonEmptyStr>
-  block_size: TokenCount
-  group_spec_page_size_bytes: ByteSize
-  tokens_per_state: TokenCount
-  max_memory_usage_bytes: ByteSize
-  blocks_at_requested_length: AllocatorBlockCount
+  layer_identities: std.types.List<std.types.NonEmptyStr>
+  block_size: std.measure.TokenCount
+  group_spec_page_size_bytes: std.measure.ByteSize
+  tokens_per_state: std.measure.TokenCount
+  max_memory_usage_bytes: std.measure.ByteSize
+  blocks_at_requested_length: std.measure.AllocatorBlockCount
 }
 
 type ResolvedKvAllocationPlan {
-  runtime: VllmSourceRevision
-  image_digest: NonEmptyStr?
-  cache_format: NonEmptyStr
-  allocator_blocks: AllocatorBlockCount
-  physical_pool_bytes_per_block: ByteSize?
-  allocated_pool_bytes: ByteSize?
-  requested_length: TokenCount
-  scheduler_block_size: TokenCount
-  groups: List<KvAllocationPlanGroup>
-  grouping_padding: NonEmptyStr
+  runtime: extdeps.vllm.server.VllmSourceRevision
+  image_digest: std.types.NonEmptyStr?
+  cache_format: std.types.NonEmptyStr
+  allocator_blocks: std.measure.AllocatorBlockCount
+  physical_pool_bytes_per_block: std.measure.ByteSize?
+  allocated_pool_bytes: std.measure.ByteSize?
+  requested_length: std.measure.TokenCount
+  scheduler_block_size: std.measure.TokenCount
+  groups: std.types.List<KvAllocationPlanGroup>
+  grouping_padding: std.types.NonEmptyStr
 }
 
 fn resolved_kv_layout_from_plan(plan: ResolvedKvAllocationPlan) -> ResolvedKvLayout {
@@ -418,7 +399,7 @@ fn resolved_kv_layout_from_plan(plan: ResolvedKvAllocationPlan) -> ResolvedKvLay
     max_num_batched_tokens: plan.requested_length,
     groups: map(plan.groups, g => KvGroupLayout {
       kind: g.kind,
-      layer_count: attention_layer_count(count: length(g.layer_identities)),
+      layer_count: std.measure.attention_layer_count(count: length(g.layer_identities)),
       block_size: g.block_size,
       page_size_bytes: g.group_spec_page_size_bytes,
     }),
@@ -427,72 +408,72 @@ fn resolved_kv_layout_from_plan(plan: ResolvedKvAllocationPlan) -> ResolvedKvLay
 }
 
 type KvAllocationPlanCapture {
-  observed_at_revision: VllmSourceRevision
-  image_digest: NonEmptyStr?
-  cache_format: NonEmptyStr?
-  allocator_blocks: AllocatorBlockCount?
-  physical_pool_bytes_per_block: ByteSize?
-  allocated_pool_bytes: ByteSize?
-  requested_length: TokenCount?
-  scheduler_block_size: TokenCount?
-  groups: List<KvAllocationPlanCaptureGroup>?
-  grouping_padding: NonEmptyStr?
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
+  image_digest: std.types.NonEmptyStr?
+  cache_format: std.types.NonEmptyStr?
+  allocator_blocks: std.measure.AllocatorBlockCount?
+  physical_pool_bytes_per_block: std.measure.ByteSize?
+  allocated_pool_bytes: std.measure.ByteSize?
+  requested_length: std.measure.TokenCount?
+  scheduler_block_size: std.measure.TokenCount?
+  groups: std.types.List<KvAllocationPlanCaptureGroup>?
+  grouping_padding: std.types.NonEmptyStr?
 }
 
 type KvAllocationPlanCaptureGroup {
-  identity: NonEmptyStr?
+  identity: std.types.NonEmptyStr?
   kind: KvGroupKind?
-  layer_identities: List<NonEmptyStr>?
-  block_size: TokenCount?
-  group_spec_page_size_bytes: ByteSize?
-  tokens_per_state: TokenCount?
-  max_memory_usage_bytes: ByteSize?
-  blocks_at_requested_length: AllocatorBlockCount?
+  layer_identities: std.types.List<std.types.NonEmptyStr>?
+  block_size: std.measure.TokenCount?
+  group_spec_page_size_bytes: std.measure.ByteSize?
+  tokens_per_state: std.measure.TokenCount?
+  max_memory_usage_bytes: std.measure.ByteSize?
+  blocks_at_requested_length: std.measure.AllocatorBlockCount?
 }
 
 type KvAllocationPlanAdmission
   = KvAllocationPlanAdmitted { plan: ResolvedKvAllocationPlan }
-  | KvAllocationPlanRefused { cause: NonEmptyStr }
+  | KvAllocationPlanRefused { cause: std.types.NonEmptyStr }
 
-fn kv_allocation_plan_capture_group_missing(g: KvAllocationPlanCaptureGroup) -> List<NonEmptyStr> {
+fn kv_allocation_plan_capture_group_missing(g: KvAllocationPlanCaptureGroup) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     match g.identity {
-      Absent => ["identity" as NonEmptyStr]
-      Present { value: _ } => [] as List<NonEmptyStr>
+      std.optional.Absent => ["identity" as std.types.NonEmptyStr]
+      std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
     },
     concat(
       match g.kind {
-        Absent => ["kind" as NonEmptyStr]
-        Present { value: _ } => [] as List<NonEmptyStr>
+        std.optional.Absent => ["kind" as std.types.NonEmptyStr]
+        std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
       },
       concat(
         match g.layer_identities {
-          Absent => ["layer_identities" as NonEmptyStr]
-          Present { value: _ } => [] as List<NonEmptyStr>
+          std.optional.Absent => ["layer_identities" as std.types.NonEmptyStr]
+          std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
         },
         concat(
           match g.block_size {
-            Absent => ["block_size" as NonEmptyStr]
-            Present { value: _ } => [] as List<NonEmptyStr>
+            std.optional.Absent => ["block_size" as std.types.NonEmptyStr]
+            std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
           },
           concat(
             match g.group_spec_page_size_bytes {
-              Absent => ["group_spec_page_size_bytes" as NonEmptyStr]
-              Present { value: _ } => [] as List<NonEmptyStr>
+              std.optional.Absent => ["group_spec_page_size_bytes" as std.types.NonEmptyStr]
+              std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
             },
             concat(
               match g.tokens_per_state {
-                Absent => ["tokens_per_state" as NonEmptyStr]
-                Present { value: _ } => [] as List<NonEmptyStr>
+                std.optional.Absent => ["tokens_per_state" as std.types.NonEmptyStr]
+                std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
               },
               concat(
                 match g.max_memory_usage_bytes {
-                  Absent => ["max_memory_usage_bytes" as NonEmptyStr]
-                  Present { value: _ } => [] as List<NonEmptyStr>
+                  std.optional.Absent => ["max_memory_usage_bytes" as std.types.NonEmptyStr]
+                  std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
                 },
                 match g.blocks_at_requested_length {
-                  Absent => ["blocks_at_requested_length" as NonEmptyStr]
-                  Present { value: _ } => [] as List<NonEmptyStr>
+                  std.optional.Absent => ["blocks_at_requested_length" as std.types.NonEmptyStr]
+                  std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
                 })))))))
 }
 
@@ -501,9 +482,9 @@ fn resolved_kv_allocation_plan_from_capture(capture: KvAllocationPlanCapture) ->
     KvAllocationPlanRefused {
       cause: join([
         "the allocation plan was captured at ", capture.observed_at_revision.repository as String, "@", capture.observed_at_revision.full_revision as String,
-        " but the plan shape modelled here was established against ", vllm_source_revision_read.repository as String, "@", vllm_source_revision_read.full_revision as String,
+        " but the plan shape modelled here was established against ", extdeps.vllm.server.vllm_source_revision_read.repository as String, "@", extdeps.vllm.server.vllm_source_revision_read.full_revision as String,
         "; the field set an emission carries is a property of that revision, and an unread revision is not trusted",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
     let top_missing = kv_allocation_plan_capture_top_missing(capture: capture)
@@ -514,16 +495,16 @@ fn resolved_kv_allocation_plan_from_capture(capture: KvAllocationPlanCapture) ->
             "the allocation-plan capture does not vouch for every field the plan prices: missing ",
             join(map(top_missing, f => f as String), ", "),
             ". The emission owes every field or the plan refuses rather than padding the gap with invented values",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       false =>
         match capture.groups {
-          Absent =>
-            KvAllocationPlanRefused { cause: "unreachable: the top-level missing-field refusal above already named the absent groups" as NonEmptyStr }
-          Present { value: groups } =>
+          std.optional.Absent =>
+            KvAllocationPlanRefused { cause: "unreachable: the top-level missing-field refusal above already named the absent groups" as std.types.NonEmptyStr }
+          std.optional.Present { value: groups } =>
             let group_missing = flat_map(groups, g =>
               map(kv_allocation_plan_capture_group_missing(g: g), f =>
-                join(["group: ", (match g.identity { Present { value: i } => i as String  Absent => "<unidentified>" }), " is missing ", f as String], "") as NonEmptyStr))
+                join(["group: ", (match g.identity { std.optional.Present { value: i } => i as String  std.optional.Absent => "<unidentified>" }), " is missing ", f as String], "") as std.types.NonEmptyStr))
             match length(group_missing) > 0 {
               true =>
                 KvAllocationPlanRefused {
@@ -531,7 +512,7 @@ fn resolved_kv_allocation_plan_from_capture(capture: KvAllocationPlanCapture) ->
                     "the allocation-plan capture leaves group rows unvouched: ",
                     join(map(group_missing, f => f as String), "; "),
                     ". A roster with invented identities, page bytes or block figures is a fixture wearing a receipt's name",
-                  ], "") as NonEmptyStr,
+                  ], "") as std.types.NonEmptyStr,
                 }
               false => kv_allocation_plan_pool_field_vintage_wall(capture: capture, groups: groups)
             }
@@ -540,210 +521,210 @@ fn resolved_kv_allocation_plan_from_capture(capture: KvAllocationPlanCapture) ->
   }
 }
 
-fn kv_allocation_plan_capture_top_missing(capture: KvAllocationPlanCapture) -> List<NonEmptyStr> {
+fn kv_allocation_plan_capture_top_missing(capture: KvAllocationPlanCapture) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     match capture.cache_format {
-      Absent => ["cache_format" as NonEmptyStr]
-      Present { value: _ } => [] as List<NonEmptyStr>
+      std.optional.Absent => ["cache_format" as std.types.NonEmptyStr]
+      std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
     },
     concat(
       match capture.allocator_blocks {
-        Absent => ["allocator_blocks" as NonEmptyStr]
-        Present { value: _ } => [] as List<NonEmptyStr>
+        std.optional.Absent => ["allocator_blocks" as std.types.NonEmptyStr]
+        std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
       },
       concat(
         match capture.requested_length {
-          Absent => ["requested_length" as NonEmptyStr]
-          Present { value: _ } => [] as List<NonEmptyStr>
+          std.optional.Absent => ["requested_length" as std.types.NonEmptyStr]
+          std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
         },
         concat(
           match capture.scheduler_block_size {
-            Absent => ["scheduler_block_size" as NonEmptyStr]
-            Present { value: _ } => [] as List<NonEmptyStr>
+            std.optional.Absent => ["scheduler_block_size" as std.types.NonEmptyStr]
+            std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
           },
           concat(
             match capture.groups {
-              Absent => ["groups" as NonEmptyStr]
-              Present { value: _ } => [] as List<NonEmptyStr>
+              std.optional.Absent => ["groups" as std.types.NonEmptyStr]
+              std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
             },
             match capture.grouping_padding {
-              Absent => ["grouping_padding" as NonEmptyStr]
-              Present { value: _ } => [] as List<NonEmptyStr>
+              std.optional.Absent => ["grouping_padding" as std.types.NonEmptyStr]
+              std.optional.Present { value: _ } => [] as std.types.List<std.types.NonEmptyStr>
             })))))
 }
 
-fn kv_allocation_plan_pool_field_vintage_wall(capture: KvAllocationPlanCapture, groups: List<KvAllocationPlanCaptureGroup>) -> KvAllocationPlanAdmission {
+fn kv_allocation_plan_pool_field_vintage_wall(capture: KvAllocationPlanCapture, groups: std.types.List<KvAllocationPlanCaptureGroup>) -> KvAllocationPlanAdmission {
   match capture.physical_pool_bytes_per_block {
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       match capture.allocated_pool_bytes {
-        Present { value: _ } => kv_allocation_plan_zero_walls(capture: capture, groups: groups)
-        Absent =>
+        std.optional.Present { value: _ } => kv_allocation_plan_zero_walls(capture: capture, groups: groups)
+        std.optional.Absent =>
           KvAllocationPlanRefused {
-            cause: "the capture carries physical_pool_bytes_per_block but not allocated_pool_bytes: the two are one fact about the engine's shared pool construction, and a half-emitted pair refuses rather than letting one pool byte figure be read beside a guessed other" as NonEmptyStr,
+            cause: "the capture carries physical_pool_bytes_per_block but not allocated_pool_bytes: the two are one fact about the engine's shared pool construction, and a half-emitted pair refuses rather than letting one pool byte figure be read beside a guessed other" as std.types.NonEmptyStr,
           }
       }
-    Absent =>
+    std.optional.Absent =>
       match capture.allocated_pool_bytes {
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           KvAllocationPlanRefused {
-            cause: "the capture carries allocated_pool_bytes but not physical_pool_bytes_per_block: the two are one fact about the engine's shared pool construction, and a half-emitted pair refuses rather than letting one pool byte figure be read beside a guessed other" as NonEmptyStr,
+            cause: "the capture carries allocated_pool_bytes but not physical_pool_bytes_per_block: the two are one fact about the engine's shared pool construction, and a half-emitted pair refuses rather than letting one pool byte figure be read beside a guessed other" as std.types.NonEmptyStr,
           }
-        Absent => kv_allocation_plan_zero_walls(capture: capture, groups: groups)
+        std.optional.Absent => kv_allocation_plan_zero_walls(capture: capture, groups: groups)
       }
   }
 }
 
-fn kv_allocation_plan_zero_walls(capture: KvAllocationPlanCapture, groups: List<KvAllocationPlanCaptureGroup>) -> KvAllocationPlanAdmission {
+fn kv_allocation_plan_zero_walls(capture: KvAllocationPlanCapture, groups: std.types.List<KvAllocationPlanCaptureGroup>) -> KvAllocationPlanAdmission {
   let zero_group = first(filter(groups, g =>
-    (match g.layer_identities { Present { value: ls } => length(ls) == 0  Absent => false })
-      || (match g.block_size { Present { value: b } => token_count_value(t: b) == 0  Absent => false })
-      || (match g.group_spec_page_size_bytes { Present { value: p } => byte_size_count(b: p) == 0  Absent => false })
-      || (match g.tokens_per_state { Present { value: t } => token_count_value(t: t) == 0  Absent => false })))
+    (match g.layer_identities { std.optional.Present { value: ls } => length(ls) == 0  std.optional.Absent => false })
+      || (match g.block_size { std.optional.Present { value: b } => std.measure.token_count_value(t: b) == 0  std.optional.Absent => false })
+      || (match g.group_spec_page_size_bytes { std.optional.Present { value: p } => std.measure.byte_size_count(b: p) == 0  std.optional.Absent => false })
+      || (match g.tokens_per_state { std.optional.Present { value: t } => std.measure.token_count_value(t: t) == 0  std.optional.Absent => false })))
   match zero_group {
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       KvAllocationPlanRefused {
-        cause: "an allocation-plan group with zero layer identities, zero block size, zero-byte spec page or zero tokens per state is not a group, so the plan refuses rather than pricing a free or broken one" as NonEmptyStr,
+        cause: "an allocation-plan group with zero layer identities, zero block size, zero-byte spec page or zero tokens per state is not a group, so the plan refuses rather than pricing a free or broken one" as std.types.NonEmptyStr,
       }
-    Absent =>
+    std.optional.Absent =>
       match capture.allocator_blocks {
-        Present { value: blocks } =>
-          match allocator_block_count_value(c: blocks) == 0 {
-            true => KvAllocationPlanRefused { cause: "the capture carries a zero allocator inventory, so there is no pool to divide" as NonEmptyStr }
+        std.optional.Present { value: blocks } =>
+          match std.measure.allocator_block_count_value(c: blocks) == 0 {
+            true => KvAllocationPlanRefused { cause: "the capture carries a zero allocator inventory, so there is no pool to divide" as std.types.NonEmptyStr }
             false =>
               match capture.physical_pool_bytes_per_block {
-                Present { value: pool_block } =>
-                  match byte_size_count(b: pool_block) == 0 {
-                    true => KvAllocationPlanRefused { cause: "the capture carries a zero physical_pool_bytes_per_block: a zero-byte shared pool block is not a pool, and every byte conservation control would divide by it" as NonEmptyStr }
+                std.optional.Present { value: pool_block } =>
+                  match std.measure.byte_size_count(b: pool_block) == 0 {
+                    true => KvAllocationPlanRefused { cause: "the capture carries a zero physical_pool_bytes_per_block: a zero-byte shared pool block is not a pool, and every byte conservation control would divide by it" as std.types.NonEmptyStr }
                     false =>
                       match capture.allocated_pool_bytes {
-                        Present { value: allocated } =>
-                          match byte_size_count(b: allocated) == 0 {
-                            true => KvAllocationPlanRefused { cause: "the capture carries a zero allocated_pool_bytes beside a nonzero inventory and block size: the engine's pool construction is broken, and the plan refuses rather than pricing a free pool" as NonEmptyStr }
+                        std.optional.Present { value: allocated } =>
+                          match std.measure.byte_size_count(b: allocated) == 0 {
+                            true => KvAllocationPlanRefused { cause: "the capture carries a zero allocated_pool_bytes beside a nonzero inventory and block size: the engine's pool construction is broken, and the plan refuses rather than pricing a free pool" as std.types.NonEmptyStr }
                             false => kv_allocation_plan_conservation_wall(capture: capture, groups: groups, blocks: blocks)
                           }
-                        Absent => KvAllocationPlanRefused { cause: "unreachable: the vintage wall above already refused the half-emitted pair" as NonEmptyStr }
+                        std.optional.Absent => KvAllocationPlanRefused { cause: "unreachable: the vintage wall above already refused the half-emitted pair" as std.types.NonEmptyStr }
                       }
                   }
-                Absent => kv_allocation_plan_zero_walls_tail(capture: capture, groups: groups, blocks: blocks)
+                std.optional.Absent => kv_allocation_plan_zero_walls_tail(capture: capture, groups: groups, blocks: blocks)
               }
           }
-        Absent => KvAllocationPlanRefused { cause: "unreachable: the top-level missing-field refusal above already named the absent allocator inventory" as NonEmptyStr }
+        std.optional.Absent => KvAllocationPlanRefused { cause: "unreachable: the top-level missing-field refusal above already named the absent allocator inventory" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn kv_allocation_plan_zero_walls_tail(capture: KvAllocationPlanCapture, groups: List<KvAllocationPlanCaptureGroup>, blocks: AllocatorBlockCount) -> KvAllocationPlanAdmission {
+fn kv_allocation_plan_zero_walls_tail(capture: KvAllocationPlanCapture, groups: std.types.List<KvAllocationPlanCaptureGroup>, blocks: std.measure.AllocatorBlockCount) -> KvAllocationPlanAdmission {
   match capture.requested_length {
-    Present { value: requested } =>
-      match token_count_value(t: requested) == 0 {
-        true => KvAllocationPlanRefused { cause: "the capture carries a zero requested length, so the blocks-per-request figures it vouches for describe no admission" as NonEmptyStr }
+    std.optional.Present { value: requested } =>
+      match std.measure.token_count_value(t: requested) == 0 {
+        true => KvAllocationPlanRefused { cause: "the capture carries a zero requested length, so the blocks-per-request figures it vouches for describe no admission" as std.types.NonEmptyStr }
         false => kv_allocation_plan_assemble(capture: capture, groups: groups)
       }
-    Absent => KvAllocationPlanRefused { cause: "unreachable: the top-level missing-field refusal above already named the absent requested length" as NonEmptyStr }
+    std.optional.Absent => KvAllocationPlanRefused { cause: "unreachable: the top-level missing-field refusal above already named the absent requested length" as std.types.NonEmptyStr }
   }
 }
 
-fn kv_allocation_plan_conservation_wall(capture: KvAllocationPlanCapture, groups: List<KvAllocationPlanCaptureGroup>, blocks: AllocatorBlockCount) -> KvAllocationPlanAdmission {
+fn kv_allocation_plan_conservation_wall(capture: KvAllocationPlanCapture, groups: std.types.List<KvAllocationPlanCaptureGroup>, blocks: std.measure.AllocatorBlockCount) -> KvAllocationPlanAdmission {
   match capture.physical_pool_bytes_per_block {
-    Present { value: pool_block } =>
+    std.optional.Present { value: pool_block } =>
       match capture.allocated_pool_bytes {
-        Present { value: allocated } =>
-          match byte_size_count(b: allocated) == allocator_block_count_value(c: blocks) * byte_size_count(b: pool_block) {
+        std.optional.Present { value: allocated } =>
+          match std.measure.byte_size_count(b: allocated) == std.measure.allocator_block_count_value(c: blocks) * std.measure.byte_size_count(b: pool_block) {
             true => kv_allocation_plan_zero_walls_tail(capture: capture, groups: groups, blocks: blocks)
             false =>
               KvAllocationPlanRefused {
                 cause: join([
-                  "the v2 emission's pool figures do not conserve: allocated_pool_bytes is ", to_string(byte_size_count(b: allocated)),
+                  "the v2 emission's pool figures do not conserve: allocated_pool_bytes is ", to_string(std.measure.byte_size_count(b: allocated)),
                   " but allocator_blocks x physical_pool_bytes_per_block is ",
-                  to_string(allocator_block_count_value(c: blocks) * byte_size_count(b: pool_block)),
+                  to_string(std.measure.allocator_block_count_value(c: blocks) * std.measure.byte_size_count(b: pool_block)),
                   "; the worker allocates one backing tensor of exactly that product, so the capture does not describe the engine's pool construction",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
           }
-        Absent => KvAllocationPlanRefused { cause: "unreachable: the vintage wall above already refused the half-emitted pair" as NonEmptyStr }
+        std.optional.Absent => KvAllocationPlanRefused { cause: "unreachable: the vintage wall above already refused the half-emitted pair" as std.types.NonEmptyStr }
       }
-    Absent => KvAllocationPlanRefused { cause: "unreachable: the zero walls above only reach the conservation wall with both pool fields present" as NonEmptyStr }
+    std.optional.Absent => KvAllocationPlanRefused { cause: "unreachable: the zero walls above only reach the conservation wall with both pool fields present" as std.types.NonEmptyStr }
   }
 }
 
-fn kv_allocation_plan_assemble(capture: KvAllocationPlanCapture, groups: List<KvAllocationPlanCaptureGroup>) -> KvAllocationPlanAdmission {
+fn kv_allocation_plan_assemble(capture: KvAllocationPlanCapture, groups: std.types.List<KvAllocationPlanCaptureGroup>) -> KvAllocationPlanAdmission {
   KvAllocationPlanAdmitted {
     plan: ResolvedKvAllocationPlan {
       runtime: capture.observed_at_revision,
       image_digest: capture.image_digest,
       cache_format: match capture.cache_format {
-        Present { value: f } => f
-        Absent => "unreachable: the missing-field refusal named the absent cache format" as NonEmptyStr
+        std.optional.Present { value: f } => f
+        std.optional.Absent => "unreachable: the missing-field refusal named the absent cache format" as std.types.NonEmptyStr
       },
       allocator_blocks: match capture.allocator_blocks {
-        Present { value: b } => b
-        Absent => allocator_block_count(count: 0)
+        std.optional.Present { value: b } => b
+        std.optional.Absent => std.measure.allocator_block_count(count: 0)
       },
       physical_pool_bytes_per_block: capture.physical_pool_bytes_per_block,
       allocated_pool_bytes: capture.allocated_pool_bytes,
       requested_length: match capture.requested_length {
-        Present { value: l } => l
-        Absent => token_count(count: 0)
+        std.optional.Present { value: l } => l
+        std.optional.Absent => std.measure.token_count(count: 0)
       },
       scheduler_block_size: match capture.scheduler_block_size {
-        Present { value: b } => b
-        Absent => token_count(count: 0)
+        std.optional.Present { value: b } => b
+        std.optional.Absent => std.measure.token_count(count: 0)
       },
       groups: map(groups, g => KvAllocationPlanGroup {
         identity: match g.identity {
-          Present { value: i } => i
-          Absent => "unreachable: the missing-field refusal named the absent identity" as NonEmptyStr
+          std.optional.Present { value: i } => i
+          std.optional.Absent => "unreachable: the missing-field refusal named the absent identity" as std.types.NonEmptyStr
         },
         kind: match g.kind {
-          Present { value: k } => k
-          Absent => FullAttention
+          std.optional.Present { value: k } => k
+          std.optional.Absent => FullAttention
         },
         layer_identities: match g.layer_identities {
-          Present { value: ls } => ls
-          Absent => [] as List<NonEmptyStr>
+          std.optional.Present { value: ls } => ls
+          std.optional.Absent => [] as std.types.List<std.types.NonEmptyStr>
         },
         block_size: match g.block_size {
-          Present { value: b } => b
-          Absent => token_count(count: 0)
+          std.optional.Present { value: b } => b
+          std.optional.Absent => std.measure.token_count(count: 0)
         },
         group_spec_page_size_bytes: match g.group_spec_page_size_bytes {
-          Present { value: p } => p
-          Absent => byte_size(count: 0)
+          std.optional.Present { value: p } => p
+          std.optional.Absent => std.measure.byte_size(count: 0)
         },
         tokens_per_state: match g.tokens_per_state {
-          Present { value: t } => t
-          Absent => token_count(count: 0)
+          std.optional.Present { value: t } => t
+          std.optional.Absent => std.measure.token_count(count: 0)
         },
         max_memory_usage_bytes: match g.max_memory_usage_bytes {
-          Present { value: m } => m
-          Absent => byte_size(count: 0)
+          std.optional.Present { value: m } => m
+          std.optional.Absent => std.measure.byte_size(count: 0)
         },
         blocks_at_requested_length: match g.blocks_at_requested_length {
-          Present { value: b } => b
-          Absent => allocator_block_count(count: 0)
+          std.optional.Present { value: b } => b
+          std.optional.Absent => std.measure.allocator_block_count(count: 0)
         },
       }),
       grouping_padding: match capture.grouping_padding {
-        Present { value: d } => d
-        Absent => "unreachable: the missing-field refusal named the absent grouping/padding decision" as NonEmptyStr
+        std.optional.Present { value: d } => d
+        std.optional.Absent => "unreachable: the missing-field refusal named the absent grouping/padding decision" as std.types.NonEmptyStr
       },
     }
   }
 }
 
 type AllocationPlanReproduction
-  = AllocationPlanReproducesPrinted { blocks_per_max_request: AllocatorBlockCount, predicted_concurrency_hundredths: Nat }
-  | AllocationPlanContradictsPrinted { predicted_concurrency_hundredths: Nat, reported_concurrency_hundredths: Nat }
-  | AllocationPlanControlUnavailable { cause: NonEmptyStr }
+  = AllocationPlanReproducesPrinted { blocks_per_max_request: std.measure.AllocatorBlockCount, predicted_concurrency_hundredths: std.nat.Nat }
+  | AllocationPlanContradictsPrinted { predicted_concurrency_hundredths: std.nat.Nat, reported_concurrency_hundredths: std.nat.Nat }
+  | AllocationPlanControlUnavailable { cause: std.types.NonEmptyStr }
 
 fn allocation_plan_reproduces_reported_capacity(plan: ResolvedKvAllocationPlan, reported: VllmReportedCapacity) -> AllocationPlanReproduction {
   if !revision_is_modelled(r: plan.runtime) {
     AllocationPlanControlUnavailable {
       cause: join([
         "the plan was captured at ", plan.runtime.repository as String, "@", plan.runtime.full_revision as String,
-        " but the capacity arithmetic modelled here was established against ", vllm_source_revision_read.repository as String, "@", vllm_source_revision_read.full_revision as String,
+        " but the capacity arithmetic modelled here was established against ", extdeps.vllm.server.vllm_source_revision_read.repository as String, "@", extdeps.vllm.server.vllm_source_revision_read.full_revision as String,
         "; the reproduction is not valid across revisions",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else if !observed_revisions_agree(a: plan.runtime, b: reported.observed_at_revision) {
     AllocationPlanControlUnavailable {
@@ -751,27 +732,27 @@ fn allocation_plan_reproduces_reported_capacity(plan: ResolvedKvAllocationPlan, 
         "the plan was captured at ", plan.runtime.repository as String, "@", plan.runtime.full_revision as String,
         " but the printed capacity lines were read at ", reported.observed_at_revision.repository as String, "@", reported.observed_at_revision.full_revision as String,
         "; a plan and a printed figure from different revisions do not describe one engine",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
-  } else if token_count_value(t: plan.requested_length) == 0 {
-    AllocationPlanControlUnavailable { cause: "the plan's requested length is zero, so the blocks-per-request figures it carries describe no admission" as NonEmptyStr }
+  } else if std.measure.token_count_value(t: plan.requested_length) == 0 {
+    AllocationPlanControlUnavailable { cause: "the plan's requested length is zero, so the blocks-per-request figures it carries describe no admission" as std.types.NonEmptyStr }
   } else {
-    let per_request = fold(plan.groups, init: Present { value: 0 }, f: (acc, g) =>
+    let per_request = fold(plan.groups, init: std.optional.Present { value: 0 }, f: (acc, g) =>
       match acc {
-        Absent => none
-        Present { value: n } => Present { value: n + allocator_block_count_value(c: g.blocks_at_requested_length) }
+        std.optional.Absent => none
+        std.optional.Present { value: n } => std.optional.Present { value: n + std.measure.allocator_block_count_value(c: g.blocks_at_requested_length) }
       })
     match per_request {
-      Absent => AllocationPlanControlUnavailable { cause: "unreachable: the fold over present groups cannot go absent" as NonEmptyStr }
-      Present { value: cost } =>
+      std.optional.Absent => AllocationPlanControlUnavailable { cause: "unreachable: the fold over present groups cannot go absent" as std.types.NonEmptyStr }
+      std.optional.Present { value: cost } =>
         match cost == 0 {
-          true => AllocationPlanControlUnavailable { cause: "the plan's groups sum to no blocks for a full-context request, so no concurrency can be predicted from them" as NonEmptyStr }
+          true => AllocationPlanControlUnavailable { cause: "the plan's groups sum to no blocks for a full-context request, so no concurrency can be predicted from them" as std.types.NonEmptyStr }
           false => {
-            let predicted = (allocator_block_count_value(c: plan.allocator_blocks) * 100) / cost
-            let reported_hundredths = concurrent_request_hundredths_count(c: reported.max_concurrency)
+            let predicted = (std.measure.allocator_block_count_value(c: plan.allocator_blocks) * 100) / cost
+            let reported_hundredths = std.measure.concurrent_request_hundredths_count(c: reported.max_concurrency)
             let delta = if predicted > reported_hundredths { predicted - reported_hundredths } else { reported_hundredths - predicted }
             match delta <= 1 {
-              true => AllocationPlanReproducesPrinted { blocks_per_max_request: allocator_block_count(count: cost), predicted_concurrency_hundredths: predicted }
+              true => AllocationPlanReproducesPrinted { blocks_per_max_request: std.measure.allocator_block_count(count: cost), predicted_concurrency_hundredths: predicted }
               false => AllocationPlanContradictsPrinted { predicted_concurrency_hundredths: predicted, reported_concurrency_hundredths: reported_hundredths }
             }
           }
@@ -780,93 +761,93 @@ fn allocation_plan_reproduces_reported_capacity(plan: ResolvedKvAllocationPlan, 
   }
 }
 
-fn plan_group_blocks_at_length(group: KvAllocationPlanGroup, at: TokenCount) -> Nat? {
-  if token_count_value(t: group.block_size) == 0 || length(group.layer_identities) == 0 {
+fn plan_group_blocks_at_length(group: KvAllocationPlanGroup, at: std.measure.TokenCount) -> std.nat.Nat? {
+  if std.measure.token_count_value(t: group.block_size) == 0 || length(group.layer_identities) == 0 {
     none
   } else {
     match group.kind {
       MambaState =>
-        match ceil_div(numerator: token_count_value(t: group.tokens_per_state), denominator: group.block_size) {
-          Absent => none
-          Present { value: q } => Present { value: q * length(group.layer_identities) }
+        match ceil_div(numerator: std.measure.token_count_value(t: group.tokens_per_state), denominator: group.block_size) {
+          std.optional.Absent => none
+          std.optional.Present { value: q } => std.optional.Present { value: q * length(group.layer_identities) }
         }
       FullAttention =>
-        match ceil_div(numerator: token_count_value(t: at), denominator: group.block_size) {
-          Absent => none
-          Present { value: q } => Present { value: q * length(group.layer_identities) }
+        match ceil_div(numerator: std.measure.token_count_value(t: at), denominator: group.block_size) {
+          std.optional.Absent => none
+          std.optional.Present { value: q } => std.optional.Present { value: q * length(group.layer_identities) }
         }
       SlidingWindowAttention { window: w } =>
-        match ceil_div(numerator: nat_min(a: token_count_value(t: at), b: token_count_value(t: w)), denominator: group.block_size) {
-          Absent => none
-          Present { value: q } => Present { value: q * length(group.layer_identities) }
+        match ceil_div(numerator: std.nat.nat_min(a: std.measure.token_count_value(t: at), b: std.measure.token_count_value(t: w)), denominator: group.block_size) {
+          std.optional.Absent => none
+          std.optional.Present { value: q } => std.optional.Present { value: q * length(group.layer_identities) }
         }
       KPoolIndex { pool_every: p } =>
-        match ceil_div(numerator: token_count_value(t: at), denominator: p) {
-          Absent => none
-          Present { value: entries } =>
+        match ceil_div(numerator: std.measure.token_count_value(t: at), denominator: p) {
+          std.optional.Absent => none
+          std.optional.Present { value: entries } =>
             match ceil_div(numerator: entries, denominator: group.block_size) {
-              Absent => none
-              Present { value: blocks } => Present { value: blocks * length(group.layer_identities) }
+              std.optional.Absent => none
+              std.optional.Present { value: blocks } => std.optional.Present { value: blocks * length(group.layer_identities) }
             }
         }
     }
   }
 }
 
-fn plan_admission_blocks_at_length(plan: ResolvedKvAllocationPlan, at: TokenCount) -> AdmissionCost {
+fn plan_admission_blocks_at_length(plan: ResolvedKvAllocationPlan, at: std.measure.TokenCount) -> AdmissionCost {
   if length(plan.groups) == 0 {
-    AdmissionCostUnestablished { cause: "the allocation plan carries no groups, so no admission cost can be computed from it" as NonEmptyStr }
+    AdmissionCostUnestablished { cause: "the allocation plan carries no groups, so no admission cost can be computed from it" as std.types.NonEmptyStr }
   } else {
-    match fold(plan.groups, init: Present { value: 0 }, f: (acc, g) =>
+    match fold(plan.groups, init: (std.optional.Present { value: 0 }), f: (acc, g) =>
       match acc {
-        Absent => none
-        Present { value: n } =>
+        std.optional.Absent => none
+        std.optional.Present { value: n } =>
           match plan_group_blocks_at_length(group: g, at: at) {
-            Absent => none
-            Present { value: c } => Present { value: n + c }
+            std.optional.Absent => none
+            std.optional.Present { value: c } => (std.optional.Present { value: n + c })
           }
       }) {
-      Absent => AdmissionCostUnestablished { cause: "a plan group with a zero block size or zero layer identities is not a group, so the admission cost refuses" as NonEmptyStr }
-      Present { value: n } => AdmissionCostBlocks { blocks: allocator_block_count(count: n) }
+      std.optional.Absent => AdmissionCostUnestablished { cause: "a plan group with a zero block size or zero layer identities is not a group, so the admission cost refuses" as std.types.NonEmptyStr }
+      std.optional.Present { value: n } => AdmissionCostBlocks { blocks: std.measure.allocator_block_count(count: n) }
     }
   }
 }
 
 type KvAllocatorCarve {
-  physical_pool_bytes_per_block: ByteSize
-  allocated_pool_bytes: ByteSize
-  allocator_blocks: AllocatorBlockCount
+  physical_pool_bytes_per_block: std.measure.ByteSize
+  allocated_pool_bytes: std.measure.ByteSize
+  allocator_blocks: std.measure.AllocatorBlockCount
 }
 
 type KvAdmissionDemand {
-  population_blocks: AllocatorBlockCount
+  population_blocks: std.measure.AllocatorBlockCount
 }
 
 fn kv_allocator_carve_from_plan(plan: ResolvedKvAllocationPlan) -> KvAllocatorCarve? {
   match plan.physical_pool_bytes_per_block {
-    Present { value: pool_block } =>
+    std.optional.Present { value: pool_block } =>
       match plan.allocated_pool_bytes {
-        Present { value: allocated } =>
-          Present { value: KvAllocatorCarve {
+        std.optional.Present { value: allocated } =>
+          std.optional.Present { value: KvAllocatorCarve {
             physical_pool_bytes_per_block: pool_block,
             allocated_pool_bytes: allocated,
             allocator_blocks: plan.allocator_blocks,
           } }
-        Absent => none
+        std.optional.Absent => none
       }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
 type PoolConstructionVerdict
-  = PoolConstructionProved { physical_pool_block_bytes: ByteSize, allocator_blocks: AllocatorBlockCount, allocated_pool_bytes: ByteSize }
-  | PoolConstructionRefused { cause: NonEmptyStr }
-  | PoolConstructionUnestablished { cause: NonEmptyStr }
+  = PoolConstructionProved { physical_pool_block_bytes: std.measure.ByteSize, allocator_blocks: std.measure.AllocatorBlockCount, allocated_pool_bytes: std.measure.ByteSize }
+  | PoolConstructionRefused { cause: std.types.NonEmptyStr }
+  | PoolConstructionUnestablished { cause: std.types.NonEmptyStr }
 
 fn pool_construction_verdict(plan: ResolvedKvAllocationPlan) -> PoolConstructionVerdict {
   match kv_allocator_carve_from_plan(plan: plan) {
-    Present { value: carve } =>
-      match byte_size_count(b: carve.allocated_pool_bytes) == allocator_block_count_value(c: carve.allocator_blocks) * byte_size_count(b: carve.physical_pool_bytes_per_block) {
+    std.optional.Present { value: carve } =>
+      match std.measure.byte_size_count(b: carve.allocated_pool_bytes) == std.measure.allocator_block_count_value(c: carve.allocator_blocks) * std.measure.byte_size_count(b: carve.physical_pool_bytes_per_block) {
         true => PoolConstructionProved {
           physical_pool_block_bytes: carve.physical_pool_bytes_per_block,
           allocator_blocks: carve.allocator_blocks,
@@ -875,21 +856,21 @@ fn pool_construction_verdict(plan: ResolvedKvAllocationPlan) -> PoolConstruction
         false =>
           PoolConstructionRefused {
             cause: join([
-              "the plan's pool figures do not conserve: allocated_pool_bytes is ", to_string(byte_size_count(b: carve.allocated_pool_bytes)),
+              "the plan's pool figures do not conserve: allocated_pool_bytes is ", to_string(std.measure.byte_size_count(b: carve.allocated_pool_bytes)),
               " but allocator_blocks x physical_pool_bytes_per_block is ",
-              to_string(allocator_block_count_value(c: carve.allocator_blocks) * byte_size_count(b: carve.physical_pool_bytes_per_block)),
-            ], "") as NonEmptyStr,
+              to_string(std.measure.allocator_block_count_value(c: carve.allocator_blocks) * std.measure.byte_size_count(b: carve.physical_pool_bytes_per_block)),
+            ], "") as std.types.NonEmptyStr,
           }
       }
-    Absent =>
+    std.optional.Absent =>
       PoolConstructionUnestablished {
-        cause: "the plan carries no physical_pool_bytes_per_block or allocated_pool_bytes (the v1 emission vintage): the block wall proves against it, and no byte conservation is claimed — pool construction stands blocks-only until a v2 capture emits the engine's own pool figures" as NonEmptyStr,
+        cause: "the plan carries no physical_pool_bytes_per_block or allocated_pool_bytes (the v1 emission vintage): the block wall proves against it, and no byte conservation is claimed — pool construction stands blocks-only until a v2 capture emits the engine's own pool figures" as std.types.NonEmptyStr,
       }
   }
 }
 
-fn request_block_equivalent_bytes(demand: KvAdmissionDemand, carve: KvAllocatorCarve) -> ByteSize {
-  byte_size(count: allocator_block_count_value(c: demand.population_blocks) * byte_size_count(b: carve.physical_pool_bytes_per_block))
+fn request_block_equivalent_bytes(demand: KvAdmissionDemand, carve: KvAllocatorCarve) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.allocator_block_count_value(c: demand.population_blocks) * std.measure.byte_size_count(b: carve.physical_pool_bytes_per_block))
 }
 
-data kv_layout_receipt_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: retired gunbc.spark.vllm_kv_layout_observe (deleted #13779) admit_kv_layout consumes ResolvedKvLayout. SUFFICIENT FOR: this module is not a dangling type museum; live capacity folds go through the receipt bound to a launch. THE ALLOCATION-PLAN RUNG: ResolvedKvAllocationPlan and its capture mint close the emission gap extdeps.vllm.kv_group_metadata documents -- the patched engine's emission that vouches for layer identities, page bytes, tokens per state, per-group usage and blocks at the requested length, with allocation_plan_reproduces_reported_capacity as the independent control. THE EMISSION PATCH IS A FOLLOW-UP: until a capture of the patched engine exists, every capture through the mint lands on the missing-field or revision wall, and the arm's cache fold keeps refusing for want of the roster." as NonEmptyStr)
+data kv_layout_receipt_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "TRIGGER: retired gunbc.spark.vllm_kv_layout_observe (deleted #13779) admit_kv_layout consumes ResolvedKvLayout. SUFFICIENT FOR: this module is not a dangling type museum; live capacity folds go through the receipt bound to a launch. THE ALLOCATION-PLAN RUNG: ResolvedKvAllocationPlan and its capture mint close the emission gap extdeps.vllm.kv_group_metadata documents -- the patched engine's emission that vouches for layer identities, page bytes, tokens per state, per-group usage and blocks at the requested length, with allocation_plan_reproduces_reported_capacity as the independent control. THE EMISSION PATCH IS A FOLLOW-UP: until a capture of the patched engine exists, every capture through the mint lands on the missing-field or revision wall, and the arm's cache fold keeps refusing for want of the roster." as std.types.NonEmptyStr)

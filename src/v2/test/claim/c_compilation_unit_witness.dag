@@ -1,97 +1,50 @@
 module v2.test.claim.c_compilation_unit_witness
 
-import gunbc.crate_partition {
-  ByValueTypeCycle,
-  CompilationUnitId,
-  InterfaceClosureUnreachedFixpoint,
-  ModuleDagEdge,
-  ModuleId,
-  PartitionR4Refused,
-  PartitionR4Valid
+
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data witness_mod_a: gunbc.crate_partition.ModuleId = "mod.a" as std.types.NonEmptyStr
+data witness_mod_b: gunbc.crate_partition.ModuleId = "mod.b" as std.types.NonEmptyStr
+data witness_mod_c: gunbc.crate_partition.ModuleId = "mod.c" as std.types.NonEmptyStr
+data witness_mod_a1: gunbc.crate_partition.ModuleId = "mod.a1" as std.types.NonEmptyStr
+data witness_mod_a2: gunbc.crate_partition.ModuleId = "mod.a2" as std.types.NonEmptyStr
+
+data witness_unit_one: gunbc.crate_partition.CompilationUnitId = "cu-one" as gunbc.crate_partition.CompilationUnitId
+data witness_unit_two: gunbc.crate_partition.CompilationUnitId = "cu-two" as gunbc.crate_partition.CompilationUnitId
+
+data hostile_parent_dir: gunbc.crate_partition.CompilationUnitId = "../peer" as gunbc.crate_partition.CompilationUnitId
+data hostile_slash: gunbc.crate_partition.CompilationUnitId = "a/b" as gunbc.crate_partition.CompilationUnitId
+data hostile_backslash: gunbc.crate_partition.CompilationUnitId = "a\\b" as gunbc.crate_partition.CompilationUnitId
+data hostile_quote: gunbc.crate_partition.CompilationUnitId = "a\"b" as gunbc.crate_partition.CompilationUnitId
+data hostile_newline: gunbc.crate_partition.CompilationUnitId = "a\nb" as gunbc.crate_partition.CompilationUnitId
+data hostile_cr: gunbc.crate_partition.CompilationUnitId = "a\u{000d}b" as gunbc.crate_partition.CompilationUnitId
+data hostile_nul: gunbc.crate_partition.CompilationUnitId = "a\u{0000}b" as gunbc.crate_partition.CompilationUnitId
+data hostile_dot: gunbc.crate_partition.CompilationUnitId = "." as gunbc.crate_partition.CompilationUnitId
+data hostile_dotdot: gunbc.crate_partition.CompilationUnitId = ".." as gunbc.crate_partition.CompilationUnitId
+data hostile_percent: gunbc.crate_partition.CompilationUnitId = "a%b" as gunbc.crate_partition.CompilationUnitId
+data hostile_high_codepoint: gunbc.crate_partition.CompilationUnitId = "aéb" as gunbc.crate_partition.CompilationUnitId
+data collide_left: gunbc.crate_partition.CompilationUnitId = "a/b" as gunbc.crate_partition.CompilationUnitId
+data collide_right: gunbc.crate_partition.CompilationUnitId = "a%00002fb" as gunbc.crate_partition.CompilationUnitId
+data witness_unit_a: gunbc.crate_partition.CompilationUnitId = "cu-a" as gunbc.crate_partition.CompilationUnitId
+data witness_unit_b: gunbc.crate_partition.CompilationUnitId = "cu-b" as gunbc.crate_partition.CompilationUnitId
+
+data witness_type_struct_a: v2.std.node.Symbol = ^witness_cu_struct_a
+data witness_type_struct_b: v2.std.node.Symbol = ^witness_cu_struct_b
+data witness_type_point: v2.std.node.Symbol = ^witness_cu_point
+data witness_type_int: v2.std.node.Symbol = ^witness_cu_int
+data witness_fn_use_point: v2.std.node.Symbol = ^witness_cu_use_point
+
+fn witness_type_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } }, children: [])
 }
 
-import std.algebra { Empty, empty_map, map_insert }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import std.types { NonEmptyStr, List, String }
-import v2.extdeps.languages.c {
-  c_include_directive_for_dep,
-  c_partition_fold_outcome,
-  c_partition_unit_graph_has_cycle,
-  c_translation_unit_basename,
-  c_translation_unit_basename_safe,
-  c_translation_unit_spelling,
-  c_unit_header_path,
-  c_unit_object_path,
-  c_unit_source_path,
-  c_validate_partition_r4
-}
-import v2.std.compilers.compilation_unit {
-  ModuleDag,
-  ModuleTypeDefinitionRow,
-  PartitionFoldOk,
-  PartitionFoldRefused,
-  partition_fold_outcome,
-  partition_fold_outcome_with_closure_fuel,
-  partition_interface_contains_node,
-  partition_unit_by_id
-}
-
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
-import v2.std.node {
-  Arrow,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  node_synthetic
-}
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data witness_mod_a: ModuleId = "mod.a" as NonEmptyStr
-data witness_mod_b: ModuleId = "mod.b" as NonEmptyStr
-data witness_mod_c: ModuleId = "mod.c" as NonEmptyStr
-data witness_mod_a1: ModuleId = "mod.a1" as NonEmptyStr
-data witness_mod_a2: ModuleId = "mod.a2" as NonEmptyStr
-
-data witness_unit_one: CompilationUnitId = "cu-one" as CompilationUnitId
-data witness_unit_two: CompilationUnitId = "cu-two" as CompilationUnitId
-
-data hostile_parent_dir: CompilationUnitId = "../peer" as CompilationUnitId
-data hostile_slash: CompilationUnitId = "a/b" as CompilationUnitId
-data hostile_backslash: CompilationUnitId = "a\\b" as CompilationUnitId
-data hostile_quote: CompilationUnitId = "a\"b" as CompilationUnitId
-data hostile_newline: CompilationUnitId = "a\nb" as CompilationUnitId
-data hostile_cr: CompilationUnitId = "a\u{000d}b" as CompilationUnitId
-data hostile_nul: CompilationUnitId = "a\u{0000}b" as CompilationUnitId
-data hostile_dot: CompilationUnitId = "." as CompilationUnitId
-data hostile_dotdot: CompilationUnitId = ".." as CompilationUnitId
-data hostile_percent: CompilationUnitId = "a%b" as CompilationUnitId
-data hostile_high_codepoint: CompilationUnitId = "aéb" as CompilationUnitId
-data collide_left: CompilationUnitId = "a/b" as CompilationUnitId
-data collide_right: CompilationUnitId = "a%00002fb" as CompilationUnitId
-data witness_unit_a: CompilationUnitId = "cu-a" as CompilationUnitId
-data witness_unit_b: CompilationUnitId = "cu-b" as CompilationUnitId
-
-data witness_type_struct_a: Symbol = ^witness_cu_struct_a
-data witness_type_struct_b: Symbol = ^witness_cu_struct_b
-data witness_type_point: Symbol = ^witness_cu_point
-data witness_type_int: Symbol = ^witness_cu_int
-data witness_fn_use_point: Symbol = ^witness_cu_use_point
-
-fn witness_type_atom(sym: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: sym } }, children: [])
-}
-
-fn witness_struct_field_by_value(sym: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn witness_struct_field_by_value(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      binder_edge(
+      v2.std.node_query.binder_edge(
         name: ^member,
         type_node: witness_type_atom(sym: sym)
       )
@@ -99,13 +52,13 @@ fn witness_struct_field_by_value(sym: Symbol) -> Node {
   )
 }
 
-fn witness_struct_field_by_pointer(sym: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn witness_struct_field_by_pointer(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      binder_edge(
+      v2.std.node_query.binder_edge(
         name: ^next,
-        type_node: anonymous_signature_arrow(
+        type_node: v2.std.arrow_signature.anonymous_signature_arrow(
           domain_types: [witness_type_atom(sym: sym)],
           codomain: witness_type_atom(sym: witness_type_int),
           source: witness_type_atom(sym: sym)
@@ -115,11 +68,11 @@ fn witness_struct_field_by_pointer(sym: Symbol) -> Node {
   )
 }
 
-fn witness_point_struct_conj_body() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn witness_point_struct_conj_body() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      binder_edge(
+      v2.std.node_query.binder_edge(
         name: ^x,
         type_node: witness_type_atom(sym: witness_type_int)
       )
@@ -127,87 +80,87 @@ fn witness_point_struct_conj_body() -> Node {
   )
 }
 
-fn witness_fn_taking_point_by_value() -> Node {
-  anonymous_signature_arrow(
+fn witness_fn_taking_point_by_value() -> v2.std.node.Node {
+  v2.std.arrow_signature.anonymous_signature_arrow(
     domain_types: [witness_type_atom(sym: witness_type_point)],
     codomain: witness_type_atom(sym: witness_type_int),
     source: witness_type_atom(sym: witness_type_point)
   )
 }
 
-fn witness_exports_for_c() -> List<Node> {
+fn witness_exports_for_c() -> std.types.List<v2.std.node.Node> {
   [witness_fn_taking_point_by_value()]
 }
 
-fn witness_type_defs_for_c() -> List<ModuleTypeDefinitionRow> {
+fn witness_type_defs_for_c() -> std.types.List<v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow> {
   [
-    ModuleTypeDefinitionRow {
+    v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow {
       identity: witness_type_point,
       definition: witness_point_struct_conj_body(),
     }
   ]
 }
 
-fn witness_triangle_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_triangle_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_a, witness_mod_b, witness_mod_c],
     edges: [
-      ModuleDagEdge { from: witness_mod_a, to: witness_mod_b },
-      ModuleDagEdge { from: witness_mod_b, to: witness_mod_c },
-      ModuleDagEdge { from: witness_mod_c, to: witness_mod_a },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_a, to: witness_mod_b },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_b, to: witness_mod_c },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_c, to: witness_mod_a },
     ],
-    exports: empty_map()
-      |> map_insert(witness_mod_a, Empty)
-      |> map_insert(witness_mod_b, Empty)
+    exports: std.algebra.empty_map()
+      |> map_insert(witness_mod_a, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty)
       |> map_insert(witness_mod_c, witness_exports_for_c()),
-    type_definitions: empty_map()
-      |> map_insert(witness_mod_a, Empty)
-      |> map_insert(witness_mod_b, Empty)
+    type_definitions: std.algebra.empty_map()
+      |> map_insert(witness_mod_a, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty)
       |> map_insert(witness_mod_c, witness_type_defs_for_c()),
   }
 }
 
-fn witness_two_unit_assignment() -> Map<ModuleId, CompilationUnitId> {
-  empty_map()
+fn witness_two_unit_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
+  std.algebra.empty_map()
     |> map_insert(witness_mod_a, witness_unit_one)
     |> map_insert(witness_mod_b, witness_unit_one)
     |> map_insert(witness_mod_c, witness_unit_two)
 }
 
-fn witness_mutual_recursive_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_mutual_recursive_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_a, witness_mod_b],
     edges: [
-      ModuleDagEdge { from: witness_mod_a, to: witness_mod_b },
-      ModuleDagEdge { from: witness_mod_b, to: witness_mod_a },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_a, to: witness_mod_b },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_b, to: witness_mod_a },
     ],
-    exports: empty_map()
-      |> map_insert(witness_mod_a, Empty)
-      |> map_insert(witness_mod_b, Empty),
-    type_definitions: empty_map()
-      |> map_insert(witness_mod_a, Empty)
-      |> map_insert(witness_mod_b, Empty),
+    exports: std.algebra.empty_map()
+      |> map_insert(witness_mod_a, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty),
+    type_definitions: std.algebra.empty_map()
+      |> map_insert(witness_mod_a, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty),
   }
 }
 
-fn witness_module_scc_split_assignment() -> Map<ModuleId, CompilationUnitId> {
-  empty_map()
+fn witness_module_scc_split_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
+  std.algebra.empty_map()
     |> map_insert(witness_mod_a, witness_unit_a)
     |> map_insert(witness_mod_b, witness_unit_b)
 }
 
-fn witness_by_value_type_cycle_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_by_value_type_cycle_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_a, witness_mod_b],
     edges: [],
-    exports: empty_map()
-      |> map_insert(witness_mod_a, Empty)
-      |> map_insert(witness_mod_b, Empty),
-    type_definitions: empty_map()
+    exports: std.algebra.empty_map()
+      |> map_insert(witness_mod_a, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty),
+    type_definitions: std.algebra.empty_map()
       |> map_insert(
         witness_mod_a,
         [
-          ModuleTypeDefinitionRow {
+          v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow {
             identity: witness_type_struct_a,
             definition: witness_struct_field_by_value(sym: witness_type_struct_b),
           }
@@ -216,7 +169,7 @@ fn witness_by_value_type_cycle_dag() -> ModuleDag {
       |> map_insert(
         witness_mod_b,
         [
-          ModuleTypeDefinitionRow {
+          v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow {
             identity: witness_type_struct_b,
             definition: witness_struct_field_by_value(sym: witness_type_struct_a),
           }
@@ -225,22 +178,22 @@ fn witness_by_value_type_cycle_dag() -> ModuleDag {
   }
 }
 
-fn witness_by_value_type_cycle_assignment() -> Map<ModuleId, CompilationUnitId> {
+fn witness_by_value_type_cycle_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
   witness_module_scc_split_assignment()
 }
 
-fn witness_pointer_type_cycle_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_pointer_type_cycle_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_a, witness_mod_b],
     edges: [],
-    exports: empty_map()
-      |> map_insert(witness_mod_a, Empty)
-      |> map_insert(witness_mod_b, Empty),
-    type_definitions: empty_map()
+    exports: std.algebra.empty_map()
+      |> map_insert(witness_mod_a, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty),
+    type_definitions: std.algebra.empty_map()
       |> map_insert(
         witness_mod_a,
         [
-          ModuleTypeDefinitionRow {
+          v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow {
             identity: witness_type_struct_a,
             definition: witness_struct_field_by_pointer(sym: witness_type_struct_b),
           }
@@ -249,7 +202,7 @@ fn witness_pointer_type_cycle_dag() -> ModuleDag {
       |> map_insert(
         witness_mod_b,
         [
-          ModuleTypeDefinitionRow {
+          v2.std.compilers.compilation_unit.ModuleTypeDefinitionRow {
             identity: witness_type_struct_b,
             definition: witness_struct_field_by_pointer(sym: witness_type_struct_a),
           }
@@ -258,65 +211,65 @@ fn witness_pointer_type_cycle_dag() -> ModuleDag {
   }
 }
 
-fn witness_pointer_type_cycle_assignment() -> Map<ModuleId, CompilationUnitId> {
+fn witness_pointer_type_cycle_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
   witness_module_scc_split_assignment()
 }
 
-fn witness_link_cyclic_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_link_cyclic_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_a1, witness_mod_a2, witness_mod_b],
     edges: [
-      ModuleDagEdge { from: witness_mod_a1, to: witness_mod_b },
-      ModuleDagEdge { from: witness_mod_b, to: witness_mod_a2 },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_a1, to: witness_mod_b },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_b, to: witness_mod_a2 },
     ],
-    exports: empty_map()
-      |> map_insert(witness_mod_a1, Empty)
-      |> map_insert(witness_mod_a2, Empty)
-      |> map_insert(witness_mod_b, Empty),
-    type_definitions: empty_map()
-      |> map_insert(witness_mod_a1, Empty)
-      |> map_insert(witness_mod_a2, Empty)
-      |> map_insert(witness_mod_b, Empty),
+    exports: std.algebra.empty_map()
+      |> map_insert(witness_mod_a1, std.algebra.Empty)
+      |> map_insert(witness_mod_a2, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty),
+    type_definitions: std.algebra.empty_map()
+      |> map_insert(witness_mod_a1, std.algebra.Empty)
+      |> map_insert(witness_mod_a2, std.algebra.Empty)
+      |> map_insert(witness_mod_b, std.algebra.Empty),
   }
 }
 
-fn witness_link_cyclic_assignment() -> Map<ModuleId, CompilationUnitId> {
-  empty_map()
+fn witness_link_cyclic_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
+  std.algebra.empty_map()
     |> map_insert(witness_mod_a1, witness_unit_a)
     |> map_insert(witness_mod_a2, witness_unit_a)
     |> map_insert(witness_mod_b, witness_unit_b)
 }
 
-fn witness_partition_fold_two_units() -> List<CompilationUnit> {
-  match c_partition_fold_outcome(
+fn witness_partition_fold_two_units() -> std.types.List<CompilationUnit> {
+  match v2.extdeps.languages.c.c_partition_fold_outcome(
     module_dag: witness_triangle_dag(),
     assignment: witness_two_unit_assignment()
   ) {
-    PartitionFoldOk { units: units } => units
-    PartitionFoldRefused { cause: _ } => []
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } => units
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => []
   }
 }
 
 test fn witness_r3_header_source_object_paths() -> Bool {
-  c_unit_header_path(unit_id: witness_unit_one) == "cu-one.h"
-    && c_unit_source_path(unit_id: witness_unit_one) == "cu-one.c"
-    && c_unit_object_path(unit_id: witness_unit_one) == "cu-one.o"
+  v2.extdeps.languages.c.c_unit_header_path(unit_id: witness_unit_one) == "cu-one.h"
+    && v2.extdeps.languages.c.c_unit_source_path(unit_id: witness_unit_one) == "cu-one.c"
+    && v2.extdeps.languages.c.c_unit_object_path(unit_id: witness_unit_one) == "cu-one.o"
 }
 
 test fn witness_r3_include_directive_per_dep() -> Bool {
-  c_include_directive_for_dep(dep_id: witness_unit_two) == "#include \"cu-two.h\""
+  v2.extdeps.languages.c.c_include_directive_for_dep(dep_id: witness_unit_two) == "#include \"cu-two.h\""
 }
 
 test fn witness_r3_spelling_from_partition_fold() -> Bool {
   let units = witness_partition_fold_two_units()
   let point_def = witness_point_struct_conj_body()
-  match partition_unit_by_id(units: units, unit_id: witness_unit_two) {
+  match v2.std.compilers.compilation_unit.partition_unit_by_id(units: units, unit_id: witness_unit_two) {
     Present { value: unit } =>
-      let spelling = c_translation_unit_spelling(unit: unit, units: units)
+      let spelling = v2.extdeps.languages.c.c_translation_unit_spelling(unit: unit, units: units)
       (spelling.header_path == "cu-two.h")
         && (spelling.source_path == "cu-two.c")
         && (spelling.object_path == "cu-two.o")
-        && partition_interface_contains_node(interface: spelling.interface_nodes, needle: point_def)
+        && v2.std.compilers.compilation_unit.partition_interface_contains_node(interface: spelling.interface_nodes, needle: point_def)
         && ((spelling.interface_nodes |> count) >= 2)
     Absent => false
   }
@@ -324,9 +277,9 @@ test fn witness_r3_spelling_from_partition_fold() -> Bool {
 
 test fn witness_r3_unit_one_spelling_paths() -> Bool {
   let units = witness_partition_fold_two_units()
-  match partition_unit_by_id(units: units, unit_id: witness_unit_one) {
+  match v2.std.compilers.compilation_unit.partition_unit_by_id(units: units, unit_id: witness_unit_one) {
     Present { value: unit } =>
-      let spelling = c_translation_unit_spelling(unit: unit, units: units)
+      let spelling = v2.extdeps.languages.c.c_translation_unit_spelling(unit: unit, units: units)
       (spelling.header_path == "cu-one.h")
         && (spelling.source_path == "cu-one.c")
         && (spelling.object_path == "cu-one.o")
@@ -339,173 +292,173 @@ test fn witness_r3_unit_one_spelling_paths() -> Bool {
 test fn witness_r4_accepts_link_cyclic_unit_graph() -> Bool {
   let dag = witness_link_cyclic_dag()
   let assignment = witness_link_cyclic_assignment()
-  match c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
-    PartitionFoldOk { units: units } =>
-      c_partition_unit_graph_has_cycle(units: units)
-        && match c_validate_partition_r4(
+  match v2.extdeps.languages.c.c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } =>
+      v2.extdeps.languages.c.c_partition_unit_graph_has_cycle(units: units)
+        && match v2.extdeps.languages.c.c_validate_partition_r4(
           module_dag: dag,
           assignment: assignment,
           units: units
         ) {
-          PartitionR4Valid => true
-          PartitionR4Refused { cause: _ } => false
+          gunbc.crate_partition.PartitionR4Valid => true
+          gunbc.crate_partition.PartitionR4Refused { cause: _ } => false
         }
-    PartitionFoldRefused { cause: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => false
   }
 }
 
 test fn witness_r4_accepts_module_scc_split_across_units() -> Bool {
   let dag = witness_mutual_recursive_dag()
   let assignment = witness_module_scc_split_assignment()
-  match c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
-    PartitionFoldOk { units: units } =>
+  match v2.extdeps.languages.c.c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } =>
       (units |> count) == 2
-        && c_partition_unit_graph_has_cycle(units: units)
-        && match c_validate_partition_r4(
+        && v2.extdeps.languages.c.c_partition_unit_graph_has_cycle(units: units)
+        && match v2.extdeps.languages.c.c_validate_partition_r4(
           module_dag: dag,
           assignment: assignment,
           units: units
         ) {
-          PartitionR4Valid => true
-          PartitionR4Refused { cause: _ } => false
+          gunbc.crate_partition.PartitionR4Valid => true
+          gunbc.crate_partition.PartitionR4Refused { cause: _ } => false
         }
-    PartitionFoldRefused { cause: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => false
   }
 }
 
 test fn witness_r4_accepts_triangle_module_scc_split() -> Bool {
   let dag = witness_triangle_dag()
   let assignment = witness_two_unit_assignment()
-  match c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
-    PartitionFoldOk { units: units } =>
-      match c_validate_partition_r4(
+  match v2.extdeps.languages.c.c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } =>
+      match v2.extdeps.languages.c.c_validate_partition_r4(
         module_dag: dag,
         assignment: assignment,
         units: units
       ) {
-        PartitionR4Valid => true
-        PartitionR4Refused { cause: _ } => false
+        gunbc.crate_partition.PartitionR4Valid => true
+        gunbc.crate_partition.PartitionR4Refused { cause: _ } => false
       }
-    PartitionFoldRefused { cause: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => false
   }
 }
 
 test fn witness_r4_refuses_by_value_type_cycle_across_units() -> Bool {
   let dag = witness_by_value_type_cycle_dag()
   let assignment = witness_by_value_type_cycle_assignment()
-  match c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
-    PartitionFoldOk { units: units } =>
-      match c_validate_partition_r4(
+  match v2.extdeps.languages.c.c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } =>
+      match v2.extdeps.languages.c.c_validate_partition_r4(
         module_dag: dag,
         assignment: assignment,
         units: units
       ) {
-        PartitionR4Refused { cause: ByValueTypeCycle { detail: _ } } => true
-        PartitionR4Valid => false
-        PartitionR4Refused { cause: _ } => false
+        gunbc.crate_partition.PartitionR4Refused { cause: gunbc.crate_partition.ByValueTypeCycle { detail: _ } } => true
+        gunbc.crate_partition.PartitionR4Valid => false
+        gunbc.crate_partition.PartitionR4Refused { cause: _ } => false
       }
-    PartitionFoldRefused { cause: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => false
   }
 }
 
 test fn witness_r4_accepts_pointer_type_cycle_across_units() -> Bool {
   let dag = witness_pointer_type_cycle_dag()
   let assignment = witness_pointer_type_cycle_assignment()
-  match c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
-    PartitionFoldOk { units: units } =>
-      match c_validate_partition_r4(
+  match v2.extdeps.languages.c.c_partition_fold_outcome(module_dag: dag, assignment: assignment) {
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } =>
+      match v2.extdeps.languages.c.c_validate_partition_r4(
         module_dag: dag,
         assignment: assignment,
         units: units
       ) {
-        PartitionR4Valid => true
-        PartitionR4Refused { cause: _ } => false
+        gunbc.crate_partition.PartitionR4Valid => true
+        gunbc.crate_partition.PartitionR4Refused { cause: _ } => false
       }
-    PartitionFoldRefused { cause: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => false
   }
 }
 
 test fn witness_partition_fold_outcome_refuses_zero_closure_fuel() -> Bool {
-  match partition_fold_outcome_with_closure_fuel(
+  match v2.std.compilers.compilation_unit.partition_fold_outcome_with_closure_fuel(
     module_dag: witness_triangle_dag(),
     assignment: witness_two_unit_assignment(),
     closure_fuel: 0
   ) {
-    PartitionFoldRefused {
-      cause: InterfaceClosureUnreachedFixpoint { unit_id: _ },
+    v2.std.compilers.compilation_unit.PartitionFoldRefused {
+      cause: gunbc.crate_partition.InterfaceClosureUnreachedFixpoint { unit_id: _ },
     } => true
-    PartitionFoldOk { units: _ } => false
-    PartitionFoldRefused { cause: ModuleDagExportsLookupRejected { module: _ } } => false
-    PartitionFoldRefused { cause: ModuleDagTypeDefinitionsLookupRejected { module: _ } } => false
-    PartitionFoldRefused { cause: ModuleAssignmentLookupRejected { module: _ } } => false
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: ModuleDagExportsLookupRejected { module: _ } } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: ModuleDagTypeDefinitionsLookupRejected { module: _ } } => false
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: ModuleAssignmentLookupRejected { module: _ } } => false
   }
 }
 
 test fn witness_partition_fold_outcome_yields_both_units() -> Bool {
-  match partition_fold_outcome(
+  match v2.std.compilers.compilation_unit.partition_fold_outcome(
     module_dag: witness_triangle_dag(),
     assignment: witness_two_unit_assignment()
   ) {
-    PartitionFoldOk { units: units } => (units |> count) == 2
-    PartitionFoldRefused { cause: _ } => false
+    v2.std.compilers.compilation_unit.PartitionFoldOk { units: units } => (units |> count) == 2
+    v2.std.compilers.compilation_unit.PartitionFoldRefused { cause: _ } => false
   }
 }
 
 test fn witness_c_basename_positive_control_unchanged() -> Bool {
-  (c_translation_unit_basename(unit_id: witness_unit_one) as String) == "cu-one"
-    && c_unit_header_path(unit_id: witness_unit_one) == "cu-one.h"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: witness_unit_one) as String) == "cu-one"
+    && v2.extdeps.languages.c.c_unit_header_path(unit_id: witness_unit_one) == "cu-one.h"
 }
 
 test fn witness_c_basename_encodes_slash() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_slash) as String) == "a%00002fb"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_slash) as String) == "a%00002fb"
 }
 
 test fn witness_c_basename_encodes_backslash() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_backslash) as String) == "a%00005cb"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_backslash) as String) == "a%00005cb"
 }
 
 test fn witness_c_basename_encodes_quote() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_quote) as String) == "a%000022b"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_quote) as String) == "a%000022b"
 }
 
 test fn witness_c_basename_encodes_newline() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_newline) as String) == "a%00000ab"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_newline) as String) == "a%00000ab"
 }
 
 test fn witness_c_basename_encodes_carriage_return() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_cr) as String) == "a%00000db"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_cr) as String) == "a%00000db"
 }
 
 test fn witness_c_basename_encodes_nul() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_nul) as String) == "a%000000b"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_nul) as String) == "a%000000b"
 }
 
 test fn witness_c_basename_kills_parent_directory_segments() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_dot) as String) == "%00002e"
-    && (c_translation_unit_basename(unit_id: hostile_dotdot) as String) == "%00002e."
-    && (c_translation_unit_basename(unit_id: hostile_parent_dir) as String) == "%00002e.%00002fpeer"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_dot) as String) == "%00002e"
+    && (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_dotdot) as String) == "%00002e."
+    && (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_parent_dir) as String) == "%00002e.%00002fpeer"
 }
 
 test fn witness_c_basename_injective_on_escape_marker() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_percent) as String) == "a%000025b"
-    && (c_translation_unit_basename(unit_id: collide_left) as String) != (c_translation_unit_basename(unit_id: collide_right) as String)
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_percent) as String) == "a%000025b"
+    && (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: collide_left) as String) != (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: collide_right) as String)
 }
 
 test fn witness_c_basename_output_always_safe() -> Bool {
-  c_translation_unit_basename_safe(value: c_translation_unit_basename(unit_id: hostile_parent_dir) as String)
-    && c_translation_unit_basename_safe(value: c_translation_unit_basename(unit_id: hostile_quote) as String)
-    && c_translation_unit_basename_safe(value: c_translation_unit_basename(unit_id: hostile_newline) as String)
-    && c_translation_unit_basename_safe(value: c_translation_unit_basename(unit_id: hostile_cr) as String)
-    && c_translation_unit_basename_safe(value: c_translation_unit_basename(unit_id: hostile_nul) as String)
-    && c_translation_unit_basename_safe(value: c_translation_unit_basename(unit_id: hostile_dotdot) as String)
-    && !c_translation_unit_basename_safe(value: "..")
-    && !c_translation_unit_basename_safe(value: "a/b")
-    && !c_translation_unit_basename_safe(value: "")
+  v2.extdeps.languages.c.c_translation_unit_basename_safe(value: v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_parent_dir) as String)
+    && v2.extdeps.languages.c.c_translation_unit_basename_safe(value: v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_quote) as String)
+    && v2.extdeps.languages.c.c_translation_unit_basename_safe(value: v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_newline) as String)
+    && v2.extdeps.languages.c.c_translation_unit_basename_safe(value: v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_cr) as String)
+    && v2.extdeps.languages.c.c_translation_unit_basename_safe(value: v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_nul) as String)
+    && v2.extdeps.languages.c.c_translation_unit_basename_safe(value: v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_dotdot) as String)
+    && !v2.extdeps.languages.c.c_translation_unit_basename_safe(value: "..")
+    && !v2.extdeps.languages.c.c_translation_unit_basename_safe(value: "a/b")
+    && !v2.extdeps.languages.c.c_translation_unit_basename_safe(value: "")
 }
 
 test fn witness_c_include_directive_stays_single_directive() -> Bool {
-  let hostile_include = c_include_directive_for_dep(dep_id: hostile_newline)
-  let quote_include = c_include_directive_for_dep(dep_id: hostile_quote)
+  let hostile_include = v2.extdeps.languages.c.c_include_directive_for_dep(dep_id: hostile_newline)
+  let quote_include = v2.extdeps.languages.c.c_include_directive_for_dep(dep_id: hostile_quote)
   hostile_include == "#include \"a%00000ab.h\""
     && quote_include == "#include \"a%000022b.h\""
     && !string_contains(s: hostile_include, pattern: "\n")
@@ -513,11 +466,11 @@ test fn witness_c_include_directive_stays_single_directive() -> Bool {
 }
 
 test fn witness_c_object_path_shares_unit_id_spelling() -> Bool {
-  c_unit_object_path(unit_id: hostile_slash) == "a%00002fb.o"
-    && c_unit_header_path(unit_id: hostile_slash) == "a%00002fb.h"
-    && c_unit_source_path(unit_id: hostile_slash) == "a%00002fb.c"
+  v2.extdeps.languages.c.c_unit_object_path(unit_id: hostile_slash) == "a%00002fb.o"
+    && v2.extdeps.languages.c.c_unit_header_path(unit_id: hostile_slash) == "a%00002fb.h"
+    && v2.extdeps.languages.c.c_unit_source_path(unit_id: hostile_slash) == "a%00002fb.c"
 }
 
 test fn witness_c_basename_escape_branch_is_codepoint_generic() -> Bool {
-  (c_translation_unit_basename(unit_id: hostile_high_codepoint) as String) == "a%0000e9b"
+  (v2.extdeps.languages.c.c_translation_unit_basename(unit_id: hostile_high_codepoint) as String) == "a%0000e9b"
 }

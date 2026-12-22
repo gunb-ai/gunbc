@@ -1,30 +1,26 @@
 module gunbc.remote_claim_refusal_seed_growth
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { String }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth { SeedGrowthJustification }
 
-data remote_claim_refusal_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+data remote_claim_refusal_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
-    DeclarationRef {
+    std.decl_ref.DeclarationRef {
       module_path: "v1_compiler.tests.test_verb_handover_dry_run",
       decl_name: "a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     },
-    DeclarationRef {
+    std.decl_ref.DeclarationRef {
       module_path: "v1_compiler.tests.test_verb_handover_dry_run",
       decl_name: "a_blank_fixture_store_refuses_before_any_host_effect",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     },
-    DeclarationRef {
+    std.decl_ref.DeclarationRef {
       module_path: "v1_compiler.tests.test_verb_handover_dry_run",
       decl_name: "the_local_flag_runs_here_without_attempting_remote_dispatch",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   ],
   reason: "WHY RUST IS STILL NEEDED: the subject is the shipped gunbc binary's test route, decided by hand Rust in src/v1/stage0/src/main.rs (test_route and try_run_test_remotely), and the property is what that process does when remote dispatch cannot serve a claim: exit 2, print the refusal, and run nothing on this host. No .dag declaration models this route, so no claim can reach it; only a process-level test of the built binary observes whether the local prelude ran. The three tests sit in the existing handover file beside the controls of the same route.",
-  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete all three listed tests when the gunbc test route (main.rs test_route and try_run_test_remotely) is decided by an emitted .dag authority whose refusals a claim can execute.",
   current_boundary: "src/v1/stage0/src/main.rs test_route and try_run_test_remotely; src/v1/stage0/tests/test_verb_handover_dry_run.rs; dag/gunbc/remote_claim_refusal_seed_growth.dag"
 }

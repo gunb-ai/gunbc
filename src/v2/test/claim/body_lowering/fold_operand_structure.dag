@@ -1,76 +1,65 @@
 module v2.test.claim.body_lowering.fold_operand_structure
 
-import v2.compiler.body_lowering_fold { body_lower_body_subtree_lower, body_lower_try_fold_loop, body_lower_value_read }
-import v2.compiler.fold_lowering { fold_call_head_symbol, fold_family_realization, fold_recurrence_loop }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected , diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { ComputationNode, Node, Symbol, Transform }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fos_and_fold_source: String = "module m\n\nfn fos(fos_t: Bool, fos_xs: List<Bool>) -> Bool {\n  fos_t && fold(fos_xs, init: fos_t, f: fn(acc, x) { acc })\n}\n"
 
 data fos_call_fold_source: String = "module m\n\nfn fos(fos_s: Bool, fos_xs: List<Bool>) -> Bool {\n  fos_h(a: fold(fos_xs, init: fos_s, f: fn(acc, x) { acc }), b: fos_s)\n}\n\nfn fos_h(a: Bool, b: Bool) -> Bool { a }\n"
 
-fn fos_parsed(source: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: source, file: ^fos_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } => optional_present(value: artifact.tree)
+fn fos_parsed(source: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^fos_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
       }
   }
 }
 
-fn fos_emitted_first(root: Node, production: Symbol) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => if e == production { optional_present(value: root) } else { fos_emitted_first_kids(root: root, production: production) }
-    Absent => fos_emitted_first_kids(root: root, production: production)
+fn fos_emitted_first(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => if e == production { std.optional.optional_present(value: root) } else { fos_emitted_first_kids(root: root, production: production) }
+    std.optional.Absent => fos_emitted_first_kids(root: root, production: production)
   }
 }
 
-fn fos_emitted_first_kids(root: Node, production: Symbol) -> Optional<Node> {
-  fold(root.children, init: optional_absent(), f: fn(acc, e) {
-    match acc { Present { value: _ } => acc  Absent => fos_emitted_first(root: e.target, production: production) }
+fn fos_emitted_first_kids(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(root.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+    match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => fos_emitted_first(root: e.target, production: production) }
   })
 }
 
 type FosValue
   = FosNotRead
-  | FosRefused { reason: Symbol }
-  | FosLowered { value: Node }
+  | FosRefused { reason: v2.std.node.Symbol }
+  | FosLowered { value: v2.std.node.Node }
 
 type FosRoute = FosValueReader | FosBodyWalker
 
-fn fos_route_value(parsed: Optional<Node>, route: FosRoute) -> FosValue {
+fn fos_route_value(parsed: std.optional.Optional<v2.std.node.Node>, route: FosRoute) -> FosValue {
   match parsed {
-    Absent => FosNotRead
-    Present { value: tree } =>
+    std.optional.Absent => FosNotRead
+    std.optional.Present { value: tree } =>
       match fos_emitted_first(root: tree, production: ^dag_surface_fn_body) {
-        Absent => FosNotRead
-        Present { value: body } =>
+        std.optional.Absent => FosNotRead
+        std.optional.Present { value: body } =>
           match fos_emitted_first(root: body, production: ^dag_surface_expr) {
-            Absent => FosNotRead
-            Present { value: expr } =>
+            std.optional.Absent => FosNotRead
+            std.optional.Present { value: expr } =>
               match route {
                 FosValueReader =>
-                  match body_lower_value_read(value: expr) {
-                    Rejected { diagnostics: ds } => FosRefused { reason: diagnostics_fatal_reason(d: ds) }
-                    Accepted { value: v, diagnostics: _ } => FosLowered { value: v }
+                  match v2.compiler.body_lowering_fold.body_lower_value_read(value: expr) {
+                    v2.std.diagnostic.Rejected { diagnostics: ds } => FosRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds) }
+                    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => FosLowered { value: v }
                   }
                 FosBodyWalker =>
-                  match body_lower_body_subtree_lower(captured: expr) {
-                    Rejected { diagnostics: ds } => FosRefused { reason: diagnostics_fatal_reason(d: ds) }
-                    Accepted { value: Absent, diagnostics: _ } => FosNotRead
-                    Accepted { value: Present { value: v }, diagnostics: _ } => FosLowered { value: v }
+                  match v2.compiler.body_lowering_fold.body_lower_body_subtree_lower(captured: expr) {
+                    v2.std.diagnostic.Rejected { diagnostics: ds } => FosRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds) }
+                    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => FosNotRead
+                    v2.std.diagnostic.Accepted { value: std.optional.Present { value: v }, diagnostics: _ } => FosLowered { value: v }
                   }
               }
           }
@@ -78,35 +67,35 @@ fn fos_route_value(parsed: Optional<Node>, route: FosRoute) -> FosValue {
   }
 }
 
-fn fos_child(n: Node, i: Int) -> Optional<Node> {
+fn fos_child(n: v2.std.node.Node, i: Int) -> std.optional.Optional<v2.std.node.Node> {
   match n.children.skip(n: i).first() {
-    Present { value: e } => optional_present(value: e.target)
-    Absent => optional_absent()
+    std.optional.Present { value: e } => std.optional.optional_present(value: e.target)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn fos_is_atom(n: Optional<Node>, spelling: Symbol) -> Bool {
+fn fos_is_atom(n: std.optional.Optional<v2.std.node.Node>, spelling: v2.std.node.Symbol) -> Bool {
   match n {
-    Present { value: x } =>
-      match node_atom_identity_optional(node: x) { Present { value: s } => s == spelling  Absent => false }
-    Absent => false
+    std.optional.Present { value: x } =>
+      match v2.std.grammar.node_atom_identity_optional(node: x) { std.optional.Present { value: s } => s == spelling  std.optional.Absent => false }
+    std.optional.Absent => false
   }
 }
 
-fn fos_is_loop(n: Optional<Node>) -> Bool {
+fn fos_is_loop(n: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match n {
-    Present { value: x } =>
-      match fold_recurrence_loop(encoding: x) {
-        Present { value: _ } => true
-        Absent => false
+    std.optional.Present { value: x } =>
+      match v2.compiler.fold_lowering.fold_recurrence_loop(encoding: x) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn fos_is_transform(n: Node, arity: Int) -> Bool {
+fn fos_is_transform(n: v2.std.node.Node, arity: Int) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Transform } => count(n.children) == arity
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => count(n.children) == arity
     _ => false
   }
 }
@@ -134,40 +123,40 @@ fn fos_call_over_loop(v: FosValue) -> Bool {
 }
 
 
-fn fos_has_fold_head(node: Node) -> Bool {
-  match fold_call_head_symbol(fold_call: node) {
-    Present { value: head } =>
-      match fold_family_realization(head: head) {
-        Present { value: _ } => true
-        Absent => false
+fn fos_has_fold_head(node: v2.std.node.Node) -> Bool {
+  match v2.compiler.fold_lowering.fold_call_head_symbol(fold_call: node) {
+    std.optional.Present { value: head } =>
+      match v2.compiler.fold_lowering.fold_family_realization(head: head) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn fos_encloses_fold(node: Node) -> Bool {
+fn fos_encloses_fold(node: v2.std.node.Node) -> Bool {
   fold(node.children, init: false, f: fn(acc, e) {
     acc || fos_has_fold_head(node: e.target) || fos_encloses_fold(node: e.target)
   })
 }
 
-fn fos_is_identity_less_fold_encloser(node: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: _ } => false
-    Absent => !fos_has_fold_head(node: node) && fos_encloses_fold(node: node)
+fn fos_is_identity_less_fold_encloser(node: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => !fos_has_fold_head(node: node) && fos_encloses_fold(node: node)
   }
 }
 
-fn fos_answers_absent(node: Node) -> Bool {
-  match body_lower_try_fold_loop(node: node) {
-    Accepted { value: Absent, diagnostics: _ } => true
+fn fos_answers_absent(node: v2.std.node.Node) -> Bool {
+  match v2.compiler.body_lowering_fold.body_lower_try_fold_loop(node: node) {
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => true
     _ => false
   }
 }
 
 type FosTally { enclosers: Int, absent: Int }
 
-fn fos_tally(node: Node, acc: FosTally) -> FosTally {
+fn fos_tally(node: v2.std.node.Node, acc: FosTally) -> FosTally {
   let own = if fos_is_identity_less_fold_encloser(node: node) {
     FosTally {
       enclosers: acc.enclosers + 1,
@@ -179,21 +168,21 @@ fn fos_tally(node: Node, acc: FosTally) -> FosTally {
   fold(node.children, init: own, f: fn(t, e) { fos_tally(node: e.target, acc: t) })
 }
 
-fn fos_decision_holds(parsed: Optional<Node>) -> Bool {
+fn fos_decision_holds(parsed: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match parsed {
-    Absent => false
-    Present { value: tree } => {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } => {
       let t = fos_tally(node: tree, acc: FosTally { enclosers: 0, absent: 0 })
       (t.enclosers > 0) && (t.absent == t.enclosers)
     }
   }
 }
 
-fn fos_and_parsed() -> Optional<Node> {
+fn fos_and_parsed() -> std.optional.Optional<v2.std.node.Node> {
   fos_parsed(source: fos_and_fold_source)
 }
 
-fn fos_call_parsed() -> Optional<Node> {
+fn fos_call_parsed() -> std.optional.Optional<v2.std.node.Node> {
   fos_parsed(source: fos_call_fold_source)
 }
 

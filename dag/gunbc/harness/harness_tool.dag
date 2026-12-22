@@ -1,48 +1,5 @@
 module gunbc.harness.harness_tool
 
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { CharacterCount, character_count, character_count_value, Second, second, second_count, minute }
-import extdeps.languages.json.emit {
-  JsonValue, JsonString, JsonObject, JsonArray,
-  json_kv, json_string, json_array, json_object,
-}
-import extdeps.languages.json.parse {
-  JsonMemberFound, json_object_unique_member, json_field_int, FieldRead, FieldAbsent, FieldMalformed,
-}
-import extdeps.gunbc
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.compute.test_run { test_process_receipt_path, compile_process_receipt_path }
-import gunbc.compute.remote_build_client { remote_test_cli, remote_compile_cli }
-import gunbc.harness.harness_wire { HarnessWireBlock, WireToolUseBlock }
-import gunbc.harness.harness_tool_kind {
-  HarnessTool, RunCommandTool, ReadFileTool, WriteFileTool, EditFileTool, ValidateWorktreeTool,
-  WaitJobsTool, ReadJobOutputTool, KillJobTool,
-  harness_tool_wire_name,
-  HarnessToolRecognized, HarnessToolUnrecognized, harness_tool_of_wire_name,
-}
-import gunbc.harness.harness_shell_job_policy {
-  ShellJobSchedule, HarnessWaitPace, WaitPaceReset, WaitPaceAfterWait,
-  HarnessWaitRequest, WaitUseDefault, WaitRequestedMinutes, WaitMalformedMinutes,
-  WaitNonPositiveMinutes, WaitAdmitted, WaitRefusedMalformed, WaitRefusedNonPositive,
-  harness_shell_job_schedule, harness_admit_wait, schedule_seconds,
-  harness_pace_after_window_change, harness_pace_after_expired_wait,
-}
-import gunbc.harness.harness_shell_job {
-  HarnessShellJob, HarnessShellSpawn, ShellSpawned, ShellSpawnFailed,
-  JobRunning, JobFinished, JobExitedOutcome, JobSignaledOutcome,
-  JobReapRefusedOutcome, harness_job_finished,
-  harness_start_shell_job, harness_command_table, harness_read_job_text,
-  JobTextRead, JobTextUnreadable,
-  harness_replace_job, harness_find_job, harness_wait_until_any,
-  WaitLoopFinished, WaitLoopExpired, WaitLoopNoRunningJob, harness_kill_running_job,
-  JobKillConfirmed, JobKillUnconfirmed,
-  harness_refresh_job, harness_job_is_running,
-  harness_job_backstop_standing, harness_job_exit_interval_text, HarnessJobBackstopStanding,
-  JobBackstopHit, JobOwnExit, JobBackstopUndecided,
-}
-import gunbc.process_lifecycle { process_await_reap }
 
 type HarnessToolDisposition
   = WorkingDirectoryAbsent { path: String }
@@ -136,11 +93,11 @@ type HarnessToolStep {
 }
 
 type HarnessToolEnvironment {
-  working_directory: FilePath
-  timeout_program: FilePath
-  job_output_directory: FilePath
-  jobs: List<HarnessShellJob>
-  wait_pace: HarnessWaitPace
+  working_directory: std.types.FilePath
+  timeout_program: std.types.FilePath
+  job_output_directory: std.types.FilePath
+  jobs: std.types.List<gunbc.harness.harness_shell_job.HarnessShellJob>
+  wait_pace: gunbc.harness.harness_shell_job_policy.HarnessWaitPace
   validation: HarnessValidationRoute
 }
 
@@ -150,9 +107,9 @@ type HarnessValidationRoute
 
 
 fn harness_tool_environment(
-  working_directory: FilePath,
-  timeout_program: FilePath,
-  job_output_directory: FilePath,
+  working_directory: std.types.FilePath,
+  timeout_program: std.types.FilePath,
+  job_output_directory: std.types.FilePath,
   validation: HarnessValidationRoute,
 ) -> HarnessToolEnvironment {
   HarnessToolEnvironment {
@@ -160,12 +117,12 @@ fn harness_tool_environment(
     timeout_program: timeout_program,
     job_output_directory: job_output_directory,
     jobs: [],
-    wait_pace: WaitPaceReset,
+    wait_pace: gunbc.harness.harness_shell_job_policy.WaitPaceReset,
     validation: validation,
   }
 }
 
-data harness_tool_output_budget: CharacterCount = character_count(count: 16384)
+data harness_tool_output_budget: std.measure.CharacterCount = std.measure.character_count(count: 16384)
 
 type HarnessBoundedToolText {
   text: String
@@ -174,7 +131,7 @@ type HarnessBoundedToolText {
 
 fn harness_bounded_tool_text(text: String) -> HarnessBoundedToolText {
   let total = text.length()
-  let budget = character_count_value(c: harness_tool_output_budget)
+  let budget = std.measure.character_count_value(c: harness_tool_output_budget)
   if total <= budget {
     HarnessBoundedToolText { text: text, standing: OutputComplete }
   } else {
@@ -187,8 +144,8 @@ fn harness_bounded_tool_text(text: String) -> HarnessBoundedToolText {
 
 fn harness_env_with_jobs(
   environment: HarnessToolEnvironment,
-  jobs: List<HarnessShellJob>,
-  wait_pace: HarnessWaitPace,
+  jobs: std.types.List<gunbc.harness.harness_shell_job.HarnessShellJob>,
+  wait_pace: gunbc.harness.harness_shell_job_policy.HarnessWaitPace,
 ) -> HarnessToolEnvironment {
   HarnessToolEnvironment {
     working_directory: environment.working_directory,
@@ -200,19 +157,19 @@ fn harness_env_with_jobs(
   }
 }
 
-fn harness_wait_note(seconds: Second, clamped: Bool, raised_to_minimum: Bool, capped_at_backstop: Bool, asked_seconds: Second) -> String {
+fn harness_wait_note(seconds: std.measure.Second, clamped: Bool, raised_to_minimum: Bool, capped_at_backstop: Bool, asked_seconds: std.measure.Second) -> String {
   let clamped_note = if clamped {
     join([
-      " [wait clamped from ", to_string(value: second_count(s: asked_seconds) as Int),
-      "s to ", to_string(value: second_count(s: seconds) as Int), "s (request above 4x previous)]",
+      " [wait clamped from ", to_string(value: std.measure.second_count(s: asked_seconds) as Int),
+      "s to ", to_string(value: std.measure.second_count(s: seconds) as Int), "s (request above 4x previous)]",
     ], "")
   } else {
     ""
   }
   let raised_note = if raised_to_minimum {
     join([
-      " [wait raised from ", to_string(value: second_count(s: asked_seconds) as Int),
-      "s to the minimum ", to_string(value: second_count(s: seconds) as Int), "s; polling is refused]",
+      " [wait raised from ", to_string(value: std.measure.second_count(s: asked_seconds) as Int),
+      "s to the minimum ", to_string(value: std.measure.second_count(s: seconds) as Int), "s; polling is refused]",
     ], "")
   } else {
     ""
@@ -220,7 +177,7 @@ fn harness_wait_note(seconds: Second, clamped: Bool, raised_to_minimum: Bool, ca
   let backstop_note = if capped_at_backstop {
     join([
       " [wait capped at the shell-job backstop of ",
-      to_string(value: second_count(s: seconds) as Int),
+      to_string(value: std.measure.second_count(s: seconds) as Int),
       "s; no job outlives it]",
     ], "")
   } else {
@@ -230,22 +187,22 @@ fn harness_wait_note(seconds: Second, clamped: Bool, raised_to_minimum: Bool, ca
 }
 
 fn harness_job_backstop_exit_outcome(
-  job: HarnessShellJob,
+  job: gunbc.harness.harness_shell_job.HarnessShellJob,
   code: Int,
-  standing: HarnessJobBackstopStanding,
+  standing: gunbc.harness.harness_shell_job.HarnessJobBackstopStanding,
   completed: HarnessToolOutcome,
 ) -> HarnessToolOutcome {
   match standing {
-    JobBackstopHit =>
+    gunbc.harness.harness_shell_job.JobBackstopHit =>
       ToolRefused {
-        disposition: DurationExceeded { limit_seconds: schedule_seconds(s: job.backstop) },
+        disposition: DurationExceeded { limit_seconds: gunbc.harness.harness_shell_job_policy.schedule_seconds(s: job.backstop) },
       }
-    JobOwnExit => completed
-    JobBackstopUndecided =>
+    gunbc.harness.harness_shell_job.JobOwnExit => completed
+    gunbc.harness.harness_shell_job.JobBackstopUndecided =>
       ToolRefused {
         disposition: ToolEffectRefused {
           detail: join([
-            "job ", job.id, ": ", harness_job_exit_interval_text(job: job, code: code),
+            "job ", job.id, ": ", gunbc.harness.harness_shell_job.harness_job_exit_interval_text(job: job, code: code),
           ], ""),
         },
       }
@@ -253,8 +210,8 @@ fn harness_job_backstop_exit_outcome(
 }
 
 fn harness_job_output_for_state(
-  job: HarnessShellJob,
-  jobs: List<HarnessShellJob>,
+  job: gunbc.harness.harness_shell_job.HarnessShellJob,
+  jobs: std.types.List<gunbc.harness.harness_shell_job.HarnessShellJob>,
   text: String,
 ) -> HarnessToolOutcome {
   let with_note = if job.stdio_note == "" {
@@ -263,31 +220,31 @@ fn harness_job_output_for_state(
     join([text, "\n", job.stdio_note], "")
   }
   let bounded = harness_bounded_tool_text(
-    text: join([with_note, "\n", harness_command_table(jobs: jobs)], ""),
+    text: join([with_note, "\n", gunbc.harness.harness_shell_job.harness_command_table(jobs: jobs)], ""),
   )
   match job.state {
-    JobRunning { last_seen_running: _ } =>
+    gunbc.harness.harness_shell_job.JobRunning { last_seen_running: _ } =>
       ToolJob { id: job.id, text: bounded.text }
-    JobFinished { outcome, last_seen_running: _, elapsed_at_reap: _ } =>
+    gunbc.harness.harness_shell_job.JobFinished { outcome, last_seen_running: _, elapsed_at_reap: _ } =>
       match outcome {
-        JobExitedOutcome { code } =>
+        gunbc.harness.harness_shell_job.JobExitedOutcome { code } =>
           harness_job_backstop_exit_outcome(
             job: job,
             code: code,
-            standing: harness_job_backstop_standing(job: job, code: code),
+            standing: gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: job, code: code),
             completed: ToolCompleted {
               text: bounded.text,
               exit_code: code,
               standing: bounded.standing,
             },
           )
-        JobSignaledOutcome { signal } =>
+        gunbc.harness.harness_shell_job.JobSignaledOutcome { signal } =>
           ToolRefused {
             disposition: ToolEffectRefused {
               detail: join(["job ", job.id, " signaled ", to_string(value: signal)], ""),
             },
           }
-        JobReapRefusedOutcome { cause } =>
+        gunbc.harness.harness_shell_job.JobReapRefusedOutcome { cause } =>
           ToolRefused {
             disposition: ToolEffectRefused {
               detail: join(["job ", job.id, " reap refused: ", cause as String], ""),
@@ -297,21 +254,21 @@ fn harness_job_output_for_state(
   }
 }
 
-fn harness_job_output_outcome(job: HarnessShellJob, jobs: List<HarnessShellJob>) -> HarnessToolOutcome {
-  match harness_read_job_text(job: job) {
-    JobTextUnreadable { path, cause } =>
+fn harness_job_output_outcome(job: gunbc.harness.harness_shell_job.HarnessShellJob, jobs: std.types.List<gunbc.harness.harness_shell_job.HarnessShellJob>) -> HarnessToolOutcome {
+  match gunbc.harness.harness_shell_job.harness_read_job_text(job: job) {
+    gunbc.harness.harness_shell_job.JobTextUnreadable { path, cause } =>
       ToolRefused {
         disposition: ToolEffectRefused {
           detail: join(["job output unreadable at ", path, ": ", cause], ""),
         },
       }
-    JobTextRead { text } =>
+    gunbc.harness.harness_shell_job.JobTextRead { text } =>
       harness_job_output_for_state(job: job, jobs: jobs, text: text)
   }
 }
 
-fn harness_text_with_table(text: String, jobs: List<HarnessShellJob>) -> HarnessToolOutcome {
-  let bounded = harness_bounded_tool_text(text: join([text, "\n", harness_command_table(jobs: jobs)], ""))
+fn harness_text_with_table(text: String, jobs: std.types.List<gunbc.harness.harness_shell_job.HarnessShellJob>) -> HarnessToolOutcome {
+  let bounded = harness_bounded_tool_text(text: join([text, "\n", gunbc.harness.harness_shell_job.harness_command_table(jobs: jobs)], ""))
   ToolReport {
     text: bounded.text,
     standing: bounded.standing,
@@ -321,9 +278,9 @@ fn harness_text_with_table(text: String, jobs: List<HarnessShellJob>) -> Harness
 fn harness_run_command_scheduled(
   environment: HarnessToolEnvironment,
   command: String,
-  schedule: ShellJobSchedule,
+  schedule: gunbc.harness.harness_shell_job_policy.ShellJobSchedule,
 ) -> HarnessToolStep {
-  let spawn = harness_start_shell_job(
+  let spawn = gunbc.harness.harness_shell_job.harness_start_shell_job(
     worktree: environment.working_directory,
     job_output_directory: environment.job_output_directory,
     timeout_program: environment.timeout_program,
@@ -331,7 +288,7 @@ fn harness_run_command_scheduled(
     schedule: schedule,
   )
   match spawn {
-    ShellSpawnFailed { program, cause } =>
+    gunbc.harness.harness_shell_job.ShellSpawnFailed { program, cause } =>
       HarnessToolStep {
         environment: environment,
         outcome: ToolRefused {
@@ -340,27 +297,27 @@ fn harness_run_command_scheduled(
           },
         },
       }
-    ShellSpawned { job } => {
-      let hold = process_await_reap(pid: job.pid, remaining: schedule.inline_hold)
+    gunbc.harness.harness_shell_job.ShellSpawned { job } => {
+      let hold = gunbc.process_lifecycle.process_await_reap(pid: job.pid, remaining: schedule.inline_hold)
       match hold {
         StillRunning => {
-          let jobs = harness_replace_job(jobs: environment.jobs, job: job)
+          let jobs = gunbc.harness.harness_shell_job.harness_replace_job(jobs: environment.jobs, job: job)
           HarnessToolStep {
             environment: harness_env_with_jobs(
               environment: environment,
               jobs: jobs,
-              wait_pace: harness_pace_after_window_change(),
+              wait_pace: gunbc.harness.harness_shell_job_policy.harness_pace_after_window_change(),
             ),
             outcome: ToolJob {
               id: job.id,
               text: join([
                 "started background job ", job.id,
                 " (still running after the inline hold of ",
-                to_string(value: schedule_seconds(s: schedule.inline_hold)),
+                to_string(value: gunbc.harness.harness_shell_job_policy.schedule_seconds(s: schedule.inline_hold)),
                 "s; not killed). Wait with wait; read with job_output; stop with job_kill.",
                 if job.stdio_note == "" { "" } else { join(["\n", job.stdio_note], "") },
                 "\n",
-                harness_command_table(jobs: jobs),
+                gunbc.harness.harness_shell_job.harness_command_table(jobs: jobs),
               ], ""),
             },
           }
@@ -370,10 +327,10 @@ fn harness_run_command_scheduled(
             environment: harness_env_with_jobs(
               environment: environment,
               jobs: environment.jobs,
-              wait_pace: harness_pace_after_window_change(),
+              wait_pace: gunbc.harness.harness_shell_job_policy.harness_pace_after_window_change(),
             ),
             outcome: harness_job_output_outcome(
-              job: harness_job_finished(job: job, outcome: JobExitedOutcome { code: code }),
+              job: gunbc.harness.harness_shell_job.harness_job_finished(job: job, outcome: gunbc.harness.harness_shell_job.JobExitedOutcome { code: code }),
               jobs: environment.jobs,
             ),
           }
@@ -403,21 +360,21 @@ fn harness_run_command(
   harness_run_command_scheduled(
     environment: environment,
     command: command,
-    schedule: harness_shell_job_schedule,
+    schedule: gunbc.harness.harness_shell_job_policy.harness_shell_job_schedule,
   )
 }
 
 fn harness_wait_jobs_scheduled(
   environment: HarnessToolEnvironment,
-  schedule: ShellJobSchedule,
-  request: HarnessWaitRequest,
+  schedule: gunbc.harness.harness_shell_job_policy.ShellJobSchedule,
+  request: gunbc.harness.harness_shell_job_policy.HarnessWaitRequest,
 ) -> HarnessToolStep {
-  match harness_admit_wait(
+  match gunbc.harness.harness_shell_job_policy.harness_admit_wait(
     schedule: schedule,
     pace: environment.wait_pace,
     request: request,
   ) {
-    WaitRefusedMalformed { cause } =>
+    gunbc.harness.harness_shell_job_policy.WaitRefusedMalformed { cause } =>
       HarnessToolStep {
         environment: environment,
         outcome: ToolRefused {
@@ -426,7 +383,7 @@ fn harness_wait_jobs_scheduled(
           },
         },
       }
-    WaitRefusedNonPositive { asked_wire } =>
+    gunbc.harness.harness_shell_job_policy.WaitRefusedNonPositive { asked_wire } =>
       HarnessToolStep {
         environment: environment,
         outcome: ToolRefused {
@@ -435,7 +392,7 @@ fn harness_wait_jobs_scheduled(
           },
         },
       }
-    WaitAdmitted { seconds, clamped, raised_to_minimum, capped_at_backstop, asked_seconds } => {
+    gunbc.harness.harness_shell_job_policy.WaitAdmitted { seconds, clamped, raised_to_minimum, capped_at_backstop, asked_seconds } => {
       let note = harness_wait_note(
         seconds: seconds,
         clamped: clamped,
@@ -443,8 +400,8 @@ fn harness_wait_jobs_scheduled(
         capped_at_backstop: capped_at_backstop,
         asked_seconds: asked_seconds,
       )
-      match harness_wait_until_any(jobs: environment.jobs, remaining: seconds) {
-        WaitLoopNoRunningJob { jobs: stamped } =>
+      match gunbc.harness.harness_shell_job.harness_wait_until_any(jobs: environment.jobs, remaining: seconds) {
+        gunbc.harness.harness_shell_job.WaitLoopNoRunningJob { jobs: stamped } =>
           HarnessToolStep {
             environment: harness_env_with_jobs(
               environment: environment,
@@ -455,24 +412,24 @@ fn harness_wait_jobs_scheduled(
               disposition: ToolEffectRefused { detail: "wait: no running job" },
             },
           }
-        WaitLoopFinished { jobs: stamped, observation: _ } =>
+        gunbc.harness.harness_shell_job.WaitLoopFinished { jobs: stamped, observation: _ } =>
           HarnessToolStep {
             environment: harness_env_with_jobs(
               environment: environment,
               jobs: stamped,
-              wait_pace: harness_pace_after_window_change(),
+              wait_pace: gunbc.harness.harness_shell_job_policy.harness_pace_after_window_change(),
             ),
             outcome: harness_text_with_table(
               text: join(["a job finished before the wait elapsed", note], ""),
               jobs: stamped,
             ),
           }
-        WaitLoopExpired { jobs: stamped } =>
+        gunbc.harness.harness_shell_job.WaitLoopExpired { jobs: stamped } =>
           HarnessToolStep {
             environment: harness_env_with_jobs(
               environment: environment,
               jobs: stamped,
-              wait_pace: harness_pace_after_expired_wait(seconds: seconds),
+              wait_pace: gunbc.harness.harness_shell_job_policy.harness_pace_after_expired_wait(seconds: seconds),
             ),
             outcome: harness_text_with_table(
               text: join(["wait elapsed with no job finishing", note], ""),
@@ -486,17 +443,17 @@ fn harness_wait_jobs_scheduled(
 
 fn harness_wait_jobs(
   environment: HarnessToolEnvironment,
-  request: HarnessWaitRequest,
+  request: gunbc.harness.harness_shell_job_policy.HarnessWaitRequest,
 ) -> HarnessToolStep {
   harness_wait_jobs_scheduled(
     environment: environment,
-    schedule: harness_shell_job_schedule,
+    schedule: gunbc.harness.harness_shell_job_policy.harness_shell_job_schedule,
     request: request,
   )
 }
 
 fn harness_read_job_output(environment: HarnessToolEnvironment, id: String) -> HarnessToolStep {
-  match harness_find_job(jobs: environment.jobs, id: id) {
+  match gunbc.harness.harness_shell_job.harness_find_job(jobs: environment.jobs, id: id) {
     Absent =>
       HarnessToolStep {
         environment: environment,
@@ -505,8 +462,8 @@ fn harness_read_job_output(environment: HarnessToolEnvironment, id: String) -> H
         },
       }
     Present { value: job } => {
-      let stamped = harness_refresh_job(job: job)
-      let jobs = harness_replace_job(jobs: environment.jobs, job: stamped)
+      let stamped = gunbc.harness.harness_shell_job.harness_refresh_job(job: job)
+      let jobs = gunbc.harness.harness_shell_job.harness_replace_job(jobs: environment.jobs, job: stamped)
       HarnessToolStep {
         environment: harness_env_with_jobs(
           environment: environment,
@@ -520,7 +477,7 @@ fn harness_read_job_output(environment: HarnessToolEnvironment, id: String) -> H
 }
 
 fn harness_kill_job(environment: HarnessToolEnvironment, id: String) -> HarnessToolStep {
-  match harness_find_job(jobs: environment.jobs, id: id) {
+  match gunbc.harness.harness_shell_job.harness_find_job(jobs: environment.jobs, id: id) {
     Absent =>
       HarnessToolStep {
         environment: environment,
@@ -529,7 +486,7 @@ fn harness_kill_job(environment: HarnessToolEnvironment, id: String) -> HarnessT
         },
       }
     Present { value: job } =>
-      if !harness_job_is_running(job: job) {
+      if !gunbc.harness.harness_shell_job.harness_job_is_running(job: job) {
         HarnessToolStep {
           environment: environment,
           outcome: ToolRefused {
@@ -539,23 +496,23 @@ fn harness_kill_job(environment: HarnessToolEnvironment, id: String) -> HarnessT
           },
         }
       } else {
-        match harness_kill_running_job(job: job) {
-          JobKillUnconfirmed { job: still, detail } =>
+        match gunbc.harness.harness_shell_job.harness_kill_running_job(job: job) {
+          gunbc.harness.harness_shell_job.JobKillUnconfirmed { job: still, detail } =>
             HarnessToolStep {
               environment: harness_env_with_jobs(
                 environment: environment,
-                jobs: harness_replace_job(jobs: environment.jobs, job: still),
+                jobs: gunbc.harness.harness_shell_job.harness_replace_job(jobs: environment.jobs, job: still),
                 wait_pace: environment.wait_pace,
               ),
               outcome: ToolRefused { disposition: ToolEffectRefused { detail: detail } },
             }
-          JobKillConfirmed { job: dead } => {
-            let jobs = harness_replace_job(jobs: environment.jobs, job: dead)
+          gunbc.harness.harness_shell_job.JobKillConfirmed { job: dead } => {
+            let jobs = gunbc.harness.harness_shell_job.harness_replace_job(jobs: environment.jobs, job: dead)
             HarnessToolStep {
               environment: harness_env_with_jobs(
                 environment: environment,
                 jobs: jobs,
-                wait_pace: harness_pace_after_window_change(),
+                wait_pace: gunbc.harness.harness_shell_job_policy.harness_pace_after_window_change(),
               ),
               outcome: harness_text_with_table(
                 text: join(["killed process group ", dead.id], ""),
@@ -568,33 +525,33 @@ fn harness_kill_job(environment: HarnessToolEnvironment, id: String) -> HarnessT
   }
 }
 
-fn harness_run_command_schema() -> JsonValue {
-  json_object([
-    json_kv(key: "type", value: json_string(s: "object")),
-    json_kv(key: "properties", value: json_object([
-      json_kv(key: "command", value: json_object([
-        json_kv(key: "type", value: json_string(s: "string")),
-        json_kv(key: "description", value: json_string(
+fn harness_run_command_schema() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "object")),
+    extdeps.languages.json.emit.json_kv(key: "properties", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "command", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "string")),
+        extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(
           s: "Shell command to run in the attempt working directory. A command that finishes within the inline hold returns its output here. One that does not becomes a background job (not killed at the hold); wait, job_output and job_kill follow it. The backstop is the only kill.",
         )),
       ])),
     ])),
-    json_kv(key: "required", value: json_array(elements: [json_string(s: "command")])),
+    extdeps.languages.json.emit.json_kv(key: "required", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "command")])),
   ])
 }
 
-fn harness_tool_use_input_string(block: HarnessWireBlock, member: String) -> String? {
+fn harness_tool_use_input_string(block: gunbc.harness.harness_wire.HarnessWireBlock, member: String) -> String? {
   match block {
-    WireToolUseBlock { id: _, name: _, input: input } =>
-      match json_object_unique_member(v: input, key: member) {
-        JsonMemberFound { value: v } =>
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: input } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: input, key: member) {
+        extdeps.languages.json.parse.JsonMemberFound { value: v } =>
           match v {
-            JsonString { value: s } => Present { value: s }
+            extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }
             JsonNull => none
             JsonBool { value: _ } => none
             JsonNumber { lexeme: _ } => none
-            JsonArray { elements: _ } => none
-            JsonObject { members: _ } => none
+            extdeps.languages.json.emit.JsonArray { elements: _ } => none
+            extdeps.languages.json.emit.JsonObject { members: _ } => none
           }
         JsonMemberAbsent => none
         JsonMemberDuplicated { count: _ } => none
@@ -605,25 +562,25 @@ fn harness_tool_use_input_string(block: HarnessWireBlock, member: String) -> Str
   }
 }
 
-fn harness_wait_request_from_block(block: HarnessWireBlock) -> HarnessWaitRequest {
+fn harness_wait_request_from_block(block: gunbc.harness.harness_wire.HarnessWireBlock) -> gunbc.harness.harness_shell_job_policy.HarnessWaitRequest {
   match block {
-    WireToolUseBlock { id: _, name: _, input: input } =>
-      match json_field_int(obj: input, key: "minutes") {
-        FieldRead { value: n } =>
-          match checked_int_to_nat(n: n) {
-            Absent => WaitNonPositiveMinutes { asked_wire: n }
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: _, input: input } =>
+      match extdeps.languages.json.parse.json_field_int(obj: input, key: "minutes") {
+        extdeps.languages.json.parse.FieldRead { value: n } =>
+          match std.checked_arithmetic.checked_int_to_nat(n: n) {
+            Absent => gunbc.harness.harness_shell_job_policy.WaitNonPositiveMinutes { asked_wire: n }
             Present { value: count } =>
               if count == 0 {
-                WaitNonPositiveMinutes { asked_wire: n }
+                gunbc.harness.harness_shell_job_policy.WaitNonPositiveMinutes { asked_wire: n }
               } else {
-                WaitRequestedMinutes { minutes: minute(count: count) }
+                gunbc.harness.harness_shell_job_policy.WaitRequestedMinutes { minutes: std.measure.minute(count: count) }
               }
           }
-        FieldAbsent => WaitUseDefault
-        FieldMalformed { cause } => WaitMalformedMinutes { cause: cause }
+        extdeps.languages.json.parse.FieldAbsent => gunbc.harness.harness_shell_job_policy.WaitUseDefault
+        extdeps.languages.json.parse.FieldMalformed { cause } => gunbc.harness.harness_shell_job_policy.WaitMalformedMinutes { cause: cause }
       }
-    WireTextBlock { text: _ } => WaitUseDefault
-    WireThinkingBlock { thinking: _ } => WaitUseDefault
+    WireTextBlock { text: _ } => gunbc.harness.harness_shell_job_policy.WaitUseDefault
+    WireThinkingBlock { thinking: _ } => gunbc.harness.harness_shell_job_policy.WaitUseDefault
   }
 }
 
@@ -639,19 +596,19 @@ fn harness_unchanged_refusal(
 
 fn harness_execute_tool_use(
   environment: HarnessToolEnvironment,
-  block: HarnessWireBlock,
+  block: gunbc.harness.harness_wire.HarnessWireBlock,
 ) -> HarnessToolStep {
   match block {
-    WireToolUseBlock { id: _, name: name, input: _ } =>
-      match harness_tool_of_wire_name(name: name) {
-        HarnessToolUnrecognized { name: n } =>
+    gunbc.harness.harness_wire.WireToolUseBlock { id: _, name: name, input: _ } =>
+      match gunbc.harness.harness_tool_kind.harness_tool_of_wire_name(name: name) {
+        gunbc.harness.harness_tool_kind.HarnessToolUnrecognized { name: n } =>
           harness_unchanged_refusal(
             environment: environment,
             disposition: ToolUnrecognized { name: n },
           )
-        HarnessToolRecognized { tool: t } =>
+        gunbc.harness.harness_tool_kind.HarnessToolRecognized { tool: t } =>
           match t {
-            RunCommandTool =>
+            gunbc.harness.harness_tool_kind.RunCommandTool =>
               match harness_tool_use_input_string(block: block, member: "command") {
                 Present { value: c } =>
                   harness_run_command(environment: environment, command: c)
@@ -661,12 +618,12 @@ fn harness_execute_tool_use(
                     disposition: ToolInputMemberMissing { tool: "run_command", member: "command" },
                   )
               }
-            WaitJobsTool =>
+            gunbc.harness.harness_tool_kind.WaitJobsTool =>
               harness_wait_jobs(
                 environment: environment,
                 request: harness_wait_request_from_block(block: block),
               )
-            ReadJobOutputTool =>
+            gunbc.harness.harness_tool_kind.ReadJobOutputTool =>
               match harness_tool_use_input_string(block: block, member: "id") {
                 Present { value: id } => harness_read_job_output(environment: environment, id: id)
                 Absent =>
@@ -675,7 +632,7 @@ fn harness_execute_tool_use(
                     disposition: ToolInputMemberMissing { tool: "job_output", member: "id" },
                   )
               }
-            KillJobTool =>
+            gunbc.harness.harness_tool_kind.KillJobTool =>
               match harness_tool_use_input_string(block: block, member: "id") {
                 Present { value: id } => harness_kill_job(environment: environment, id: id)
                 Absent =>
@@ -684,28 +641,28 @@ fn harness_execute_tool_use(
                     disposition: ToolInputMemberMissing { tool: "job_kill", member: "id" },
                   )
               }
-            ReadFileTool =>
+            gunbc.harness.harness_tool_kind.ReadFileTool =>
               harness_unchanged_refusal(
                 environment: environment,
                 disposition: ToolEffectRefused {
-                  detail: harness_unimplemented_tool_detail(tool: ReadFileTool),
+                  detail: harness_unimplemented_tool_detail(tool: gunbc.harness.harness_tool_kind.ReadFileTool),
                 },
               )
-            WriteFileTool =>
+            gunbc.harness.harness_tool_kind.WriteFileTool =>
               harness_unchanged_refusal(
                 environment: environment,
                 disposition: ToolEffectRefused {
-                  detail: harness_unimplemented_tool_detail(tool: WriteFileTool),
+                  detail: harness_unimplemented_tool_detail(tool: gunbc.harness.harness_tool_kind.WriteFileTool),
                 },
               )
-            EditFileTool =>
+            gunbc.harness.harness_tool_kind.EditFileTool =>
               harness_unchanged_refusal(
                 environment: environment,
                 disposition: ToolEffectRefused {
-                  detail: harness_unimplemented_tool_detail(tool: EditFileTool),
+                  detail: harness_unimplemented_tool_detail(tool: gunbc.harness.harness_tool_kind.EditFileTool),
                 },
               )
-            ValidateWorktreeTool =>
+            gunbc.harness.harness_tool_kind.ValidateWorktreeTool =>
               match environment.validation {
                 ValidationNotOffered =>
                   harness_unchanged_refusal(
@@ -751,9 +708,9 @@ fn harness_execute_tool_use(
   }
 }
 
-fn harness_unimplemented_tool_detail(tool: HarnessTool) -> String {
+fn harness_unimplemented_tool_detail(tool: gunbc.harness.harness_tool_kind.HarnessTool) -> String {
   join([
-    "tool ", harness_tool_wire_name(tool: tool),
+    "tool ", gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: tool),
     " is declared in the harness tool surface but has no realization yet; it is deliberately not ",
     "advertised to the model, so reaching this arm means a caller invoked a tool it was never offered",
   ], "")
@@ -763,13 +720,13 @@ fn harness_validate_worktree(environment: HarnessToolEnvironment, kind: String, 
   let worktree = environment.working_directory as String
   if kind == "test" {
     harness_validation_outcome(
-      exit: remote_test_cli(worktree: worktree, pattern: target, receipt_path: test_process_receipt_path(worktree: worktree)),
-      receipt_path: test_process_receipt_path(worktree: worktree),
+      exit: gunbc.compute.remote_build_client.remote_test_cli(worktree: worktree, pattern: target, receipt_path: gunbc.compute.test_run.test_process_receipt_path(worktree: worktree)),
+      receipt_path: gunbc.compute.test_run.test_process_receipt_path(worktree: worktree),
     )
   } else if kind == "compile" {
     harness_validation_outcome(
-      exit: remote_compile_cli(worktree: worktree, entry: target, receipt_path: compile_process_receipt_path(worktree: worktree)),
-      receipt_path: compile_process_receipt_path(worktree: worktree),
+      exit: gunbc.compute.remote_build_client.remote_compile_cli(worktree: worktree, entry: target, receipt_path: gunbc.compute.test_run.compile_process_receipt_path(worktree: worktree)),
+      receipt_path: gunbc.compute.test_run.compile_process_receipt_path(worktree: worktree),
     )
   } else {
     ToolRefused {
@@ -780,67 +737,67 @@ fn harness_validate_worktree(environment: HarnessToolEnvironment, kind: String, 
   }
 }
 
-fn harness_validation_outcome(exit: ProcessExit, receipt_path: String) -> HarnessToolOutcome {
+fn harness_validation_outcome(exit: std.process.ProcessExit, receipt_path: String) -> HarnessToolOutcome {
   match exit {
-    ExitSuccess => {
-      let receipt = Filesystem.Read(path: receipt_path)
+    std.process.ExitSuccess => {
+      let receipt = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path)
       let bounded = harness_bounded_tool_text(
         text: if receipt.success { receipt.content } else { join(["validation passed; receipt unreadable at ", receipt_path, ": ", receipt.error], "") },
       )
       ToolCompleted { text: bounded.text, exit_code: 0, standing: bounded.standing }
     }
-    ExitFailure { code, reason } => {
+    std.process.ExitFailure { code, reason } => {
       let bounded = harness_bounded_tool_text(text: reason)
       ToolCompleted { text: bounded.text, exit_code: code, standing: bounded.standing }
     }
   }
 }
 
-fn harness_validate_worktree_schema() -> JsonValue {
-  json_object([
-    json_kv(key: "type", value: json_string(s: "object")),
-    json_kv(key: "properties", value: json_object([
-      json_kv(key: "kind", value: json_object([
-        json_kv(key: "type", value: json_string(s: "string")),
-        json_kv(key: "enum", value: json_array(elements: [json_string(s: "test"), json_string(s: "compile")])),
-        json_kv(key: "description", value: json_string(s: "test: run the witness modules a target pattern selects. compile: compile one entry .dag and its closure.")),
+fn harness_validate_worktree_schema() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "object")),
+    extdeps.languages.json.emit.json_kv(key: "properties", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "string")),
+        extdeps.languages.json.emit.json_kv(key: "enum", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "test"), extdeps.languages.json.emit.json_string(s: "compile")])),
+        extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(s: "test: run the witness modules a target pattern selects. compile: compile one entry .dag and its closure.")),
       ])),
-      json_kv(key: "target", value: json_object([
-        json_kv(key: "type", value: json_string(s: "string")),
-        json_kv(key: "description", value: json_string(s: "For test, a claim pattern as `gunbc test` reads one -- the declared module path, not the file path -- such as //test/claim/<package>/... or //test/claim/<package>/<module>:all . For compile, the entry .dag path relative to the worktree.")),
+      extdeps.languages.json.emit.json_kv(key: "target", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "string")),
+        extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(s: "For test, a claim pattern as `gunbc test` reads one -- the declared module path, not the file path -- such as //test/claim/<package>/... or //test/claim/<package>/<module>:all . For compile, the entry .dag path relative to the worktree.")),
       ])),
     ])),
-    json_kv(key: "required", value: json_array(elements: [json_string(s: "kind"), json_string(s: "target")])),
+    extdeps.languages.json.emit.json_kv(key: "required", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "kind"), extdeps.languages.json.emit.json_string(s: "target")])),
   ])
 }
 
 data harness_validate_worktree_description: String = "Compile or test the current state of the attempt's working directory on the remote build route and return the receipt. Use this for every build or test; do not run gunbc yourself. A refused or held grant is returned as a failed result."
 
-fn harness_wait_schema() -> JsonValue {
-  json_object([
-    json_kv(key: "type", value: json_string(s: "object")),
-    json_kv(key: "properties", value: json_object([
-      json_kv(key: "minutes", value: json_object([
-        json_kv(key: "type", value: json_string(s: "integer")),
-        json_kv(key: "description", value: json_string(
+fn harness_wait_schema() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "object")),
+    extdeps.languages.json.emit.json_kv(key: "properties", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "minutes", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "integer")),
+        extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(
           s: "Requested wait in minutes. Omitted uses the next backoff. Below the minimum is raised; above 4x the previous is clamped; both are said in the result.",
         )),
       ])),
     ])),
-    json_kv(key: "required", value: json_array(elements: [])),
+    extdeps.languages.json.emit.json_kv(key: "required", value: extdeps.languages.json.emit.json_array(elements: [])),
   ])
 }
 
-fn harness_job_id_schema(description: String) -> JsonValue {
-  json_object([
-    json_kv(key: "type", value: json_string(s: "object")),
-    json_kv(key: "properties", value: json_object([
-      json_kv(key: "id", value: json_object([
-        json_kv(key: "type", value: json_string(s: "string")),
-        json_kv(key: "description", value: json_string(s: description)),
+fn harness_job_id_schema(description: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "object")),
+    extdeps.languages.json.emit.json_kv(key: "properties", value: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_object([
+        extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: "string")),
+        extdeps.languages.json.emit.json_kv(key: "description", value: extdeps.languages.json.emit.json_string(s: description)),
       ])),
     ])),
-    json_kv(key: "required", value: json_array(elements: [json_string(s: "id")])),
+    extdeps.languages.json.emit.json_kv(key: "required", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "id")])),
   ])
 }
 

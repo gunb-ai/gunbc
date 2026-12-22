@@ -1,21 +1,5 @@
 module gunbc.host.host_standup
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.effects { IdempotencyEvidence }
-import std.upsert_decision { ObservationVerdict }
-import std.measure { millisecond }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.host.host_effect { host_effect_identity_evidence, host_effect_converge_loop_evidence }
-import gunbc.bmc.bmc_onboarding { BmcCredentialProbeResult, FactoryDefault, CredentialsRotated, bmc_credential_probe_to_phase }
-import gunbc.boot_artifact_delivery { BootDeliveryPlanned, BootDeliveryRefused }
-import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
-import gunbc.host.host_standup_assimilation_deduction { deduce_os_install_actuated_satisfied, srv3_pre_install_actuation_verdict }
-import gunbc.fleet.fleet_host_backing { OwnedOsDelivery, InstalledViaVirtualMedia, InstalledViaNetworkBoot, ApplianceImage, RamImageBoot }
-import gunbc.host.host_converge { ConvergePolicy, fleet_converge_policy }
-import std.algebra { fold_list }
 
 type HostStandupPrefixPhase
   = BmcCredentialConverge
@@ -41,7 +25,7 @@ type HostStandupPhase
   | Assimilation { phase: HostStandupAssimilationPhase }
 
 type PhaseDisposition
-  = ModeledCompose { authorities: List<DeclarationRef> }
+  = ModeledCompose { authorities: std.types.List<std.decl_ref.DeclarationRef> }
   | DeclaredGap {
       interim_realization: String
       refusal: String
@@ -49,48 +33,48 @@ type PhaseDisposition
 
 type HostStandupStep {
   phase: HostStandupPhase
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   disposition: PhaseDisposition
-  effect_evidence: IdempotencyEvidence
+  effect_evidence: std.effects.IdempotencyEvidence
 }
 
 type HostStandupInstallRoute
   = ResolvedInstallRoute {
-      mechanism_authorities: List<DeclarationRef>
+      mechanism_authorities: std.types.List<std.decl_ref.DeclarationRef>
       actuation_gap: PhaseDisposition
     }
-  | NoInstallPhaseOwed { delivery: OwnedOsDelivery }
+  | NoInstallPhaseOwed { delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery }
 
-fn host_standup_install_route(delivery: OwnedOsDelivery) -> HostStandupInstallRoute {
+fn host_standup_install_route(delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery) -> HostStandupInstallRoute {
   match delivery {
-    InstalledViaVirtualMedia => ResolvedInstallRoute {
+    gunbc.fleet.fleet_host_backing.InstalledViaVirtualMedia => ResolvedInstallRoute {
       mechanism_authorities: [
-        decl_ref(module_path: "gunbc.fleet.fleet_boot_delivery_solution", decl_name: "srv3_boot_delivery_solution"),
-        decl_ref(module_path: "gunbc.os_install", decl_name: "srv3_os_install_plan_standing"),
+        std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_boot_delivery_solution", decl_name: "srv3_boot_delivery_solution"),
+        std.decl_ref.decl_ref(module_path: "gunbc.os_install", decl_name: "srv3_os_install_plan_standing"),
       ],
       actuation_gap: DeclaredGap {
         interim_realization: "gunbc.nbd_proxy_virtual_media_install (runnable prep) + gunbc.host.host_effect_nbd_proxy_serve (Srv3NbdProxyServe typed session-lease on host_effect_apply; extdeps.bmc.webui.nbd_proxy_serve transport shape; systemd-run transient units interim) + extdeps.bmc.os_install_actuator_toolchain + gunbc.nbd_proxy_virtual_media_install.srv3_os_install_actuator_plan + gunbc.network_identity_subsumption; live mount+boot proof operator-gated (docs/runbooks/srv3-os-install-actuate.md)",
         refusal: "host_standup:prefix:os-install-actuated:unexecuted — refuse assimilation until NBD-proxy install actuates and OS-up witness is green-by-execution",
       },
     }
-    InstalledViaNetworkBoot => ResolvedInstallRoute {
+    gunbc.fleet.fleet_host_backing.InstalledViaNetworkBoot => ResolvedInstallRoute {
       mechanism_authorities: [
-        decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_run"),
-        decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_dispatch_admission"),
-        decl_ref(module_path: "gunbc.provisioning.install_target_disk", decl_name: "admit_install_target_disk"),
-        decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_request_admission"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_run"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_dispatch_admission"),
+        std.decl_ref.decl_ref(module_path: "gunbc.provisioning.install_target_disk", decl_name: "admit_install_target_disk"),
+        std.decl_ref.decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_request_admission"),
       ],
       actuation_gap: DeclaredGap {
         interim_realization: "gunbc.host.network_install (network_install_run: stage the edge binding, boot once through gunbc.host.install_boot_subject + gunbc.host.managed_host_boot_once, read the install back over SSH, withdraw the binding) + gunbc.fleet.site_pxe_edge_converge (the serving edge, its image standing and the stale-install removal) + gunbc.provisioning.install_target_disk (the dated disk admission). LIVE mount+boot proof operator-gated: the workflow is dispatched by the operator after merge, never by a CI job",
         refusal: "host_standup:prefix:os-install-actuated:unexecuted — refuse assimilation until a managed_host_network_install run has booted this host over PXE, read back its install on the pinned disk, and withdrawn its own edge binding",
       },
     }
-    ApplianceImage => NoInstallPhaseOwed { delivery: ApplianceImage }
-    RamImageBoot => NoInstallPhaseOwed { delivery: RamImageBoot }
+    gunbc.fleet.fleet_host_backing.ApplianceImage => NoInstallPhaseOwed { delivery: gunbc.fleet.fleet_host_backing.ApplianceImage }
+    gunbc.fleet.fleet_host_backing.RamImageBoot => NoInstallPhaseOwed { delivery: gunbc.fleet.fleet_host_backing.RamImageBoot }
   }
 }
 
-fn host_standup_install_phase_owed(delivery: OwnedOsDelivery) -> Bool {
+fn host_standup_install_phase_owed(delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery) -> Bool {
   match host_standup_install_route(delivery: delivery) {
     ResolvedInstallRoute { mechanism_authorities: _, actuation_gap: _ } => true
     NoInstallPhaseOwed { delivery: _ } => false
@@ -121,16 +105,16 @@ type AssimilationObligation {
 
 type GreenPlacePinCoherentWitness
   = GreenPlaceFromGunbcGate {
-      noop_satisfied_authority: DeclarationRef
-      marker_satisfied_authority: DeclarationRef
-      desired_pin_authority: DeclarationRef
+      noop_satisfied_authority: std.decl_ref.DeclarationRef
+      marker_satisfied_authority: std.decl_ref.DeclarationRef
+      desired_pin_authority: std.decl_ref.DeclarationRef
       gate_verdict: Bool
     }
   | GreenPlacePinRefused { reason: String }
   | GreenPlacePinGap { interim_realization: String }
 
 type AssimilationCompleteGate {
-  obligations: List<AssimilationObligation>
+  obligations: std.types.List<AssimilationObligation>
 }
 
 type AssimilationCompleteVerdict
@@ -141,52 +125,52 @@ data host_standup_p3_gunbc_pinned_tree_landing_gate: String = "gunbc.host.host_c
 
 data host_standup_p3_gunbc_pinned_tree_landed: Bool = true
 
-data host_standup_p3_green_place_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data host_standup_p3_green_place_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_converge",
     decl_name: "GunbcPinnedTree",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data host_standup_p5_green_place_noop_gate_authority: DeclarationRef = DeclarationRef {
+data host_standup_p5_green_place_noop_gate_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.host.host_converge",
   decl_name: "gunbc_pinned_noop_satisfied",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data host_standup_p5_green_place_marker_gate_authority: DeclarationRef = DeclarationRef {
+data host_standup_p5_green_place_marker_gate_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.host.host_converge",
   decl_name: "gunbc_green_place_marker_satisfied",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data host_standup_p5_desired_pin_authority: DeclarationRef = DeclarationRef {
+data host_standup_p5_desired_pin_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.host.host_converge",
   decl_name: "gunbc_ctrl_read_pin_script",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data host_standup_p5_green_place_pin_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
+data host_standup_p5_green_place_pin_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
   bind: host_standup_p5_green_place_noop_gate_authority
 }
 
-data host_standup_p5_composite_gate_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data host_standup_p5_composite_gate_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_standup",
     decl_name: "AssimilationCompleteGate",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 fn host_standup_prefix_step(
   phase: HostStandupPrefixPhase,
-  label: NonEmptyStr,
-  authorities: List<DeclarationRef>,
-  effect_evidence: IdempotencyEvidence
+  label: std.types.NonEmptyStr,
+  authorities: std.types.List<std.decl_ref.DeclarationRef>,
+  effect_evidence: std.effects.IdempotencyEvidence
 ) -> HostStandupStep {
   HostStandupStep {
     phase: Prefix { phase: phase },
@@ -198,9 +182,9 @@ fn host_standup_prefix_step(
 
 fn host_standup_assimilation_step(
   phase: HostStandupAssimilationPhase,
-  label: NonEmptyStr,
+  label: std.types.NonEmptyStr,
   disposition: PhaseDisposition,
-  effect_evidence: IdempotencyEvidence
+  effect_evidence: std.effects.IdempotencyEvidence
 ) -> HostStandupStep {
   HostStandupStep {
     phase: Assimilation { phase: phase },
@@ -212,10 +196,10 @@ fn host_standup_assimilation_step(
 
 fn host_standup_prefix_gap_step(
   phase: HostStandupPrefixPhase,
-  label: NonEmptyStr,
+  label: std.types.NonEmptyStr,
   interim_realization: String,
   refusal: String,
-  effect_evidence: IdempotencyEvidence
+  effect_evidence: std.effects.IdempotencyEvidence
 ) -> HostStandupStep {
   HostStandupStep {
     phase: Prefix { phase: phase },
@@ -228,64 +212,64 @@ fn host_standup_prefix_gap_step(
   }
 }
 
-data host_standup_spine: List<HostStandupStep> = [
+data host_standup_spine: std.types.List<HostStandupStep> = [
   host_standup_prefix_gap_step(
     phase: BmcCredentialConverge,
     label: "prefix:bmc-credential-converge",
     interim_realization: "gunbc.machine_intake.bmc_secure (state-shaped BmcSecure, dry: plan_bmc_account_action under one approval per controller, consumed by gunbc.machine_intake.arrival_converge bmc_secure); the live readers and the converge entry that runs it for a fleet host are not built (bmc_secure_state_live_read_frontier, bmc_secure_state_live_apply_frontier). The legacy gunbc.tools.bmc_onboard rotation entries are deleted",
     refusal: "host_standup:prefix:bmc-credential-converge:unexecuted — refuse assimilation until the BmcSecure converge entry has run live for this host and its standing reads BmcSecure",
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_prefix_step(
     phase: OsInstallMechanismResolved,
     label: "prefix:os-install-mechanism",
     authorities: [
-      decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_install_route"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_install_route"),
     ],
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_prefix_gap_step(
     phase: OsInstallActuated,
     label: "prefix:os-install-actuated",
     interim_realization: "per delivery, from gunbc.host.host_standup.host_standup_install_route(delivery): virtual media -> gunbc.nbd_proxy_virtual_media_install + gunbc.host.host_effect_nbd_proxy_serve (Srv3NbdProxyServe typed session-lease on host_effect_apply; extdeps.bmc.webui.nbd_proxy_serve transport shape; systemd-run transient units interim) + extdeps.bmc.os_install_actuator_toolchain + gunbc.nbd_proxy_virtual_media_install.srv3_os_install_actuator_plan + gunbc.network_identity_subsumption, live mount+boot proof operator-gated (docs/runbooks/srv3-os-install-actuate.md); one-shot network boot -> gunbc.host.network_install + gunbc.fleet.site_pxe_edge_converge + gunbc.provisioning.install_target_disk, live boot proof operator-dispatched after merge. A medium the selector answers NoInstallPhaseOwed for owes this phase at all and is not a gap here",
     refusal: "host_standup:prefix:os-install-actuated:unexecuted — refuse assimilation until the actuation named by host_standup_install_route for THIS host's delivery has run and its own read-back is green-by-execution (NBD-proxy install for virtual media; a completed managed_host_network_install run, install read back on the pinned disk and edge binding withdrawn, for a network boot)",
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_prefix_step(
     phase: ProviderGuestAdopted,
     label: "prefix:provider-guest-adopt",
     authorities: [
-      decl_ref(module_path: "gunbc.host.provider_guest_adoption", decl_name: "adopt_provider_guest"),
-      decl_ref(module_path: "gunbc.host.provider_guest_adoption", decl_name: "observe_provider_guest"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.provider_guest_adoption", decl_name: "adopt_provider_guest"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.provider_guest_adoption", decl_name: "observe_provider_guest"),
     ],
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_prefix_step(
     phase: HostConvergePolicyDerived,
     label: "prefix:host-converge",
     authorities: [
-      decl_ref(module_path: "gunbc.host.host_converge", decl_name: "fleet_converge_policy"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "fleet_converge_policy"),
     ],
-    effect_evidence: host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
   ),
   host_standup_assimilation_step(
     phase: HostIdentityConverge,
     label: "P0:host-identity-converge",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.host.host_identity_observation", decl_name: "host_identity_observation_apply"),
-        decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_readopt_step"),
-        decl_ref(module_path: "gunbc.host.host_identity_knob", decl_name: "three_way_leaf"),
-        decl_ref(module_path: "gunbc.host.host_identity_converge", decl_name: "host_identity_apply_gated"),
-        decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_apply_step"),
-        decl_ref(module_path: "gunbc.host.host_identity_assimilation", decl_name: "host_identity_converge_with_observation"),
-        decl_ref(module_path: "gunbc.host.host_identity_converge", decl_name: "host_identity_plan_from_verdict"),
-        decl_ref(module_path: "gunbc.deployed_intent_v0", decl_name: "deployed_intent_v0_adopt_observed_base"),
-        decl_ref(module_path: "gunbc.deployed_intent_v0", decl_name: "gunbc_srv1_deployed_intent_v0_persisted"),
-        decl_ref(module_path: "gunbc.deployed_intent_v1", decl_name: "deployed_intent_v1_srv1"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_identity_observation", decl_name: "host_identity_observation_apply"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_readopt_step"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_identity_knob", decl_name: "three_way_leaf"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_identity_converge", decl_name: "host_identity_apply_gated"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_apply_step"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_identity_assimilation", decl_name: "host_identity_converge_with_observation"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_identity_converge", decl_name: "host_identity_plan_from_verdict"),
+        std.decl_ref.decl_ref(module_path: "gunbc.deployed_intent_v0", decl_name: "deployed_intent_v0_adopt_observed_base"),
+        std.decl_ref.decl_ref(module_path: "gunbc.deployed_intent_v0", decl_name: "gunbc_srv1_deployed_intent_v0_persisted"),
+        std.decl_ref.decl_ref(module_path: "gunbc.deployed_intent_v1", decl_name: "deployed_intent_v1_srv1"),
       ]
     },
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_assimilation_step(
     phase: ReachSecretsNetwork,
@@ -294,46 +278,46 @@ data host_standup_spine: List<HostStandupStep> = [
       interim_realization: "ACL authority: extdeps.tailscale.acl + gunbc.tailscale_acl_emit (fixture: dag/test/fixture/tailscale_acl_reference.hujson); policy apply: gunbc.tailscale_tailnet_converge_run (fleet-converge modes tailnet_policy_plan, then tailnet_policy_apply under one operator approval per write); ctrl interim: grant_host_reach.mjs, spawn_github_token.mjs; bind-dir interim: scripts/session-dashboard/container_runtime.mjs#prepareHostBindDirs",
       refusal: "host_standup:P0:reach-secrets-network:partial — ACL modeled+emit; Phase 2 credential design landed (DESIGN_ONLY); refuse live upsert until operator sign-off on tailscale_acl_upsert_wet"
     },
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_assimilation_step(
     phase: RunnerDeploySlot,
     label: "P1:runner-deploy-slot",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_desired"),
-        decl_ref(module_path: "gunbc.host.host_runner_memory_provision", decl_name: "provision_runner_memory_caps"),
-        decl_ref(module_path: "gunbc.runner.runner_spec_from_offer", decl_name: "runner_spec_from_offer"),
-        decl_ref(module_path: "gunbc.runner.runner_deploy_emit", decl_name: "expected_runner_deploy_manifest"),
-        decl_ref(module_path: "gunbc.runner.runner_slot_enforcement", decl_name: "reconcile_runner_slot"),
-        decl_ref(module_path: "gunbc.ci.ci_runner_placement", decl_name: "runner_deployment_plan"),
+        std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_desired"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_runner_memory_provision", decl_name: "provision_runner_memory_caps"),
+        std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_spec_from_offer", decl_name: "runner_spec_from_offer"),
+        std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_deploy_emit", decl_name: "expected_runner_deploy_manifest"),
+        std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_enforcement", decl_name: "reconcile_runner_slot"),
+        std.decl_ref.decl_ref(module_path: "gunbc.ci.ci_runner_placement", decl_name: "runner_deployment_plan"),
       ]
     },
-    effect_evidence: host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
   ),
   host_standup_assimilation_step(
     phase: BuildCacheProvision,
     label: "P1b:build-cache-provision",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.host.host_build_cache_provision", decl_name: "provision_build_cache"),
-        decl_ref(module_path: "extdeps.cache.sccache", decl_name: "sccache_local_facts"),
-        decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "realize_provision_build_cache"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_build_cache_provision", decl_name: "provision_build_cache"),
+        std.decl_ref.decl_ref(module_path: "extdeps.cache.sccache", decl_name: "sccache_local_facts"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "realize_provision_build_cache"),
       ]
     },
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_assimilation_step(
     phase: CodexRuntimeProvision,
     label: "P1c:codex-runtime-provision",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.host.host_codex_runtime_provision", decl_name: "provision_codex_runtime"),
-        decl_ref(module_path: "gunbc.package_delivery", decl_name: "materialize_codex_runtime_bundle"),
-        decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "realize_provision_codex_runtime"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_codex_runtime_provision", decl_name: "provision_codex_runtime"),
+        std.decl_ref.decl_ref(module_path: "gunbc.package_delivery", decl_name: "materialize_codex_runtime_bundle"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "realize_provision_codex_runtime"),
       ]
     },
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_assimilation_step(
     phase: ComputeFabricEnroll,
@@ -342,20 +326,20 @@ data host_standup_spine: List<HostStandupStep> = [
       interim_realization: "ctrl:scripts/session-dashboard/lib/node_registry.mjs",
       refusal: "host_standup:P2:compute-fabric-enroll:match-and-act-unmodeled — the shape CARRIER is referenced, not redeclared here: product.fabric.work Shape, where it moved when product.compute_fabric was deleted at the root. What that deletion removed and nothing replaced is the need/opportunity MATCH, so the enroll decision has no authority and the enroll act remains interim ctrl only"
     },
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_assimilation_step(
     phase: GreenPlaceReadiness,
     label: "P3:green-place-readiness",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_green_place_marker_spec"),
-        decl_ref(module_path: "gunbc.host.host_converge", decl_name: "GunbcPinnedTree"),
-        decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_pinned_noop_satisfied"),
-        decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_pinned_tree_knob"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_green_place_marker_spec"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "GunbcPinnedTree"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_pinned_noop_satisfied"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_pinned_tree_knob"),
       ]
     },
-    effect_evidence: host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
   ),
   host_standup_assimilation_step(
     phase: SessionPlacementEnrollment,
@@ -364,38 +348,38 @@ data host_standup_spine: List<HostStandupStep> = [
       interim_realization: "ctrl:scripts/session-dashboard/lib/spawn_placement.mjs;scripts/session-dashboard/lib/placement_query.mjs",
       refusal: "host_standup:P4:session-placement-enrollment:unmodeled — refuse until placement enrollment has a .dag authority (interim ctrl .mjs only)"
     },
-    effect_evidence: host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
   ),
   host_standup_assimilation_step(
     phase: InferenceServingProvision,
     label: "P4b:inference-serving-provision",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.serving.serving_provision_derivation", decl_name: "serving_provision_derive"),
-        decl_ref(module_path: "gunbc.serving.serving_launch", decl_name: "serving_startup_program"),
-        decl_ref(module_path: "gunbc.serving.serving_artifact_placement", decl_name: "serving_engine_verdict"),
-        decl_ref(module_path: "gunbc.serving.serving_launch", decl_name: "serving_serve_decision"),
+        std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_provision_derivation", decl_name: "serving_provision_derive"),
+        std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_launch", decl_name: "serving_startup_program"),
+        std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_artifact_placement", decl_name: "serving_engine_verdict"),
+        std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_launch", decl_name: "serving_serve_decision"),
       ]
     },
-    effect_evidence: host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
   ),
   host_standup_assimilation_step(
     phase: StandupAssimilationComplete,
     label: "P5:assimilation-complete-gate",
     disposition: ModeledCompose {
       authorities: [
-        decl_ref(module_path: "gunbc.host.host_standup", decl_name: "AssimilationCompleteGate"),
-        decl_ref(module_path: "gunbc.host.host_standup", decl_name: "assimilation_complete"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "AssimilationCompleteGate"),
+        std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "assimilation_complete"),
         host_standup_p5_green_place_noop_gate_authority,
         host_standup_p5_green_place_marker_gate_authority,
         host_standup_p5_desired_pin_authority,
       ]
     },
-    effect_evidence: host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
   ),
 ]
 
-data host_standup_gap_ledger: List<GapLedgerRow> = [
+data host_standup_gap_ledger: std.types.List<GapLedgerRow> = [
   GapLedgerRow {
     phase_label: "prefix:bmc-credential-converge",
     modeling: "gap",
@@ -473,7 +457,7 @@ data host_standup_gap_ledger: List<GapLedgerRow> = [
   },
 ]
 
-data srv3_host_standup_target: HostIdentity = operator_host_srv3
+data srv3_host_standup_target: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_srv3
 
 fn host_standup_spine_length() -> Int {
   host_standup_spine.length()
@@ -489,17 +473,17 @@ fn host_standup_step_is_gap(step: HostStandupStep) -> Bool {
 fn host_standup_step_is_effective_gap(step: HostStandupStep) -> Bool {
   host_standup_step_is_effective_gap_at_actuation_verdict(
     step: step,
-    verdict: srv3_pre_install_actuation_verdict(elapsed: millisecond(count: 0)),
+    verdict: gunbc.host.host_standup_assimilation_deduction.srv3_pre_install_actuation_verdict(elapsed: std.measure.millisecond(count: 0)),
   )
 }
 
 fn host_standup_step_is_effective_gap_at_actuation_verdict(
   step: HostStandupStep,
-  verdict: ObservationVerdict,
+  verdict: std.upsert_decision.ObservationVerdict,
 ) -> Bool {
   match step.phase {
     Prefix { phase: OsInstallActuated } =>
-      !deduce_os_install_actuated_satisfied(verdict: verdict)
+      !gunbc.host.host_standup_assimilation_deduction.deduce_os_install_actuated_satisfied(verdict: verdict)
         && host_standup_step_is_gap(step: step)
     Prefix { phase: _ } => host_standup_step_is_gap(step: step)
     Assimilation { phase: GreenPlaceReadiness } =>
@@ -512,7 +496,7 @@ fn host_standup_gap_phase_count() -> Int {
   filter(host_standup_spine, s => host_standup_step_is_gap(step: s)).length()
 }
 
-fn host_standup_gap_count_at_actuation_verdict(verdict: ObservationVerdict) -> Int {
+fn host_standup_gap_count_at_actuation_verdict(verdict: std.upsert_decision.ObservationVerdict) -> Int {
   fold(
     host_standup_spine,
     init: 0,
@@ -579,10 +563,10 @@ fn assimilation_obligation_for_input(
 }
 
 fn assimilation_input_is_required(
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
   wanted: AssimilationCompleteInput,
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: required,
     empty: false,
     cons: fn(acc, r) {
@@ -597,7 +581,7 @@ fn assimilation_input_is_required(
 
 fn assimilation_gate_unrequired_obligation_refusal(
   gate: AssimilationCompleteGate,
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
 ) -> AssimilationCompleteVerdict? {
   match filter(
     gate.obligations,
@@ -616,7 +600,7 @@ fn assimilation_gate_unrequired_obligation_refusal(
 
 fn assimilation_gate_missing_required_refusal(
   gate: AssimilationCompleteGate,
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
 ) -> AssimilationCompleteVerdict? {
   match filter(
     required,
@@ -639,7 +623,7 @@ fn assimilation_gate_missing_required_refusal(
 
 fn assimilation_gate_roster_refusal(
   gate: AssimilationCompleteGate,
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
 ) -> AssimilationCompleteVerdict? {
   match assimilation_gate_unrequired_obligation_refusal(gate: gate, required: required) {
     Present { value: v } => Present { value: v }
@@ -649,7 +633,7 @@ fn assimilation_gate_roster_refusal(
 
 fn host_standup_gap_count() -> Int {
   host_standup_gap_count_at_actuation_verdict(
-    verdict: srv3_pre_install_actuation_verdict(elapsed: millisecond(count: 0)),
+    verdict: gunbc.host.host_standup_assimilation_deduction.srv3_pre_install_actuation_verdict(elapsed: std.measure.millisecond(count: 0)),
   )
 }
 
@@ -682,9 +666,9 @@ fn assimilation_obligation_failure(o: AssimilationObligation) -> AssimilationCom
 
 fn assimilation_complete_first_failure(
   gate: AssimilationCompleteGate,
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
 ) -> AssimilationCompleteVerdict? {
-  fold_list(
+  std.algebra.fold_list(
     xs: required,
     empty: none,
     cons: fn(acc, wanted_input) {
@@ -708,7 +692,7 @@ fn assimilation_complete_first_failure(
 
 fn assimilation_complete(
   gate: AssimilationCompleteGate,
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
 ) -> AssimilationCompleteVerdict {
   match assimilation_gate_roster_refusal(gate: gate, required: required) {
     Present { value: v } => v
@@ -722,12 +706,12 @@ fn assimilation_complete(
 
 fn assimilation_complete_all_satisfied(
   gate: AssimilationCompleteGate,
-  required: List<AssimilationCompleteInput>,
+  required: std.types.List<AssimilationCompleteInput>,
 ) -> Bool {
   match assimilation_gate_roster_refusal(gate: gate, required: required) {
     Present { value: _ } => false
     Absent =>
-      fold_list(
+      std.algebra.fold_list(
         xs: required,
         empty: true,
         cons: fn(acc, wanted_input) {
@@ -745,28 +729,28 @@ fn assimilation_complete_all_satisfied(
 }
 
 fn srv3_install_mechanism_standing_is_the_asserted_refusal() -> Bool {
-  match srv3_boot_delivery_solution {
-    BootDeliveryRefused { cause: _ } => true
-    BootDeliveryPlanned { plan: _ } => false
+  match gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => true
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: _ } => false
   }
 }
 
-fn credential_probe_maps_factory_default(probe: BmcCredentialProbeResult) -> Bool {
-  match bmc_credential_probe_to_phase(probe: probe) {
-    Present { value: FactoryDefault } => true
+fn credential_probe_maps_factory_default(probe: gunbc.bmc.bmc_onboarding.BmcCredentialProbeResult) -> Bool {
+  match gunbc.bmc.bmc_onboarding.bmc_credential_probe_to_phase(probe: probe) {
+    Present { value: gunbc.bmc.bmc_onboarding.FactoryDefault } => true
     Present { value: _ } => false
     Absent => false
   }
 }
 
-fn credential_probe_maps_credentials_rotated(probe: BmcCredentialProbeResult) -> Bool {
-  match bmc_credential_probe_to_phase(probe: probe) {
-    Present { value: CredentialsRotated } => true
+fn credential_probe_maps_credentials_rotated(probe: gunbc.bmc.bmc_onboarding.BmcCredentialProbeResult) -> Bool {
+  match gunbc.bmc.bmc_onboarding.bmc_credential_probe_to_phase(probe: probe) {
+    Present { value: gunbc.bmc.bmc_onboarding.CredentialsRotated } => true
     Present { value: _ } => false
     Absent => false
   }
 }
 
-fn host_standup_fleet_converge_policy() -> ConvergePolicy {
-  fleet_converge_policy()
+fn host_standup_fleet_converge_policy() -> gunbc.host.host_converge.ConvergePolicy {
+  gunbc.host.host_converge.fleet_converge_policy()
 }

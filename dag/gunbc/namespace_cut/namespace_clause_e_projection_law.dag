@@ -1,30 +1,11 @@
 module gunbc.namespace_cut.namespace_clause_e_projection_law
 
-import std.types { Int, List }
-import std.occurrence_binding_candidates {
-  ReferenceDerivedClauseEProduction,
-  ReferenceDerivedClauseEProductionReady,
-  ReferenceDerivedClauseEProductionRefused,
-  ReferenceDerivedClauseEProductionRefusal,
-  ReferenceDerivedDependencyProjection,
-  ReferenceDerivedDependencyProjectionReady,
-  ReferenceDerivedDependencyProjectionBindingRefused,
-  ReferenceDerivedDependencyProjectionFileRefused,
-  CrossFileBindingProvenanceProjection,
-  CrossFileBindingProvenance,
-  DirectFileDependency,
-  BoundReferenceProvider,
-  BoundReferencePopulation,
-  AllReferencesBound,
-  ReferencePopulationRefused,
-  direct_file_dependencies_from_provenances,
-}
 
 type NamespaceClauseEProjectionFailure
-  = ProjectionBindingRefused { population: BoundReferencePopulation }
+  = ProjectionBindingRefused { population: std.occurrence_binding_candidates.BoundReferencePopulation }
   | ProjectionFileRefused {
-      first_failure: CrossFileBindingProvenanceProjection,
-      more_failures: List<CrossFileBindingProvenanceProjection>,
+      first_failure: std.occurrence_binding_candidates.CrossFileBindingProvenanceProjection,
+      more_failures: std.types.List<std.occurrence_binding_candidates.CrossFileBindingProvenanceProjection>,
     }
   | BindingProvenanceCountWrong { expected: Int, found: Int }
   | FileDependencyCountWrong { expected: Int, found: Int }
@@ -40,8 +21,8 @@ type ListsAgreementAtVerdict
   | ListStructureBroken
 
 fn lists_agree_at<A, B>(
-  left: List<A>,
-  right: List<B>,
+  left: std.types.List<A>,
+  right: std.types.List<B>,
   agree: fn(A, B) -> Bool,
 ) -> ListsAgreementAtVerdict {
   match left |> first {
@@ -73,45 +54,45 @@ type NamespaceClauseEProjectionVerdict
       failure: NamespaceClauseEProjectionFailure,
     }
   | NamespaceClauseEProductionRefused {
-      refusal: ReferenceDerivedClauseEProductionRefusal,
+      refusal: std.occurrence_binding_candidates.ReferenceDerivedClauseEProductionRefusal,
     }
 
 fn direct_file_dependency_eq(
-  a: DirectFileDependency,
-  b: DirectFileDependency
+  a: std.occurrence_binding_candidates.DirectFileDependency,
+  b: std.occurrence_binding_candidates.DirectFileDependency
 ) -> Bool {
   a.consumer_file == b.consumer_file
     && a.provider_file == b.provider_file
 }
 
 fn direct_file_dependency_lists_eq(
-  left: List<DirectFileDependency>,
-  right: List<DirectFileDependency>
+  left: std.types.List<std.occurrence_binding_candidates.DirectFileDependency>,
+  right: std.types.List<std.occurrence_binding_candidates.DirectFileDependency>
 ) -> ListsAgreementAtVerdict {
   lists_agree_at(left: left, right: right, agree: direct_file_dependency_eq)
 }
 
 fn reference_derived_file_dependencies_match_provenances(
-  provenances: List<CrossFileBindingProvenance>,
-  file_dependencies: List<DirectFileDependency>
+  provenances: std.types.List<std.occurrence_binding_candidates.CrossFileBindingProvenance>,
+  file_dependencies: std.types.List<std.occurrence_binding_candidates.DirectFileDependency>
 ) -> ListsAgreementAtVerdict {
   direct_file_dependency_lists_eq(
-    left: direct_file_dependencies_from_provenances(provenances: provenances),
+    left: std.occurrence_binding_candidates.direct_file_dependencies_from_provenances(provenances: provenances),
     right: file_dependencies,
   )
 }
 
 fn cross_file_binding_provenance_matches_provider(
-  a: CrossFileBindingProvenance,
-  b: BoundReferenceProvider,
+  a: std.occurrence_binding_candidates.CrossFileBindingProvenance,
+  b: std.occurrence_binding_candidates.BoundReferenceProvider,
 ) -> Bool {
   a.reference_occurrence == b.reference_occurrence
     && a.declaration_occurrence == b.declaration_occurrence
 }
 
 fn provenance_provider_lists_agree(
-  provenances: List<CrossFileBindingProvenance>,
-  providers: List<BoundReferenceProvider>
+  provenances: std.types.List<std.occurrence_binding_candidates.CrossFileBindingProvenance>,
+  providers: std.types.List<std.occurrence_binding_candidates.BoundReferenceProvider>
 ) -> ListsAgreementAtVerdict {
   lists_agree_at(
     left: provenances,
@@ -121,15 +102,15 @@ fn provenance_provider_lists_agree(
 }
 
 fn assess_controlled_two_mention_provenance_projection(
-  production: ReferenceDerivedClauseEProduction,
+  production: std.occurrence_binding_candidates.ReferenceDerivedClauseEProduction,
 ) -> NamespaceClauseEProjectionVerdict {
   match production {
-    ReferenceDerivedClauseEProductionReady {
+    std.occurrence_binding_candidates.ReferenceDerivedClauseEProductionReady {
       projection: projection,
       consumer_file: _,
     } =>
       match projection {
-        ReferenceDerivedDependencyProjectionReady {
+        std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionReady {
           binding_provenance: provenances,
           file_dependencies: dependencies,
           bound_population: bound_population,
@@ -176,11 +157,11 @@ fn assess_controlled_two_mention_provenance_projection(
                           }
                         ListsAgree => {
                           match bound_population {
-                            ReferencePopulationRefused { first_failure: _, more_failures: _ } =>
+                            std.occurrence_binding_candidates.ReferencePopulationRefused { first_failure: _, more_failures: _ } =>
                               NamespaceClauseEProjectionRefused {
                                 failure: ProjectionBindingRefused { population: bound_population },
                               }
-                            AllReferencesBound { providers: providers } =>
+                            std.occurrence_binding_candidates.AllReferencesBound { providers: providers } =>
                               match provenance_provider_lists_agree(
                                 provenances: provenances,
                                 providers: providers,
@@ -211,11 +192,11 @@ fn assess_controlled_two_mention_provenance_projection(
                 }
             }
           }
-        ReferenceDerivedDependencyProjectionBindingRefused { population: population } =>
+        std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionBindingRefused { population: population } =>
           NamespaceClauseEProjectionRefused {
             failure: ProjectionBindingRefused { population: population },
           }
-        ReferenceDerivedDependencyProjectionFileRefused {
+        std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionFileRefused {
           first_failure: first_failure,
           more_failures: more_failures,
         } =>
@@ -226,7 +207,7 @@ fn assess_controlled_two_mention_provenance_projection(
             },
           }
       }
-    ReferenceDerivedClauseEProductionRefused { refusal: refusal } =>
+    std.occurrence_binding_candidates.ReferenceDerivedClauseEProductionRefused { refusal: refusal } =>
       NamespaceClauseEProductionRefused { refusal: refusal }
   }
 }

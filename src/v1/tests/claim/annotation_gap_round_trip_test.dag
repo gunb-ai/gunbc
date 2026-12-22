@@ -1,26 +1,5 @@
 module v1.tests.claim.annotation_gap_round_trip_test
 
-import extdeps.languages.dag.syntax { dag_parse_environment, render_annotation_block }
-import std.types { String, List, Int, Bool, SourceSpan }
-import std.source_annotation {
-  KeyedAnnotationRow,
-  SourceAnnotationGraph,
-  SourceAnnotationDebt,
-  LeadingAfterLineIndent,
-  TrailingAfterSemanticToken,
-  UnboundAnnotationCapture,
-  keyed_annotation_rows_agree,
-  source_annotation_graph_rows
-}
-import v1.compiler.tokenize { tokenize_artifact, module_tokens }
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
-import v1.compiler.annotation_bind {
-  KeyedAnnotationRegion,
-  bind_annotations,
-  keyed_annotation_regions,
-  keyed_annotation_rows
-}
-import v1.std.core { build_newline_index, empty_intern_table }
 
 data gap_fixture_file: String = "zqxgap_fixture.dag"
 
@@ -30,26 +9,26 @@ data gap_renamed_source: String = "// banner above the header\nmodule zqxgap.use
 
 type GapParse {
   source: String
-  parsed: ParseWithTableResult
-  captures: List<UnboundAnnotationCapture>
-  graph: SourceAnnotationGraph
-  keys: List<KeyedAnnotationRow>
+  parsed: v1.compiler.parse.ParseWithTableResult
+  captures: std.types.List<std.source_annotation.UnboundAnnotationCapture>
+  graph: std.source_annotation.SourceAnnotationGraph
+  keys: std.types.List<std.source_annotation.KeyedAnnotationRow>
 }
 
 fn gap_parse(source: String) -> GapParse {
-  let artifact = tokenize_artifact(source: source, file: gap_fixture_file, env: dag_parse_environment)
-  let parsed = parse_with_table(
-    input: module_tokens(artifact: artifact),
-    source_indices: map_insert(empty_map(), gap_fixture_file, build_newline_index(file: gap_fixture_file, source: source)),
-    intern_table: empty_intern_table(),
+  let artifact = v1.compiler.tokenize.tokenize_artifact(source: source, file: gap_fixture_file, env: extdeps.languages.dag.syntax.dag_parse_environment)
+  let parsed = v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.module_tokens(artifact: artifact),
+    source_indices: map_insert(empty_map(), gap_fixture_file, v1.std.core.build_newline_index(file: gap_fixture_file, source: source)),
+    intern_table: v1.std.core.empty_intern_table(),
   )
-  let graph = bind_annotations(transport: parsed.occurrence_transport, extents: parsed.source_extents, captures: artifact.annotations)
+  let graph = v1.compiler.annotation_bind.bind_annotations(transport: parsed.occurrence_transport, extents: parsed.source_extents, captures: artifact.annotations)
   GapParse {
     source: source,
     parsed: parsed,
     captures: artifact.annotations,
     graph: graph,
-    keys: keyed_annotation_rows(transport: parsed.occurrence_transport, extents: parsed.source_extents, graph: graph),
+    keys: v1.compiler.annotation_bind.keyed_annotation_rows(transport: parsed.occurrence_transport, extents: parsed.source_extents, graph: graph),
   }
 }
 
@@ -60,7 +39,7 @@ fn parsed_ok(p: GapParse) -> Bool {
   }
 }
 
-fn key_of(p: GapParse, text: String) -> KeyedAnnotationRow? {
+fn key_of(p: GapParse, text: String) -> std.source_annotation.KeyedAnnotationRow? {
   p.keys |> filter(k => k.text == text) |> first
 }
 
@@ -74,7 +53,7 @@ fn optional_text(s: String?) -> String {
 test fn every_comment_lands_in_a_gap_holds() -> Bool {
   let p = gap_parse(source: gap_fixture_source)
   parsed_ok(p: p)
-    && (source_annotation_graph_rows(graph: p.graph) |> map(r => r.text)) == [
+    && (std.source_annotation.source_annotation_graph_rows(graph: p.graph) |> map(r => r.text)) == [
       "banner above the header",
       "about the record",
       "trailing after x",
@@ -134,7 +113,7 @@ test fn file_scope_holds_the_banner_and_the_epilogue_holds() -> Bool {
   }
 }
 
-fn identity_rows(p: GapParse) -> List<String> {
+fn identity_rows(p: GapParse) -> std.types.List<String> {
   p.parsed.occurrence_transport.index.entries
     |> map(e => concat(to_string(e.projection.occurrence.value), ":", e.projection.authored_name, ":", to_string(count(e.containment.ancestors))))
 }
@@ -143,7 +122,7 @@ test fn comments_leave_occurrence_identities_unchanged_holds() -> Bool {
   let annotated = gap_parse(source: gap_fixture_source)
   let bare = gap_parse(source: strip_comments(source: gap_fixture_source, captures: annotated.captures))
   parsed_ok(p: bare)
-    && (source_annotation_graph_rows(graph: bare.graph) |> count) == 0
+    && (std.source_annotation.source_annotation_graph_rows(graph: bare.graph) |> count) == 0
     && identity_rows(p: annotated) == identity_rows(p: bare)
 }
 
@@ -177,11 +156,11 @@ fn indent_from(source: String, at: Int, acc: String) -> String {
   }
 }
 
-fn comment_edit(source: String, capture: UnboundAnnotationCapture) -> CharEdit {
+fn comment_edit(source: String, capture: std.source_annotation.UnboundAnnotationCapture) -> CharEdit {
   match capture.placement {
-    LeadingAfterLineIndent =>
+    std.source_annotation.LeadingAfterLineIndent =>
       CharEdit { start: line_start(source: source, offset: capture.origin.start), end: line_end(source: source, offset: capture.origin.end) + 1, text: "" }
-    TrailingAfterSemanticToken =>
+    std.source_annotation.TrailingAfterSemanticToken =>
       CharEdit { start: trailing_space_start(source: source, at: capture.origin.start), end: capture.origin.end, text: "" }
   }
 }
@@ -192,7 +171,7 @@ fn trailing_space_start(source: String, at: Int) -> Int {
   }
 }
 
-fn apply_edits(source: String, edits: List<CharEdit>) -> String {
+fn apply_edits(source: String, edits: std.types.List<CharEdit>) -> String {
   edits
     |> enumerate
     |> sort_by(pair => 0 - (pair.second.start * 100000 + pair.first))
@@ -200,23 +179,23 @@ fn apply_edits(source: String, edits: List<CharEdit>) -> String {
       concat(substring(s: s, start: 0, end: pair.second.start), pair.second.text, substring(s: s, start: pair.second.end, end: string_length(s: s))))
 }
 
-fn strip_comments(source: String, captures: List<UnboundAnnotationCapture>) -> String {
+fn strip_comments(source: String, captures: std.types.List<std.source_annotation.UnboundAnnotationCapture>) -> String {
   apply_edits(source: source, edits: captures |> map(c => comment_edit(source: source, capture: c)))
 }
 
-fn extent_for_key(target: GapParse, key: String?) -> SourceSpan? {
+fn extent_for_key(target: GapParse, key: String?) -> std.types.SourceSpan? {
   match key {
     Absent => none
     Present { value: k } =>
-      match keyed_annotation_regions(transport: target.parsed.occurrence_transport, extents: target.parsed.source_extents) |> filter(r => r.key == k) |> first {
+      match v1.compiler.annotation_bind.keyed_annotation_regions(transport: target.parsed.occurrence_transport, extents: target.parsed.source_extents) |> filter(r => r.key == k) |> first {
         Present { value: r } => Present { value: r.extent }
         Absent => none
       }
   }
 }
 
-fn render_row(stripped: String, target: GapParse, row: KeyedAnnotationRow, placement_trailing: Bool, separate: Bool) -> CharEdit? {
-  let block_lines = render_annotation_block(text: row.text)
+fn render_row(stripped: String, target: GapParse, row: std.source_annotation.KeyedAnnotationRow, placement_trailing: Bool, separate: Bool) -> CharEdit? {
+  let block_lines = extdeps.languages.dag.syntax.render_annotation_block(text: row.text)
   if placement_trailing {
     match extent_for_key(target: target, key: row.before_key) {
       Present { value: before } => Present { value: CharEdit { start: before.end, end: before.end, text: concat(" ", block_lines) } }
@@ -242,17 +221,17 @@ fn render_row(stripped: String, target: GapParse, row: KeyedAnnotationRow, place
   }
 }
 
-fn row_is_trailing(row: SourceAnnotationDebt) -> Bool {
+fn row_is_trailing(row: std.source_annotation.SourceAnnotationDebt) -> Bool {
   match row.placement {
-    TrailingAfterSemanticToken => true
-    LeadingAfterLineIndent => false
+    std.source_annotation.TrailingAfterSemanticToken => true
+    std.source_annotation.LeadingAfterLineIndent => false
   }
 }
 
 fn render_round_trip(original: GapParse) -> String? {
   let stripped = strip_comments(source: original.source, captures: original.captures)
   let target = gap_parse(source: stripped)
-  let rows = source_annotation_graph_rows(graph: original.graph)
+  let rows = std.source_annotation.source_annotation_graph_rows(graph: original.graph)
   let paired = rows |> enumerate |> map(pair =>
     let keyed = original.keys |> get(pair.first)
     let previous = if pair.first == 0 { none } else { original.keys |> get(pair.first - 1) }
@@ -284,7 +263,7 @@ test fn render_and_reparse_agrees_on_structural_keys_holds() -> Bool {
     Absent => false
     Present { value: rendered } =>
       let reparsed = gap_parse(source: rendered)
-      parsed_ok(p: reparsed) && keyed_annotation_rows_agree(left: original.keys, right: reparsed.keys)
+      parsed_ok(p: reparsed) && std.source_annotation.keyed_annotation_rows_agree(left: original.keys, right: reparsed.keys)
   }
 }
 
@@ -292,10 +271,10 @@ test fn renamed_target_with_equal_ordinals_disagrees_holds() -> Bool {
   let original = gap_parse(source: gap_fixture_source)
   let renamed = gap_parse(source: gap_renamed_source)
   identity_ordinals(p: original) == identity_ordinals(p: renamed)
-    && !keyed_annotation_rows_agree(left: original.keys, right: renamed.keys)
+    && !std.source_annotation.keyed_annotation_rows_agree(left: original.keys, right: renamed.keys)
 }
 
-fn identity_ordinals(p: GapParse) -> List<Int> {
+fn identity_ordinals(p: GapParse) -> std.types.List<Int> {
   p.parsed.occurrence_transport.index.entries |> map(e => e.projection.occurrence.value)
 }
 
@@ -305,7 +284,7 @@ fn text_of_key(p: GapParse, key: String?) -> String {
     Absent => "<none>"
     Present { value: k } =>
       if k == "/" { "<file>" } else {
-        match keyed_annotation_regions(transport: p.parsed.occurrence_transport, extents: p.parsed.source_extents) |> filter(r => r.key == k) |> first {
+        match v1.compiler.annotation_bind.keyed_annotation_regions(transport: p.parsed.occurrence_transport, extents: p.parsed.source_extents) |> filter(r => r.key == k) |> first {
           Present { value: r } => substring(s: p.source, start: r.extent.start, end: r.extent.end)
           Absent => "<unresolved>"
         }
@@ -313,7 +292,7 @@ fn text_of_key(p: GapParse, key: String?) -> String {
   }
 }
 
-fn gap_texts(p: GapParse, text: String) -> List<String> {
+fn gap_texts(p: GapParse, text: String) -> std.types.List<String> {
   match key_of(p: p, text: text) {
     Absent => ["<no row>"]
     Present { value: k } => [text_of_key(p: p, key: Present { value: k.scope_key }), text_of_key(p: p, key: k.before_key), text_of_key(p: p, key: k.after_key)]

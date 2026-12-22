@@ -1,20 +1,18 @@
 module test.claim.tailscale_serve_backend_port_label_witness
 
-import std.types { Bool }
-import extdeps.tailscale.serve { tailscale_serve_backend_is_port_label }
 
 test fn classifier_admits_a_real_service_port() -> Bool {
-  tailscale_serve_backend_is_port_label(backend: "443")
+  extdeps.tailscale.serve.tailscale_serve_backend_is_port_label(backend: "443")
 }
 
 test fn classifier_refuses_a_value_outside_the_16bit_field() -> Bool {
-  !tailscale_serve_backend_is_port_label(backend: "70000")
+  !extdeps.tailscale.serve.tailscale_serve_backend_is_port_label(backend: "70000")
 }
 
 test fn classifier_refuses_reserved_port_zero() -> Bool {
-  !tailscale_serve_backend_is_port_label(backend: "0")
+  !extdeps.tailscale.serve.tailscale_serve_backend_is_port_label(backend: "0")
 }
 
 test fn classifier_refuses_a_non_numeric_label() -> Bool {
-  !tailscale_serve_backend_is_port_label(backend: "tcp")
+  !extdeps.tailscale.serve.tailscale_serve_backend_is_port_label(backend: "tcp")
 }

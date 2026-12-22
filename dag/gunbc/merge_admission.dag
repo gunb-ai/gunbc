@@ -1,65 +1,6 @@
 module gunbc.merge_admission
 
 
-import std.types { NonEmptyStr, CommitSha, String, List, Bool, Int, brand }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged,
-  content_hash_tagged_structural,
-  content_hash_eq_structural,
-  as_content_hash_structural,
-}
-import std.decimal { zero_pad_left }
-import extdeps.git.object_store {
-  GitObjectId,
-  GitSha1ObjectId,
-  git_sha1_object_id,
-  git_object_id_eq,
-  git_object_id_wire_hex,
-}
-import std.content_hash { Sha1Digest, Sha1DigestHex }
-import extdeps.github.checks {
-  CheckConclusion,
-  check_conclusion_is_success,
-  Success, Failure, Cancelled, Skipped, Stale, Neutral, TimedOut, ActionRequired,
-}
-import gunbc.commit_workflow {
-  commit_gate_roster,
-  CommitCheckEnrollment, CommitCheckKind,
-  CommitSpecGate, CommitWitnessClaim, CommitCargoFmtCheck,
-}
-import std.measure { millisecond_count, ClockBasis, CpuClock, WallClock }
-import std.realization_schedule {
-  WitnessKind, CorpusWitnessKind, ExecutionWitnessKind, NativeBundleWitnessKind,
-  WitnessSeam, WitnessSpan, SpanUndeclared, SpanSeams, SpanEnrolled,
-  WitnessCostBasis,
-  MeasuredAtExactSubject, EstimatedFromSiblingClass,
-  ScheduledWitnessEnvelope,
-}
-import std.witness_admission {
-  WitnessConsumerCadence,
-  DiscoverySelection, FalsifierSelfHostWet, FalsifierRehomedBinWet,
-  FalsifierSubstrateLongLane, BinWitnessWet, QuarantineProbeExpectRed,
-  OfflineLocalRecipe, FixtureExplicitRoster, NoConsumer,
-  witness_consumer_cadence_content_hash_structural,
-}
-import gunbc.ci.ci_gate {
-  Gate,
-  EmitHostGate, CheapClaimPoolGate,
-  ExtdepsExternalAuthorityGate, DagCompileCleanGate, GeneratedArtifactDriftGate, ExtdepsScopePlacementGate,
-  ProseRowIntroductionGate
-}
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.merge_admission_subject {
-  WalkAttemptId,
-  TestedSubject,
-  walk_attempt_id_eq,
-}
 
 type MergeStrategy
   = SquashMerge
@@ -68,24 +9,24 @@ type MergeStrategy
 
 type RepoStandard {
   default_branch: String
-  allowed_strategies: List<MergeStrategy>
+  allowed_strategies: std.types.List<MergeStrategy>
   require_up_to_date: Bool
   merge_queue_required: Bool
   branch_name_convention: String
 }
 
-type GateRosterHash = Fnv1a64Structural where brand("GateRosterHash")
+type GateRosterHash = std.content_hash.Fnv1a64Structural where brand("GateRosterHash")
 
-fn gate_roster_hash_from_structural(structural: Fnv1a64Structural) -> GateRosterHash {
+fn gate_roster_hash_from_structural(structural: std.content_hash.Fnv1a64Structural) -> GateRosterHash {
   structural
 }
 
 type MergeAdmissionReceipt {
   pr_number: Int?
-  head_sha: CommitSha
-  base_tree_hash: GitObjectId
+  head_sha: std.types.CommitSha
+  base_tree_hash: extdeps.git.object_store.GitObjectId
   gate_roster_hash: GateRosterHash
-  conclusion: CheckConclusion
+  conclusion: extdeps.github.checks.CheckConclusion
 }
 
 type AdmissionPolicy
@@ -95,130 +36,130 @@ type AdmissionPolicy
   | ReportedContextsAtMergeInstant
 
 data gunbc_repo_standard: RepoStandard = RepoStandard {
-  default_branch: gunbc_default_branch_name,
+  default_branch: gunbc.repo.repo_identity.gunbc_default_branch_name,
   allowed_strategies: [SquashMerge],
   require_up_to_date: false,
   merge_queue_required: false,
   branch_name_convention: "session/<id>",
 }
 
-data gate_content_hash_variant_tag_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gate_content_hash_variant_tag_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.merge_admission",
     decl_name: "gate_content_hash",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn gate_content_hash_structural(g: Gate) -> Fnv1a64Structural {
+fn gate_content_hash_structural(g: gunbc.ci.ci_gate.Gate) -> std.content_hash.Fnv1a64Structural {
   match g {
-    EmitHostGate => content_hash_atom(value: "EmitHostGate")
-    CheapClaimPoolGate => content_hash_atom(value: "CheapClaimPoolGate")
-    ExtdepsExternalAuthorityGate => content_hash_atom(value: "ExtdepsExternalAuthorityGate")
-    DagCompileCleanGate => content_hash_atom(value: "DagCompileCleanGate")
-    GeneratedArtifactDriftGate => content_hash_atom(value: "GeneratedArtifactDriftGate")
-    ExtdepsScopePlacementGate => content_hash_atom(value: "ExtdepsScopePlacementGate")
-    ProseRowIntroductionGate => content_hash_atom(value: "ProseRowIntroductionGate")
+    gunbc.ci.ci_gate.EmitHostGate => std.content_hash.content_hash_atom(value: "EmitHostGate")
+    gunbc.ci.ci_gate.CheapClaimPoolGate => std.content_hash.content_hash_atom(value: "CheapClaimPoolGate")
+    gunbc.ci.ci_gate.ExtdepsExternalAuthorityGate => std.content_hash.content_hash_atom(value: "ExtdepsExternalAuthorityGate")
+    gunbc.ci.ci_gate.DagCompileCleanGate => std.content_hash.content_hash_atom(value: "DagCompileCleanGate")
+    gunbc.ci.ci_gate.GeneratedArtifactDriftGate => std.content_hash.content_hash_atom(value: "GeneratedArtifactDriftGate")
+    gunbc.ci.ci_gate.ExtdepsScopePlacementGate => std.content_hash.content_hash_atom(value: "ExtdepsScopePlacementGate")
+    gunbc.ci.ci_gate.ProseRowIntroductionGate => std.content_hash.content_hash_atom(value: "ProseRowIntroductionGate")
   }
 }
 
-fn gate_content_hash(g: Gate) -> ContentHash {
-  as_content_hash_structural(structural: gate_content_hash_structural(g: g))
+fn gate_content_hash(g: gunbc.ci.ci_gate.Gate) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: gate_content_hash_structural(g: g))
 }
 
-fn witness_fn_list_hash_structural(fns: List<String>) -> Fnv1a64Structural {
-  fold(fns, init: content_hash_atom(value: "witness-fn-list"), f: fn(acc, fn_name) {
-    content_hash_combine_structural(acc, content_hash_atom(value: fn_name))
+fn witness_fn_list_hash_structural(fns: std.types.List<String>) -> std.content_hash.Fnv1a64Structural {
+  fold(fns, init: std.content_hash.content_hash_atom(value: "witness-fn-list"), f: fn(acc, fn_name) {
+    std.content_hash.content_hash_combine_structural(acc, std.content_hash.content_hash_atom(value: fn_name))
   })
 }
 
-fn witness_fn_list_hash(fns: List<String>) -> ContentHash {
-  as_content_hash_structural(structural: witness_fn_list_hash_structural(fns: fns))
+fn witness_fn_list_hash(fns: std.types.List<String>) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: witness_fn_list_hash_structural(fns: fns))
 }
 
-fn witness_kind_content_hash_structural(kind: WitnessKind) -> Fnv1a64Structural {
+fn witness_kind_content_hash_structural(kind: std.realization_schedule.WitnessKind) -> std.content_hash.Fnv1a64Structural {
   match kind {
-    CorpusWitnessKind => content_hash_atom(value: "CorpusWitnessKind")
-    ExecutionWitnessKind => content_hash_atom(value: "ExecutionWitnessKind")
-    NativeBundleWitnessKind => content_hash_atom(value: "NativeBundleWitnessKind")
+    std.realization_schedule.CorpusWitnessKind => std.content_hash.content_hash_atom(value: "CorpusWitnessKind")
+    std.realization_schedule.ExecutionWitnessKind => std.content_hash.content_hash_atom(value: "ExecutionWitnessKind")
+    std.realization_schedule.NativeBundleWitnessKind => std.content_hash.content_hash_atom(value: "NativeBundleWitnessKind")
   }
 }
 
-fn witness_kind_content_hash(kind: WitnessKind) -> ContentHash {
-  as_content_hash_structural(structural: witness_kind_content_hash_structural(kind: kind))
+fn witness_kind_content_hash(kind: std.realization_schedule.WitnessKind) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: witness_kind_content_hash_structural(kind: kind))
 }
 
-fn witness_seam_content_hash_structural(seam: WitnessSeam) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    content_hash_atom(value: seam.producer),
-    content_hash_atom(value: seam.consumer)
+fn witness_seam_content_hash_structural(seam: std.realization_schedule.WitnessSeam) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    std.content_hash.content_hash_atom(value: seam.producer),
+    std.content_hash.content_hash_atom(value: seam.consumer)
   )
 }
 
-fn witness_seam_content_hash(seam: WitnessSeam) -> ContentHash {
-  as_content_hash_structural(structural: witness_seam_content_hash_structural(seam: seam))
+fn witness_seam_content_hash(seam: std.realization_schedule.WitnessSeam) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: witness_seam_content_hash_structural(seam: seam))
 }
 
-fn clock_basis_content_hash_structural(clock: ClockBasis) -> Fnv1a64Structural {
+fn clock_basis_content_hash_structural(clock: std.measure.ClockBasis) -> std.content_hash.Fnv1a64Structural {
   match clock {
-    WallClock => content_hash_atom(value: "WallClock")
-    CpuClock => content_hash_atom(value: "CpuClock")
+    std.measure.WallClock => std.content_hash.content_hash_atom(value: "WallClock")
+    std.measure.CpuClock => std.content_hash.content_hash_atom(value: "CpuClock")
   }
 }
 
-fn witness_cost_basis_content_hash_structural(basis: WitnessCostBasis) -> Fnv1a64Structural {
+fn witness_cost_basis_content_hash_structural(basis: std.realization_schedule.WitnessCostBasis) -> std.content_hash.Fnv1a64Structural {
   match basis {
-    MeasuredAtExactSubject { clock, duration, receipt } =>
-      content_hash_combine_structural(
-        left: content_hash_combine_structural(
+    std.realization_schedule.MeasuredAtExactSubject { clock, duration, receipt } =>
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_combine_structural(
           left: clock_basis_content_hash_structural(clock: clock),
-          right: content_hash_tagged_structural(
+          right: std.content_hash.content_hash_tagged_structural(
             tag: "MeasuredAtExactSubject",
-            payload: content_hash_atom(value: receipt)
+            payload: std.content_hash.content_hash_atom(value: receipt)
           )
         ),
-        right: content_hash_atom(value: concat("", millisecond_count(m: duration)))
+        right: std.content_hash.content_hash_atom(value: concat("", std.measure.millisecond_count(m: duration)))
       )
-    EstimatedFromSiblingClass { clock, source_witness, basis } =>
-      content_hash_combine_structural(
-        left: content_hash_combine_structural(
+    std.realization_schedule.EstimatedFromSiblingClass { clock, source_witness, basis } =>
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_combine_structural(
           left: clock_basis_content_hash_structural(clock: clock),
-          right: content_hash_tagged_structural(
+          right: std.content_hash.content_hash_tagged_structural(
             tag: "EstimatedFromSiblingClass",
-            payload: content_hash_atom(value: source_witness)
+            payload: std.content_hash.content_hash_atom(value: source_witness)
           )
         ),
-        right: content_hash_atom(value: basis)
+        right: std.content_hash.content_hash_atom(value: basis)
       )
   }
 }
 
-fn scheduled_witness_envelope_content_hash_structural(envelope: ScheduledWitnessEnvelope) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    left: content_hash_combine_structural(
-      left: witness_consumer_cadence_content_hash_structural(cadence: envelope.path_classification),
-      right: content_hash_atom(value: concat("", millisecond_count(m: envelope.wall_budget)))
+fn scheduled_witness_envelope_content_hash_structural(envelope: std.realization_schedule.ScheduledWitnessEnvelope) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_combine_structural(
+      left: std.witness_admission.witness_consumer_cadence_content_hash_structural(cadence: envelope.path_classification),
+      right: std.content_hash.content_hash_atom(value: concat("", std.measure.millisecond_count(m: envelope.wall_budget)))
     ),
-    right: content_hash_atom(value: concat("", millisecond_count(m: envelope.max_staleness)))
+    right: std.content_hash.content_hash_atom(value: concat("", std.measure.millisecond_count(m: envelope.max_staleness)))
   )
 }
 
-fn witness_span_content_hash_structural(span: WitnessSpan) -> Fnv1a64Structural {
+fn witness_span_content_hash_structural(span: std.realization_schedule.WitnessSpan) -> std.content_hash.Fnv1a64Structural {
   match span {
-    SpanUndeclared => content_hash_atom(value: "SpanUndeclared")
-    SpanSeams { seams } =>
-      fold(seams, init: content_hash_atom(value: "SpanSeams"), f: fn(acc, seam) {
-        content_hash_combine_structural(
+    std.realization_schedule.SpanUndeclared => std.content_hash.content_hash_atom(value: "SpanUndeclared")
+    std.realization_schedule.SpanSeams { seams } =>
+      fold(seams, init: std.content_hash.content_hash_atom(value: "SpanSeams"), f: fn(acc, seam) {
+        std.content_hash.content_hash_combine_structural(
           acc,
           witness_seam_content_hash_structural(seam: seam)
         )
       })
-    SpanEnrolled { seams, cost_basis, envelope } =>
-      content_hash_combine_structural(
-        left: content_hash_combine_structural(
-          left: fold(seams, init: content_hash_atom(value: "SpanEnrolled"), f: fn(acc, seam) {
-            content_hash_combine_structural(
+    std.realization_schedule.SpanEnrolled { seams, cost_basis, envelope } =>
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_combine_structural(
+          left: fold(seams, init: std.content_hash.content_hash_atom(value: "SpanEnrolled"), f: fn(acc, seam) {
+            std.content_hash.content_hash_combine_structural(
               acc,
               witness_seam_content_hash_structural(seam: seam)
             )
@@ -230,188 +171,188 @@ fn witness_span_content_hash_structural(span: WitnessSpan) -> Fnv1a64Structural 
   }
 }
 
-fn witness_span_content_hash(span: WitnessSpan) -> ContentHash {
-  as_content_hash_structural(structural: witness_span_content_hash_structural(span: span))
+fn witness_span_content_hash(span: std.realization_schedule.WitnessSpan) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: witness_span_content_hash_structural(span: span))
 }
 
-fn check_kind_content_hash_structural(check: CommitCheckKind) -> Fnv1a64Structural {
+fn check_kind_content_hash_structural(check: gunbc.commit_workflow.CommitCheckKind) -> std.content_hash.Fnv1a64Structural {
   match check {
-    CommitSpecGate { gate: g } =>
-      content_hash_tagged_structural(tag: "CommitSpecGate", payload: gate_content_hash_structural(g: g))
-    CommitWitnessClaim { entry, check_fns, kind, span } =>
-      content_hash_combine_structural(
-        left: content_hash_combine_structural(
-          left: content_hash_tagged_structural(
+    gunbc.commit_workflow.CommitSpecGate { gate: g } =>
+      std.content_hash.content_hash_tagged_structural(tag: "CommitSpecGate", payload: gate_content_hash_structural(g: g))
+    gunbc.commit_workflow.CommitWitnessClaim { entry, check_fns, kind, span } =>
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_tagged_structural(
             tag: "CommitWitnessClaim",
-            payload: content_hash_atom(value: entry)
+            payload: std.content_hash.content_hash_atom(value: entry)
           ),
           right: witness_fn_list_hash_structural(fns: check_fns)
         ),
-        right: content_hash_combine_structural(
+        right: std.content_hash.content_hash_combine_structural(
           left: witness_kind_content_hash_structural(kind: kind),
           right: witness_span_content_hash_structural(span: span)
         )
       )
-    CommitCargoFmtCheck =>
-      content_hash_atom(value: "CommitCargoFmtCheck")
+    gunbc.commit_workflow.CommitCargoFmtCheck =>
+      std.content_hash.content_hash_atom(value: "CommitCargoFmtCheck")
   }
 }
 
-fn check_kind_content_hash(check: CommitCheckKind) -> ContentHash {
-  as_content_hash_structural(structural: check_kind_content_hash_structural(check: check))
+fn check_kind_content_hash(check: gunbc.commit_workflow.CommitCheckKind) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: check_kind_content_hash_structural(check: check))
 }
 
-fn enrollment_content_hash_structural(e: CommitCheckEnrollment) -> Fnv1a64Structural {
+fn enrollment_content_hash_structural(e: gunbc.commit_workflow.CommitCheckEnrollment) -> std.content_hash.Fnv1a64Structural {
   check_kind_content_hash_structural(check: e.check)
 }
 
-fn enrollment_content_hash(e: CommitCheckEnrollment) -> ContentHash {
+fn enrollment_content_hash(e: gunbc.commit_workflow.CommitCheckEnrollment) -> std.content_hash.ContentHash {
   check_kind_content_hash(check: e.check)
 }
 
-fn gate_roster_content_hash(roster: List<CommitCheckEnrollment>) -> GateRosterHash {
-  fold(roster, init: content_hash_atom(value: "gate-roster-v1"), f: fn(acc, row) {
-    content_hash_combine_structural(
+fn gate_roster_content_hash(roster: std.types.List<gunbc.commit_workflow.CommitCheckEnrollment>) -> GateRosterHash {
+  fold(roster, init: std.content_hash.content_hash_atom(value: "gate-roster-v1"), f: fn(acc, row) {
+    std.content_hash.content_hash_combine_structural(
       acc,
       enrollment_content_hash_structural(e: row)
     )
   })
 }
 
-fn merge_admission_fixture_tree_wire_hex(structural: Fnv1a64Structural) -> NonEmptyStr {
+fn merge_admission_fixture_tree_wire_hex(structural: std.content_hash.Fnv1a64Structural) -> std.types.NonEmptyStr {
   let digits = structural.digest as String
   if digits.length() >= 40 {
-    substring(s: digits, start: 0, end: 40) as NonEmptyStr
+    substring(s: digits, start: 0, end: 40) as std.types.NonEmptyStr
   } else {
-    zero_pad_left(digits: digits, width: 40) as NonEmptyStr
+    std.decimal.zero_pad_left(digits: digits, width: 40) as std.types.NonEmptyStr
   }
 }
 
-fn merge_admission_witness_git_tree_wire(label: NonEmptyStr) -> NonEmptyStr {
+fn merge_admission_witness_git_tree_wire(label: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   let s = label as String
   if s == "merge-admission-witness-base-b0" {
-    "b000000000000000000000000000000000000001" as NonEmptyStr
+    "b000000000000000000000000000000000000001" as std.types.NonEmptyStr
   } else if s == "merge-admission-witness-base-b1" {
-    "b000000000000000000000000000000000000002" as NonEmptyStr
+    "b000000000000000000000000000000000000002" as std.types.NonEmptyStr
   } else if s == "merge-admission-enforce-base-b0" {
-    "e000000000000000000000000000000000000001" as NonEmptyStr
+    "e000000000000000000000000000000000000001" as std.types.NonEmptyStr
   } else if s == "merge-admission-enforce-base-b1" {
-    "e000000000000000000000000000000000000002" as NonEmptyStr
+    "e000000000000000000000000000000000000002" as std.types.NonEmptyStr
   } else if s == "merge-admission-deployed-gate-control-base-b0" {
-    "d000000000000000000000000000000000000001" as NonEmptyStr
+    "d000000000000000000000000000000000000001" as std.types.NonEmptyStr
   } else if s == "merge-admission-deployed-gate-control-base-b1" {
-    "d000000000000000000000000000000000000002" as NonEmptyStr
+    "d000000000000000000000000000000000000002" as std.types.NonEmptyStr
   } else if s == "merge-admission-producer-base" {
-    "a000000000000000000000000000000000000001" as NonEmptyStr
+    "a000000000000000000000000000000000000001" as std.types.NonEmptyStr
   } else if s == "tree-base-current" {
-    "c000000000000000000000000000000000000001" as NonEmptyStr
+    "c000000000000000000000000000000000000001" as std.types.NonEmptyStr
   } else if s == "tree-base-stale" {
-    "c000000000000000000000000000000000000002" as NonEmptyStr
+    "c000000000000000000000000000000000000002" as std.types.NonEmptyStr
   } else {
     merge_admission_fixture_tree_wire_hex(
-      structural: content_hash_atom(value: label)
+      structural: std.content_hash.content_hash_atom(value: label)
     )
   }
 }
 
-fn merge_admission_fixture_git_sha1(hex: NonEmptyStr) -> GitObjectId {
-  match git_sha1_object_id(hex: hex as String) {
+fn merge_admission_fixture_git_sha1(hex: std.types.NonEmptyStr) -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_sha1_object_id(hex: hex as String) {
     Present { value: oid } => oid
     Absent =>
-      GitSha1ObjectId {
-        digest: Sha1Digest { hex: hex as Sha1DigestHex },
+      extdeps.git.object_store.GitSha1ObjectId {
+        digest: std.content_hash.Sha1Digest { hex: hex as std.content_hash.Sha1DigestHex },
       }
   }
 }
 
-fn merge_admission_fixture_git_tree_from_structural(structural: Fnv1a64Structural) -> GitObjectId {
+fn merge_admission_fixture_git_tree_from_structural(structural: std.content_hash.Fnv1a64Structural) -> extdeps.git.object_store.GitObjectId {
   merge_admission_fixture_git_sha1(hex: merge_admission_fixture_tree_wire_hex(structural: structural))
 }
 
-fn merge_admission_fixture_git_tree_from_tagged(tag: NonEmptyStr, base: GitObjectId) -> GitObjectId {
+fn merge_admission_fixture_git_tree_from_tagged(tag: std.types.NonEmptyStr, base: extdeps.git.object_store.GitObjectId) -> extdeps.git.object_store.GitObjectId {
   merge_admission_fixture_git_tree_from_structural(
-    structural: content_hash_tagged_structural(
+    structural: std.content_hash.content_hash_tagged_structural(
       tag: tag,
-      payload: content_hash_atom(value: git_object_id_wire_hex(oid: base))
+      payload: std.content_hash.content_hash_atom(value: extdeps.git.object_store.git_object_id_wire_hex(oid: base))
     )
   )
 }
 
-fn merge_admission_witness_git_tree(label: NonEmptyStr) -> GitObjectId {
+fn merge_admission_witness_git_tree(label: std.types.NonEmptyStr) -> extdeps.git.object_store.GitObjectId {
   merge_admission_fixture_git_sha1(hex: merge_admission_witness_git_tree_wire(label: label))
 }
 
-fn merge_admission_witness_gate_roster(label: NonEmptyStr) -> GateRosterHash {
-  content_hash_atom(value: label)
+fn merge_admission_witness_gate_roster(label: std.types.NonEmptyStr) -> GateRosterHash {
+  std.content_hash.content_hash_atom(value: label)
 }
 
-data current_gate_roster_hash: GateRosterHash = gate_roster_content_hash(roster: commit_gate_roster)
+data current_gate_roster_hash: GateRosterHash = gate_roster_content_hash(roster: gunbc.commit_workflow.commit_gate_roster)
 
 type CoveredGateConclusion {
-  gate: ContentHash
-  conclusion: CheckConclusion
+  gate: std.content_hash.ContentHash
+  conclusion: extdeps.github.checks.CheckConclusion
 }
 
 type CheckCoverage
   = CheckCoverageAbsent {
-      required_head: CommitSha,
-      required_roster: ContentHash
+      required_head: std.types.CommitSha,
+      required_roster: std.content_hash.ContentHash
     }
   | CheckCoverageRunning {
-      head: CommitSha,
-      roster: ContentHash,
-      run: NonEmptyStr
+      head: std.types.CommitSha,
+      roster: std.content_hash.ContentHash,
+      run: std.types.NonEmptyStr
     }
   | CheckCoverageStopped {
-      head: CommitSha,
-      roster: ContentHash,
-      completed: List<CoveredGateConclusion>,
-      unexecuted: List<ContentHash>,
-      cause: NonEmptyStr
+      head: std.types.CommitSha,
+      roster: std.content_hash.ContentHash,
+      completed: std.types.List<CoveredGateConclusion>,
+      unexecuted: std.types.List<std.content_hash.ContentHash>,
+      cause: std.types.NonEmptyStr
     }
   | CheckCoverageComplete {
-      head: CommitSha,
-      roster: ContentHash,
-      conclusions: List<CoveredGateConclusion>
+      head: std.types.CommitSha,
+      roster: std.content_hash.ContentHash,
+      conclusions: std.types.List<CoveredGateConclusion>
     }
   | CheckCoverageStale {
-      observed_head: CommitSha,
-      required_head: CommitSha,
-      observed_roster: ContentHash,
-      required_roster: ContentHash
+      observed_head: std.types.CommitSha,
+      required_head: std.types.CommitSha,
+      observed_roster: std.content_hash.ContentHash,
+      required_roster: std.content_hash.ContentHash
     }
 
 type CheckCoverageAdmissionVerdict
   = CheckCoverageAdmitted
-  | CheckCoverageDeniedAbsent { required_head: CommitSha, required_roster: ContentHash }
-  | CheckCoverageDeniedRunning { head: CommitSha, roster: ContentHash, run: NonEmptyStr }
+  | CheckCoverageDeniedAbsent { required_head: std.types.CommitSha, required_roster: std.content_hash.ContentHash }
+  | CheckCoverageDeniedRunning { head: std.types.CommitSha, roster: std.content_hash.ContentHash, run: std.types.NonEmptyStr }
   | CheckCoverageDeniedStopped {
-      head: CommitSha,
-      roster: ContentHash,
-      completed: List<CoveredGateConclusion>,
-      unexecuted: List<ContentHash>,
-      cause: NonEmptyStr
+      head: std.types.CommitSha,
+      roster: std.content_hash.ContentHash,
+      completed: std.types.List<CoveredGateConclusion>,
+      unexecuted: std.types.List<std.content_hash.ContentHash>,
+      cause: std.types.NonEmptyStr
     }
   | CheckCoverageDeniedStale {
-      observed_head: CommitSha,
-      required_head: CommitSha,
-      observed_roster: ContentHash,
-      required_roster: ContentHash
+      observed_head: std.types.CommitSha,
+      required_head: std.types.CommitSha,
+      observed_roster: std.content_hash.ContentHash,
+      required_roster: std.content_hash.ContentHash
     }
-  | CheckCoverageDeniedHeadMismatch { observed: CommitSha, required: CommitSha }
-  | CheckCoverageDeniedRosterMismatch { observed: ContentHash, required: ContentHash }
+  | CheckCoverageDeniedHeadMismatch { observed: std.types.CommitSha, required: std.types.CommitSha }
+  | CheckCoverageDeniedRosterMismatch { observed: std.content_hash.ContentHash, required: std.content_hash.ContentHash }
   | CheckCoverageDeniedEmptyRequiredPopulation
-  | CheckCoverageDeniedDuplicateRequiredGate { gate: ContentHash }
-  | CheckCoverageDeniedExecutionCardinality { gate: ContentHash, observed_count: Int }
-  | CheckCoverageDeniedGateFailed { gate: ContentHash, conclusion: CheckConclusion }
+  | CheckCoverageDeniedDuplicateRequiredGate { gate: std.content_hash.ContentHash }
+  | CheckCoverageDeniedExecutionCardinality { gate: std.content_hash.ContentHash, observed_count: Int }
+  | CheckCoverageDeniedGateFailed { gate: std.content_hash.ContentHash, conclusion: extdeps.github.checks.CheckConclusion }
 
-fn gate_identity_count(gates: List<ContentHash>, gate: ContentHash) -> Int {
+fn gate_identity_count(gates: std.types.List<std.content_hash.ContentHash>, gate: std.content_hash.ContentHash) -> Int {
   fold(gates, init: 0, f: fn(acc, row) {
     if row == gate { acc + 1 } else { acc }
   })
 }
 
-fn first_duplicate_required_gate(required_gates: List<ContentHash>) -> ContentHash? {
+fn first_duplicate_required_gate(required_gates: std.types.List<std.content_hash.ContentHash>) -> std.content_hash.ContentHash? {
   fold(required_gates, init: none, f: fn(acc, gate) {
     match acc {
       Present { value: _ } => acc
@@ -425,16 +366,16 @@ fn first_duplicate_required_gate(required_gates: List<ContentHash>) -> ContentHa
   })
 }
 
-fn covered_gate_count(conclusions: List<CoveredGateConclusion>, gate: ContentHash) -> Int {
+fn covered_gate_count(conclusions: std.types.List<CoveredGateConclusion>, gate: std.content_hash.ContentHash) -> Int {
   fold(conclusions, init: 0, f: fn(acc, row) {
     if row.gate == gate { acc + 1 } else { acc }
   })
 }
 
 fn first_gate_with_wrong_execution_cardinality(
-  required_gates: List<ContentHash>,
-  conclusions: List<CoveredGateConclusion>,
-) -> ContentHash? {
+  required_gates: std.types.List<std.content_hash.ContentHash>,
+  conclusions: std.types.List<CoveredGateConclusion>,
+) -> std.content_hash.ContentHash? {
   fold(required_gates, init: none, f: fn(acc, gate) {
     match acc {
       Present { value: _ } => acc
@@ -449,8 +390,8 @@ fn first_gate_with_wrong_execution_cardinality(
 }
 
 fn first_required_gate_failure(
-  required_gates: List<ContentHash>,
-  conclusions: List<CoveredGateConclusion>,
+  required_gates: std.types.List<std.content_hash.ContentHash>,
+  conclusions: std.types.List<CoveredGateConclusion>,
 ) -> CoveredGateConclusion? {
   fold(required_gates, init: none, f: fn(acc, gate) {
     match acc {
@@ -473,9 +414,9 @@ fn first_required_gate_failure(
 
 fn classify_check_coverage_admission(
   coverage: CheckCoverage,
-  required_head: CommitSha,
-  required_roster: ContentHash,
-  required_gates: List<ContentHash>,
+  required_head: std.types.CommitSha,
+  required_roster: std.content_hash.ContentHash,
+  required_gates: std.types.List<std.content_hash.ContentHash>,
 ) -> CheckCoverageAdmissionVerdict {
   match coverage {
     CheckCoverageAbsent { required_head: absent_head, required_roster: absent_roster } =>
@@ -544,9 +485,9 @@ fn classify_check_coverage_admission(
 
 fn check_coverage_admits(
   coverage: CheckCoverage,
-  required_head: CommitSha,
-  required_roster: ContentHash,
-  required_gates: List<ContentHash>,
+  required_head: std.types.CommitSha,
+  required_roster: std.content_hash.ContentHash,
+  required_gates: std.types.List<std.content_hash.ContentHash>,
 ) -> Bool {
   match classify_check_coverage_admission(
     coverage: coverage,
@@ -570,10 +511,10 @@ fn check_coverage_admits(
 
 fn mint_merge_admission_receipt(
   pr_number: Int?,
-  head_sha: CommitSha,
-  base_tree_hash: GitObjectId,
+  head_sha: std.types.CommitSha,
+  base_tree_hash: extdeps.git.object_store.GitObjectId,
   gate_roster_hash: GateRosterHash,
-  conclusion: CheckConclusion,
+  conclusion: extdeps.github.checks.CheckConclusion,
 ) -> MergeAdmissionReceipt {
   MergeAdmissionReceipt {
     pr_number: pr_number,
@@ -594,29 +535,29 @@ type MergeAdmissionVerdict
 
 data merge_admission_enforcement_policy: AdmissionPolicy = KeyedReceipt
 
-fn check_conclusion_admits_merge_admission_floor(c: CheckConclusion) -> Bool {
+fn check_conclusion_admits_merge_admission_floor(c: extdeps.github.checks.CheckConclusion) -> Bool {
   match c {
-    Success => true
-    Skipped => false
-    ActionRequired => false
-    Cancelled => false
-    Failure => false
-    Neutral => false
-    Stale => false
-    TimedOut => false
+    extdeps.github.checks.Success => true
+    extdeps.github.checks.Skipped => false
+    extdeps.github.checks.ActionRequired => false
+    extdeps.github.checks.Cancelled => false
+    extdeps.github.checks.Failure => false
+    extdeps.github.checks.Neutral => false
+    extdeps.github.checks.Stale => false
+    extdeps.github.checks.TimedOut => false
   }
 }
 
 fn classify_merge_admission_verdict(
   receipt: MergeAdmissionReceipt,
-  merge_target_tree_hash: GitObjectId,
+  merge_target_tree_hash: extdeps.git.object_store.GitObjectId,
   current_roster_hash: GateRosterHash,
 ) -> MergeAdmissionVerdict {
   if !check_conclusion_admits_merge_admission_floor(c: receipt.conclusion) {
     MergeDeniedNotSuccess
-  } else if !git_object_id_eq(left: receipt.base_tree_hash, right: merge_target_tree_hash) {
+  } else if !extdeps.git.object_store.git_object_id_eq(left: receipt.base_tree_hash, right: merge_target_tree_hash) {
     MergeDeniedStaleBase
-  } else if !content_hash_eq_structural(left: receipt.gate_roster_hash, right: current_roster_hash) {
+  } else if !std.content_hash.content_hash_eq_structural(left: receipt.gate_roster_hash, right: current_roster_hash) {
     MergeDeniedStaleRoster
   } else {
     MergeAdmitted
@@ -624,24 +565,24 @@ fn classify_merge_admission_verdict(
 }
 
 type MergeAdmissionReceiptV2 {
-  attempt_id: WalkAttemptId
+  attempt_id: gunbc.merge_admission_subject.WalkAttemptId
   pr_number: Int?
-  tested_head_sha: CommitSha
-  tested_base_commit_sha: CommitSha
+  tested_head_sha: std.types.CommitSha
+  tested_base_commit_sha: std.types.CommitSha
   gate_roster_hash: GateRosterHash
-  conclusion: CheckConclusion
+  conclusion: extdeps.github.checks.CheckConclusion
 }
 
 fn classify_merge_admission_verdict_v2(
-  current_attempt_id: WalkAttemptId,
-  tested_subject: TestedSubject,
+  current_attempt_id: gunbc.merge_admission_subject.WalkAttemptId,
+  tested_subject: gunbc.merge_admission_subject.TestedSubject,
   receipt: MergeAdmissionReceiptV2,
-  merge_target_commit_sha: CommitSha,
+  merge_target_commit_sha: std.types.CommitSha,
   current_roster_hash: GateRosterHash,
 ) -> MergeAdmissionVerdict {
-  if !walk_attempt_id_eq(left: receipt.attempt_id, right: current_attempt_id) {
+  if !gunbc.merge_admission_subject.walk_attempt_id_eq(left: receipt.attempt_id, right: current_attempt_id) {
     MergeDeniedWrongAttempt
-  } else if !walk_attempt_id_eq(left: tested_subject.attempt_id, right: current_attempt_id) {
+  } else if !gunbc.merge_admission_subject.walk_attempt_id_eq(left: tested_subject.attempt_id, right: current_attempt_id) {
     MergeDeniedWrongAttempt
   } else if !(receipt.tested_head_sha == tested_subject.head_sha) {
     MergeDeniedSubjectMismatch
@@ -651,7 +592,7 @@ fn classify_merge_admission_verdict_v2(
     MergeDeniedNotSuccess
   } else if !(receipt.tested_base_commit_sha == merge_target_commit_sha) {
     MergeDeniedStaleBase
-  } else if !content_hash_eq_structural(left: receipt.gate_roster_hash, right: current_roster_hash) {
+  } else if !std.content_hash.content_hash_eq_structural(left: receipt.gate_roster_hash, right: current_roster_hash) {
     MergeDeniedStaleRoster
   } else {
     MergeAdmitted
@@ -682,7 +623,7 @@ fn merge_admission_verdict_would_block(v: MergeAdmissionVerdict) -> Bool {
 
 fn merge_admission_would_block(
   receipt: MergeAdmissionReceipt,
-  merge_target_tree_hash: GitObjectId,
+  merge_target_tree_hash: extdeps.git.object_store.GitObjectId,
   current_roster_hash: GateRosterHash,
 ) -> Bool {
   merge_admission_verdict_would_block(
@@ -696,7 +637,7 @@ fn merge_admission_would_block(
 
 fn receipt_is_admissible(
   receipt: MergeAdmissionReceipt,
-  merge_target_tree_hash: GitObjectId,
+  merge_target_tree_hash: extdeps.git.object_store.GitObjectId,
   current_roster_hash: GateRosterHash,
 ) -> Bool {
   match classify_merge_admission_verdict(
@@ -716,23 +657,23 @@ fn receipt_is_admissible(
 fn policy_admits(
   policy: AdmissionPolicy,
   receipt: MergeAdmissionReceipt?,
-  merge_target_tree_hash: GitObjectId,
+  merge_target_tree_hash: extdeps.git.object_store.GitObjectId,
   current_roster_hash: GateRosterHash,
 ) -> Bool {
   match receipt {
     Present { value: r } =>
       match policy {
-        PerPrGateOnly => check_conclusion_is_success(c: r.conclusion)
+        PerPrGateOnly => extdeps.github.checks.check_conclusion_is_success(c: r.conclusion)
         RequireUpToDateBase =>
-          check_conclusion_is_success(c: r.conclusion)
-            && git_object_id_eq(left: r.base_tree_hash, right: merge_target_tree_hash)
+          extdeps.github.checks.check_conclusion_is_success(c: r.conclusion)
+            && extdeps.git.object_store.git_object_id_eq(left: r.base_tree_hash, right: merge_target_tree_hash)
         KeyedReceipt =>
           receipt_is_admissible(
             receipt: r,
             merge_target_tree_hash: merge_target_tree_hash,
             current_roster_hash: current_roster_hash,
           )
-        ReportedContextsAtMergeInstant => check_conclusion_is_success(c: r.conclusion)
+        ReportedContextsAtMergeInstant => extdeps.github.checks.check_conclusion_is_success(c: r.conclusion)
       }
     Absent =>
       match policy {

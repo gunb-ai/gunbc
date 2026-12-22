@@ -1,89 +1,77 @@
 module test.claim.compute.vm_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.measure { byte_size, byte_size_count, gibibyte, gibibyte_to_byte_size, kibibyte_from_byte_size_floor, mebibyte, mebibyte_count, mebibyte_to_byte_size, hardware_thread_count }
-import extdeps.virtualization.firecracker { FirecrackerAarch64, FirecrackerX86_64, firecracker_vm_config_document }
-import gunbc.compute.vm {
-  VmSpec, VmGuestImage, VmNetworkNone, VmInputDrive, VmAdmitted, VmRefused, vm_admit, vm_guest_script,
-  VmGuestImageResolved, VmGuestImageUnavailable, vm_guest_image_for,
-  ResultDriveRead, ResultDriveFramed, ResultDriveRefused, ResultDriveUnwritten, ResultDriveTrailingBytes, ResultDriveSizeMismatch, result_drive_frame,
-  VmCommandSucceeded, VmCommandFailed, VmGuestNoResult, VmKvmAbsent, VmKvmAccessRefused, VmVmmFailed,
-  vm_readback, vm_readback_word, vm_result_magic_line, vm_kvm_denied_exit, vm_kvm_absent_exit, vm_unit_argv,
-}
 
 
-fn spec_with(grant_gib: Int, vcpus: Int) -> VmSpec {
-  VmSpec {
-    attempt: "attempt-a" as NonEmptyStr,
-    image: VmGuestImage { arch: FirecrackerAarch64, firecracker: "/opt/gunbc/vm/firecracker-v1.16.1-aarch64" as FilePath, kernel: "/k" as FilePath, rootfs: "/r" as FilePath },
-    vcpus: hardware_thread_count(count: vcpus),
-    grant: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: grant_gib))),
-    inputs: [VmInputDrive { drive_id: "src" as NonEmptyStr, image: "/w/src.img" as FilePath }],
-    scratch: mebibyte(count: 64),
-    network: VmNetworkNone {},
+fn spec_with(grant_gib: Int, vcpus: Int) -> gunbc.compute.vm.VmSpec {
+  gunbc.compute.vm.VmSpec {
+    attempt: "attempt-a" as std.types.NonEmptyStr,
+    image: gunbc.compute.vm.VmGuestImage { arch: extdeps.virtualization.firecracker.FirecrackerAarch64, firecracker: "/opt/gunbc/vm/firecracker-v1.16.1-aarch64" as std.types.FilePath, kernel: "/k" as std.types.FilePath, rootfs: "/r" as std.types.FilePath },
+    vcpus: std.measure.hardware_thread_count(count: vcpus),
+    grant: std.measure.kibibyte_from_byte_size_floor(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: grant_gib))),
+    inputs: [gunbc.compute.vm.VmInputDrive { drive_id: "src" as std.types.NonEmptyStr, image: "/w/src.img" as std.types.FilePath }],
+    scratch: std.measure.mebibyte(count: 64),
+    network: gunbc.compute.vm.VmNetworkNone {},
     command: "true",
   }
 }
 
 test fn one_grant_bounds_the_unit_the_guest_and_the_command() -> Bool {
-  let fits = match vm_admit(spec: spec_with(grant_gib: 8, vcpus: 4), dir: "/w/vm/attempt-a") {
-    VmAdmitted { config, guest_memory, command_envelope } =>
-      mebibyte_count(m: guest_memory) == 7168
+  let fits = match gunbc.compute.vm.vm_admit(spec: spec_with(grant_gib: 8, vcpus: 4), dir: "/w/vm/attempt-a") {
+    gunbc.compute.vm.VmAdmitted { config, guest_memory, command_envelope } =>
+      std.measure.mebibyte_count(m: guest_memory) == 7168
         && config.machine_config.mem_size_mib == 7168
         && config.machine_config.vcpu_count == 4
-        && byte_size_count(b: command_envelope) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 6144)))
-        && string_contains(s: vm_guest_script(spec: spec_with(grant_gib: 8, vcpus: 4), drives: config.drives, command_envelope: command_envelope), pattern: "echo 6442450944 > /sys/fs/cgroup/gunbc-vm/memory.max")
-    VmRefused { reason: _ } => false
+        && std.measure.byte_size_count(b: command_envelope) == std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 6144)))
+        && std.algebra.string_contains(s: gunbc.compute.vm.vm_guest_script(spec: spec_with(grant_gib: 8, vcpus: 4), drives: config.drives, command_envelope: command_envelope), pattern: "echo 6442450944 > /sys/fs/cgroup/gunbc-vm/memory.max")
+    gunbc.compute.vm.VmRefused { reason: _ } => false
   }
-  let too_small = match vm_admit(spec: spec_with(grant_gib: 1, vcpus: 4), dir: "/w/vm/attempt-a") { VmRefused { reason: r } => string_contains(s: r, pattern: "realization allowance")  VmAdmitted { config: _, guest_memory: _, command_envelope: _ } => false }
-  let too_wide = match vm_admit(spec: spec_with(grant_gib: 8, vcpus: 33), dir: "/w/vm/attempt-a") { VmRefused { reason: r } => string_contains(s: r, pattern: "vCPUs")  VmAdmitted { config: _, guest_memory: _, command_envelope: _ } => false }
+  let too_small = match gunbc.compute.vm.vm_admit(spec: spec_with(grant_gib: 1, vcpus: 4), dir: "/w/vm/attempt-a") { gunbc.compute.vm.VmRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "realization allowance")  gunbc.compute.vm.VmAdmitted { config: _, guest_memory: _, command_envelope: _ } => false }
+  let too_wide = match gunbc.compute.vm.vm_admit(spec: spec_with(grant_gib: 8, vcpus: 33), dir: "/w/vm/attempt-a") { gunbc.compute.vm.VmRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "vCPUs")  gunbc.compute.vm.VmAdmitted { config: _, guest_memory: _, command_envelope: _ } => false }
   fits && too_small && too_wide
 }
 
 test fn the_config_attaches_a_read_only_rootfs_and_writable_drives_in_the_attempt_dir() -> Bool {
-  match vm_admit(spec: spec_with(grant_gib: 8, vcpus: 2), dir: "/w/vm/attempt-a") {
-    VmAdmitted { config, guest_memory: _, command_envelope: e } => {
-      let doc = firecracker_vm_config_document(config: config)
-      let script = vm_guest_script(spec: spec_with(grant_gib: 8, vcpus: 2), drives: config.drives, command_envelope: e)
-      string_contains(s: doc, pattern: "\"drive_id\": \"rootfs\", \"path_on_host\": \"/r\", \"is_root_device\": true, \"is_read_only\": true")
-        && string_contains(s: doc, pattern: "\"drive_id\": \"result\", \"path_on_host\": \"/w/vm/attempt-a/result.raw\", \"is_root_device\": false, \"is_read_only\": false")
-        && string_contains(s: doc, pattern: "\"drive_id\": \"scratch\", \"path_on_host\": \"/w/vm/attempt-a/scratch.raw\", \"is_root_device\": false, \"is_read_only\": false")
-        && string_contains(s: doc, pattern: "\"drive_id\": \"src\", \"path_on_host\": \"/w/src.img\", \"is_root_device\": false, \"is_read_only\": true")
-        && string_contains(s: doc, pattern: "\"network-interfaces\": []")
-        && string_contains(s: doc, pattern: "console=ttyS0 reboot=k panic=1 ro root=/dev/vda init=/bin/sh -- /dev/vdb")
-        && string_contains(s: script, pattern: "mount -o ro /dev/vde /run/gunbc/input/src")
-        && string_contains(s: script, pattern: "' 'attempt-a' \"$rc\" > /dev/vdc")
-        && !string_contains(s: script, pattern: "poweroff")
+  match gunbc.compute.vm.vm_admit(spec: spec_with(grant_gib: 8, vcpus: 2), dir: "/w/vm/attempt-a") {
+    gunbc.compute.vm.VmAdmitted { config, guest_memory: _, command_envelope: e } => {
+      let doc = extdeps.virtualization.firecracker.firecracker_vm_config_document(config: config)
+      let script = gunbc.compute.vm.vm_guest_script(spec: spec_with(grant_gib: 8, vcpus: 2), drives: config.drives, command_envelope: e)
+      std.algebra.string_contains(s: doc, pattern: "\"drive_id\": \"rootfs\", \"path_on_host\": \"/r\", \"is_root_device\": true, \"is_read_only\": true")
+        && std.algebra.string_contains(s: doc, pattern: "\"drive_id\": \"result\", \"path_on_host\": \"/w/vm/attempt-a/result.raw\", \"is_root_device\": false, \"is_read_only\": false")
+        && std.algebra.string_contains(s: doc, pattern: "\"drive_id\": \"scratch\", \"path_on_host\": \"/w/vm/attempt-a/scratch.raw\", \"is_root_device\": false, \"is_read_only\": false")
+        && std.algebra.string_contains(s: doc, pattern: "\"drive_id\": \"src\", \"path_on_host\": \"/w/src.img\", \"is_root_device\": false, \"is_read_only\": true")
+        && std.algebra.string_contains(s: doc, pattern: "\"network-interfaces\": []")
+        && std.algebra.string_contains(s: doc, pattern: "console=ttyS0 reboot=k panic=1 ro root=/dev/vda init=/bin/sh -- /dev/vdb")
+        && std.algebra.string_contains(s: script, pattern: "mount -o ro /dev/vde /run/gunbc/input/src")
+        && std.algebra.string_contains(s: script, pattern: "' 'attempt-a' \"$rc\" > /dev/vdc")
+        && !std.algebra.string_contains(s: script, pattern: "poweroff")
     }
-    VmRefused { reason: _ } => false
+    gunbc.compute.vm.VmRefused { reason: _ } => false
   }
 }
 
 test fn the_unit_opens_kvm_first_and_runs_the_vmm_without_its_api() -> Bool {
-  let argv = vm_unit_argv(spec: spec_with(grant_gib: 8, vcpus: 2), dir: "/w/vm/attempt-a")
+  let argv = gunbc.compute.vm.vm_unit_argv(spec: spec_with(grant_gib: 8, vcpus: 2), dir: "/w/vm/attempt-a")
   match argv.first() {
-    Present { value: sh } => sh == "/bin/sh"
+    std.optional.Present { value: sh } => sh == "/bin/sh"
       && join(argv, " ") == "/bin/sh -c [ -e /dev/kvm ] || exit 78; true 2>/dev/null 3<>/dev/kvm || exit 77; exec \"$@\" gunbc-vm-kvm-probe /opt/gunbc/vm/firecracker-v1.16.1-aarch64 --no-api --config-file /w/vm/attempt-a/firecracker.json"
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn the_guest_image_resolves_per_arch_or_refuses() -> Bool {
-  let aarch64 = match vm_guest_image_for(arch: FirecrackerAarch64) {
-    VmGuestImageResolved { image } => (image.firecracker as String) == "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
+  let aarch64 = match gunbc.compute.vm.vm_guest_image_for(arch: extdeps.virtualization.firecracker.FirecrackerAarch64) {
+    gunbc.compute.vm.VmGuestImageResolved { image } => (image.firecracker as String) == "/opt/gunbc/vm/firecracker-v1.16.1-aarch64"
       && (image.kernel as String) == "/opt/gunbc/vm/images/sha256/cb1291c66bca75bc11cb9c8357fcef9965bb1786dffcb42a60923c3e0e49f319"
       && (image.rootfs as String) == "/opt/gunbc/vm/images/sha256/c61b6ff3b34cb3d393f9c7d8e274f11c356ca7346609532fcffa415bb7d62d70"
-    VmGuestImageUnavailable { arch: _, reason: _ } => false
+    gunbc.compute.vm.VmGuestImageUnavailable { arch: _, reason: _ } => false
   }
-  let x86 = match vm_guest_image_for(arch: FirecrackerX86_64) { VmGuestImageUnavailable { arch: _, reason: _ } => true  VmGuestImageResolved { image: _ } => false }
+  let x86 = match gunbc.compute.vm.vm_guest_image_for(arch: extdeps.virtualization.firecracker.FirecrackerX86_64) { gunbc.compute.vm.VmGuestImageUnavailable { arch: _, reason: _ } => true  gunbc.compute.vm.VmGuestImageResolved { image: _ } => false }
   aarch64 && x86
 }
 
 
 fn framed(attempt: String, exit: Int) -> String {
-  join([vm_result_magic_line, "\nattempt ", attempt, "\nexit ", to_string(value: exit), "\n"], "")
+  join([gunbc.compute.vm.vm_result_magic_line, "\nattempt ", attempt, "\nexit ", to_string(value: exit), "\n"], "")
 }
 
 fn nul_pad(n: Int) -> String {
@@ -92,27 +80,27 @@ fn nul_pad(n: Int) -> String {
 
 fn drive(text: String) -> String { concat(text, nul_pad(n: 64 - string_length(s: text))) }
 
-fn read(t: String) -> ResultDriveRead {
-  result_drive_frame(text: drive(text: t), staged_bytes: byte_size(count: 64), observed_bytes: byte_size(count: 64))
+fn read(t: String) -> gunbc.compute.vm.ResultDriveRead {
+  gunbc.compute.vm.result_drive_frame(text: drive(text: t), staged_bytes: std.measure.byte_size(count: 64), observed_bytes: std.measure.byte_size(count: 64))
 }
 
 test fn the_readback_tells_success_failure_no_result_and_the_kvm_refusals_apart() -> Bool {
-  let a = "attempt-a" as NonEmptyStr
-  let ok = vm_readback_word(r: vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-a", exit: 0)), attempt: a)) == "succeeded"
-  let failed = match vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-a", exit: 3)), attempt: a) { VmCommandFailed { attempt: _, exit: e, console: _ } => e == 3  _ => false }
-  let none_written = vm_readback_word(r: vm_readback(unit_exit: 0, console: "", drive: read(t: ""), attempt: a)) == "no-result"
-  let another = vm_readback_word(r: vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-b", exit: 0)), attempt: a)) == "no-result"
-  let denied = vm_readback_word(r: vm_readback(unit_exit: vm_kvm_denied_exit, console: "", drive: read(t: ""), attempt: a)) == "kvm-access-refused"
-  let absent = vm_readback_word(r: vm_readback(unit_exit: vm_kvm_absent_exit, console: "", drive: read(t: ""), attempt: a)) == "kvm-absent"
-  let vmm = vm_readback_word(r: vm_readback(unit_exit: 1, console: "", drive: read(t: ""), attempt: a)) == "vmm-failed"
+  let a = "attempt-a" as std.types.NonEmptyStr
+  let ok = gunbc.compute.vm.vm_readback_word(r: gunbc.compute.vm.vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-a", exit: 0)), attempt: a)) == "succeeded"
+  let failed = match gunbc.compute.vm.vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-a", exit: 3)), attempt: a) { gunbc.compute.vm.VmCommandFailed { attempt: _, exit: e, console: _ } => e == 3  _ => false }
+  let none_written = gunbc.compute.vm.vm_readback_word(r: gunbc.compute.vm.vm_readback(unit_exit: 0, console: "", drive: read(t: ""), attempt: a)) == "no-result"
+  let another = gunbc.compute.vm.vm_readback_word(r: gunbc.compute.vm.vm_readback(unit_exit: 0, console: "", drive: read(t: framed(attempt: "attempt-b", exit: 0)), attempt: a)) == "no-result"
+  let denied = gunbc.compute.vm.vm_readback_word(r: gunbc.compute.vm.vm_readback(unit_exit: gunbc.compute.vm.vm_kvm_denied_exit, console: "", drive: read(t: ""), attempt: a)) == "kvm-access-refused"
+  let absent = gunbc.compute.vm.vm_readback_word(r: gunbc.compute.vm.vm_readback(unit_exit: gunbc.compute.vm.vm_kvm_absent_exit, console: "", drive: read(t: ""), attempt: a)) == "kvm-absent"
+  let vmm = gunbc.compute.vm.vm_readback_word(r: gunbc.compute.vm.vm_readback(unit_exit: 1, console: "", drive: read(t: ""), attempt: a)) == "vmm-failed"
   ok && failed && none_written && another && denied && absent && vmm
 }
 
 test fn the_result_drive_reader_refuses_size_trailing_bytes_and_an_unwritten_drive() -> Bool {
-  let size = byte_size(count: 64)
-  let short = match result_drive_frame(text: "x", staged_bytes: size, observed_bytes: byte_size(count: 1)) { ResultDriveRefused { fault: ResultDriveSizeMismatch { staged: _, observed: _ } } => true  _ => false }
-  let trailing = match result_drive_frame(text: concat(concat("a", nul_pad(n: 10)), concat("b", nul_pad(n: 52))), staged_bytes: size, observed_bytes: size) { ResultDriveRefused { fault: ResultDriveTrailingBytes } => true  _ => false }
-  let unwritten = match result_drive_frame(text: nul_pad(n: 64), staged_bytes: size, observed_bytes: size) { ResultDriveRefused { fault: ResultDriveUnwritten } => true  _ => false }
-  let framed_ok = match result_drive_frame(text: drive(text: "abc\n"), staged_bytes: size, observed_bytes: size) { ResultDriveFramed { frame: f } => f == "abc\n"  _ => false }
+  let size = std.measure.byte_size(count: 64)
+  let short = match gunbc.compute.vm.result_drive_frame(text: "x", staged_bytes: size, observed_bytes: std.measure.byte_size(count: 1)) { gunbc.compute.vm.ResultDriveRefused { fault: gunbc.compute.vm.ResultDriveSizeMismatch { staged: _, observed: _ } } => true  _ => false }
+  let trailing = match gunbc.compute.vm.result_drive_frame(text: concat(concat("a", nul_pad(n: 10)), concat("b", nul_pad(n: 52))), staged_bytes: size, observed_bytes: size) { gunbc.compute.vm.ResultDriveRefused { fault: gunbc.compute.vm.ResultDriveTrailingBytes } => true  _ => false }
+  let unwritten = match gunbc.compute.vm.result_drive_frame(text: nul_pad(n: 64), staged_bytes: size, observed_bytes: size) { gunbc.compute.vm.ResultDriveRefused { fault: gunbc.compute.vm.ResultDriveUnwritten } => true  _ => false }
+  let framed_ok = match gunbc.compute.vm.result_drive_frame(text: drive(text: "abc\n"), staged_bytes: size, observed_bytes: size) { gunbc.compute.vm.ResultDriveFramed { frame: f } => f == "abc\n"  _ => false }
   short && trailing && unwritten && framed_ok
 }

@@ -1,63 +1,39 @@
 module test.claim.live_deploy.lab_pair_serve_refusal_witness
 
-import std.types { String, NonEmptyStr, Bool, CommitSha }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import gunbc.running_release_identity {
-  RunningReleaseIdentity,
-  RunningReleaseIdentified,
-  RunningReleaseUnidentified,
-  RunningReleaseObservation,
-  ReleaseIdentityBodyUnparseable,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedTreeObservation,
-  DeployedTreeObserved,
-  DeployedTreeUnobservable,
-  DeployedScopeMatchesCommit,
-  TreeCommandFailed,
-}
-import gunbc.live_deploy.release_binding {
-  LabServePairVerdict,
-  PairBoundToServe,
-  PairServeRefused,
-  lab_pair_serve_verdict,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data hex_a: String = "8a472fff9e9000600e33cc3559ecfad4ba55e3a3"
 data hex_b: String = "1111111111111111111111111111111111111111"
 
-fn probe_surface() -> Fnv1a64Structural {
-  Fnv1a64Structural { digest: "0123456789abcdef" as Fnv1a64StructuralDigestHex }
+fn probe_surface() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" as std.content_hash.Fnv1a64StructuralDigestHex }
 }
 
-fn oid(hex: String) -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: hex)
+fn oid(hex: String) -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex)
 }
 
-fn tree_at(hex: String) -> DeployedTreeObservation? {
+fn tree_at(hex: String) -> gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation? {
   match oid(hex: hex) {
     Absent => none
     Present { value: o } =>
-      Present { value: DeployedTreeObserved { revision: o, tree: o, content: DeployedScopeMatchesCommit } }
+      Present { value: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: o, tree: o, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit } }
   }
 }
 
-fn process_saying(hex: String, surface: Fnv1a64Structural) -> RunningReleaseIdentity {
-  RunningReleaseIdentified {
-    observation: RunningReleaseObservation {
-      revision: hex as CommitSha,
+fn process_saying(hex: String, surface: std.content_hash.Fnv1a64Structural) -> gunbc.running_release_identity.RunningReleaseIdentity {
+  gunbc.running_release_identity.RunningReleaseIdentified {
+    observation: gunbc.running_release_identity.RunningReleaseObservation {
+      revision: hex as std.types.CommitSha,
       surface_bundle_identity: surface,
     },
   }
 }
 
-fn unobserved_tree() -> DeployedTreeObservation {
-  DeployedTreeUnobservable {
-    cause: TreeCommandFailed { leg: "rev-parse HEAD", exit_code: 128, stderr: "not a git repository" },
+fn unobserved_tree() -> gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation {
+  gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable {
+    cause: gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "rev-parse HEAD", exit_code: 128, stderr: "not a git repository" },
   }
 }
 
@@ -65,14 +41,14 @@ test fn witness_mixed_pair_refuses_serve() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match lab_pair_serve_verdict(
+      match gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
         observation: t,
         identity: process_saying(hex: hex_b, surface: probe_surface()),
         expected_surface: probe_surface(),
       ) {
-        PairServeRefused { binding: _, reason: r } =>
+        gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: r } =>
           string_contains(s: r, pattern: "release-binding")
-        PairBoundToServe { binding: _ } => false
+        gunbc.live_deploy.release_binding.PairBoundToServe { binding: _ } => false
       }
   }
 }
@@ -81,13 +57,13 @@ test fn witness_unobserved_identity_refuses_serve() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match lab_pair_serve_verdict(
+      match gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
         observation: t,
-        identity: RunningReleaseUnidentified { cause: ReleaseIdentityBodyUnparseable },
+        identity: (gunbc.running_release_identity.RunningReleaseUnidentified { cause: gunbc.running_release_identity.ReleaseIdentityBodyUnparseable }),
         expected_surface: probe_surface(),
       ) {
-        PairServeRefused { binding: _, reason: r } => string_contains(s: r, pattern: "release-binding")
-        PairBoundToServe { binding: _ } => false
+        gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: r } => string_contains(s: r, pattern: "release-binding")
+        gunbc.live_deploy.release_binding.PairBoundToServe { binding: _ } => false
       }
   }
 }
@@ -96,13 +72,13 @@ test fn witness_bound_pair_permits_serve() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match lab_pair_serve_verdict(
+      match gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
         observation: t,
         identity: process_saying(hex: hex_a, surface: probe_surface()),
         expected_surface: probe_surface(),
       ) {
-        PairBoundToServe { binding: _ } => true
-        PairServeRefused { binding: _, reason: _ } => false
+        gunbc.live_deploy.release_binding.PairBoundToServe { binding: _ } => true
+        gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: _ } => false
       }
   }
 }
@@ -111,26 +87,26 @@ test fn witness_refusal_reason_names_the_binding() -> Bool {
   match tree_at(hex: hex_a) {
     Absent => false
     Present { value: t } =>
-      match lab_pair_serve_verdict(
+      match gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
         observation: t,
         identity: process_saying(hex: hex_b, surface: probe_surface()),
         expected_surface: probe_surface(),
       ) {
-        PairServeRefused { binding: _, reason: r } =>
+        gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: r } =>
           string_contains(s: r, pattern: hex_a)
             && string_contains(s: r, pattern: hex_b)
-        PairBoundToServe { binding: _ } => false
+        gunbc.live_deploy.release_binding.PairBoundToServe { binding: _ } => false
       }
   }
 }
 
 test fn witness_unobserved_tree_refuses_serve() -> Bool {
-  match lab_pair_serve_verdict(
+  match gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
     observation: unobserved_tree(),
     identity: process_saying(hex: hex_a, surface: probe_surface()),
     expected_surface: probe_surface(),
   ) {
-    PairServeRefused { binding: _, reason: r } => string_contains(s: r, pattern: "release-binding")
-    PairBoundToServe { binding: _ } => false
+    gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: r } => string_contains(s: r, pattern: "release-binding")
+    gunbc.live_deploy.release_binding.PairBoundToServe { binding: _ } => false
   }
 }

@@ -1,14 +1,5 @@
 module test.claim.gunbc_test_clap_surface_witness
 
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.rust.cargo { cargo_default_release_dir }
-import gunbc.gunbc_cli_command {
-  TestBatchMode, HermeticBatch, WetBatch, RecordBatch, gunbc_test_batch_command
-}
-import std.algebra { string_contains }
-import std.types { String, List }
 
 fn clap_fixture_label() -> String {
   "//test/claim/run_verdict_exit_status_fixture:verdict_success"
@@ -19,157 +10,157 @@ fn clap_held_line(label: String) -> String {
 }
 
 test fn the_hermetic_words_reach_the_route_held() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: [clap_fixture_label()],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 0 &&
-    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+    std.algebra.string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
 
 test fn the_wet_words_reach_the_route_held() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: [clap_fixture_label()],
-    mode: WetBatch {},
+    mode: gunbc.gunbc_cli_command.WetBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 0 &&
-    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+    std.algebra.string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
 
 test fn the_record_words_reach_the_route_with_their_store() -> Bool {
   let store = "target/keen-fox-230-clap-record-store"
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: [clap_fixture_label()],
-    mode: RecordBatch { fixture_store: store },
+    mode: gunbc.gunbc_cli_command.RecordBatch { fixture_store: store },
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 0 &&
-    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+    std.algebra.string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
 
 test fn overlapping_operands_select_the_shared_claim_once() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: ["//test/claim/run_verdict_exit_status_fixture/...", clap_fixture_label()],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 0 &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
 
 test fn a_held_claim_cannot_hide_a_label_that_names_no_claim() -> Bool {
   let missing = "//test/claim/run_verdict_exit_status_fixture:no_such_claim"
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: [clap_fixture_label(), missing],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 2 &&
-    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
-    string_contains(s: result.stdout, pattern: concat(missing, " UNOBSERVED outcome=OperandSelectedNothing")) &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+    std.algebra.string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    std.algebra.string_contains(s: result.stdout, pattern: concat(missing, " UNOBSERVED outcome=OperandSelectedNothing")) &&
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }
 
 test fn a_repeated_held_label_runs_its_claim_once() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: [clap_fixture_label(), clap_fixture_label()],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 0 &&
-    string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held") &&
-    !string_contains(s: result.stdout, pattern: "OperandSelectedNothing")
+    std.algebra.string_contains(s: result.stdout, pattern: clap_held_line(label: clap_fixture_label())) &&
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held") &&
+    !std.algebra.string_contains(s: result.stdout, pattern: "OperandSelectedNothing")
 }
 
 test fn a_source_root_does_not_license_a_non_claim_operand() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: ["//dag/gunbc/gunbc_cli_command:gunbc_test_batch_mode_words"],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 2 &&
-    !string_contains(s: result.stdout, pattern: "HELD outcome=Pass")
+    !std.algebra.string_contains(s: result.stdout, pattern: "HELD outcome=Pass")
 }
 
 test fn an_absolute_root_outside_the_checkout_refuses_without_unwinding() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: [clap_fixture_label()],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["/tmp"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 2 &&
-    !string_contains(s: result.stdout, pattern: "HELD outcome=Pass") &&
-    !string_contains(s: result.stderr, pattern: "panicked at") &&
-    string_contains(s: result.stderr, pattern: "ClaimRouteSourceRootOutsideWorkspace")
+    !std.algebra.string_contains(s: result.stdout, pattern: "HELD outcome=Pass") &&
+    !std.algebra.string_contains(s: result.stderr, pattern: "panicked at") &&
+    std.algebra.string_contains(s: result.stderr, pattern: "ClaimRouteSourceRootOutsideWorkspace")
 }
 
 test fn a_package_wide_all_runs_the_package_on_the_route() -> Bool {
-  let command = gunbc_test_batch_command(
+  let command = gunbc.gunbc_cli_command.gunbc_test_batch_command(
     operands: ["//test/claim/run_verdict_exit_status_fixture:all"],
-    mode: HermeticBatch {},
+    mode: gunbc.gunbc_cli_command.HermeticBatch {},
     source_roots: ["dag", "src/v2"]
   )
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: command.arguments
   )
   result.exit_code == 0 &&
-    string_contains(s: result.stdout, pattern: "run_verdict_exit_status_fixture:verdict_success HELD") &&
-    string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
+    std.algebra.string_contains(s: result.stdout, pattern: "run_verdict_exit_status_fixture:verdict_success HELD") &&
+    std.algebra.string_contains(s: result.stderr, pattern: "1 claim(s): 1 held")
 }

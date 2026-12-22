@@ -1,8 +1,5 @@
 module gunbc.emit_copy_qualification
 
-import std.types { Bool, Int, List, String }
-import std.measure { ByteSize, byte_size, byte_size_count, measure_add, measure_le }
-import std.nat { Nat }
 
 type GridAxis
   = OwnershipPatternAxis
@@ -17,7 +14,7 @@ type RulingShapeAssignment {
   member: String
 }
 
-data ruling_shape_assignments: List<RulingShapeAssignment> = [
+data ruling_shape_assignments: std.types.List<RulingShapeAssignment> = [
   RulingShapeAssignment { ruling_shape: "linear use", axis: ControlShapeAxis, member: "straight_line" },
   RulingShapeAssignment { ruling_shape: "reuse after pass", axis: OwnershipPatternAxis, member: "by_value_then_reused" },
   RulingShapeAssignment { ruling_shape: "branch split and join", axis: ControlShapeAxis, member: "if_split" },
@@ -65,7 +62,7 @@ type InputSizeBasis
   = ScalarUnitBasis
   | SizedCardinalityBasis
 
-data declared_cardinalities: List<Int> = [0, 4, 16, 64]
+data declared_cardinalities: std.types.List<Int> = [0, 4, 16, 64]
 
 data scalar_cardinality: Int = 1
 
@@ -135,22 +132,22 @@ fn case_slug(id: EmitCopyQualificationCaseId) -> String {
   concat("__", input_size_basis_slug(b: id.input_size_basis)))))))))
 }
 
-data all_ownership_patterns: List<OwnershipPattern> = [
+data all_ownership_patterns: std.types.List<OwnershipPattern> = [
   ConsumedOnce, BorrowedReadOnly, ByValueThenReused, BranchExclusive, ReuseAcrossJoin,
   AliasThenMutate, MoveIntoClosure, BorrowIntoClosure, LoopCarriedAccumulator,
   FieldExtractThenReuseEnclosing
 ]
 
-data all_carrier_realizations: List<CarrierRealization> = [
+data all_carrier_realizations: std.types.List<CarrierRealization> = [
   CopyScalarControl, OwnedStringCarrier, DeepCloningSequenceCarrier, SharedRecordCarrier,
   PersistentSequenceCarrier, PersistentMapCarrier, NestedCheapDeepRecordCarrier
 ]
 
-data all_control_shapes: List<ControlShape> = [StraightLine, IfSplit, MatchBinding, LoopRecursion]
+data all_control_shapes: std.types.List<ControlShape> = [StraightLine, IfSplit, MatchBinding, LoopRecursion]
 
-data all_consumer_contracts: List<ConsumerContract> = [ConsumesByValue, BorrowsByRef]
+data all_consumer_contracts: std.types.List<ConsumerContract> = [ConsumesByValue, BorrowsByRef]
 
-data all_input_size_bases: List<InputSizeBasis> = [ScalarUnitBasis, SizedCardinalityBasis]
+data all_input_size_bases: std.types.List<InputSizeBasis> = [ScalarUnitBasis, SizedCardinalityBasis]
 
 type StructuralInapplicability
   = CarrierUnrealizedInProductionEmission
@@ -345,7 +342,7 @@ type EmitCopyQualificationCaseRow {
   applicability: CaseApplicability
 }
 
-fn full_case_roster() -> List<EmitCopyQualificationCaseRow> {
+fn full_case_roster() -> std.types.List<EmitCopyQualificationCaseRow> {
   all_ownership_patterns |> flat_map(p =>
     all_carrier_realizations |> flat_map(c =>
       all_control_shapes |> flat_map(s =>
@@ -377,7 +374,7 @@ fn row_is_applicable(r: EmitCopyQualificationCaseRow) -> Bool {
   }
 }
 
-fn applicable_case_rows() -> List<EmitCopyQualificationCaseRow> {
+fn applicable_case_rows() -> std.types.List<EmitCopyQualificationCaseRow> {
   full_case_roster() |> filter(r => row_is_applicable(r: r))
 }
 
@@ -601,27 +598,27 @@ fn observed_copy_work_from_allocator(alloc_ops: Int, alloc_bytes: Int) -> Observ
 type AllocObservationRow {
   cardinality: Int
   allocation_operations: Int
-  allocated_bytes: ByteSize
+  allocated_bytes: std.measure.ByteSize
 }
 
-fn alloc_reading_nat(bytes: Int) -> Nat {
+fn alloc_reading_nat(bytes: Int) -> std.nat.Nat {
   bytes
 }
 
-fn allocated_byte_size(bytes: Int) -> ByteSize {
-  byte_size(count: alloc_reading_nat(bytes: bytes))
+fn allocated_byte_size(bytes: Int) -> std.measure.ByteSize {
+  std.measure.byte_size(count: alloc_reading_nat(bytes: bytes))
 }
 
-fn byte_size_gt(a: ByteSize, b: ByteSize) -> Bool {
-  !measure_le(a: a, b: b)
+fn byte_size_gt(a: std.measure.ByteSize, b: std.measure.ByteSize) -> Bool {
+  !std.measure.measure_le(a: a, b: b)
 }
 
-fn byte_size_ne(a: ByteSize, b: ByteSize) -> Bool {
-  !(measure_le(a: a, b: b) && measure_le(a: b, b: a))
+fn byte_size_ne(a: std.measure.ByteSize, b: std.measure.ByteSize) -> Bool {
+  !(std.measure.measure_le(a: a, b: b) && std.measure.measure_le(a: b, b: a))
 }
 
 type RuntimeObservation
-  = RuntimeRowsObserved { rows: List<AllocObservationRow> }
+  = RuntimeRowsObserved { rows: std.types.List<AllocObservationRow> }
   | RuntimeObservationUnavailable { cause: String }
 
 type EmitCopyQualification
@@ -630,14 +627,14 @@ type EmitCopyQualification
       behavior_agreement: Bool
       clone_minimality: CloneMinimality
       expected: ExpectedCopyCost
-      observed_rows: List<AllocObservationRow>
+      observed_rows: std.types.List<AllocObservationRow>
       lint_observation: StaticCloneObservation
     }
   | QualificationRefusedBehaviorMismatch { case: EmitCopyQualificationCaseId, expected_line: String, observed_line: String }
   | QualificationRefusedCaseNotExecutable { case: EmitCopyQualificationCaseId, phase: String, detail: String }
   | QualificationRefusedCostOracleUnavailable { case: EmitCopyQualificationCaseId, unresolved_fact: String }
   | QualificationRefusedObservationUnavailable { case: EmitCopyQualificationCaseId, cause: String }
-  | QualificationRefusedExcessCopy { case: EmitCopyQualificationCaseId, cardinality: Int, observed_bytes: ByteSize, allowed_bytes: ByteSize }
+  | QualificationRefusedExcessCopy { case: EmitCopyQualificationCaseId, cardinality: Int, observed_bytes: std.measure.ByteSize, allowed_bytes: std.measure.ByteSize }
   | QualificationRefusedRedundantClone { case: EmitCopyQualificationCaseId, lint: String, emitted_item: String, line: Int }
 
 fn qualification_is_qualified(q: EmitCopyQualification) -> Bool {
@@ -678,16 +675,16 @@ fn qualification_slug(q: EmitCopyQualification) -> String {
 
 type GrowthJudgment
   = GrowthWithinExpectation
-  | GrowthExceeds { cardinality: Int, observed_bytes: ByteSize, allowed_bytes: ByteSize }
+  | GrowthExceeds { cardinality: Int, observed_bytes: std.measure.ByteSize, allowed_bytes: std.measure.ByteSize }
 
 type ConsecutivePairScan {
   prev_cardinality: Int
-  prev_bytes: ByteSize
+  prev_bytes: std.measure.ByteSize
   have_prev: Bool
   verdict: GrowthJudgment
 }
 
-fn judge_alloc_growth(expected: AllocGrowthClass, rows: List<AllocObservationRow>) -> GrowthJudgment {
+fn judge_alloc_growth(expected: AllocGrowthClass, rows: std.types.List<AllocObservationRow>) -> GrowthJudgment {
   match expected {
     ConstantAllocGrowth =>
       let plateau = match rows |> filter(r => r.cardinality > 0) |> first {
@@ -695,7 +692,7 @@ fn judge_alloc_growth(expected: AllocGrowthClass, rows: List<AllocObservationRow
         Absent =>
           match rows |> first {
             Present { value: r0 } => r0.allocated_bytes
-            Absent => byte_size(count: 0)
+            Absent => std.measure.byte_size(count: 0)
           }
       }
       let violation = rows |> filter(r =>
@@ -707,13 +704,13 @@ fn judge_alloc_growth(expected: AllocGrowthClass, rows: List<AllocObservationRow
       }
     LinearAllocGrowth =>
       let scan = rows |> fold(
-        init: ConsecutivePairScan { prev_cardinality: 0, prev_bytes: byte_size(count: 0), have_prev: false, verdict: GrowthWithinExpectation },
+        init: ConsecutivePairScan { prev_cardinality: 0, prev_bytes: std.measure.byte_size(count: 0), have_prev: false, verdict: GrowthWithinExpectation },
         f: (acc, r) =>
           match acc.verdict {
             GrowthExceeds { cardinality: _, observed_bytes: _, allowed_bytes: _ } => acc
             GrowthWithinExpectation =>
               if acc.have_prev {
-                let allowed = measure_add(a: acc.prev_bytes, b: allocated_byte_size(bytes: linear_alloc_growth_bound_bytes_per_element * (r.cardinality - acc.prev_cardinality)))
+                let allowed = std.measure.measure_add(a: acc.prev_bytes, b: allocated_byte_size(bytes: linear_alloc_growth_bound_bytes_per_element * (r.cardinality - acc.prev_cardinality)))
                 if byte_size_gt(a: r.allocated_bytes, b: allowed) {
                   ConsecutivePairScan { prev_cardinality: r.cardinality, prev_bytes: r.allocated_bytes, have_prev: true, verdict: GrowthExceeds { cardinality: r.cardinality, observed_bytes: r.allocated_bytes, allowed_bytes: allowed } }
                 } else {
@@ -769,7 +766,7 @@ fn judge_case(
 fn judge_growth_arm(
   id: EmitCopyQualificationCaseId,
   expected: ExpectedCopyCost,
-  rows: List<AllocObservationRow>,
+  rows: std.types.List<AllocObservationRow>,
   static_obs: StaticCloneObservation
 ) -> EmitCopyQualification {
   match judge_alloc_growth(expected: expected.alloc_growth, rows: rows) {

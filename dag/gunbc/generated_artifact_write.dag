@@ -1,30 +1,20 @@
 module gunbc.generated_artifact_write
 
-import std.types { String }
-import std.integer { int_to_decimal_string }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessRefused }
-import extdeps.tools.gnu_coreutils { mkdir_parents_command }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.generated_artifact { GeneratedArtifact, artifact_path }
-import std.filesystem { path_parent_directory }
 
-fn write_generated_artifact(a: GeneratedArtifact, path: String, content: String) -> ProcessExit {
-  match run_shell_command_capture(command: mkdir_parents_command(path: path_parent_directory(path: path)), transport: LocalExec) {
-    ProcessRefused { exit_code: code, stderr: err } => exit_failure(
+fn write_generated_artifact(a: gunbc.generated_artifact.GeneratedArtifact, path: String, content: String) -> std.process.ProcessExit {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: std.filesystem.path_parent_directory(path: path)), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: err } => std.process.exit_failure(
       reason: concat(
-        concat("mkdir failed for ", artifact_path(a: a)),
-        concat(": exit ", concat(int_to_decimal_string(code), concat(": ", err)))
+        concat("mkdir failed for ", gunbc.generated_artifact.artifact_path(a: a)),
+        concat(": exit ", concat(std.integer.int_to_decimal_string(code), concat(": ", err)))
       )
     )
     _ => {
-      let w = Filesystem.Write(path: path, content: content)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
       if w.success {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: concat(concat("write failed for ", artifact_path(a: a)), concat(": ", w.error)))
+        std.process.exit_failure(reason: concat(concat("write failed for ", gunbc.generated_artifact.artifact_path(a: a)), concat(": ", w.error)))
       }
     }
   }

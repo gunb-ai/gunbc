@@ -1,38 +1,12 @@
 module test.claim.fleet.fleet_authorized_key_enroll_real_path_witness
 
-import std.types { String, FilePath, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_exact_read }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.tools.gnu_coreutils { ls_long_directory_command }
-import gunbc.command_runner { run_shell_command_capture }
-import std.algebra { trim }
-import gunbc.fleet.fleet_host_key_enrollment {
-  fleet_automation_authorized_keys_line,
-  fleet_host_key_enroll_apply,
-  fleet_authorized_key_enroll_route,
-  self_enroll_presence_decision,
-  authorized_keys_admits_line,
-  SelfEnrollAlreadyPresent,
-  SelfEnrollApply,
-  SelfEnrollRefuse,
-}
-import gunbc.fleet.fleet_probe_identity_observe {
-  fleet_probe_identity_observe_receipt_body,
-  fleet_probe_identity_receipt_path,
-}
-import std.env_binding { EnvSet }
-import extdeps.exec.command { env_prefixed_command }
-import extdeps.tools.gcloud { gcloud_auth_list_accounts_command }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fe_with_temp_dir(scenario: fn(FilePath) -> Bool) -> Bool {
-  let dir = shell.Mktemp.Dir()
+fn fe_with_temp_dir(scenario: fn(std.types.FilePath) -> Bool) -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let observed = scenario(dir.path)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && observed && cleaned.success
 }
 
@@ -41,54 +15,54 @@ fn fe_ak_path(home: String) -> String {
 }
 
 fn fe_appended_exactly_once(home: String, line: String) -> Bool {
-  let rc = Filesystem.Read(path: fe_ak_path(home: home))
+  let rc = extdeps.filesystem.filesystem_io.Filesystem.Read(path: fe_ak_path(home: home))
   rc.success
-    && authorized_keys_admits_line(content: rc.content, line: line)
+    && gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(content: rc.content, line: line)
     && count(filter(split(s: rc.content, delimiter: "\n"), fn(l) { l == line })) == 1
 }
 
 fn fe_mode_is(listing_prefix: String, path: String) -> Bool {
-  match run_shell_command_capture(command: ls_long_directory_command(path: path), transport: LocalExec) {
-    ProcessOutputPresent { text: listing } =>
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.ls_long_directory_command(path: path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: listing } =>
       string_contains(s: listing, pattern: listing_prefix)
-    ProcessOutputAbsent => false
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputAbsent => false
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
   }
 }
 
 fn fe_second_verdict_is_already_present(home: String, line: String) -> Bool {
-  let rc = Filesystem.Read(path: fe_ak_path(home: home))
-  match self_enroll_presence_decision(
-    observed: filesystem_exact_read(path: fe_ak_path(home: home), content: rc.content, success: rc.success, error: rc.error, error_kind: rc.error_kind),
+  let rc = extdeps.filesystem.filesystem_io.Filesystem.Read(path: fe_ak_path(home: home))
+  match gunbc.fleet.fleet_host_key_enrollment.self_enroll_presence_decision(
+    observed: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: fe_ak_path(home: home), content: rc.content, success: rc.success, error: rc.error, error_kind: rc.error_kind),
     line: line,
   ) {
-    SelfEnrollAlreadyPresent => true
-    SelfEnrollApply => false
-    SelfEnrollRefuse { cause: _ } => false
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollAlreadyPresent => true
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollApply => false
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollRefuse { cause: _ } => false
   }
 }
 
 test fn fleet_authorized_key_enroll_route_twice_by_real_execution() -> Bool {
   fe_with_temp_dir(scenario: fn(dir) {
     let home = dir as String
-    let line = fleet_automation_authorized_keys_line()
-    string_contains(s: fleet_authorized_key_enroll_route(ph: home, line: line), pattern: "outcome=enrolled")
+    let line = gunbc.fleet.fleet_host_key_enrollment.fleet_automation_authorized_keys_line()
+    string_contains(s: gunbc.fleet.fleet_host_key_enrollment.fleet_authorized_key_enroll_route(ph: home, line: line), pattern: "outcome=enrolled")
       && fe_mode_is("drwx------", concat(home, "/.ssh"))
       && fe_mode_is("-rw-------", fe_ak_path(home: home))
       && fe_appended_exactly_once(home: home, line: line)
-      && string_contains(s: fleet_authorized_key_enroll_route(ph: home, line: line), pattern: "outcome=already-present")
+      && string_contains(s: gunbc.fleet.fleet_host_key_enrollment.fleet_authorized_key_enroll_route(ph: home, line: line), pattern: "outcome=already-present")
       && fe_appended_exactly_once(home: home, line: line)
   })
 }
 
 test fn fleet_probe_identity_observe_receipt_by_real_execution() -> Bool {
   fe_with_temp_dir(scenario: fn(dir) {
-    let body = fleet_probe_identity_observe_receipt_body(auth_list_command: env_prefixed_command(
-      bindings: [EnvSet { name: "HOME", value: dir as String }],
-      command: gcloud_auth_list_accounts_command(),
+    let body = gunbc.fleet.fleet_probe_identity_observe.fleet_probe_identity_observe_receipt_body(auth_list_command: extdeps.exec.command.env_prefixed_command(
+      bindings: [std.env_binding.EnvSet { name: "HOME", value: dir as String }],
+      command: extdeps.tools.gcloud.gcloud_auth_list_accounts_command(),
     ))
-    let w = Filesystem.Write(path: fleet_probe_identity_receipt_path, content: body)
-    let rc = Filesystem.Read(path: fleet_probe_identity_receipt_path)
+    let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.fleet.fleet_probe_identity_observe.fleet_probe_identity_receipt_path, content: body)
+    let rc = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fleet.fleet_probe_identity_observe.fleet_probe_identity_receipt_path)
     w.success
       && rc.success
       && string_contains(s: rc.content, pattern: "observer user=")
@@ -106,18 +80,18 @@ test fn fleet_probe_identity_observe_receipt_by_real_execution() -> Bool {
 test fn fleet_host_key_enroll_config_pin_route_by_real_execution() -> Bool {
   fe_with_temp_dir(scenario: fn(dir) {
     let home = dir as String
-    let first = fleet_host_key_enroll_apply(home: home)
-    let cfg_after_first = Filesystem.Read(path: concat(home, "/.ssh/config"))
-    let second = fleet_host_key_enroll_apply(home: home)
-    let cfg_after_second = Filesystem.Read(path: concat(home, "/.ssh/config"))
+    let first = gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enroll_apply(home: home)
+    let cfg_after_first = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(home, "/.ssh/config"))
+    let second = gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enroll_apply(home: home)
+    let cfg_after_second = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(home, "/.ssh/config"))
     !string_contains(s: first, pattern: "outcome=refused")
       && cfg_after_first.success
       && string_contains(s: cfg_after_first.content, pattern: "gunbc-fleet-pin")
       && string_contains(s: cfg_after_first.content, pattern: "target/fleet-known-hosts-fragment")
-      && count(filter(split(s: cfg_after_first.content, delimiter: "\n"), fn(l) { trim(s: l) == "# gunbc-fleet-pin" })) == 1
+      && count(filter(split(s: cfg_after_first.content, delimiter: "\n"), fn(l) { std.algebra.trim(s: l) == "# gunbc-fleet-pin" })) == 1
       && !string_contains(s: second, pattern: "outcome=refused")
       && cfg_after_second.success
-      && count(filter(split(s: cfg_after_second.content, delimiter: "\n"), fn(l) { trim(s: l) == "# gunbc-fleet-pin" })) == 1
+      && count(filter(split(s: cfg_after_second.content, delimiter: "\n"), fn(l) { std.algebra.trim(s: l) == "# gunbc-fleet-pin" })) == 1
       && fe_mode_is("-rw-------", concat(home, "/.ssh/config"))
   })
 }

@@ -1,49 +1,5 @@
 module gunbc.host.host_held_state_collector
 
-import std.types { String, Bool, List, NonEmptyStr, Int, FilePath, EpochSecs, checked_int_to_epoch_secs }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { trim }
-import std.integer { nat_to_int }
-import std.measure { second_count }
-import std.optional { Present, Absent }
-import gunbc.persistent_instance_roots {
-  HostHeldStateClass, ExitSpoolDoneStage, FailedAttemptUnit, HostHeldStateRetention, host_held_state_retention,
-  host_held_state_exit_spool_done_retention_days, host_held_state_failed_attempt_unit_retention_days,
-  host_held_state_roadmap_event_snapshot_retention_days, host_held_state_collection_max_entries_per_run,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, public_builtin_dashboard_instances }
-import extdeps.posix.identity { posix_owner_names_text, PosixOwnerNames }
-import extdeps.systemd.systemctl {
-  systemctl_path_resolved_program, systemctl_list_all_user_service_units_argv, systemctl_reset_failed_user_argv,
-}
-import extdeps.tools.gnu_coreutils { whoami_command }
-import gunbc.systemctl_list_units { systemctl_list_units_line_as_unit, systemctl_list_units_line_nonempty }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
-import std.filesystem { path_parent_directory }
-import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_stem, roadmap_event_snapshot_path_is_private }
-import gunbc.spool_queue {
-  SpoolAttemptExit, SpoolRole, RoleDone, SpoolStore, spool_open, spool_role_path, spool_queue_list,
-  SpoolListing, SpoolListed, SpoolListingUnreadable, spool_directory_listing,
-  SpoolKeyMint, SpoolKeyMinted, SpoolKeyRefused, spool_entry_key_of_name,
-}
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  AttemptExitEntryDecode, AttemptExitEntryDecoded, AttemptExitEntryMalformed, AttemptExitRecord, attempt_exit_entry_decode,
-}
-import extdeps.systemd.service_exec { service_result_is_success, service_result_wire_label }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable,
-  attempt_unit_observation,
-}
-import gunbc.roadmap.roadmap_session_activation_ensure { activation_reset_failed }
-import gunbc.roadmap.roadmap_attempt_occurrence {
-  UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager, occurrence_unit_launch_manager_route,
-}
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import extdeps.tools.stat { stat_mtime_epoch_command }
-import extdeps.tools.gnu_coreutils { rm_recursive_force_one_file_system_command }
-import extdeps.shell
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
 
 type HostStateCollectionMode
   = HostStateDryRun
@@ -57,7 +13,7 @@ fn host_state_collection_mode_wire(mode: HostStateCollectionMode) -> String {
 }
 
 type HostHeldStateEntryReading
-  = HostHeldStateEntryReadable { name: String, mtime_epoch: EpochSecs }
+  = HostHeldStateEntryReadable { name: String, mtime_epoch: std.types.EpochSecs }
   | HostHeldStateEntryUnreadable { name: String, reason: String }
 
 type HostHeldStateEntryDecision
@@ -66,18 +22,18 @@ type HostHeldStateEntryDecision
   | HostHeldStateReleasePastRetention { name: String, age_seconds: Int }
   | HostHeldStateReportUnreadable { name: String, reason: String }
 
-fn host_held_state_retention_seconds(policy: HostHeldStateRetention) -> Int {
-  second_count(s: policy.retention)
+fn host_held_state_retention_seconds(policy: gunbc.persistent_instance_roots.HostHeldStateRetention) -> Int {
+  std.measure.second_count(s: policy.retention)
 }
 
-fn host_held_state_age_seconds(mtime_epoch: EpochSecs, now: EpochSecs) -> Int {
+fn host_held_state_age_seconds(mtime_epoch: std.types.EpochSecs, now: std.types.EpochSecs) -> Int {
   (now as Int) - (mtime_epoch as Int)
 }
 
 fn host_held_state_decide(
   reading: HostHeldStateEntryReading,
-  now: EpochSecs,
-  policy: HostHeldStateRetention,
+  now: std.types.EpochSecs,
+  policy: gunbc.persistent_instance_roots.HostHeldStateRetention,
 ) -> HostHeldStateEntryDecision {
   match reading {
     HostHeldStateEntryUnreadable { name, reason } =>
@@ -137,16 +93,16 @@ fn host_held_state_action_wire(action: HostHeldStateAction) -> String {
 
 type HostHeldStatePass
   = HostHeldStatePassRan {
-      class: HostHeldStateClass,
+      class: gunbc.persistent_instance_roots.HostHeldStateClass,
       mode: HostStateCollectionMode,
-      actions: List<HostHeldStateAction>,
+      actions: std.types.List<HostHeldStateAction>,
     }
-  | HostHeldStatePassRefused { class: HostHeldStateClass, detail: String }
+  | HostHeldStatePassRefused { class: gunbc.persistent_instance_roots.HostHeldStateClass, detail: String }
 
-fn host_held_state_class_wire(class: HostHeldStateClass) -> String {
+fn host_held_state_class_wire(class: gunbc.persistent_instance_roots.HostHeldStateClass) -> String {
   match class {
-    ExitSpoolDoneStage => "exit-spool-done-stage"
-    FailedAttemptUnit => "failed-attempt-unit"
+    gunbc.persistent_instance_roots.ExitSpoolDoneStage => "exit-spool-done-stage"
+    gunbc.persistent_instance_roots.FailedAttemptUnit => "failed-attempt-unit"
     RoadmapEventSnapshotWorktree => "roadmap-event-snapshot-worktree"
   }
 }
@@ -196,9 +152,9 @@ fn host_held_state_compute_seat_reason(identity: String) -> String {
   join(["the record names compute seat identity ", identity, ", whose records live in that uid's own partitioned store; this instance's collector neither owns nor drains it"], "")
 }
 
-fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: String) -> HostHeldStateScreen {
+fn host_held_state_screen(class: gunbc.persistent_instance_roots.HostHeldStateClass, root_dir: String, name: String) -> HostHeldStateScreen {
   if class == RoadmapEventSnapshotWorktree {
-    if roadmap_event_snapshot_path_is_private(path: join([root_dir, "/", name], "")) {
+    if gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_path_is_private(path: join([root_dir, "/", name], "")) {
       HostHeldStateCandidate { name: name, path: host_held_state_entry_path(root_dir: root_dir, name: name) }
     } else {
       HostHeldStateScreened {
@@ -208,10 +164,10 @@ fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: Str
       }
     }
   } else {
-  match spool_entry_key_of_name(kind: SpoolAttemptExit, name: name) {
-    SpoolKeyRefused { detail } =>
-      match attempt_exit_entry_decode(entry_name: name) {
-        AttemptExitEntryDecoded { record } =>
+  match gunbc.spool_queue.spool_entry_key_of_name(kind: gunbc.spool_queue.SpoolAttemptExit, name: name) {
+    gunbc.spool_queue.SpoolKeyRefused { detail } =>
+      match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: name) {
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryDecoded { record } =>
           match record.subject {
             ComputeAttemptExit { identity, attempt: _ } =>
               HostHeldStateScreened { name: name, kind: ScreenReportedUnreadable, reason: host_held_state_compute_seat_reason(identity: identity) }
@@ -222,22 +178,22 @@ fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: Str
                 reason: join(["the name is not an admissible exit-spool entry name: ", detail], ""),
               }
           }
-        AttemptExitEntryMalformed { reason: _ } =>
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason: _ } =>
           HostHeldStateScreened {
             name: name,
             kind: ScreenReportedUnreadable,
             reason: join(["the name is not an admissible exit-spool entry name: ", detail], ""),
           }
       }
-    SpoolKeyMinted { key: _ } =>
-      match attempt_exit_entry_decode(entry_name: name) {
-        AttemptExitEntryMalformed { reason } =>
+    gunbc.spool_queue.SpoolKeyMinted { key: _ } =>
+      match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: name) {
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason } =>
           HostHeldStateScreened {
             name: name,
             kind: ScreenReportedUnreadable,
             reason: join(["the name is not an exit record this build can decode, so what it records is not known: ", reason], ""),
           }
-        AttemptExitEntryDecoded { record } =>
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryDecoded { record } =>
           match record.subject {
             ComputeAttemptExit { identity, attempt: _ } =>
               HostHeldStateScreened {
@@ -246,11 +202,11 @@ fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: Str
                 reason: host_held_state_compute_seat_reason(identity: identity),
               }
             RoadmapAttemptExit { node_id: _, attempt_key: _, role: _ } =>
-              if class == FailedAttemptUnit && service_result_is_success(result: record.result) {
+              if class == gunbc.persistent_instance_roots.FailedAttemptUnit && extdeps.systemd.service_exec.service_result_is_success(result: record.result) {
                 HostHeldStateScreened {
                   name: name,
                   kind: ScreenKept,
-                  reason: join(["its exit record reads the clean result ", service_result_wire_label(result: record.result), "; no failed standing of ", record.unit as String, " is collected by this class"], ""),
+                  reason: join(["its exit record reads the clean result ", extdeps.systemd.service_exec.service_result_wire_label(result: record.result), "; no failed standing of ", record.unit as String, " is collected by this class"], ""),
                 }
               } else {
                 HostHeldStateCandidate {
@@ -266,23 +222,23 @@ fn host_held_state_screen(class: HostHeldStateClass, root_dir: String, name: Str
 
 type HostStatePlanWalk {
   released_seen: Int
-  actions: List<HostHeldStateAction>
+  actions: std.types.List<HostHeldStateAction>
 }
 
 fn host_held_state_release_plan(
-  readings: List<HostHeldStateEntryReading>,
-  now: EpochSecs,
-  policy: HostHeldStateRetention,
-) -> List<HostHeldStateAction> {
+  readings: std.types.List<HostHeldStateEntryReading>,
+  now: std.types.EpochSecs,
+  policy: gunbc.persistent_instance_roots.HostHeldStateRetention,
+) -> std.types.List<HostHeldStateAction> {
   host_held_state_release_plan_within(readings: readings, now: now, policy: policy, allowance: policy.max_entries_per_run)
 }
 
 fn host_held_state_release_plan_within(
-  readings: List<HostHeldStateEntryReading>,
-  now: EpochSecs,
-  policy: HostHeldStateRetention,
+  readings: std.types.List<HostHeldStateEntryReading>,
+  now: std.types.EpochSecs,
+  policy: gunbc.persistent_instance_roots.HostHeldStateRetention,
   allowance: Int,
-) -> List<HostHeldStateAction> {
+) -> std.types.List<HostHeldStateAction> {
   let bound = if allowance < policy.max_entries_per_run { allowance } else { policy.max_entries_per_run }
   let decisions = map(readings, r => host_held_state_decide(reading: r, now: now, policy: policy))
   let walked = fold(
@@ -335,7 +291,7 @@ fn host_held_state_release_plan_within(
   walked.actions
 }
 
-fn host_held_state_merge(screened: List<HostHeldStateScreen>, plan: List<HostHeldStateAction>) -> List<HostHeldStateAction> {
+fn host_held_state_merge(screened: std.types.List<HostHeldStateScreen>, plan: std.types.List<HostHeldStateAction>) -> std.types.List<HostHeldStateAction> {
   map(screened, s => match s {
     HostHeldStateScreened { name, kind, reason } =>
       if kind == ScreenKept {
@@ -345,8 +301,8 @@ fn host_held_state_merge(screened: List<HostHeldStateScreen>, plan: List<HostHel
       }
     HostHeldStateCandidate { name, path: _ } =>
       match plan |> filter(a => host_held_state_action_name(action: a) == name) |> first() {
-        Present { value: a } => a
-        Absent => HostStateUnreadableAction {
+        std.optional.Present { value: a } => a
+        std.optional.Absent => HostStateUnreadableAction {
           entry: name,
           reason: "no decision was reached for it; an entry with no decision is never removed",
         }
@@ -354,18 +310,18 @@ fn host_held_state_merge(screened: List<HostHeldStateScreen>, plan: List<HostHel
   })
 }
 
-fn host_held_state_unit_review(class: HostHeldStateClass, actions: List<HostHeldStateAction>) -> List<HostHeldStateAction> {
+fn host_held_state_unit_review(class: gunbc.persistent_instance_roots.HostHeldStateClass, actions: std.types.List<HostHeldStateAction>) -> std.types.List<HostHeldStateAction> {
   match class {
-    ExitSpoolDoneStage => actions
+    gunbc.persistent_instance_roots.ExitSpoolDoneStage => actions
     RoadmapEventSnapshotWorktree => actions
-    FailedAttemptUnit => map(actions, a => match a {
+    gunbc.persistent_instance_roots.FailedAttemptUnit => map(actions, a => match a {
       HostStateReleaseAction { entry, age_seconds, effect } =>
-        match attempt_exit_entry_decode(entry_name: entry) {
-          AttemptExitEntryMalformed { reason } => HostStateUnreadableAction {
+        match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
+          gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason } => HostStateUnreadableAction {
             entry: entry,
             reason: join(["its name does not decode to an exit record, so no unit's standing can be admitted: ", reason], ""),
           }
-          AttemptExitEntryDecoded { record } => match host_held_state_unit_admission_for(record: record) {
+          gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryDecoded { record } => match host_held_state_unit_admission_for(record: record) {
             HostHeldStateUnitCollectable { unit: _, detail: _ } =>
               HostStateReleaseAction { entry: entry, age_seconds: age_seconds, effect: effect }
             HostHeldStateUnitKeep { unit: _, reason } => HostStateKeepAction { entry: entry, reason: reason }
@@ -380,40 +336,40 @@ fn host_held_state_unit_review(class: HostHeldStateClass, actions: List<HostHeld
   }
 }
 
-fn host_held_state_done_store(instance_root: String) -> SpoolStore {
-  spool_open(kind: SpoolAttemptExit, instance_root: instance_root)
+fn host_held_state_done_store(instance_root: String) -> gunbc.spool_queue.SpoolStore {
+  gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolAttemptExit, instance_root: instance_root)
 }
 
 fn host_held_state_entry_time(entry_path: String, name: String, label: String) -> HostHeldStateEntryReading {
-  let cmd = stat_mtime_epoch_command(path: entry_path)
+  let cmd = extdeps.tools.stat.stat_mtime_epoch_command(path: entry_path)
   let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
-    ShellSpawnRefused { program, cause } =>
+    extdeps.transports.shell.ShellSpawnRefused { program, cause } =>
       HostHeldStateEntryUnreadable {
         name: name,
         reason: join(["the modification time of ", label, " ", name, " could not be read: ", program as String, " could not be spawned (", cause as String, ")"], ""),
       }
-    ShellExited =>
+    extdeps.transports.shell.ShellExited =>
       if run.exit_code != 0 {
         HostHeldStateEntryUnreadable {
           name: name,
-          reason: join(["the modification time of ", label, " ", name, " could not be read: stat exited ", to_string(value: run.exit_code), ": ", trim(s: run.stderr)], ""),
+          reason: join(["the modification time of ", label, " ", name, " could not be read: stat exited ", to_string(value: run.exit_code), ": ", std.algebra.trim(s: run.stderr)], ""),
         }
       } else {
-        match parse_int(text: trim(s: run.stdout)) {
-          Absent =>
+        match parse_int(text: std.algebra.trim(s: run.stdout)) {
+          std.optional.Absent =>
             HostHeldStateEntryUnreadable {
               name: name,
-              reason: join(["the modification time of ", label, " ", name, " did not parse as an epoch second: ", trim(s: run.stdout)], ""),
+              reason: join(["the modification time of ", label, " ", name, " did not parse as an epoch second: ", std.algebra.trim(s: run.stdout)], ""),
             }
-          Present { value: n } =>
-            match checked_int_to_epoch_secs(n: n) {
-              Absent =>
+          std.optional.Present { value: n } =>
+            match std.types.checked_int_to_epoch_secs(n: n) {
+              std.optional.Absent =>
                 HostHeldStateEntryUnreadable {
                   name: name,
                   reason: join(["the modification time of ", label, " ", name, " is negative: ", to_string(value: n)], ""),
                 }
-              Present { value: mtime } => HostHeldStateEntryReadable { name: name, mtime_epoch: mtime }
+              std.optional.Present { value: mtime } => HostHeldStateEntryReadable { name: name, mtime_epoch: mtime }
             }
         }
       }
@@ -421,22 +377,22 @@ fn host_held_state_entry_time(entry_path: String, name: String, label: String) -
 }
 
 fn host_held_state_remove_entry(entry_path: String) -> HostStateEffect {
-  let cmd = rm_recursive_force_one_file_system_command(path: entry_path)
+  let cmd = extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: entry_path)
   let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
-    ShellSpawnRefused { program, cause } =>
+    extdeps.transports.shell.ShellSpawnRefused { program, cause } =>
       HostStateEffectRefused { cause: join([program as String, " could not be spawned: ", cause as String], "") }
-    ShellExited =>
+    extdeps.transports.shell.ShellExited =>
       if run.exit_code == 0 {
         HostStateEffectRan
       } else {
-        HostStateEffectRefused { cause: join(["exit ", to_string(value: run.exit_code), ": ", trim(s: run.stderr)], "") }
+        HostStateEffectRefused { cause: join(["exit ", to_string(value: run.exit_code), ": ", std.algebra.trim(s: run.stderr)], "") }
       }
   }
 }
 
-fn host_held_state_reset_failed(unit: NonEmptyStr) -> HostStateEffect {
-  if activation_reset_failed(unit: unit) {
+fn host_held_state_reset_failed(unit: std.types.NonEmptyStr) -> HostStateEffect {
+  if gunbc.roadmap.roadmap_session_activation_ensure.activation_reset_failed(unit: unit) {
     HostStateEffectRan
   } else {
     HostStateEffectRefused { cause: join(["systemctl --user reset-failed refused for ", unit as String], "") }
@@ -447,75 +403,75 @@ type HostHeldStateRouteGate
   = HostHeldStateRouteMayAskUserManager
   | HostHeldStateRouteRefused { reason: String }
 
-fn host_held_state_unit_route_gate(unit: NonEmptyStr) -> HostHeldStateRouteGate {
-  match occurrence_unit_launch_manager_route(unit: unit as String) {
-    Absent => HostHeldStateRouteRefused {
+fn host_held_state_unit_route_gate(unit: std.types.NonEmptyStr) -> HostHeldStateRouteGate {
+  match gunbc.roadmap.roadmap_attempt_occurrence.occurrence_unit_launch_manager_route(unit: unit as String) {
+    std.optional.Absent => HostHeldStateRouteRefused {
       reason: join(["no launcher prefix claims ", unit as String, "; the manager whose standing would be reset is not known, so none is reset"], ""),
     }
-    Present { value: UnitRunOnSystemManager } => HostHeldStateRouteRefused {
+    std.optional.Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager } => HostHeldStateRouteRefused {
       reason: join([unit as String, " is launched on the SYSTEM manager; this collector's only unit effect is a user-manager reset-failed, and system scope is out of its bounds"], ""),
     }
-    Present { value: UnitRunOnUserManager } => HostHeldStateRouteMayAskUserManager
+    std.optional.Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager } => HostHeldStateRouteMayAskUserManager
   }
 }
 
-fn host_held_state_unit_admission_for(record: AttemptExitRecord) -> HostHeldStateUnitAdmission {
+fn host_held_state_unit_admission_for(record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord) -> HostHeldStateUnitAdmission {
   match host_held_state_unit_route_gate(unit: record.unit) {
     HostHeldStateRouteRefused { reason } => HostHeldStateUnitKeep { unit: record.unit as String, reason: reason }
     HostHeldStateRouteMayAskUserManager =>
-      host_held_state_unit_admission(record: record, loaded: attempt_unit_observation(unit: record.unit))
+      host_held_state_unit_admission(record: record, loaded: gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: record.unit))
   }
 }
 
 type HostHeldStateUnitAdmission
-  = HostHeldStateUnitCollectable { unit: NonEmptyStr, detail: String }
+  = HostHeldStateUnitCollectable { unit: std.types.NonEmptyStr, detail: String }
   | HostHeldStateUnitKeep { unit: String, reason: String }
   | HostHeldStateUnitReportUnreadable { unit: String, reason: String }
 
-fn host_held_state_unit_admission(record: AttemptExitRecord, loaded: AttemptUnitObservation) -> HostHeldStateUnitAdmission {
-  if service_result_is_success(result: record.result) {
+fn host_held_state_unit_admission(record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation) -> HostHeldStateUnitAdmission {
+  if extdeps.systemd.service_exec.service_result_is_success(result: record.result) {
     HostHeldStateUnitKeep {
       unit: record.unit as String,
-      reason: join(["its exit record reads the clean result ", service_result_wire_label(result: record.result), "; this class collects no standing for a unit that did not fail"], ""),
+      reason: join(["its exit record reads the clean result ", extdeps.systemd.service_exec.service_result_wire_label(result: record.result), "; this class collects no standing for a unit that did not fail"], ""),
     }
   } else {
     match loaded {
-      AttemptUnitAbsent =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent =>
         HostHeldStateUnitKeep {
           unit: record.unit as String,
           reason: join(["the user manager holds no state for ", record.unit as String, "; there is no failed standing left to clear"], ""),
         }
-      AttemptUnitActive =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive =>
         HostHeldStateUnitKeep {
           unit: record.unit as String,
           reason: join([record.unit as String, " reads ACTIVE in its user manager; a live unit is never collected"], ""),
         }
-      AttemptUnitUnreadable { reason } =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } =>
         HostHeldStateUnitReportUnreadable {
           unit: record.unit as String,
           reason: join(["the user manager will not state the standing of ", record.unit as String, ": ", reason, "; nothing is reset on a unit whose state cannot be read"], ""),
         }
-      AttemptUnitFinished { exit_status } =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status } =>
         HostHeldStateUnitCollectable {
           unit: record.unit,
-          detail: join(["its exit record reads the failed result ", service_result_wire_label(result: record.result), " and the manager states it ended (", exit_status, ")"], ""),
+          detail: join(["its exit record reads the failed result ", extdeps.systemd.service_exec.service_result_wire_label(result: record.result), " and the manager states it ended (", exit_status, ")"], ""),
         }
     }
   }
 }
 
 fn host_held_state_snapshot_root() -> String {
-  path_parent_directory(path: roadmap_event_snapshot_stem)
+  std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_stem)
 }
 
-fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostStateCollectionMode, allowance: Int) -> HostHeldStatePass {
-  let policy = host_held_state_retention(class: RoadmapEventSnapshotWorktree)
-  match spool_directory_listing(directory: root_dir) {
-    SpoolListingUnreadable { reason } => HostHeldStatePassRefused {
+fn host_held_state_snapshot_drain(root_dir: String, now: std.types.EpochSecs, mode: HostStateCollectionMode, allowance: Int) -> HostHeldStatePass {
+  let policy = gunbc.persistent_instance_roots.host_held_state_retention(class: RoadmapEventSnapshotWorktree)
+  match gunbc.spool_queue.spool_directory_listing(directory: root_dir) {
+    gunbc.spool_queue.SpoolListingUnreadable { reason } => HostHeldStatePassRefused {
       class: RoadmapEventSnapshotWorktree,
       detail: reason,
     }
-    SpoolListed { names } => {
+    gunbc.spool_queue.SpoolListed { names } => {
       let screened = map(names, n => host_held_state_screen(class: RoadmapEventSnapshotWorktree, root_dir: root_dir, name: n))
       let candidates = screened |> filter(s => match s {
         HostHeldStateCandidate { name: _ } => true
@@ -543,39 +499,39 @@ fn host_held_state_snapshot_drain(root_dir: String, now: EpochSecs, mode: HostSt
 }
 
 fn collect_roadmap_event_snapshot_worktrees(mode: HostStateCollectionMode) -> HostHeldStatePass {
-  match now_epoch_seconds() {
-    Absent => HostHeldStatePassRefused {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => HostHeldStatePassRefused {
       class: RoadmapEventSnapshotWorktree,
       detail: "the host clock could not be read as epoch seconds, and every disposition in this pass is an age read against it",
     }
-    Present { value: now } => host_held_state_snapshot_drain(
+    std.optional.Present { value: now } => host_held_state_snapshot_drain(
       root_dir: host_held_state_snapshot_root(),
       now: now,
       mode: mode,
-      allowance: host_held_state_retention(class: RoadmapEventSnapshotWorktree).max_entries_per_run,
+      allowance: gunbc.persistent_instance_roots.host_held_state_retention(class: RoadmapEventSnapshotWorktree).max_entries_per_run,
     )
   }
 }
 
 fn host_held_state_drain(
-  class: HostHeldStateClass,
+  class: gunbc.persistent_instance_roots.HostHeldStateClass,
   instance_root: String,
-  now: EpochSecs,
+  now: std.types.EpochSecs,
   mode: HostStateCollectionMode,
   allowance: Int,
 ) -> HostHeldStatePass {
-  let policy = host_held_state_retention(class: class)
-  match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
-    Absent => HostHeldStatePassRefused {
+  let policy = gunbc.persistent_instance_roots.host_held_state_retention(class: class)
+  match gunbc.spool_queue.spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: gunbc.spool_queue.RoleDone) {
+    std.optional.Absent => HostHeldStatePassRefused {
       class: class,
       detail: "the exit spool declares no done directory, so there is no entry whose age this pass could decide on",
     }
-    Present { value: dir } => {
+    std.optional.Present { value: dir } => {
       let root_dir = dir as String
-      match spool_queue_list(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
-        SpoolListingUnreadable { reason } =>
+      match gunbc.spool_queue.spool_queue_list(store: host_held_state_done_store(instance_root: instance_root), role: gunbc.spool_queue.RoleDone) {
+        gunbc.spool_queue.SpoolListingUnreadable { reason } =>
           HostHeldStatePassRefused { class: class, detail: reason }
-        SpoolListed { names } => {
+        gunbc.spool_queue.SpoolListed { names } => {
           let screened = map(names, n => host_held_state_screen(class: class, root_dir: root_dir, name: n))
           let candidates = screened |> filter(s => match s {
             HostHeldStateCandidate { name: _ } => true
@@ -607,21 +563,21 @@ fn host_held_state_drain(
   }
 }
 
-fn label_of(class: HostHeldStateClass) -> String {
+fn label_of(class: gunbc.persistent_instance_roots.HostHeldStateClass) -> String {
   match class {
-    ExitSpoolDoneStage => "done entry"
-    FailedAttemptUnit => "exit record"
+    gunbc.persistent_instance_roots.ExitSpoolDoneStage => "done entry"
+    gunbc.persistent_instance_roots.FailedAttemptUnit => "exit record"
     RoadmapEventSnapshotWorktree => "event-snapshot worktree"
   }
 }
 
 fn host_held_state_effect_run(
-  class: HostHeldStateClass,
+  class: gunbc.persistent_instance_roots.HostHeldStateClass,
   root_dir: String,
   mode: HostStateCollectionMode,
-  now: EpochSecs,
-  actions: List<HostHeldStateAction>,
-) -> List<HostHeldStateAction> {
+  now: std.types.EpochSecs,
+  actions: std.types.List<HostHeldStateAction>,
+) -> std.types.List<HostHeldStateAction> {
   map(actions, a => match a {
     HostStateReleaseAction { entry, age_seconds, effect: _ } =>
       HostStateReleaseAction {
@@ -641,11 +597,11 @@ fn host_held_state_effect_run(
 }
 
 fn host_held_state_effect(
-  class: HostHeldStateClass,
+  class: gunbc.persistent_instance_roots.HostHeldStateClass,
   root_dir: String,
   entry: String,
   age_seconds: Int,
-  now: EpochSecs,
+  now: std.types.EpochSecs,
 ) -> HostStateEffect {
   let entry_path = host_held_state_entry_path(root_dir: root_dir, name: entry)
   match host_held_state_screen(class: class, root_dir: root_dir, name: entry) {
@@ -660,14 +616,14 @@ fn host_held_state_effect(
             }
           } else {
             match class {
-              ExitSpoolDoneStage => host_held_state_remove_entry(entry_path: entry_path)
+              gunbc.persistent_instance_roots.ExitSpoolDoneStage => host_held_state_remove_entry(entry_path: entry_path)
               RoadmapEventSnapshotWorktree => host_held_state_remove_entry(entry_path: entry_path)
-              FailedAttemptUnit =>
-                match attempt_exit_entry_decode(entry_name: entry) {
-                  AttemptExitEntryMalformed { reason } => HostStateEffectRefused {
+              gunbc.persistent_instance_roots.FailedAttemptUnit =>
+                match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
+                  gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason } => HostStateEffectRefused {
                     cause: join(["its name does not decode to an exit record, so the unit whose failed standing would be reset is not known: ", reason], ""),
                   }
-                  AttemptExitEntryDecoded { record } =>
+                  gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryDecoded { record } =>
                     match host_held_state_unit_admission_for(record: record) {
                       HostHeldStateUnitKeep { unit: _, reason } => HostStateEffectRefused { cause: reason }
                       HostHeldStateUnitReportUnreadable { unit: _, reason } => HostStateEffectRefused { cause: reason }
@@ -681,7 +637,7 @@ fn host_held_state_effect(
 }
 
 type HostHeldStateRun
-  = HostHeldStateRunRan { now: EpochSecs, passes: List<HostHeldStatePass> }
+  = HostHeldStateRunRan { now: std.types.EpochSecs, passes: std.types.List<HostHeldStatePass> }
   | HostHeldStateRunRefused { detail: String }
 
 fn host_held_state_released_count(pass: HostHeldStatePass) -> Int {
@@ -701,15 +657,15 @@ fn host_held_state_allowance_left(used: Int, bound: Int) -> Int {
 }
 
 fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode) -> HostHeldStateRun {
-  let run_bound = host_held_state_collection_max_entries_per_run
-  match now_epoch_seconds() {
-    Absent => HostHeldStateRunRefused {
+  let run_bound = gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => HostHeldStateRunRefused {
       detail: "the host clock could not be read as epoch seconds, and every disposition in this run is an age read against it",
     }
-    Present { value: now } => {
-      let unit_pass = host_held_state_drain(class: FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode, allowance: run_bound)
+    std.optional.Present { value: now } => {
+      let unit_pass = host_held_state_drain(class: gunbc.persistent_instance_roots.FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode, allowance: run_bound)
       let after_units = host_held_state_allowance_left(used: host_held_state_released_count(pass: unit_pass), bound: run_bound)
-      let done_pass = host_held_state_drain(class: ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode, allowance: after_units)
+      let done_pass = host_held_state_drain(class: gunbc.persistent_instance_roots.ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode, allowance: after_units)
       let after_done = host_held_state_allowance_left(
         used: host_held_state_released_count(pass: unit_pass) + host_held_state_released_count(pass: done_pass),
         bound: run_bound,
@@ -731,10 +687,10 @@ data host_held_state_dry_run_heading: String =
 data host_held_state_figures_are_ruled: String =
   "retention figures applied (RULED by gunbc.design_ruling::host_held_state_retention_figures_and_scratch_enrolment_2026_12_13 -- operator decision msg_b86d6a46 of 2026-12-13):"
 
-data host_held_state_dry_run_report_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: false },
-  group: PermissionBits { read: false, write: false, execute: false },
-  other: PermissionBits { read: false, write: false, execute: false },
+data host_held_state_dry_run_report_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false, setgid: false, sticky: false,
 }
 
@@ -744,31 +700,31 @@ type HostHeldStateDryRunOutcome
   = HostHeldStateDryRunWritten { report_path: String, ran: Bool }
   | HostHeldStateDryRunRefused { reason: String }
 
-fn host_held_state_declared_instance(name: String) -> HostDashboardInstance? {
-  filter(public_builtin_dashboard_instances(), instance => (instance.instance_id as String) == name).first()
+fn host_held_state_declared_instance(name: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance? {
+  filter(gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(), instance => (instance.instance_id as String) == name).first()
 }
 
 type HostHeldStateUnitListing
-  = HostHeldStateUnitsRead { rows: List<String> }
+  = HostHeldStateUnitsRead { rows: std.types.List<String> }
   | HostHeldStateUnitsUnreadable { reason: String }
 
 fn host_held_state_user_unit_listing() -> HostHeldStateUnitListing {
   let read = shell.Exec.RunArgvOutcome(
-    program: systemctl_path_resolved_program().invocation as String,
-    arguments: systemctl_list_all_user_service_units_argv(),
+    program: extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String,
+    arguments: extdeps.systemd.systemctl.systemctl_list_all_user_service_units_argv(),
   )
   match read.outcome {
-    ShellSpawnRefused { program, cause } => HostHeldStateUnitsUnreadable {
+    extdeps.transports.shell.ShellSpawnRefused { program, cause } => HostHeldStateUnitsUnreadable {
       reason: join([program as String, " could not be spawned (", cause as String, "), so the user manager was not read"], ""),
     }
-    ShellExited =>
+    extdeps.transports.shell.ShellExited =>
       if read.exit_code != 0 {
         HostHeldStateUnitsUnreadable {
           reason: join(["the user manager's listing exited ", to_string(value: read.exit_code), "; its text is not trusted as state"], ""),
         }
       } else {
         HostHeldStateUnitsRead {
-          rows: filter(split(s: trim(s: read.stdout), delimiter: "\n"), line => systemctl_list_units_line_nonempty(line: line)),
+          rows: filter(split(s: std.algebra.trim(s: read.stdout), delimiter: "\n"), line => gunbc.systemctl_list_units.systemctl_list_units_line_nonempty(line: line)),
         }
       }
   }
@@ -778,26 +734,26 @@ fn host_held_state_failed_unit_pass(run: HostHeldStateRun) -> HostHeldStatePass?
   match run {
     HostHeldStateRunRefused { detail: _ } => none
     HostHeldStateRunRan { now: _, passes } => filter(passes, p => match p {
-      HostHeldStatePassRan { class: FailedAttemptUnit, mode: _, actions: _ } => true
-      HostHeldStatePassRan { class: ExitSpoolDoneStage, mode: _, actions: _ } => false
+      HostHeldStatePassRan { class: gunbc.persistent_instance_roots.FailedAttemptUnit, mode: _, actions: _ } => true
+      HostHeldStatePassRan { class: gunbc.persistent_instance_roots.ExitSpoolDoneStage, mode: _, actions: _ } => false
       HostHeldStatePassRan { class: RoadmapEventSnapshotWorktree, mode: _, actions: _ } => false
-      HostHeldStatePassRefused { class: FailedAttemptUnit, detail: _ } => true
+      HostHeldStatePassRefused { class: gunbc.persistent_instance_roots.FailedAttemptUnit, detail: _ } => true
       HostHeldStatePassRefused { class: _, detail: _ } => false
     }).first()
   }
 }
 
-fn host_held_state_released_unit_names(pass: HostHeldStatePass?) -> List<String> {
+fn host_held_state_released_unit_names(pass: HostHeldStatePass?) -> std.types.List<String> {
   match pass {
-    Absent => []
-    Present { value: p } => match p {
+    std.optional.Absent => []
+    std.optional.Present { value: p } => match p {
       HostHeldStatePassRefused { class: _, detail: _ } => []
       HostHeldStatePassRan { class: _, mode: _, actions } => filter(
         map(actions, a => match a {
           HostStateReleaseAction { entry, age_seconds: _, effect: _ } =>
-            match attempt_exit_entry_decode(entry_name: entry) {
-              AttemptExitEntryDecoded { record } => record.unit as String
-              AttemptExitEntryMalformed { reason: _ } => ""
+            match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_entry_decode(entry_name: entry) {
+              gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryDecoded { record } => record.unit as String
+              gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntryMalformed { reason: _ } => ""
             }
           HostStateCapAction { entry: _, age_seconds: _, reason: _ } => ""
           HostStateKeepAction { entry: _, reason: _ } => ""
@@ -809,13 +765,13 @@ fn host_held_state_released_unit_names(pass: HostHeldStatePass?) -> List<String>
   }
 }
 
-fn host_held_state_listed_unit_line(row: String, admitted: List<String>) -> String {
-  let unit = systemctl_list_units_line_as_unit(line: row)
+fn host_held_state_listed_unit_line(row: String, admitted: std.types.List<String>) -> String {
+  let unit = gunbc.systemctl_list_units.systemctl_list_units_line_as_unit(line: row)
   join(
-    ["  ", trim(s: row), "  -> ",
+    ["  ", std.algebra.trim(s: row), "  -> ",
      if any(admitted, name => name == (unit as String)) {
-       join(["WOULD run ", systemctl_path_resolved_program().invocation as String, " ",
-             join(systemctl_reset_failed_user_argv(unit: unit), " "), " -- admitted by the collector"], "")
+       join(["WOULD run ", extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String, " ",
+             join(extdeps.systemd.systemctl.systemctl_reset_failed_user_argv(unit: unit), " "), " -- admitted by the collector"], "")
      } else {
        "would NOT be touched by this collector (no released exit record in this instance's done stage names it,"
          + " or its manager's answer or its launch manager kept it)"
@@ -825,40 +781,40 @@ fn host_held_state_listed_unit_line(row: String, admitted: List<String>) -> Stri
 }
 
 type HostHeldStatePrincipal
-  = HostHeldStatePrincipalRead { name: NonEmptyStr }
+  = HostHeldStatePrincipalRead { name: std.types.NonEmptyStr }
   | HostHeldStatePrincipalUnreadable { reason: String }
 
 fn host_held_state_running_principal() -> HostHeldStatePrincipal {
-  let cmd = whoami_command()
+  let cmd = extdeps.tools.gnu_coreutils.whoami_command()
   let run = shell.Exec.RunArgvOutcome(program: cmd.program.invocation, arguments: cmd.arguments)
   match run.outcome {
-    ShellSpawnRefused { program, cause } => HostHeldStatePrincipalUnreadable {
+    extdeps.transports.shell.ShellSpawnRefused { program, cause } => HostHeldStatePrincipalUnreadable {
       reason: join([program as String, " could not be spawned (", cause as String, ")"], ""),
     }
-    ShellExited =>
+    extdeps.transports.shell.ShellExited =>
       if run.exit_code != 0 {
         HostHeldStatePrincipalUnreadable {
           reason: join(["the principal could not be stated: ", cmd.program.invocation as String, " exited ", to_string(value: run.exit_code)], ""),
         }
       } else {
-        let name = trim(s: run.stdout)
+        let name = std.algebra.trim(s: run.stdout)
         if name == "" {
           HostHeldStatePrincipalUnreadable { reason: join([cmd.program.invocation as String, " stated an empty principal"], "") }
         } else {
-          HostHeldStatePrincipalRead { name: name as NonEmptyStr }
+          HostHeldStatePrincipalRead { name: name as std.types.NonEmptyStr }
         }
       }
   }
 }
 
 type HostHeldStateAccountAttribution
-  = HostHeldStateAccountMatched { principal: NonEmptyStr }
-  | HostHeldStateAccountMismatched { principal: NonEmptyStr, declared: String }
+  = HostHeldStateAccountMatched { principal: std.types.NonEmptyStr }
+  | HostHeldStateAccountMismatched { principal: std.types.NonEmptyStr, declared: String }
   | HostHeldStateAccountUnreadable { reason: String }
 
 fn host_held_state_account_attribution(
   principal: HostHeldStatePrincipal,
-  declared_owner: PosixOwnerNames,
+  declared_owner: extdeps.posix.identity.PosixOwnerNames,
 ) -> HostHeldStateAccountAttribution {
   match principal {
     HostHeldStatePrincipalUnreadable { reason } =>
@@ -873,7 +829,7 @@ fn host_held_state_account_attribution(
       } else {
         HostHeldStateAccountMismatched {
           principal: name,
-          declared: posix_owner_names_text(names: declared_owner),
+          declared: extdeps.posix.identity.posix_owner_names_text(names: declared_owner),
         }
       }
     }
@@ -883,7 +839,7 @@ fn host_held_state_account_attribution(
 fn host_held_state_attributed_unit_section(
   attribution: HostHeldStateAccountAttribution,
   listing: HostHeldStateUnitListing,
-  admitted: List<String>,
+  admitted: std.types.List<String>,
 ) -> String {
   match attribution {
     HostHeldStateAccountUnreadable { reason } =>
@@ -900,14 +856,14 @@ fn host_held_state_attributed_unit_section(
   }
 }
 
-fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitted: List<String>) -> String {
+fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitted: std.types.List<String>) -> String {
   match listing {
     HostHeldStateUnitsUnreadable { reason } =>
       join(["failed-unit class: UNOBSERVED -- ", reason, "; no reset-failed is named for any unit"], "")
     HostHeldStateUnitsRead { rows } => join(
       [
-        "failed-unit class: listed through ", systemctl_path_resolved_program().invocation as String, " ",
-        join(systemctl_list_all_user_service_units_argv(), " "), "; ", to_string(value: count(rows)), " row(s)",
+        "failed-unit class: listed through ", extdeps.systemd.systemctl.systemctl_path_resolved_program().invocation as String, " ",
+        join(extdeps.systemd.systemctl.systemctl_list_all_user_service_units_argv(), " "), "; ", to_string(value: count(rows)), " row(s)",
         if count(rows) == 0 {
           " (this account's user manager holds none)"
         } else {
@@ -922,10 +878,10 @@ fn host_held_state_listed_unit_section(listing: HostHeldStateUnitListing, admitt
 fn host_held_state_figures_line() -> String {
   join(
     [host_held_state_figures_are_ruled,
-     " exit-spool done stage ", to_string(value: nat_to_int(n: host_held_state_exit_spool_done_retention_days)), " days;",
-     " failed attempt units ", to_string(value: nat_to_int(n: host_held_state_failed_attempt_unit_retention_days)), " days;",
-     " roadmap event-snapshot worktrees ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)), " day;",
-     " at most ", to_string(value: host_held_state_collection_max_entries_per_run),
+     " exit-spool done stage ", to_string(value: std.integer.nat_to_int(n: gunbc.persistent_instance_roots.host_held_state_exit_spool_done_retention_days)), " days;",
+     " failed attempt units ", to_string(value: std.integer.nat_to_int(n: gunbc.persistent_instance_roots.host_held_state_failed_attempt_unit_retention_days)), " days;",
+     " roadmap event-snapshot worktrees ", to_string(value: std.integer.nat_to_int(n: gunbc.persistent_instance_roots.host_held_state_roadmap_event_snapshot_retention_days)), " day;",
+     " at most ", to_string(value: gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run),
      " removals in the WHOLE run, shared across the three classes rather than allowed once each"],
     "",
   )
@@ -934,7 +890,7 @@ fn host_held_state_figures_line() -> String {
 fn host_held_state_snapshot_figure_qualification() -> String {
   join(
     [
-      "  -- the snapshot class's ", to_string(value: nat_to_int(n: host_held_state_roadmap_event_snapshot_retention_days)),
+      "  -- the snapshot class's ", to_string(value: std.integer.nat_to_int(n: gunbc.persistent_instance_roots.host_held_state_roadmap_event_snapshot_retention_days)),
       "-day figure is NOT bounded by the dashboard's serve deadline: the same root also holds snapshots opened by",
       " CLI event appends, which call the snapshot-owning append route (gunbc.roadmap.roadmap_event_carrier::roadmap_event_append",
       " at gunbc/roadmap/roadmap_event_carrier.dag:543-553, called from gunbc/roadmap/roadmap_event_cli.dag:271) on a host transport",
@@ -950,19 +906,19 @@ fn host_held_state_snapshot_figure_qualification() -> String {
 }
 
 fn host_held_state_done_stage_text(instance_root: String) -> String {
-  match spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: RoleDone) {
-    Present { value: dir } => dir as String
-    Absent => "UNDECLARED (the done stage has no path, so the pass refuses without touching anything)"
+  match gunbc.spool_queue.spool_role_path(store: host_held_state_done_store(instance_root: instance_root), role: gunbc.spool_queue.RoleDone) {
+    std.optional.Present { value: dir } => dir as String
+    std.optional.Absent => "UNDECLARED (the done stage has no path, so the pass refuses without touching anything)"
   }
 }
 
 fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutcome {
   match host_held_state_declared_instance(name: instance) {
-    Absent => HostHeldStateDryRunRefused {
+    std.optional.Absent => HostHeldStateDryRunRefused {
       reason: join(["no declared instance is named ", instance,
         "; this route reads only the roots a declared instance declares for itself and takes no path argument"], ""),
     }
-    Present { value: declared } => {
+    std.optional.Present { value: declared } => {
       let run = collect_host_held_state(instance_root: declared.instance_root as String, mode: HostStateDryRun)
       let listing = host_held_state_user_unit_listing()
       let admitted = host_held_state_released_unit_names(pass: host_held_state_failed_unit_pass(run: run))
@@ -977,7 +933,7 @@ fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutco
         [
           host_held_state_dry_run_heading,
           join(["instance: ", declared.instance_id as String, "  host: ", declared.host_identity as String], ""),
-          join(["expected account: ", posix_owner_names_text(names: owner),
+          join(["expected account: ", extdeps.posix.identity.posix_owner_names_text(names: owner),
             " -- instance_root and attempt-exit-spool/done belong to it, and the snapshot root's entries belong to whichever"
               + " instance or CLI invocation opened them. The failed-unit census below is attributed to this instance only because"
               + " the running principal was read and compared with that owner BEFORE it was presented; see that section."], ""),
@@ -991,10 +947,10 @@ fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutco
         ],
         "\n",
       )
-      if Filesystem.WriteCreateNewWithMode(
-        path: report_path as FilePath,
+      if extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(
+        path: report_path as std.types.FilePath,
         content: text,
-        mode: file_mode_bits(mode: host_held_state_dry_run_report_mode),
+        mode: extdeps.access.posix.file_mode_bits(mode: host_held_state_dry_run_report_mode),
       ).success {
         HostHeldStateDryRunWritten {
           report_path: report_path,
@@ -1010,17 +966,17 @@ fn host_held_state_dry_run_outcome(instance: String) -> HostHeldStateDryRunOutco
   }
 }
 
-fn host_held_state_dry_run_exit(outcome: HostHeldStateDryRunOutcome) -> ProcessExit {
+fn host_held_state_dry_run_exit(outcome: HostHeldStateDryRunOutcome) -> std.process.ProcessExit {
   match outcome {
-    HostHeldStateDryRunWritten { report_path: _, ran: true } => ExitSuccess
-    HostHeldStateDryRunWritten { report_path: path, ran: false } => exit_failure(reason: join(
+    HostHeldStateDryRunWritten { report_path: _, ran: true } => std.process.ExitSuccess
+    HostHeldStateDryRunWritten { report_path: path, ran: false } => std.process.exit_failure(reason: join(
       ["the report was written at ", path,
         " but the run itself was refused: it names a class UNOBSERVED, so it is not a document to approve a",
         " removal against until the refusal is resolved"], ""))
-    HostHeldStateDryRunRefused { reason: why } => exit_failure(reason: why)
+    HostHeldStateDryRunRefused { reason: why } => std.process.exit_failure(reason: why)
   }
 }
 
-fn host_held_state_dry_run_report(instance: String) -> ProcessExit {
+fn host_held_state_dry_run_report(instance: String) -> std.process.ProcessExit {
   host_held_state_dry_run_exit(outcome: host_held_state_dry_run_outcome(instance: instance))
 }

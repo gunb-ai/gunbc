@@ -1,170 +1,131 @@
 module test.claim.roadmap.roadmap_claim_settlement_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
-import std.content_hash { content_hash_atom }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, ClaimGrain, Pathless }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_submission {
-  CandidateHandoffState, HandoffAwaitingWorker, HandoffYielded, HandoffEvidenceRefused, HandoffDeclaredBlocked,
-  HandoffSubmitted, HandoffVerificationFailed, HandoffAwaitingIntegration, HandoffBlockedOnIntegration,
-  HandoffPublicationOwed, HandoffBlockedOnPublication, HandoffPublished,
-  SubmissionBlocked,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
-  Claimed, Released, Progress, Blocked, HandedBack, Retired,
-  ResultReturned, AttemptResultOutcome, ResultPublished, ResultVerificationFailed, ResultHandedBack,
-  AcceptanceRecordedEvent, AcceptanceRevokedEvent,
-  RoadmapResultBinding, roadmap_result_returned_event, roadmap_result_kind_for,
-  ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
-  ClaimNotSettled, ClaimHistoryUnestablished,
-  ClaimHistoryUnestablishedReason, ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry,
-  ClaimHistoryEntryNotClaimed, ClaimHistoryUnorderable,
-  claim_settlement, claim_is_settled, claim_is_open,
-  roadmap_event_envelope, roadmap_event_decode, RoadmapEventDecoded, RoadmapEventUndecodable,
-  AcceptancePrEvidence, NoPullRequest,
-}
-import gunbc.roadmap.roadmap_status { RedControlExecuted, RedObservedOnMain, HandbackDelivered }
-import gunbc.roadmap.roadmap_result_returned {
-  AttemptResultStanding, AttemptResultTerminal, AttemptResultPending, AttemptResultUnstatable,
-  attempt_result_standing,
-  ResultReturnDecision, ResultReturnAppend, ResultAlreadyReturned, ResultReturnRefused,
-  result_return_decision,
-  ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed, result_return_precheck,
-  ResultReturnOutcome, ResultReturnRecorded, ResultReturnAlreadyRecorded, ResultReturnNotTerminal, ResultReturnNoRequest, ResultReturnFailed,
-}
-import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
-  RequestClaimBound, RequestAutonomous,
+
+fn cs_node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "settlement-leaf-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId }
+
+fn cs_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_SETTLEMENT_LEAF" as gunbc.planning.piece.MintedIdentity }
+
+fn cs_principal(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: subject as std.types.NonEmptyStr } }
 }
 
-fn cs_node() -> RoadmapNodeId { "settlement-leaf-node" as RoadmapNodeId }
+fn cs_alice() -> gunbc.roadmap.roadmap_event_log.EventPrincipal { cs_principal(subject: "sub-alice") }
 
-fn cs_identity() -> MintedIdentity { "rn_FIXTURE_SETTLEMENT_LEAF" as MintedIdentity }
-
-fn cs_principal(subject: String) -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: subject as NonEmptyStr } }
+fn cs_fabric() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.fabric_workflow_principal }
 }
 
-fn cs_alice() -> EventPrincipal { cs_principal(subject: "sub-alice") }
-
-fn cs_fabric() -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: fabric_workflow_principal }
+fn cs_ev(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, author: gunbc.roadmap.roadmap_event_log.EventPrincipal, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: identity, author: author, parent: parent, kind: kind, recorded_at: at })
 }
 
-fn cs_ev(identity: MintedIdentity, kind: RoadmapEventKind, parent: RoadmapEventId?, author: EventPrincipal, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { identity: identity, author: author, parent: parent, kind: kind, recorded_at: at })
+fn cs_claim(identity: gunbc.planning.piece.MintedIdentity, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  cs_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: cs_fabric(), return_to: cs_alice(), grain: gunbc.roadmap.roadmap_model.Pathless }, parent: parent, author: cs_fabric(), at: at)
 }
 
-fn cs_claim(identity: MintedIdentity, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cs_ev(identity: identity, kind: Claimed { assignee: cs_fabric(), return_to: cs_alice(), grain: Pathless }, parent: parent, author: cs_fabric(), at: at)
+fn cs_published_outcome() -> gunbc.roadmap.roadmap_event_log.AttemptResultOutcome {
+  gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17810" as std.types.NonEmptyStr, head: "a1b2c3d4" as std.types.NonEmptyStr }
 }
 
-fn cs_published_outcome() -> AttemptResultOutcome {
-  ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17810" as NonEmptyStr, head: "a1b2c3d4" as NonEmptyStr }
+fn cs_failed_outcome() -> gunbc.roadmap.roadmap_event_log.AttemptResultOutcome {
+  gunbc.roadmap.roadmap_event_log.ResultVerificationFailed { head: "a1b2c3d4" as std.types.NonEmptyStr, cause: "verdict validation-failed" as std.types.NonEmptyStr }
 }
 
-fn cs_failed_outcome() -> AttemptResultOutcome {
-  ResultVerificationFailed { head: "a1b2c3d4" as NonEmptyStr, cause: "verdict validation-failed" as NonEmptyStr }
+fn cs_binding(claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, attempt: String) -> gunbc.roadmap.roadmap_event_log.RoadmapResultBinding {
+  gunbc.roadmap.roadmap_event_log.RoadmapResultBinding { identity: cs_identity(), attempt: attempt as std.types.NonEmptyStr, claim: claim }
 }
 
-fn cs_binding(claim: RoadmapEventId, attempt: String) -> RoadmapResultBinding {
-  RoadmapResultBinding { identity: cs_identity(), attempt: attempt as NonEmptyStr, claim: claim }
-}
-
-fn cs_receipt() -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
+fn cs_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     identity: cs_identity(),
-    criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
-    red_control: RedControlExecuted {
-      witness_module: "test.claim.roadmap.roadmap_claim_settlement_witness" as NonEmptyStr,
-      witness_fn: "cs_receipt_fixture" as NonEmptyStr,
-      executed_on: "2026-12-10" as NonEmptyStr, observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    criteria_digest: std.content_hash.content_hash_atom(value: "3502539e920d9e40" as std.types.NonEmptyStr),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_claim_settlement_witness" as std.types.NonEmptyStr,
+      witness_fn: "cs_receipt_fixture" as std.types.NonEmptyStr,
+      executed_on: "2026-12-10" as std.types.NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered {
-      first_artifact: "settlement-fixture-artifact" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "settlement-fixture-artifact" as std.types.NonEmptyStr,
       further_artifacts: [],
     },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: "2026-12-10" as NonEmptyStr,
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-12-10" as std.types.NonEmptyStr,
   }
 }
 
-fn cs_acceptance_ev(parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cs_ev(identity: cs_identity(), kind: AcceptanceRecordedEvent { receipt: cs_receipt(), evidence: NoPullRequest }, parent: parent, author: cs_alice(), at: at)
+fn cs_acceptance_ev(parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  cs_ev(identity: cs_identity(), kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: cs_receipt(), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest }, parent: parent, author: cs_alice(), at: at)
 }
 
-fn settled_by(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimSettledByResult { by } => (by as String) == (expected as String)
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+fn settled_by(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
-fn closed_by(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimClosedByRelease { by } => (by as String) == (expected as String)
-    ClaimClosedByRetirement { by } => (by as String) == (expected as String)
-    ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
-    ClaimSettledByResult { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+fn closed_by(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
-fn unestablished(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimHistoryUnestablished { reason: _ } => true
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
+fn unestablished(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => true
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
   }
 }
 
-fn unestablished_forked(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimHistoryUnestablished { reason } => match reason {
-      ClaimHistoryForked { heads: _ } => true
-      ClaimHistoryMissingAncestors { missing_parents: _ } => false
-      ClaimHistoryNoSuchEntry { entry: _ } => false
-      ClaimHistoryEntryNotClaimed { entry: _ } => false
-      ClaimHistoryUnorderable {} => false
+fn unestablished_forked(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => match reason {
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => true
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: _ } => false
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryNoSuchEntry { entry: _ } => false
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: _ } => false
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {} => false
     }
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
   }
 }
 
-fn unestablished_missing_ancestors(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimHistoryUnestablished { reason } => match reason {
-      ClaimHistoryForked { heads: _ } => false
-      ClaimHistoryMissingAncestors { missing_parents: _ } => true
-      ClaimHistoryNoSuchEntry { entry: _ } => false
-      ClaimHistoryEntryNotClaimed { entry: _ } => false
-      ClaimHistoryUnorderable {} => false
+fn unestablished_missing_ancestors(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => match reason {
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => false
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: _ } => true
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryNoSuchEntry { entry: _ } => false
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: _ } => false
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {} => false
     }
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
   }
 }
 
-fn is_true(answer: Bool?) -> Bool { match answer { Present { value: v } => v  Absent => false } }
-fn is_false(answer: Bool?) -> Bool { match answer { Present { value: v } => v == false  Absent => false } }
+fn is_true(answer: Bool?) -> Bool { match answer { std.optional.Present { value: v } => v  std.optional.Absent => false } }
+fn is_false(answer: Bool?) -> Bool { match answer { std.optional.Present { value: v } => v == false  std.optional.Absent => false } }
 
 fn pinned_claim_bytes() -> String { "{\"id\": \"f83c6e700487bac4\", \"event\": {\"schema\": \"roadmap-event/v3\", \"identity\": \"rn_N8X5T2K9WQ3R6PF7JHL4MZCBD\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"\", \"kind\": \"claimed\", \"recorded_at\": \"2026-11-04T20:14:56Z\", \"assignee\": \"principal:gunbc/workflows/fabric\", \"return_to\": \"principal:google-oidc/accounts/116084671989231734979\"}}" }
 fn pinned_acceptance_bytes() -> String { "{\"id\": \"0b893b50bc4e5f3a\", \"event\": {\"schema\": \"roadmap-event/v3\", \"identity\": \"rn_N8X5T2K9WQ3R6PF7JHL4MZCBD\", \"author\": \"principal:google-oidc/accounts/116084671989231734979\", \"parent\": \"f83c6e700487bac4\", \"kind\": \"acceptance_recorded\", \"recorded_at\": \"2026-12-06T06:12:48Z\", \"receipt\": {\"identity\": \"rn_N8X5T2K9WQ3R6PF7JHL4MZCBD\", \"criteria_digest\": \"5e2763a5a1498909\", \"red_control\": {\"variant\": \"red_control_executed\", \"witness_module\": \"test.claim.shell.shell_dag_codex_app_server_trip_script_witness\", \"witness_fn\": \"trip_surface_carries_no_stdio_sentinel\", \"executed_on\": \"2026-12-06\", \"red_kind\": \"probe\", \"red_at\": \"373b3310c3f5cb665ab296b5a661844e81845b14\", \"red_base\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"green_at\": \"7142365ff90729ac488c21b7b49e09c3f5b58a90\", \"probe_ref\": \"red-control/shell-dag-codex-app-server-trip-script\"}, \"handback\": {\"variant\": \"handback_delivered\", \"first_artifact\": \"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452177741\", \"further_artifacts\": [\"https://github.com/gunb-ai/gunbc/pull/12973#issuecomment-7452560447\", \"dag/gunbc/codex_app_server_press.dag\", \"dag/test/claim/shell/shell_dag_codex_app_server_trip_script_witness.dag\"]}, \"accepted_by\": \"principal:google-oidc/accounts/116084671989231734979\", \"accepted_on\": \"2026-12-06\"}, \"pr_url\": \"https://github.com/gunb-ai/gunbc/pull/12973\", \"head_sha\": \"1862911dac14c9c5d4f8a46dec99079c9cdeab2d\"}}" }
@@ -174,14 +135,14 @@ test fn a_claim_bound_terminal_attempt_appends_its_result_under_the_claim() -> B
   let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
   let outcome = cs_published_outcome()
   let history = [c1]
-  match result_return_decision(binding: binding, outcome: outcome, envelopes: history) {
-    ResultReturnAppend { binding: b, outcome: o } =>
+  match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: binding, outcome: outcome, envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: b, outcome: o } =>
       b == binding
         && o == outcome
         && (b.claim as String) == (c1.id as String)
         && (b.attempt as String) == "attempt-aaa-001"
-    ResultAlreadyReturned { id: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
 }
 
@@ -189,20 +150,20 @@ test fn the_result_returned_event_carries_the_claim_the_attempt_was_bound_to() -
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let binding = cs_binding(claim: c1.id, attempt: "attempt-aaa-001")
   let outcome = cs_published_outcome()
-  let event = roadmap_result_returned_event(binding: binding, outcome: outcome, author: cs_fabric(), parent: Present { value: c1.id }, recorded_at: "2026-12-10T10:00:00Z")
+  let event = gunbc.roadmap.roadmap_event_log.roadmap_result_returned_event(binding: binding, outcome: outcome, author: cs_fabric(), parent: std.optional.Present { value: c1.id }, recorded_at: "2026-12-10T10:00:00Z")
   match event.kind {
-    ResultReturned { attempt, claim, outcome: o } =>
+    gunbc.roadmap.roadmap_event_log.ResultReturned { attempt, claim, outcome: o } =>
       (attempt as String) == "attempt-aaa-001"
         && (claim as String) == (c1.id as String)
         && o == outcome
-    Claimed { assignee: _, return_to: _, grain: _ } => false
-    Released => false
-    Progress { note: _ } => false
-    Blocked { reason: _ } => false
-    HandedBack { reason: _ } => false
-    Retired { reason: _ } => false
-    AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
-    AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => false
+    gunbc.roadmap.roadmap_event_log.Released => false
+    gunbc.roadmap.roadmap_event_log.Progress { note: _ } => false
+    gunbc.roadmap.roadmap_event_log.Blocked { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.HandedBack { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.Retired { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => false
+    gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false
     ReceiptReferenced { obligation: _, address: _, verdict: _ } => false
     RedTreeRecorded { observation: _ } => false
     PullRequestMergedEvent { merge: _ } => false
@@ -218,38 +179,38 @@ test fn two_attempts_under_one_claim_settle_it_once() -> Bool {
   let second_attempt = "attempt-ccc-002"
   let first_result = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: first_attempt as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: first_attempt as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
   let second_result = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: second_attempt as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
-    parent: Present { value: first_result.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: second_attempt as std.types.NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
+    parent: std.optional.Present { value: first_result.id },
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
   let history = [c1, first_result, second_result]
-  let both_present = match result_return_decision(binding: cs_binding(claim: c1.id, attempt: first_attempt), outcome: cs_published_outcome(), envelopes: history) {
-    ResultAlreadyReturned { id } => (id as String) == (first_result.id as String)
-    ResultReturnAppend { binding: _, outcome: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
+  let both_present = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: cs_binding(claim: c1.id, attempt: first_attempt), outcome: cs_published_outcome(), envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id } => (id as String) == (first_result.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
-  let second_present = match result_return_decision(binding: cs_binding(claim: c1.id, attempt: second_attempt), outcome: cs_failed_outcome(), envelopes: history) {
-    ResultAlreadyReturned { id } => (id as String) == (second_result.id as String)
-    ResultReturnAppend { binding: _, outcome: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
+  let second_present = match gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: cs_binding(claim: c1.id, attempt: second_attempt), outcome: cs_failed_outcome(), envelopes: history) {
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id } => (id as String) == (second_result.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
-  let settled_once = match claim_settlement(envs: history, claim: c1.id) {
-    ClaimSettledByResult { by } => (by as String) == (first_result.id as String)
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  let settled_once = match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: history, claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => (by as String) == (first_result.id as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
-  let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
+  let is_settled = is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: history, claim: c1.id))
   both_present && second_present && settled_once && is_settled
 }
 
@@ -257,102 +218,102 @@ test fn a_claim_without_a_result_is_not_settled() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let progress = cs_ev(
     identity: cs_identity(),
-    kind: Progress { note: "the worker is in its first turn" as NonEmptyStr },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: "the worker is in its first turn" as std.types.NonEmptyStr },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T09:30:00Z",
   )
   let history = [c1, progress]
-  let not_settled = match claim_settlement(envs: history, claim: c1.id) {
-    ClaimNotSettled => true
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  let not_settled = match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: history, claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => true
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
-  let not_is_settled = is_false(claim_is_settled(envs: history, claim: c1.id))
+  let not_is_settled = is_false(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: history, claim: c1.id))
   not_settled && not_is_settled
 }
 
 test fn an_acceptance_recorded_event_closes_the_open_claim_it_follows() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let acc = cs_acceptance_ev(parent: std.optional.Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   let history = [c1, acc]
   closed_by(envs: history, claim: c1.id, expected: acc.id)
-    && is_true(claim_is_settled(envs: history, claim: c1.id))
-    && is_false(claim_is_open(envs: history, claim: c1.id))
+    && is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: history, claim: c1.id))
+    && is_false(gunbc.roadmap.roadmap_event_log.claim_is_open(envs: history, claim: c1.id))
 }
 
 test fn an_acceptance_after_a_result_leaves_the_result_as_settler() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r1 = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-jjj-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-jjj-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
-  let acc = cs_acceptance_ev(parent: Present { value: r1.id }, at: "2026-12-10T11:00:00Z")
+  let acc = cs_acceptance_ev(parent: std.optional.Present { value: r1.id }, at: "2026-12-10T11:00:00Z")
   settled_by(envs: [c1, r1, acc], claim: c1.id, expected: r1.id)
 }
 
-fn closed_by_acceptance_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+fn closed_by_acceptance_only(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
-fn closed_by_release_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimClosedByRelease { by } => (by as String) == (expected as String)
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+fn closed_by_release_only(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
-fn closed_by_retirement_only(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId, expected: RoadmapEventId) -> Bool {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimClosedByRetirement { by } => (by as String) == (expected as String)
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+fn closed_by_retirement_only(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId, expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by } => (by as String) == (expected as String)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
 test fn an_acceptance_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let acc = cs_acceptance_ev(parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let acc = cs_acceptance_ev(parent: std.optional.Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   let late_result = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-kkk-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: acc.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-kkk-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: acc.id },
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
   closed_by_acceptance_only(envs: [c1, acc, late_result], claim: c1.id, expected: acc.id)
     && closed_by_acceptance_only(envs: [late_result, acc, c1], claim: c1.id, expected: acc.id)
-    && is_true(claim_is_settled(envs: [c1, acc, late_result], claim: c1.id))
-    && is_false(claim_is_open(envs: [c1, acc, late_result], claim: c1.id))
+    && is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: [c1, acc, late_result], claim: c1.id))
+    && is_false(gunbc.roadmap.roadmap_event_log.claim_is_open(envs: [c1, acc, late_result], claim: c1.id))
 }
 
 test fn a_release_closes_the_claim_and_a_late_result_does_not_move_it() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let rel = cs_ev(identity: cs_identity(), kind: Released, parent: Present { value: c1.id }, author: cs_alice(), at: "2026-12-10T10:00:00Z")
+  let rel = cs_ev(identity: cs_identity(), kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: c1.id }, author: cs_alice(), at: "2026-12-10T10:00:00Z")
   let late_result = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-lll-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: rel.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-lll-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: rel.id },
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
@@ -364,15 +325,15 @@ test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bo
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let ret = cs_ev(
     identity: cs_identity(),
-    kind: Retired { reason: "the product area was retired" as NonEmptyStr },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "the product area was retired" as std.types.NonEmptyStr },
+    parent: std.optional.Present { value: c1.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let late_result = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-mmm-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: ret.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-mmm-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: ret.id },
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
@@ -382,25 +343,25 @@ test fn a_retirement_closes_the_claim_and_a_late_result_does_not_move_it() -> Bo
 
 test fn a_result_naming_a_superseded_claim_still_settles_it() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let c2 = cs_claim(identity: cs_identity(), parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+  let c2 = cs_claim(identity: cs_identity(), parent: std.optional.Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   let late_result = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-nnn-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: c2.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-nnn-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: c2.id },
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
   settled_by(envs: [c1, c2, late_result], claim: c1.id, expected: late_result.id)
-    && is_true(claim_is_settled(envs: [c1, c2, late_result], claim: c1.id))
+    && is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: [c1, c2, late_result], claim: c1.id))
 }
 
 test fn the_pinned_accepted_only_history_closes_the_claim_by_acceptance() -> Bool {
-  match roadmap_event_decode(text: pinned_claim_bytes()) {
-    RoadmapEventUndecodable { reason: _ } => false
-    RoadmapEventDecoded { envelope: claim_env } =>
-      match roadmap_event_decode(text: pinned_acceptance_bytes()) {
-        RoadmapEventUndecodable { reason: _ } => false
-        RoadmapEventDecoded { envelope: acceptance_env } =>
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: pinned_claim_bytes()) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: claim_env } =>
+      match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: pinned_acceptance_bytes()) {
+        gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason: _ } => false
+        gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope: acceptance_env } =>
           (claim_env.id as String) == "f83c6e700487bac4"
             && (acceptance_env.id as String) == "0b893b50bc4e5f3a"
             && closed_by(envs: [claim_env, acceptance_env], claim: claim_env.id, expected: acceptance_env.id)
@@ -410,44 +371,44 @@ test fn the_pinned_accepted_only_history_closes_the_claim_by_acceptance() -> Boo
 }
 
 test fn a_pending_attempt_is_never_appended_as_a_terminal() -> Bool {
-  let awaiting = match attempt_result_standing(handoff: HandoffAwaitingWorker) {
-    AttemptResultPending { handoff } => handoff == "awaiting-worker"
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let awaiting = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff } => handoff == "awaiting-worker"
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
-  let submitted = match attempt_result_standing(handoff: HandoffSubmitted { head_sha: "a1b2c3d4" }) {
-    AttemptResultPending { handoff } => handoff == "submitted"
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let submitted = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffSubmitted { head_sha: "a1b2c3d4" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff } => handoff == "submitted"
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
-  let publication_owed = match attempt_result_standing(handoff: HandoffPublicationOwed { head_sha: "a1b2c3d4" }) {
-    AttemptResultPending { handoff } => handoff == "publication-owed"
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let publication_owed = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha: "a1b2c3d4" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff } => handoff == "publication-owed"
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
-  let evidence_refused = match attempt_result_standing(handoff: HandoffEvidenceRefused { reason: "receipt unreadable" }) {
-    AttemptResultPending { handoff } => handoff == "evidence-refused"
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  let evidence_refused = match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffEvidenceRefused { reason: "receipt unreadable" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff } => handoff == "evidence-refused"
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let still_owed = match result_return_precheck(
+  let still_owed = match gunbc.roadmap.roadmap_result_returned.result_return_precheck(
     identity: cs_identity(),
     attempt_key: "attempt-pending-001",
-    binding: RequestBindingRead { binding: RequestClaimBound { claim: c1.id } },
+    binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: c1.id }) }),
     envelopes: [c1],
   ) {
-    ResultPrecheckOwed { binding } => (binding.claim as String) == (c1.id as String)
-    ResultPrecheckSettled { outcome } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding } => (binding.claim as String) == (c1.id as String)
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome } => false
   }
   awaiting && submitted && publication_owed && evidence_refused && still_owed
 }
 
 test fn a_yielded_attempt_is_pending_not_a_fabricated_handback() -> Bool {
-  match attempt_result_standing(handoff: HandoffYielded { reason: "terminal without a captured submission" }) {
-    AttemptResultPending { handoff } => handoff == "yielded"
-    AttemptResultTerminal { outcome: _ } => false
-    AttemptResultUnstatable { reason: _ } => false
+  match gunbc.roadmap.roadmap_result_returned.attempt_result_standing(handoff: (gunbc.roadmap.roadmap_submission.HandoffYielded { reason: "terminal without a captured submission" })) {
+    gunbc.roadmap.roadmap_result_returned.AttemptResultPending { handoff } => handoff == "yielded"
+    gunbc.roadmap.roadmap_result_returned.AttemptResultTerminal { outcome: _ } => false
+    gunbc.roadmap.roadmap_result_returned.AttemptResultUnstatable { reason: _ } => false
   }
 }
 
@@ -455,28 +416,28 @@ test fn the_law_says_not_settled_before_the_decision_and_settled_after() -> Bool
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let attempt_key = "attempt-ddd-001"
   let outcome = cs_published_outcome()
-  let before = is_false(claim_is_settled(envs: [c1], claim: c1.id))
-  let decision = result_return_decision(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome, envelopes: [c1])
+  let before = is_false(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: [c1], claim: c1.id))
+  let decision = gunbc.roadmap.roadmap_result_returned.result_return_decision(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome, envelopes: [c1])
   let is_append = match decision {
-    ResultReturnAppend { binding: _, outcome: _ } => true
-    ResultAlreadyReturned { id: _ } => false
-    ResultReturnRefused { step: _, reason: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnAppend { binding: _, outcome: _ } => true
+    gunbc.roadmap.roadmap_result_returned.ResultAlreadyReturned { id: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultReturnRefused { step: _, reason: _ } => false
   }
   let result_event = cs_ev(
     identity: cs_identity(),
-    kind: roadmap_result_kind_for(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome),
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.roadmap_result_kind_for(binding: cs_binding(claim: c1.id, attempt: attempt_key), outcome: outcome),
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
-  let after = is_true(claim_is_settled(envs: [c1, result_event], claim: c1.id))
-  let settled_by = match claim_settlement(envs: [c1, result_event], claim: c1.id) {
-    ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  let after = is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: [c1, result_event], claim: c1.id))
+  let settled_by = match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: [c1, result_event], claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
   before && is_append && after && settled_by
 }
@@ -485,18 +446,18 @@ test fn a_verification_failed_result_also_settles_the_claim() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let result_event = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-eee-001" as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-eee-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
-  match claim_settlement(envs: [c1, result_event], claim: c1.id) {
-    ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: [c1, result_event], claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
@@ -504,22 +465,22 @@ test fn a_handed_back_result_settles_the_claim() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let result_event = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned {
-      attempt: "attempt-fff-001" as NonEmptyStr,
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned {
+      attempt: "attempt-fff-001" as std.types.NonEmptyStr,
       claim: c1.id,
-      outcome: ResultHandedBack { reason: "blocked on a dependency outside the node's boundary" as NonEmptyStr },
+      outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "blocked on a dependency outside the node's boundary" as std.types.NonEmptyStr },
     },
-    parent: Present { value: c1.id },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
-  match claim_settlement(envs: [c1, result_event], claim: c1.id) {
-    ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: [c1, result_event], claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => (by as String) == (result_event.id as String)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
 }
 
@@ -527,22 +488,22 @@ test fn a_released_claim_is_closed_not_open() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r = cs_ev(
     identity: cs_identity(),
-    kind: Released,
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    parent: std.optional.Present { value: c1.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let history = [c1, r]
-  let closed = match claim_settlement(envs: history, claim: c1.id) {
-    ClaimClosedByRelease { by } => (by as String) == (r.id as String)
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRetirement { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  let closed = match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: history, claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by } => (by as String) == (r.id as String)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
-  let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
-  let is_open = is_false(claim_is_open(envs: history, claim: c1.id))
+  let is_settled = is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: history, claim: c1.id))
+  let is_open = is_false(gunbc.roadmap.roadmap_event_log.claim_is_open(envs: history, claim: c1.id))
   closed && is_settled && is_open
 }
 
@@ -550,22 +511,22 @@ test fn a_retired_claim_is_closed_not_open() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r = cs_ev(
     identity: cs_identity(),
-    kind: Retired { reason: "operator retired the work item" as NonEmptyStr },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "operator retired the work item" as std.types.NonEmptyStr },
+    parent: std.optional.Present { value: c1.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let history = [c1, r]
-  let closed = match claim_settlement(envs: history, claim: c1.id) {
-    ClaimClosedByRetirement { by } => (by as String) == (r.id as String)
-    ClaimSettledByResult { by: _ } => false
-    ClaimClosedByRelease { by: _ } => false
-    ClaimClosedByAcceptance { by: _ } => false
-    ClaimNotSettled => false
-    ClaimHistoryUnestablished { reason: _ } => false
+  let closed = match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: history, claim: c1.id) {
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by } => (by as String) == (r.id as String)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => false
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => false
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => false
   }
-  let is_settled = is_true(claim_is_settled(envs: history, claim: c1.id))
-  let is_open = is_false(claim_is_open(envs: history, claim: c1.id))
+  let is_settled = is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: history, claim: c1.id))
+  let is_open = is_false(gunbc.roadmap.roadmap_event_log.claim_is_open(envs: history, claim: c1.id))
   closed && is_settled && is_open
 }
 
@@ -573,43 +534,43 @@ test fn a_handed_back_event_kind_does_not_close_a_claim() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let h = cs_ev(
     identity: cs_identity(),
-    kind: HandedBack { reason: "worker declared blocked" as NonEmptyStr },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.HandedBack { reason: "worker declared blocked" as std.types.NonEmptyStr },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
   let history = [c1, h]
-  let still_open = is_true(claim_is_open(envs: history, claim: c1.id))
+  let still_open = is_true(gunbc.roadmap.roadmap_event_log.claim_is_open(envs: history, claim: c1.id))
   still_open
 }
 
 test fn a_reclaim_before_a_release_leaves_the_original_open() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let c2 = cs_claim(identity: cs_identity(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let c2 = cs_claim(identity: cs_identity(), parent: std.optional.Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
   let r = cs_ev(
     identity: cs_identity(),
-    kind: Released,
-    parent: Present { value: c2.id },
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    parent: std.optional.Present { value: c2.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let history = [c1, c2, r]
-  let c1_open = is_true(claim_is_open(envs: history, claim: c1.id))
+  let c1_open = is_true(gunbc.roadmap.roadmap_event_log.claim_is_open(envs: history, claim: c1.id))
   c1_open
 }
 
 test fn the_release_after_a_reclaim_closes_the_reclaimed_claim() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let c2 = cs_claim(identity: cs_identity(), parent: Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
+  let c2 = cs_claim(identity: cs_identity(), parent: std.optional.Present { value: c1.id }, at: "2026-12-10T09:30:00Z")
   let r = cs_ev(
     identity: cs_identity(),
-    kind: Released,
-    parent: Present { value: c2.id },
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    parent: std.optional.Present { value: c2.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let history = [c1, c2, r]
-  let c2_closed = is_true(claim_is_settled(envs: history, claim: c2.id))
+  let c2_closed = is_true(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: history, claim: c2.id))
   c2_closed
 }
 
@@ -617,15 +578,15 @@ test fn the_settler_is_the_causal_first_under_every_listing_order() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let r1 = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-ggg-001" as NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-ggg-001" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
   let r2 = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-hhh-002" as NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
-    parent: Present { value: r1.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-hhh-002" as std.types.NonEmptyStr, claim: c1.id, outcome: cs_failed_outcome() },
+    parent: std.optional.Present { value: r1.id },
     author: cs_fabric(),
     at: "2026-12-10T11:00:00Z",
   )
@@ -639,15 +600,15 @@ test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
   let rel = cs_ev(
     identity: cs_identity(),
-    kind: Released,
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    parent: std.optional.Present { value: c1.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
   let prog = cs_ev(
     identity: cs_identity(),
-    kind: Progress { note: "a second branch of the same claim" as NonEmptyStr },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a second branch of the same claim" as std.types.NonEmptyStr },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:05:00Z",
   )
@@ -656,11 +617,11 @@ test fn a_forked_history_is_unestablished_whichever_way_it_is_listed() -> Bool {
 }
 
 test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
-  let orphan = cs_claim(identity: cs_identity(), parent: Present { value: "0000000000000000" as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let orphan = cs_claim(identity: cs_identity(), parent: std.optional.Present { value: "0000000000000000" as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, at: "2026-12-10T09:00:00Z")
   let rel = cs_ev(
     identity: cs_identity(),
-    kind: Released,
-    parent: Present { value: orphan.id },
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    parent: std.optional.Present { value: orphan.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
@@ -669,30 +630,30 @@ test fn a_surviving_suffix_with_a_missing_ancestor_is_unestablished() -> Bool {
 
 test fn a_result_naming_an_absent_claim_settles_nothing() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  let ghost = "ffffffffffffffff" as RoadmapEventId
+  let ghost = "ffffffffffffffff" as gunbc.roadmap.roadmap_event_log.RoadmapEventId
   let r = cs_ev(
     identity: cs_identity(),
-    kind: ResultReturned { attempt: "attempt-iii-001" as NonEmptyStr, claim: ghost, outcome: cs_published_outcome() },
-    parent: Present { value: c1.id },
+    kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-iii-001" as std.types.NonEmptyStr, claim: ghost, outcome: cs_published_outcome() },
+    parent: std.optional.Present { value: c1.id },
     author: cs_fabric(),
     at: "2026-12-10T10:00:00Z",
   )
   unestablished(envs: [c1, r], claim: ghost)
-    && is_false(claim_is_settled(envs: [c1, r], claim: c1.id))
+    && is_false(gunbc.roadmap.roadmap_event_log.claim_is_settled(envs: [c1, r], claim: c1.id))
 }
 
 test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
   let prog = cs_ev(
     identity: cs_identity(),
-    kind: Progress { note: "no claim at all here" as NonEmptyStr },
+    kind: gunbc.roadmap.roadmap_event_log.Progress { note: "no claim at all here" as std.types.NonEmptyStr },
     parent: none,
     author: cs_fabric(),
     at: "2026-12-10T09:00:00Z",
   )
   let rel = cs_ev(
     identity: cs_identity(),
-    kind: Released,
-    parent: Present { value: prog.id },
+    kind: gunbc.roadmap.roadmap_event_log.Released,
+    parent: std.optional.Present { value: prog.id },
     author: cs_alice(),
     at: "2026-12-10T10:00:00Z",
   )
@@ -701,20 +662,20 @@ test fn a_progress_id_followed_by_a_release_closes_nothing() -> Bool {
 
 test fn an_autonomous_attempt_has_no_claim_to_settle() -> Bool {
   let c1 = cs_claim(identity: cs_identity(), parent: none, at: "2026-12-10T09:00:00Z")
-  match result_return_precheck(
+  match gunbc.roadmap.roadmap_result_returned.result_return_precheck(
     identity: cs_identity(),
     attempt_key: "attempt-autonomous-001",
-    binding: RequestBindingRead { binding: RequestAutonomous },
+    binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous }),
     envelopes: [c1],
   ) {
-    ResultPrecheckSettled { outcome } =>
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome } =>
       match outcome {
-        ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } => true
-        ResultReturnNotTerminal { node_id: _, attempt_key: _, handoff: _ } => false
-        ResultReturnRecorded { node_id: _, attempt_key: _, event: _, outcome_word: _ } => false
-        ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event: _ } => false
-        ResultReturnFailed { node_id: _, attempt_key: _, step: _, reason: _ } => false
+        gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: _, attempt_key: _, reason: _ } => true
+        gunbc.roadmap.roadmap_result_returned.ResultReturnNotTerminal { node_id: _, attempt_key: _, handoff: _ } => false
+        gunbc.roadmap.roadmap_result_returned.ResultReturnRecorded { node_id: _, attempt_key: _, event: _, outcome_word: _ } => false
+        gunbc.roadmap.roadmap_result_returned.ResultReturnAlreadyRecorded { node_id: _, attempt_key: _, event: _ } => false
+        gunbc.roadmap.roadmap_result_returned.ResultReturnFailed { node_id: _, attempt_key: _, step: _, reason: _ } => false
       }
-    ResultPrecheckOwed { binding: _ } => false
+    gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } => false
   }
 }

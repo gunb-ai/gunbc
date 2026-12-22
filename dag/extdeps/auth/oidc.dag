@@ -1,61 +1,41 @@
 module extdeps.auth.oidc
 
-import std.types { String, NonEmptyStr, Bool, List, Email, Timestamp }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.auth.jwt {
-  NumericDate,
-  NumericDateWholeSeconds,
-  NumericDateFractionalSeconds,
-  JwtStringOrUri,
-  JwtAudience,
-  JwtRegisteredClaims,
-  JwtStringOrUriDecode,
-  StringOrUriDecoded,
-  StringOrUriRefused,
-  JwtBareString,
-  JwtUriString,
-  jwt_string_or_uri_of_wire,
-  jwt_string_or_uri_wire,
-  jwt_audience_values,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "openid.net/specs/openid-connect-core-1_0.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.auth.oidc",
       decl_name: "OidcIdTokenClaims",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data oidc_amr_external_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data oidc_amr_external_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "datatracker.ietf.org/doc/html/rfc8176"
   }
 }
 
 type OidcStandardClaims {
-  email: Email?
+  email: std.types.Email?
   email_verified: Bool?
   name: String?
-  picture: Uri?
+  picture: extdeps.uri.Uri?
 }
 
 type OidcHostedDomain {
-  domain: NonEmptyStr
+  domain: std.types.NonEmptyStr
 }
 
 type OidcAuthMethodReference
@@ -63,19 +43,19 @@ type OidcAuthMethodReference
   | AmrMultiFactor
   | AmrPassword
   | AmrOneTimePassword
-  | AmrUnregisteredName { name: NonEmptyStr }
-  | AmrUriValuedMethod { value: JwtStringOrUri }
+  | AmrUnregisteredName { name: std.types.NonEmptyStr }
+  | AmrUriValuedMethod { value: extdeps.auth.jwt.JwtStringOrUri }
 
 type OidcAmrDecode
   = AmrDecoded { method: OidcAuthMethodReference }
-  | AmrRefused { raw: NonEmptyStr, reason: String }
+  | AmrRefused { raw: std.types.NonEmptyStr, reason: String }
 
 data amr_pop_wire: String = "pop"
 data amr_mfa_wire: String = "mfa"
 data amr_pwd_wire: String = "pwd"
 data amr_otp_wire: String = "otp"
 
-fn oidc_amr_of_wire(raw: NonEmptyStr) -> OidcAmrDecode {
+fn oidc_amr_of_wire(raw: std.types.NonEmptyStr) -> OidcAmrDecode {
   let s = raw as String
   if s == amr_pop_wire {
     AmrDecoded { method: AmrProofOfPossession }
@@ -86,14 +66,14 @@ fn oidc_amr_of_wire(raw: NonEmptyStr) -> OidcAmrDecode {
   } else if s == amr_otp_wire {
     AmrDecoded { method: AmrOneTimePassword }
   } else {
-    match jwt_string_or_uri_of_wire(raw: raw) {
-      StringOrUriRefused { raw: bad, reason } =>
+    match extdeps.auth.jwt.jwt_string_or_uri_of_wire(raw: raw) {
+      extdeps.auth.jwt.StringOrUriRefused { raw: bad, reason } =>
         AmrRefused { raw: bad, reason: reason }
-      StringOrUriDecoded { value } =>
+      extdeps.auth.jwt.StringOrUriDecoded { value } =>
         match value {
-          JwtBareString { value: name } =>
+          extdeps.auth.jwt.JwtBareString { value: name } =>
             AmrDecoded { method: AmrUnregisteredName { name: name } }
-          JwtUriString { value: _, scheme: _ } =>
+          extdeps.auth.jwt.JwtUriString { value: _, scheme: _ } =>
             AmrDecoded { method: AmrUriValuedMethod { value: value } }
         }
     }
@@ -101,23 +81,23 @@ fn oidc_amr_of_wire(raw: NonEmptyStr) -> OidcAmrDecode {
 }
 
 type OidcIdTokenClaims {
-  issuer: JwtStringOrUri
-  subject: JwtStringOrUri
-  audience: JwtAudience
-  expires_at: NumericDate
-  issued_at: NumericDate
-  auth_time: NumericDate?
-  nonce: NonEmptyStr?
-  acr: NonEmptyStr?
-  amr: List<OidcAuthMethodReference>?
-  azp: JwtStringOrUri?
-  session_id: NonEmptyStr?
+  issuer: extdeps.auth.jwt.JwtStringOrUri
+  subject: extdeps.auth.jwt.JwtStringOrUri
+  audience: extdeps.auth.jwt.JwtAudience
+  expires_at: extdeps.auth.jwt.NumericDate
+  issued_at: extdeps.auth.jwt.NumericDate
+  auth_time: extdeps.auth.jwt.NumericDate?
+  nonce: std.types.NonEmptyStr?
+  acr: std.types.NonEmptyStr?
+  amr: std.types.List<OidcAuthMethodReference>?
+  azp: extdeps.auth.jwt.JwtStringOrUri?
+  session_id: std.types.NonEmptyStr?
   hosted_domain: OidcHostedDomain?
   standard: OidcStandardClaims
 }
 
-fn oidc_id_token_registered_claims(claims: OidcIdTokenClaims) -> JwtRegisteredClaims {
-  JwtRegisteredClaims {
+fn oidc_id_token_registered_claims(claims: OidcIdTokenClaims) -> extdeps.auth.jwt.JwtRegisteredClaims {
+  extdeps.auth.jwt.JwtRegisteredClaims {
     issuer: Present { value: claims.issuer },
     subject: Present { value: claims.subject },
     audience: Present { value: claims.audience },
@@ -133,25 +113,25 @@ type OidcLoginScope
   | OidcScopeEmail
   | OidcScopeProfile
 
-fn oidc_login_scope_label(scope: OidcLoginScope) -> NonEmptyStr {
+fn oidc_login_scope_label(scope: OidcLoginScope) -> std.types.NonEmptyStr {
   match scope {
-    OidcScopeOpenId => "openid" as NonEmptyStr
-    OidcScopeEmail => "email" as NonEmptyStr
-    OidcScopeProfile => "profile" as NonEmptyStr
+    OidcScopeOpenId => "openid" as std.types.NonEmptyStr
+    OidcScopeEmail => "email" as std.types.NonEmptyStr
+    OidcScopeProfile => "profile" as std.types.NonEmptyStr
   }
 }
 
 type OidcLoginPrompt
   = | OidcLoginPromptSelectAccount
 
-fn oidc_login_prompt_label(prompt: OidcLoginPrompt) -> NonEmptyStr {
+fn oidc_login_prompt_label(prompt: OidcLoginPrompt) -> std.types.NonEmptyStr {
   match prompt {
-    OidcLoginPromptSelectAccount => "select_account" as NonEmptyStr
+    OidcLoginPromptSelectAccount => "select_account" as std.types.NonEmptyStr
   }
 }
 
 type RelativeReturnPath {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
 }
 
 type RelativeReturnPathAdmission
@@ -170,30 +150,30 @@ fn admit_login_return_path(raw: String) -> RelativeReturnPathAdmission {
       reason: "a login return path must not start with // (a protocol-relative spelling leaves the origin)",
     }
   } else {
-    ReturnPathAdmitted { path: RelativeReturnPath { path: raw as NonEmptyStr } }
+    ReturnPathAdmitted { path: RelativeReturnPath { path: raw as std.types.NonEmptyStr } }
   }
 }
 
 type OidcPkceCodeVerifier {
-  verifier: NonEmptyStr
+  verifier: std.types.NonEmptyStr
 }
 
 type OidcLoginTransaction {
-  state: NonEmptyStr
-  nonce: NonEmptyStr
-  created_at: Timestamp
-  expires_at: Timestamp
+  state: std.types.NonEmptyStr
+  nonce: std.types.NonEmptyStr
+  created_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
   verifier: OidcPkceCodeVerifier
   return_path: RelativeReturnPath
 }
 
-fn login_transaction_expired(t: OidcLoginTransaction, observed_at: Timestamp) -> Bool {
+fn login_transaction_expired(t: OidcLoginTransaction, observed_at: std.types.Timestamp) -> Bool {
   !(observed_at <= t.expires_at)
 }
 
 type JsonWebKeyRef {
-  issuer: JwtStringOrUri
-  key_id: NonEmptyStr
+  issuer: extdeps.auth.jwt.JwtStringOrUri
+  key_id: std.types.NonEmptyStr
 }
 
 type OidcIdTokenSignature
@@ -201,20 +181,20 @@ type OidcIdTokenSignature
   | OidcIdTokenSignatureRefused { reason: String }
 
 type OidcIdTokenVerdictPolicy {
-  expected_issuer: JwtStringOrUri
-  admitted_audiences: List<JwtStringOrUri>
+  expected_issuer: extdeps.auth.jwt.JwtStringOrUri
+  admitted_audiences: std.types.List<extdeps.auth.jwt.JwtStringOrUri>
   expected_hosted_domain: OidcHostedDomain
-  expected_nonce: NonEmptyStr?
-  observed_at: NumericDate
+  expected_nonce: std.types.NonEmptyStr?
+  observed_at: extdeps.auth.jwt.NumericDate
 }
 
 type OidcIdTokenRefusal
   = OidcIdTokenSignatureRefusal { reason: String }
-  | OidcIdTokenIssuerMismatch { presented: JwtStringOrUri, expected: JwtStringOrUri }
-  | OidcIdTokenAudienceNotAdmitted { presented: JwtAudience, admitted: List<JwtStringOrUri> }
-  | OidcIdTokenExpired { expires_at: NumericDate, observed_at: NumericDate }
+  | OidcIdTokenIssuerMismatch { presented: extdeps.auth.jwt.JwtStringOrUri, expected: extdeps.auth.jwt.JwtStringOrUri }
+  | OidcIdTokenAudienceNotAdmitted { presented: extdeps.auth.jwt.JwtAudience, admitted: std.types.List<extdeps.auth.jwt.JwtStringOrUri> }
+  | OidcIdTokenExpired { expires_at: extdeps.auth.jwt.NumericDate, observed_at: extdeps.auth.jwt.NumericDate }
   | OidcIdTokenExpiryNotWholeSeconds { reason: String }
-  | OidcIdTokenNonceMismatch { presented: NonEmptyStr?, expected: NonEmptyStr }
+  | OidcIdTokenNonceMismatch { presented: std.types.NonEmptyStr?, expected: std.types.NonEmptyStr }
   | OidcIdTokenEmailUnverified { email_verified: Bool? }
   | OidcIdTokenHostedDomainMismatch { presented: OidcHostedDomain?, expected: OidcHostedDomain }
 
@@ -321,15 +301,15 @@ fn verify_oidc_id_token_past_email(
   }
 }
 
-fn oidc_nonce_matches(presented: NonEmptyStr?, expected: NonEmptyStr) -> Bool {
+fn oidc_nonce_matches(presented: std.types.NonEmptyStr?, expected: std.types.NonEmptyStr) -> Bool {
   match presented {
     Present { value: p } => (p as String) == (expected as String)
     Absent => false
   }
 }
 
-fn oidc_audience_admitted(presented: JwtAudience, admitted: List<JwtStringOrUri>) -> Bool {
-  let presented_values = jwt_audience_values(audience: presented)
+fn oidc_audience_admitted(presented: extdeps.auth.jwt.JwtAudience, admitted: std.types.List<extdeps.auth.jwt.JwtStringOrUri>) -> Bool {
+  let presented_values = extdeps.auth.jwt.jwt_audience_values(audience: presented)
   fold(
     admitted,
     init: false,
@@ -342,19 +322,19 @@ type OidcExpiryCheck
   | OidcExpiryExpired
   | OidcExpiryNotWholeSeconds { reason: String }
 
-fn oidc_expiry_check(expires_at: NumericDate, observed_at: NumericDate) -> OidcExpiryCheck {
+fn oidc_expiry_check(expires_at: extdeps.auth.jwt.NumericDate, observed_at: extdeps.auth.jwt.NumericDate) -> OidcExpiryCheck {
   match expires_at {
-    NumericDateFractionalSeconds { whole_seconds: _, fractional_digits: _ } =>
+    extdeps.auth.jwt.NumericDateFractionalSeconds { whole_seconds: _, fractional_digits: _ } =>
       OidcExpiryNotWholeSeconds {
         reason: "expiry carries a fractional-seconds component; a whole-second comparison would round it",
       }
-    NumericDateWholeSeconds { seconds: until } =>
+    extdeps.auth.jwt.NumericDateWholeSeconds { seconds: until } =>
       match observed_at {
-        NumericDateFractionalSeconds { whole_seconds: _, fractional_digits: _ } =>
+        extdeps.auth.jwt.NumericDateFractionalSeconds { whole_seconds: _, fractional_digits: _ } =>
           OidcExpiryNotWholeSeconds {
             reason: "observed-at carries a fractional-seconds component; a whole-second comparison would round it",
           }
-        NumericDateWholeSeconds { seconds: from } =>
+        extdeps.auth.jwt.NumericDateWholeSeconds { seconds: from } =>
           if until < from {
             OidcExpiryExpired
           } else {
@@ -369,7 +349,7 @@ fn oidc_id_token_refusal_reason(cause: OidcIdTokenRefusal) -> String {
     OidcIdTokenSignatureRefusal { reason: r } =>
       concat("ID token signature refused: ", r)
     OidcIdTokenIssuerMismatch { presented: p, expected: e } =>
-      concat("ID token issuer ", concat(jwt_string_or_uri_wire(value: p) as String, concat(" is not the expected issuer ", jwt_string_or_uri_wire(value: e) as String)))
+      concat("ID token issuer ", concat(extdeps.auth.jwt.jwt_string_or_uri_wire(value: p) as String, concat(" is not the expected issuer ", extdeps.auth.jwt.jwt_string_or_uri_wire(value: e) as String)))
     OidcIdTokenAudienceNotAdmitted { presented: _, admitted: _ } =>
       "ID token audience is not in this client's admitted audience roster"
     OidcIdTokenExpired { expires_at: _, observed_at: _ } =>

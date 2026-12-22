@@ -1,8 +1,5 @@
 module std.languages
 
-import std.types { LanguageId }
-import std.optional { Absent, Present }
-import extdeps.languages.html { html_comment_open_sequence, html_comment_close_sequence }
 
 type NamingCase
   = SnakeCase
@@ -308,7 +305,7 @@ type ServiceCallSemantics
     }
 
 type Language {
-  id: LanguageId
+  id: std.types.LanguageId
   name: String
   extensions: List<String>
   comment: CommentSyntax
@@ -348,7 +345,7 @@ type LanguageSpec {
 }
 
 type MarkupFormat {
-  id: LanguageId
+  id: std.types.LanguageId
   name: String
   extensions: List<String>
   comment: CommentSyntax
@@ -356,7 +353,7 @@ type MarkupFormat {
 }
 
 type ConfigFormat {
-  id: LanguageId
+  id: std.types.LanguageId
   name: String
   extensions: List<String>
   comment: CommentSyntax
@@ -368,19 +365,19 @@ data rust_language: Language = {
   name: "Rust",
   extensions: [".rs"],
   comment: {
-    line_prefix: Present { value: "//" },
-    block_start: Present { value: "/*" },
-    block_end: Present { value: "*/" },
-    doc_prefix: Present { value: "///" }
+    line_prefix: std.optional.Present { value: "//" },
+    block_start: std.optional.Present { value: "/*" },
+    block_end: std.optional.Present { value: "*/" },
+    doc_prefix: std.optional.Present { value: "///" }
   },
-  naming: Present { value: NamingConvention {
+  naming: std.optional.Present { value: NamingConvention {
     type_case: PascalCase,
     function_case: SnakeCase,
     variable_case: SnakeCase,
     constant_case: ScreamingSnakeCase,
     module_case: SnakeCase
   } },
-  types: Present { value: TypeMapping {
+  types: std.optional.Present { value: TypeMapping {
     string: "String",
     int: "i64",
     float: "f64",
@@ -397,19 +394,19 @@ data go_language: Language = {
   name: "Go",
   extensions: [".go"],
   comment: {
-    line_prefix: Present { value: "//" },
-    block_start: Present { value: "/*" },
-    block_end: Present { value: "*/" },
-    doc_prefix: Absent
+    line_prefix: std.optional.Present { value: "//" },
+    block_start: std.optional.Present { value: "/*" },
+    block_end: std.optional.Present { value: "*/" },
+    doc_prefix: std.optional.Absent
   },
-  naming: Present { value: NamingConvention {
+  naming: std.optional.Present { value: NamingConvention {
     type_case: PascalCase,
     function_case: CamelCase,
     variable_case: CamelCase,
     constant_case: PascalCase,
     module_case: Lowercase
   } },
-  types: Present { value: TypeMapping {
+  types: std.optional.Present { value: TypeMapping {
     string: "string",
     int: "int64",
     float: "float64",
@@ -426,19 +423,19 @@ data python_language: Language = {
   name: "Python",
   extensions: [".py"],
   comment: {
-    line_prefix: Present { value: "#" },
-    block_start: Absent,
-    block_end: Absent,
-    doc_prefix: Absent
+    line_prefix: std.optional.Present { value: "#" },
+    block_start: std.optional.Absent,
+    block_end: std.optional.Absent,
+    doc_prefix: std.optional.Absent
   },
-  naming: Present { value: NamingConvention {
+  naming: std.optional.Present { value: NamingConvention {
     type_case: PascalCase,
     function_case: SnakeCase,
     variable_case: SnakeCase,
     constant_case: ScreamingSnakeCase,
     module_case: SnakeCase
   } },
-  types: Present { value: TypeMapping {
+  types: std.optional.Present { value: TypeMapping {
     string: "str",
     int: "int",
     float: "float",
@@ -455,19 +452,19 @@ data typescript_language: Language = {
   name: "TypeScript",
   extensions: [".ts", ".tsx"],
   comment: {
-    line_prefix: Present { value: "//" },
-    block_start: Present { value: "/*" },
-    block_end: Present { value: "*/" },
-    doc_prefix: Present { value: "/**" }
+    line_prefix: std.optional.Present { value: "//" },
+    block_start: std.optional.Present { value: "/*" },
+    block_end: std.optional.Present { value: "*/" },
+    doc_prefix: std.optional.Present { value: "/**" }
   },
-  naming: Present { value: NamingConvention {
+  naming: std.optional.Present { value: NamingConvention {
     type_case: PascalCase,
     function_case: CamelCase,
     variable_case: CamelCase,
     constant_case: ScreamingSnakeCase,
     module_case: CamelCase
   } },
-  types: Present { value: TypeMapping {
+  types: std.optional.Present { value: TypeMapping {
     string: "string",
     int: "number",
     float: "number",
@@ -1102,10 +1099,10 @@ data markdown_format: MarkupFormat = {
   name: "Markdown",
   extensions: [".md", ".markdown"],
   comment: {
-    line_prefix: Absent,
-    block_start: Present { value: html_comment_open_sequence as String },
-    block_end: Present { value: html_comment_close_sequence as String },
-    doc_prefix: Absent
+    line_prefix: std.optional.Absent,
+    block_start: std.optional.Present { value: extdeps.languages.html.html_comment_open_sequence as String },
+    block_end: std.optional.Present { value: extdeps.languages.html.html_comment_close_sequence as String },
+    doc_prefix: std.optional.Absent
   },
   code_fence: "```"
 }
@@ -1115,10 +1112,10 @@ data html_format: MarkupFormat = {
   name: "HTML",
   extensions: [".html", ".htm"],
   comment: {
-    line_prefix: Absent,
-    block_start: Present { value: html_comment_open_sequence as String },
-    block_end: Present { value: html_comment_close_sequence as String },
-    doc_prefix: Absent
+    line_prefix: std.optional.Absent,
+    block_start: std.optional.Present { value: extdeps.languages.html.html_comment_open_sequence as String },
+    block_end: std.optional.Present { value: extdeps.languages.html.html_comment_close_sequence as String },
+    doc_prefix: std.optional.Absent
   },
   code_fence: null
 }
@@ -1128,12 +1125,12 @@ data yaml_format: ConfigFormat = {
   name: "YAML",
   extensions: [".yml", ".yaml"],
   comment: {
-    line_prefix: Present { value: "#" },
-    block_start: Absent,
-    block_end: Absent,
-    doc_prefix: Absent
+    line_prefix: std.optional.Present { value: "#" },
+    block_start: std.optional.Absent,
+    block_end: std.optional.Absent,
+    doc_prefix: std.optional.Absent
   },
-  record: Present { value: SerializationKnobs { assign: ": ", entry_separator: "\n", open: "", close: "", quote_keys: false, value_quote: Absent } }
+  record: std.optional.Present { value: SerializationKnobs { assign: ": ", entry_separator: "\n", open: "", close: "", quote_keys: false, value_quote: std.optional.Absent } }
 }
 
 data toml_format: ConfigFormat = {
@@ -1141,12 +1138,12 @@ data toml_format: ConfigFormat = {
   name: "TOML",
   extensions: [".toml"],
   comment: {
-    line_prefix: Present { value: "#" },
-    block_start: Absent,
-    block_end: Absent,
-    doc_prefix: Absent
+    line_prefix: std.optional.Present { value: "#" },
+    block_start: std.optional.Absent,
+    block_end: std.optional.Absent,
+    doc_prefix: std.optional.Absent
   },
-  record: Present { value: SerializationKnobs { assign: " = ", entry_separator: "\n", open: "", close: "", quote_keys: false, value_quote: Present { value: "\"" } } }
+  record: std.optional.Present { value: SerializationKnobs { assign: " = ", entry_separator: "\n", open: "", close: "", quote_keys: false, value_quote: std.optional.Present { value: "\"" } } }
 }
 
 data makefile_format: ConfigFormat = {
@@ -1154,12 +1151,12 @@ data makefile_format: ConfigFormat = {
   name: "Makefile",
   extensions: ["Makefile", "*.mk"],
   comment: {
-    line_prefix: Present { value: "#" },
-    block_start: Absent,
-    block_end: Absent,
-    doc_prefix: Absent
+    line_prefix: std.optional.Present { value: "#" },
+    block_start: std.optional.Absent,
+    block_end: std.optional.Absent,
+    doc_prefix: std.optional.Absent
   },
-  record: Present { value: SerializationKnobs { assign: " = ", entry_separator: "\n", open: "", close: "", quote_keys: false, value_quote: Absent } }
+  record: std.optional.Present { value: SerializationKnobs { assign: " = ", entry_separator: "\n", open: "", close: "", quote_keys: false, value_quote: std.optional.Absent } }
 }
 
 data gitignore_format: ConfigFormat = {
@@ -1167,12 +1164,12 @@ data gitignore_format: ConfigFormat = {
   name: "Gitignore",
   extensions: [".gitignore"],
   comment: {
-    line_prefix: Present { value: "#" },
-    block_start: Absent,
-    block_end: Absent,
-    doc_prefix: Absent
+    line_prefix: std.optional.Present { value: "#" },
+    block_start: std.optional.Absent,
+    block_end: std.optional.Absent,
+    doc_prefix: std.optional.Absent
   },
-  record: Absent
+  record: std.optional.Absent
 }
 
 data css_format: ConfigFormat = {
@@ -1180,12 +1177,12 @@ data css_format: ConfigFormat = {
   name: "CSS",
   extensions: [".css"],
   comment: {
-    line_prefix: Absent,
-    block_start: Present { value: "/*" },
-    block_end: Present { value: "*/" },
-    doc_prefix: Absent
+    line_prefix: std.optional.Absent,
+    block_start: std.optional.Present { value: "/*" },
+    block_end: std.optional.Present { value: "*/" },
+    doc_prefix: std.optional.Absent
   },
-  record: Absent
+  record: std.optional.Absent
 }
 
 data json_record_knobs: SerializationKnobs = {
@@ -1194,5 +1191,5 @@ data json_record_knobs: SerializationKnobs = {
   open: "{",
   close: "}",
   quote_keys: true,
-  value_quote: Present { value: "\"" }
+  value_quote: std.optional.Present { value: "\"" }
 }

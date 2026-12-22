@@ -1,47 +1,39 @@
 module test.claim.width_type_arg_identity_refusal_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn w_word_token_type_arg_is_located_refusal() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module word_token_type_arg\n\ntype Word8 { bytes: Int }\n\ntype Wrapper<M> { count: Int }\n\ntype Held = Wrapper<Word8>\n"))
+fn w_word_token_type_arg_is_located_refusal() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module word_token_type_arg\n\ntype Word8 { bytes: Int }\n\ntype Wrapper<M> { count: Int }\n\ntype Held = Wrapper<Word8>\n"))
 }
 
-test data word_token_type_arg_refuses_rather_than_erasing_to_unit: CompileFixtureRow =
-  row_with_emitted_text(w_word_token_type_arg_is_located_refusal(), "src/word_token_type_arg.rs", ["width type argument has no Rust type identity at", "compile_error!"], ["Wrapper<()>"])
+test data word_token_type_arg_refuses_rather_than_erasing_to_unit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_word_token_type_arg_is_located_refusal(), "src/word_token_type_arg.rs", ["width type argument has no Rust type identity at", "compile_error!"], ["Wrapper<()>"])
 
-fn w_pointer_width_type_arg_keeps_marker_identity() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module pointer_width_type_arg\n\ntype WidthResolution = StaticWidthIndex | PointerWidth\n\ntype MachineWidth<bits: WidthResolution>\n\ntype Held = MachineWidth<PointerWidth>\n"))
+fn w_pointer_width_type_arg_keeps_marker_identity() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module pointer_width_type_arg\n\ntype WidthResolution = StaticWidthIndex | PointerWidth\n\ntype MachineWidth<bits: WidthResolution>\n\ntype Held = MachineWidth<PointerWidth>\n"))
 }
 
-test data pointer_width_type_arg_is_not_the_width_nat_refusal: CompileFixtureRow =
-  row_with_emitted_text(w_pointer_width_type_arg_keeps_marker_identity(), "src/pointer_width_type_arg.rs", ["MachineWidth<PointerWidth>"], ["width type argument has no Rust type identity at", "MachineWidth<()>"])
+test data pointer_width_type_arg_is_not_the_width_nat_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_pointer_width_type_arg_keeps_marker_identity(), "src/pointer_width_type_arg.rs", ["MachineWidth<PointerWidth>"], ["width type argument has no Rust type identity at", "MachineWidth<()>"])
 
-fn w_width_nat_literals_are_distinct_const_generic_types() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module width_nat_literals\n\nimport std.machine_constraints { MachineWidth }\n\ntype Narrow = MachineWidth<8>\n\ntype Wide = MachineWidth<16>\n"))
+fn w_width_nat_literals_are_distinct_const_generic_types() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module width_nat_literals\n\nimport std.machine_constraints { MachineWidth }\n\ntype Narrow = MachineWidth<8>\n\ntype Wide = MachineWidth<16>\n"))
 }
 
-test data machine_width_8_and_16_are_distinct_types: CompileFixtureRow =
-  row_with_emitted_text(w_width_nat_literals_are_distinct_const_generic_types(), "src/width_nat_literals.rs", ["MachineWidth<crate::std_machine_constraints::StaticWidthIndex<8>>", "MachineWidth<crate::std_machine_constraints::StaticWidthIndex<16>>"], ["MachineWidth<()>", "width type argument has no Rust type identity at"])
+test data machine_width_8_and_16_are_distinct_types: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_width_nat_literals_are_distinct_const_generic_types(), "src/width_nat_literals.rs", ["MachineWidth<crate::std_machine_constraints::StaticWidthIndex<8>>", "MachineWidth<crate::std_machine_constraints::StaticWidthIndex<16>>"], ["MachineWidth<()>", "width type argument has no Rust type identity at"])
 
-fn w_unrelated_static_width_index_spelling_stays_unit_marker() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module unrelated_static_width_index\n\ntype Other = StaticWidthIndex | PointerWidth\n\ntype Holder<bits: Other>\n\ntype Held = Holder<StaticWidthIndex>\n"))
+fn w_unrelated_static_width_index_spelling_stays_unit_marker() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module unrelated_static_width_index\n\ntype Other = StaticWidthIndex | PointerWidth\n\ntype Holder<bits: Other>\n\ntype Held = Holder<StaticWidthIndex>\n"))
 }
 
-test data unrelated_static_width_index_spelling_is_not_the_const_generic_arm: CompileFixtureRow =
-  row_with_emitted_text(w_unrelated_static_width_index_spelling_stays_unit_marker(), "src/unrelated_static_width_index.rs", ["pub struct StaticWidthIndex;", "Holder<StaticWidthIndex>"], ["<const N: u128>", "StaticWidthIndex<"])
+test data unrelated_static_width_index_spelling_is_not_the_const_generic_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unrelated_static_width_index_spelling_stays_unit_marker(), "src/unrelated_static_width_index.rs", ["pub struct StaticWidthIndex;", "Holder<StaticWidthIndex>"], ["<const N: u128>", "StaticWidthIndex<"])
 
-fn w_literal_in_a_non_width_kinded_position_is_refused() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module non_width_literal\n\ntype SomethingElse = First | Second\n\ntype Other<n: SomethingElse>\n\ntype Held = Other<8>\n"))
+fn w_literal_in_a_non_width_kinded_position_is_refused() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module non_width_literal\n\ntype SomethingElse = First | Second\n\ntype Other<n: SomethingElse>\n\ntype Held = Other<8>\n"))
 }
 
-test data literal_in_a_non_width_kinded_position_gets_no_width_marker: CompileFixtureRow =
-  row_with_emitted_text(w_literal_in_a_non_width_kinded_position_is_refused(), "src/non_width_literal.rs", ["width type argument has no Rust type identity at", "compile_error!"], ["StaticWidthIndex", "Other<()>"])
+test data literal_in_a_non_width_kinded_position_gets_no_width_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_literal_in_a_non_width_kinded_position_is_refused(), "src/non_width_literal.rs", ["width type argument has no Rust type identity at", "compile_error!"], ["StaticWidthIndex", "Other<()>"])

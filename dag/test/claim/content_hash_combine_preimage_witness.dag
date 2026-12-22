@@ -1,31 +1,5 @@
 module test.claim.content_hash_combine_preimage_witness
 
-import std.types { List }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_preimage,
-  content_hash_combine_structural
-}
-import std.algebra { fold_list, list_append, list_snoc_item }
-import std.optional { Absent, Optional, Present }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { Node, NodeFold, fold_node, symbol_lexeme }
-import v2.std.compilers.body_lowering {
-  ApplicationHeadFound,
-  ApplicationHeadRefused,
-  ArrowHead,
-  AtomHead,
-  NotApplicationHead,
-  application_head_read,
-  application_positional_targets,
-  view_atom_identity_optional
-}
-import v2.std.qualified_name { qualified_name_spine_segment_nodes }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.text { String }
 
 data chcp_alpha_digest: String = "8ac625bb85ed202b"
 data chcp_beta_digest: String = "7627619b954620a7"
@@ -33,28 +7,28 @@ data chcp_alpha_then_beta_digest: String = "dc6fa237b2a5f854"
 data chcp_beta_then_alpha_digest: String = "0cc8ce5de61aba7e"
 
 test fn chcp_atom_matches_the_published_algorithm() -> Bool {
-  content_hash_atom(value: "alpha").digest as String == chcp_alpha_digest
-    && content_hash_atom(value: "beta").digest as String == chcp_beta_digest
+  std.content_hash.content_hash_atom(value: "alpha").digest as String == chcp_alpha_digest
+    && std.content_hash.content_hash_atom(value: "beta").digest as String == chcp_beta_digest
 }
 
 test fn chcp_combine_is_byte_identical_to_the_retired_primitive() -> Bool {
-  content_hash_combine_structural(
-    left: content_hash_atom(value: "alpha"),
-    right: content_hash_atom(value: "beta")
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_atom(value: "alpha"),
+    right: std.content_hash.content_hash_atom(value: "beta")
   ).digest as String == chcp_alpha_then_beta_digest
 }
 
 test fn chcp_combine_distinguishes_operand_order() -> Bool {
-  content_hash_combine_structural(
-    left: content_hash_atom(value: "beta"),
-    right: content_hash_atom(value: "alpha")
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_atom(value: "beta"),
+    right: std.content_hash.content_hash_atom(value: "alpha")
   ).digest as String == chcp_beta_then_alpha_digest
 }
 
 test fn chcp_preimage_carries_one_separator_between_fixed_width_digests() -> Bool {
-  let preimage = content_hash_combine_preimage(
-    left: content_hash_atom(value: "alpha"),
-    right: content_hash_atom(value: "beta")
+  let preimage = std.content_hash.content_hash_combine_preimage(
+    left: std.content_hash.content_hash_atom(value: "alpha"),
+    right: std.content_hash.content_hash_atom(value: "beta")
   ) as String
   string_length(preimage) == 33
     && substring(preimage, 0, 16) == chcp_alpha_digest
@@ -78,52 +52,52 @@ type ChcpCallSite
   = ChcpSiteNamed { callee: String }
   | ChcpSiteUnnamed { head: ChcpUnnamedHead }
 
-data chcp_no_sites: List<ChcpCallSite> = []
+data chcp_no_sites: std.types.List<ChcpCallSite> = []
 
-data chcp_no_callees: List<String> = []
+data chcp_no_callees: std.types.List<String> = []
 
-data chcp_no_unnamed_heads: List<ChcpUnnamedHead> = []
+data chcp_no_unnamed_heads: std.types.List<ChcpUnnamedHead> = []
 
 type ChcpDeclRoute {
   qualified_name: String
-  callees: List<String>
-  unnamed: List<ChcpUnnamedHead>
+  callees: std.types.List<String>
+  unnamed: std.types.List<ChcpUnnamedHead>
 }
 
 type ChcpRoute
-  = ChcpRouteRead { home: String, file: String, declarations: List<ChcpDeclRoute> }
+  = ChcpRouteRead { home: String, file: String, declarations: std.types.List<ChcpDeclRoute> }
   | ChcpRouteUnread { cause: String }
 
-fn chcp_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+fn chcp_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
   match file {
-    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    Absent => concat("unread home ", home, " has no derived file: ", cause)
+    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
   }
 }
 
-fn chcp_sites_at(node: Node) -> List<ChcpCallSite> {
-  match application_head_read(site: node) {
-    NotApplicationHead => chcp_no_sites
-    ApplicationHeadFound { head: _, head_identity: identity, operands: _ } =>
+fn chcp_sites_at(node: v2.std.node.Node) -> std.types.List<ChcpCallSite> {
+  match v2.std.compilers.body_lowering.application_head_read(site: node) {
+    v2.std.compilers.body_lowering.NotApplicationHead => chcp_no_sites
+    v2.std.compilers.body_lowering.ApplicationHeadFound { head: _, head_identity: identity, operands: _ } =>
       match identity {
-        AtomHead { identity: sym } =>
-          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: symbol_lexeme(sym: sym) })
-        ArrowHead =>
-          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpResolvedArrowHead })
+        v2.std.compilers.body_lowering.AtomHead { identity: sym } =>
+          std.algebra.list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: v2.std.node.symbol_lexeme(sym: sym) })
+        v2.std.compilers.body_lowering.ArrowHead =>
+          std.algebra.list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpResolvedArrowHead })
       }
-    ApplicationHeadRefused { diagnostics: _ } =>
+    v2.std.compilers.body_lowering.ApplicationHeadRefused { diagnostics: _ } =>
       match chcp_spine_callee(node: node) {
         ChcpSpineNamed { callee: callee } =>
-          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: callee })
+          std.algebra.list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: callee })
         ChcpSpineNotASpine { targets_read: true } =>
-          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpHeadNamesNothing })
+          std.algebra.list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpHeadNamesNothing })
         ChcpSpineNotASpine { targets_read: false } =>
-          list_snoc_item(
+          std.algebra.list_snoc_item(
             xs: chcp_no_sites,
             item: ChcpSiteUnnamed { head: ChcpHeadUnclassified { cause: "targets_read_refused" } }
           )
         ChcpSpineLeafUnnamed =>
-          list_snoc_item(
+          std.algebra.list_snoc_item(
             xs: chcp_no_sites,
             item: ChcpSiteUnnamed { head: ChcpHeadUnclassified { cause: "spine_leaf_not_an_atom" } }
           )
@@ -136,10 +110,10 @@ type ChcpSpineAnswer
   | ChcpSpineNotASpine { targets_read: Bool }
   | ChcpSpineLeafUnnamed
 
-fn chcp_spine_callee(node: Node) -> ChcpSpineAnswer {
-  match application_positional_targets(site: node) {
-    Rejected { diagnostics: _ } => ChcpSpineNotASpine { targets_read: false }
-    Accepted { value: targets, diagnostics: _ } =>
+fn chcp_spine_callee(node: v2.std.node.Node) -> ChcpSpineAnswer {
+  match v2.std.compilers.body_lowering.application_positional_targets(site: node) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ChcpSpineNotASpine { targets_read: false }
+    v2.std.diagnostic.Accepted { value: targets, diagnostics: _ } =>
       match targets {
         Empty => ChcpSpineNotASpine { targets_read: true }
         Cons { head: first, tail: _ } => chcp_spine_leaf(root: first)
@@ -147,54 +121,54 @@ fn chcp_spine_callee(node: Node) -> ChcpSpineAnswer {
   }
 }
 
-fn chcp_spine_leaf(root: Node) -> ChcpSpineAnswer {
-  match qualified_name_spine_segment_nodes(root: root) {
-    Absent => ChcpSpineNotASpine { targets_read: true }
-    Present { value: segments } => chcp_segment_leaf(segments: segments)
+fn chcp_spine_leaf(root: v2.std.node.Node) -> ChcpSpineAnswer {
+  match v2.std.qualified_name.qualified_name_spine_segment_nodes(root: root) {
+    std.optional.Absent => ChcpSpineNotASpine { targets_read: true }
+    std.optional.Present { value: segments } => chcp_segment_leaf(segments: segments)
   }
 }
 
-fn chcp_segment_leaf(segments: List<Node>) -> ChcpSpineAnswer {
+fn chcp_segment_leaf(segments: std.types.List<v2.std.node.Node>) -> ChcpSpineAnswer {
   match segments {
     Empty => ChcpSpineLeafUnnamed
     Cons { head: only, tail: rest } => match rest {
-      Empty => match view_atom_identity_optional(n: only) {
-        Present { value: sym } => ChcpSpineNamed { callee: symbol_lexeme(sym: sym) }
-        Absent => ChcpSpineLeafUnnamed
+      Empty => match v2.std.compilers.body_lowering.view_atom_identity_optional(n: only) {
+        std.optional.Present { value: sym } => ChcpSpineNamed { callee: v2.std.node.symbol_lexeme(sym: sym) }
+        std.optional.Absent => ChcpSpineLeafUnnamed
       }
       Cons { head: next, tail: further } => chcp_segment_leaf(segments: Cons { head: next, tail: further })
     }
   }
 }
 
-fn chcp_decl_route(home: String, binding: ModuleRootBinding) -> ChcpDeclRoute {
-  let name = symbol_lexeme(sym: binding.name)
-  let sites = fold_node(
+fn chcp_decl_route(home: String, binding: v2.compiler.lexical_scope.ModuleRootBinding) -> ChcpDeclRoute {
+  let name = v2.std.node.symbol_lexeme(sym: binding.name)
+  let sites = v2.std.node.fold_node(
     n: binding.declaration,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(self) { chcp_sites_at(node: self) },
-      step: fn(acc, _edge, sub) { list_append(left: acc, right: sub) }
+      step: fn(acc, _edge, sub) { std.algebra.list_append(left: acc, right: sub) }
     }
   )
   ChcpDeclRoute {
     qualified_name: concat(home, ".", name),
-    callees: fold_list(
+    callees: std.algebra.fold_list(
       xs: sites,
       empty: chcp_no_callees,
       cons: fn(acc, site) {
         match site {
-          ChcpSiteNamed { callee: c } => list_snoc_item(xs: acc, item: c)
+          ChcpSiteNamed { callee: c } => std.algebra.list_snoc_item(xs: acc, item: c)
           ChcpSiteUnnamed { head: _ } => acc
         }
       }
     ),
-    unnamed: fold_list(
+    unnamed: std.algebra.fold_list(
       xs: sites,
       empty: chcp_no_unnamed_heads,
       cons: fn(acc, site) {
         match site {
           ChcpSiteNamed { callee: _ } => acc
-          ChcpSiteUnnamed { head: h } => list_snoc_item(xs: acc, item: h)
+          ChcpSiteUnnamed { head: h } => std.algebra.list_snoc_item(xs: acc, item: h)
         }
       }
     )
@@ -202,23 +176,23 @@ fn chcp_decl_route(home: String, binding: ModuleRootBinding) -> ChcpDeclRoute {
 }
 
 fn chcp_home_read() -> ChcpRoute {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: chcp_home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: chcp_home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, bindings: bs } =>
           ChcpRouteRead {
             home: h,
             file: f,
             declarations: map(
-              filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+              filter(xs: bs, predicate: fn(b) { v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) }),
               b => chcp_decl_route(home: h, binding: b)
             )
           }
-        HomeModuleUnread { home: h, file: f, cause: c } =>
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } =>
           ChcpRouteUnread { cause: chcp_unread_cause(home: h, file: f, cause: c) }
       }
-    Rejected { diagnostics: d } =>
-      ChcpRouteUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      ChcpRouteUnread { cause: concat("grammar-unprepared ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
@@ -226,11 +200,11 @@ fn chcp_calls(decl: ChcpDeclRoute, callee: String) -> Bool {
   any(xs: decl.callees, predicate: fn(text) { text == callee })
 }
 
-fn chcp_ambient_combine_is_absent(declarations: List<ChcpDeclRoute>) -> Bool {
+fn chcp_ambient_combine_is_absent(declarations: std.types.List<ChcpDeclRoute>) -> Bool {
   !any(xs: declarations, predicate: fn(d) { chcp_calls(decl: d, callee: chcp_ambient_combine) })
 }
 
-fn chcp_kernel_route_is_carried(declarations: List<ChcpDeclRoute>) -> Bool {
+fn chcp_kernel_route_is_carried(declarations: std.types.List<ChcpDeclRoute>) -> Bool {
   any(
     xs: declarations,
     predicate: fn(d) {
@@ -241,7 +215,7 @@ fn chcp_kernel_route_is_carried(declarations: List<ChcpDeclRoute>) -> Bool {
   )
 }
 
-fn chcp_every_named_call_read(declarations: List<ChcpDeclRoute>) -> Bool {
+fn chcp_every_named_call_read(declarations: std.types.List<ChcpDeclRoute>) -> Bool {
   !any(
     xs: declarations,
     predicate: fn(d) {
@@ -271,7 +245,7 @@ test fn chcp_combine_routes_through_the_family_kernel() -> Bool {
   chcp_route_verdict(read: chcp_home_read())
 }
 
-fn chcp_faithful_population() -> List<ChcpDeclRoute> {
+fn chcp_faithful_population() -> std.types.List<ChcpDeclRoute> {
   [
     ChcpDeclRoute {
       qualified_name: chcp_combine_decl,
@@ -291,12 +265,12 @@ fn chcp_faithful_population() -> List<ChcpDeclRoute> {
   ]
 }
 
-fn chcp_read_of(declarations: List<ChcpDeclRoute>) -> ChcpRoute {
+fn chcp_read_of(declarations: std.types.List<ChcpDeclRoute>) -> ChcpRoute {
   ChcpRouteRead { home: chcp_home, file: chcp_home_file, declarations: declarations }
 }
 
 test fn chcp_no_content_hash_declaration_calls_the_ambient_combine() -> Bool {
-  let planted_in_sibling = list_append(
+  let planted_in_sibling = std.algebra.list_append(
     left: [ChcpDeclRoute {
       qualified_name: "std.content_hash.content_hash_tagged_structural",
       callees: [chcp_kernel_atom, chcp_combine_decl, chcp_ambient_combine],
@@ -307,7 +281,7 @@ test fn chcp_no_content_hash_declaration_calls_the_ambient_combine() -> Bool {
       predicate: fn(d) { d.qualified_name != "std.content_hash.content_hash_tagged_structural" }
     )
   )
-  let planted_in_combine = list_append(
+  let planted_in_combine = std.algebra.list_append(
     left: [ChcpDeclRoute {
       qualified_name: chcp_combine_decl,
       callees: [chcp_kernel_atom, chcp_kernel_preimage, chcp_ambient_combine],
@@ -321,7 +295,7 @@ test fn chcp_no_content_hash_declaration_calls_the_ambient_combine() -> Bool {
 }
 
 test fn chcp_route_control_rejects_a_combine_that_bypasses_the_kernel() -> Bool {
-  let bypassing = list_append(
+  let bypassing = std.algebra.list_append(
     left: [ChcpDeclRoute {
       qualified_name: chcp_combine_decl,
       callees: ["atom_identity_hash", "structural_content_hash"],
@@ -334,7 +308,7 @@ test fn chcp_route_control_rejects_a_combine_that_bypasses_the_kernel() -> Bool 
 }
 
 test fn chcp_route_refuses_a_failed_read_an_empty_population_and_an_unnamed_call() -> Bool {
-  let skipped_named_call = list_append(
+  let skipped_named_call = std.algebra.list_append(
     left: [ChcpDeclRoute {
       qualified_name: "std.content_hash.some_declaration",
       callees: [],
@@ -342,7 +316,7 @@ test fn chcp_route_refuses_a_failed_read_an_empty_population_and_an_unnamed_call
     }],
     right: chcp_faithful_population()
   )
-  let skipped_nameless_head = list_append(
+  let skipped_nameless_head = std.algebra.list_append(
     left: [ChcpDeclRoute {
       qualified_name: "std.content_hash.some_declaration",
       callees: [],
@@ -350,7 +324,7 @@ test fn chcp_route_refuses_a_failed_read_an_empty_population_and_an_unnamed_call
     }],
     right: chcp_faithful_population()
   )
-  let skipped_unclassified_head = list_append(
+  let skipped_unclassified_head = std.algebra.list_append(
     left: [ChcpDeclRoute {
       qualified_name: "std.content_hash.some_declaration",
       callees: [],

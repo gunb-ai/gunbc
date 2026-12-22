@@ -1,20 +1,18 @@
 module gunbc.planning.piece.ci_emit_bound_propagation
 
-import gunbc.planning.piece { Piece, pid, minted, CiPerformanceOwner, creates, changes, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.ci_emit_call_relations { ci_emit_call_relations }
 
-data bound_propagation_witness_module: NewModule = new_module(path: "test.claim.emit.bound_propagation_witness")
+data bound_propagation_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.emit.bound_propagation_witness")
 
-data ci_emit_bound_propagation: Piece = Piece {
-  id: pid(s: "ci-emit-bound-propagation"),
-  identity: minted(s: "rn_TOJZPZN2NMBSOFQR2SQXFCORZQ"),
-  owner: CiPerformanceOwner,
+data ci_emit_bound_propagation: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "ci-emit-bound-propagation"),
+  identity: gunbc.planning.piece.minted(s: "rn_TOJZPZN2NMBSOFQR2SQXFCORZQ"),
+  owner: gunbc.planning.piece.CiPerformanceOwner,
   name: "A new bound visits only the callers that can inherit it",
   produces: [
-    changes(module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_bound_fixpoint"),
-    creates(module_path: bound_propagation_witness_module),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.emit_rust", decl_name: "v1_fn_bound_fixpoint"),
+    gunbc.planning.piece.creates(module_path: bound_propagation_witness_module),
   ],
   delivers: [],
-  needs: [ci_emit_call_relations.id],
-  checks: [owed_tests(module_path: bound_propagation_witness_module)],
+  needs: [gunbc.planning.piece.ci_emit_call_relations.ci_emit_call_relations.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: bound_propagation_witness_module)],
 }

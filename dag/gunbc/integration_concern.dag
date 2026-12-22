@@ -1,106 +1,95 @@
 module gunbc.integration_concern
 
-import std.types { String, List, Bool, Int, NonEmptyStr, CommitSha }
-import std.optional { Optional, Present, Absent }
-import std.algebra { FreeSemigroup }
-import std.list { first_duplicate_by_key, distinct_by_key }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import std.process { ExitSuccess }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.guarantee_stall { NextRungTrigger, climbs_when }
-import gunbc.target_syntax_transcription { target_syntax_debts, debt_declarations }
-import extdeps.shell
 
 type DistinctAuthorities sole_constructor {
-  first: DeclarationRef
-  second: DeclarationRef
-  rest: List<DeclarationRef>
+  first: std.decl_ref.DeclarationRef
+  second: std.decl_ref.DeclarationRef
+  rest: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-fn declaration_identity(r: DeclarationRef) -> String {
+fn declaration_identity(r: std.decl_ref.DeclarationRef) -> String {
   concat(r.module_path as String, concat(" ", r.decl_name as String))
 }
 
-fn distinct_authorities(first: DeclarationRef, second: DeclarationRef, rest: List<DeclarationRef>) -> DistinctAuthorities? {
-  match first_duplicate_by_key(xs: concat([first, second], rest), key: r => declaration_identity(r: r)) {
-    Present { value: _ } => Absent
-    Absent => Present { value: DistinctAuthorities { first: first, second: second, rest: rest } }
+fn distinct_authorities(first: std.decl_ref.DeclarationRef, second: std.decl_ref.DeclarationRef, rest: std.types.List<std.decl_ref.DeclarationRef>) -> DistinctAuthorities? {
+  match std.list.first_duplicate_by_key(xs: concat([first, second], rest), key: r => declaration_identity(r: r)) {
+    std.optional.Present { value: _ } => std.optional.Absent
+    std.optional.Absent => std.optional.Present { value: DistinctAuthorities { first: first, second: second, rest: rest } }
   }
 }
 
-fn authorities_list(d: DistinctAuthorities) -> List<DeclarationRef> {
+fn authorities_list(d: DistinctAuthorities) -> std.types.List<std.decl_ref.DeclarationRef> {
   concat([d.first, d.second], d.rest)
 }
 
 fn fork_authorities_distinct(c: IntegrationConcern) -> Bool {
   match c.kind {
-    SuspectedFork { authorities: d } => match distinct_authorities(first: d.first, second: d.second, rest: d.rest) { Present { value: _ } => true Absent => false }
+    SuspectedFork { authorities: d } => match distinct_authorities(first: d.first, second: d.second, rest: d.rest) { std.optional.Present { value: _ } => true std.optional.Absent => false }
     SuspectedCapabilityGap { model: _, requirement: _, standing: _ } => true
   }
 }
 
 type ConcernKind
   = SuspectedFork { authorities: DistinctAuthorities }
-  | SuspectedCapabilityGap { model: DeclarationRef, requirement: NonEmptyStr, standing: RequirementStanding }
+  | SuspectedCapabilityGap { model: std.decl_ref.DeclarationRef, requirement: std.types.NonEmptyStr, standing: RequirementStanding }
 
 type RequirementStanding
   = RequirementEstablished { by: SightingEvidence }
-  | RequirementUnestablished { decided_by: NonEmptyStr }
+  | RequirementUnestablished { decided_by: std.types.NonEmptyStr }
 
 type ConceptHome
-  = ExistingHome { model: DeclarationRef }
-  | HomeUnresolved { question: NonEmptyStr }
+  = ExistingHome { model: std.decl_ref.DeclarationRef }
+  | HomeUnresolved { question: std.types.NonEmptyStr }
 
 type HistoricalDeclaration {
-  at: CommitSha
-  module_path: NonEmptyStr
-  decl_name: NonEmptyStr
+  at: std.types.CommitSha
+  module_path: std.types.NonEmptyStr
+  decl_name: std.types.NonEmptyStr
 }
 
 type RetainedExecutionResult {
-  control: DeclarationRef
-  run: NonEmptyStr
-  conclusion: NonEmptyStr
+  control: std.decl_ref.DeclarationRef
+  run: std.types.NonEmptyStr
+  conclusion: std.types.NonEmptyStr
 }
 
 type SightingEvidence
-  = CitesDeclaration { declaration: DeclarationRef }
+  = CitesDeclaration { declaration: std.decl_ref.DeclarationRef }
   | CitesHistorical { declaration: HistoricalDeclaration }
-  | CitesArtifact { label: NonEmptyStr, sha256: Sha256Digest }
+  | CitesArtifact { label: std.types.NonEmptyStr, sha256: std.content_hash.Sha256Digest }
 
 type ConcernSighting {
-  revision: CommitSha
-  evidence: FreeSemigroup<SightingEvidence>
-  account: NonEmptyStr
+  revision: std.types.CommitSha
+  evidence: std.algebra.FreeSemigroup<SightingEvidence>
+  account: std.types.NonEmptyStr
 }
 
 type PreservedObligation {
-  holder: DeclarationRef
-  control: DeclarationRef?
-  statement: NonEmptyStr
+  holder: std.decl_ref.DeclarationRef
+  control: std.decl_ref.DeclarationRef?
+  statement: std.types.NonEmptyStr
 }
 
 type IntegrationEvidence {
-  integrated_at: CommitSha
-  superseded: List<HistoricalDeclaration>
-  replacement: FreeSemigroup<DeclarationRef>
-  executions: FreeSemigroup<RetainedExecutionResult>
+  integrated_at: std.types.CommitSha
+  superseded: std.types.List<HistoricalDeclaration>
+  replacement: std.algebra.FreeSemigroup<std.decl_ref.DeclarationRef>
+  executions: std.algebra.FreeSemigroup<RetainedExecutionResult>
 }
 
 type ConcernDisposition
   = Open
-  | Triaged { home: ConceptHome, preserve: List<PreservedObligation>, next: NextRungTrigger }
-  | Distinct { reason: NonEmptyStr, scope_examined: NonEmptyStr }
-  | Withdrawn { reason: NonEmptyStr }
+  | Triaged { home: ConceptHome, preserve: std.types.List<PreservedObligation>, next: gunbc.guarantee_stall.NextRungTrigger }
+  | Distinct { reason: std.types.NonEmptyStr, scope_examined: std.types.NonEmptyStr }
+  | Withdrawn { reason: std.types.NonEmptyStr }
   | Integrated { evidence: IntegrationEvidence }
 
 type IntegrationConcern {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   kind: ConcernKind
-  affected: FreeSemigroup<DeclarationRef>
-  question: NonEmptyStr
-  sightings: FreeSemigroup<ConcernSighting>
+  affected: std.algebra.FreeSemigroup<std.decl_ref.DeclarationRef>
+  question: std.types.NonEmptyStr
+  sightings: std.algebra.FreeSemigroup<ConcernSighting>
   disposition: ConcernDisposition
 }
 
@@ -131,31 +120,31 @@ fn disposition_label(d: ConcernDisposition) -> String {
   }
 }
 
-fn kind_declarations(k: ConcernKind) -> List<DeclarationRef> {
+fn kind_declarations(k: ConcernKind) -> std.types.List<std.decl_ref.DeclarationRef> {
   match k {
     SuspectedFork { authorities: a } => authorities_list(d: a)
     SuspectedCapabilityGap { model: m, requirement: _, standing: _ } => [m]
   }
 }
 
-fn disposition_declarations(d: ConcernDisposition) -> List<DeclarationRef> {
+fn disposition_declarations(d: ConcernDisposition) -> std.types.List<std.decl_ref.DeclarationRef> {
   match d {
     Triaged { home: h, preserve: ps, next: _ } => concat(match h { ExistingHome { model: m } => [m] HomeUnresolved { question: _ } => [] }, map(ps, o => o.holder))
     _ => []
   }
 }
 
-fn concern_declarations(c: IntegrationConcern) -> List<DeclarationRef> {
+fn concern_declarations(c: IntegrationConcern) -> std.types.List<std.decl_ref.DeclarationRef> {
   concat(concat(concat([c.affected.head], c.affected.tail), kind_declarations(k: c.kind)), disposition_declarations(d: c.disposition))
 }
 
-fn concern_modules(c: IntegrationConcern) -> List<String> {
-  distinct_by_key(xs: map(concern_declarations(c: c), r => r.module_path as String), key: m => m)
+fn concern_modules(c: IntegrationConcern) -> std.types.List<String> {
+  std.list.distinct_by_key(xs: map(concern_declarations(c: c), r => r.module_path as String), key: m => m)
 }
 
 type ConcernScope {
-  changed: List<String>
-  referenced: List<String>
+  changed: std.types.List<String>
+  referenced: std.types.List<String>
 }
 
 fn concern_relevant(c: IntegrationConcern, s: ConcernScope) -> Bool {
@@ -163,7 +152,7 @@ fn concern_relevant(c: IntegrationConcern, s: ConcernScope) -> Bool {
   any(concern_modules(c: c), m => any(scope_modules, x => x == m))
 }
 
-fn concerns_for(s: ConcernScope, rows: List<IntegrationConcern>) -> List<IntegrationConcern> {
+fn concerns_for(s: ConcernScope, rows: std.types.List<IntegrationConcern>) -> std.types.List<IntegrationConcern> {
   filter(rows, c => concern_relevant(c: c, s: s))
 }
 
@@ -171,158 +160,158 @@ fn module_in_subtree(m: String, prefix: String) -> Bool {
   m == prefix || starts_with(s: m, prefix: concat(prefix, "."))
 }
 
-fn concerns_in_subtree(prefix: String, rows: List<IntegrationConcern>) -> List<IntegrationConcern> {
+fn concerns_in_subtree(prefix: String, rows: std.types.List<IntegrationConcern>) -> std.types.List<IntegrationConcern> {
   filter(rows, c => any(concern_modules(c: c), m => module_in_subtree(m: m, prefix: prefix)))
 }
 
-data unconnected_routes: List<String> = [
+data unconnected_routes: std.types.List<String> = [
   "briefing: no work-item brief is generated with the relevant concerns; a brief carries them only if its author ran this view",
   "periodic review: nothing schedules a bounded integration review over open rows",
   "ownership handoff: a session or work item closing does not transfer the rows it raised; a row's obligation survives only as the row",
 ]
 
-data duct_print_source_revision: CommitSha = "799697f5c76b2e86dc34f3408878aef9e0d3d750"
+data duct_print_source_revision: std.types.CommitSha = "799697f5c76b2e86dc34f3408878aef9e0d3d750"
 
-data d6_witness_measurement_revision: CommitSha = "eae15daee5d175a5abca6f3c380d98b351e2c7ab"
+data d6_witness_measurement_revision: std.types.CommitSha = "eae15daee5d175a5abca6f3c380d98b351e2c7ab"
 
-data d6_witness_base_revision: CommitSha = "bbec474015b0127181893ec2850b1f94d376cc22"
+data d6_witness_base_revision: std.types.CommitSha = "bbec474015b0127181893ec2850b1f94d376cc22"
 
 
 data duct_print_plate: SightingEvidence = CitesArtifact {
   label: "a16-blower-flat-on-end-duct plate 3MF prepared by product.printed_chassis.print_workflow prepare_request_plate, printed on printer-01 2026-11-01",
-  sha256: Sha256Digest { hex: "7145d866de97f62491ef6c3d250288e24e0fc2f2b12ff25a0a230860554821cb" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "7145d866de97f62491ef6c3d250288e24e0fc2f2b12ff25a0a230860554821cb" as std.content_hash.Sha256DigestHex },
 }
 
-data tray_panel_p3_source_revision: CommitSha = "9d2484ae1cea7a10b750d8d97ff5d78a3e964cf5"
+data tray_panel_p3_source_revision: std.types.CommitSha = "9d2484ae1cea7a10b750d8d97ff5d78a3e964cf5"
 
 data tray_panel_p3_r07_plate: SightingEvidence = CitesArtifact {
   label: "r07 tray panel P3 laid flat in its declared print pose and sliced on srv1 by the pinned OrcaSlicer under the a1-mini-petg-functional-v1 process, 2026-11-10 (probe plate, not retained)",
-  sha256: Sha256Digest { hex: "b87659e31f4cd57922eae6729eaae6a11068d9e70f599219f1df1fce060cf4f2" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "b87659e31f4cd57922eae6729eaae6a11068d9e70f599219f1df1fce060cf4f2" as std.content_hash.Sha256DigestHex },
 }
 
-data target_syntax_ledger_ref: DeclarationRef = decl_ref(module_path: "gunbc.target_syntax_transcription", decl_name: "target_syntax_debts")
+data target_syntax_ledger_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.target_syntax_transcription", decl_name: "target_syntax_debts")
 
 data lab_stat_format_refusal: SightingEvidence = CitesArtifact {
   label: "loyal-deer-449 srv1 preflight log ld449-pf15877.log at head 0c283689c726, step initial-reconcile refusal",
-  sha256: Sha256Digest { hex: "253cedfce9673503494475953815c7ba199dfcb9fd6f71d202fb8abbf4871d21" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "253cedfce9673503494475953815c7ba199dfcb9fd6f71d202fb8abbf4871d21" as std.content_hash.Sha256DigestHex },
 }
 
-data srv13_srv15_sighting_revision: CommitSha = "64671d19744d133e78e2e9af35602833cfa07dc5"
+data srv13_srv15_sighting_revision: std.types.CommitSha = "64671d19744d133e78e2e9af35602833cfa07dc5"
 
-data base_mirror_round_sighting_revision: CommitSha = "700fe5008e3826a82105ae081d449f7c4ac5966d"
+data base_mirror_round_sighting_revision: std.types.CommitSha = "700fe5008e3826a82105ae081d449f7c4ac5966d"
 
-data credential_consolidation_base_revision: CommitSha = "1e27f7cffc81586c8b1449db1543347af85d836e"
+data credential_consolidation_base_revision: std.types.CommitSha = "1e27f7cffc81586c8b1449db1543347af85d836e"
 
-data credential_p2b_base_revision: CommitSha = "230ec4869280e4d33e7aff973d32341d80f851f0"
-
-
-data gh_disposition_base_revision: CommitSha = "afffc115416352a86e522dddf89b733bc679c88d"
-
-data accumulator_move_source_revision: CommitSha = "708057ca4b3a4eb046adab96e10586ccb6cb335c"
-
-data operator_route_sighting_revision: CommitSha = "6530632b94e12a393dae4e6589ed9c84ebbe1f65"
+data credential_p2b_base_revision: std.types.CommitSha = "230ec4869280e4d33e7aff973d32341d80f851f0"
 
 
-data pxe_2a_base_revision: CommitSha = "ae3f13cead619854afadb36d449c44ba27b5d1fd"
+data gh_disposition_base_revision: std.types.CommitSha = "afffc115416352a86e522dddf89b733bc679c88d"
 
-data nbd_boot_once_sighting_revision: CommitSha = "7aab0ecfc9b25efdeb5270b436e61a197e48791b"
+data accumulator_move_source_revision: std.types.CommitSha = "708057ca4b3a4eb046adab96e10586ccb6cb335c"
 
-data pxe_2c_base_revision: CommitSha = "58852e892425e4c5de1f3bb3d73a0352d26e27be"
+data operator_route_sighting_revision: std.types.CommitSha = "6530632b94e12a393dae4e6589ed9c84ebbe1f65"
+
+
+data pxe_2a_base_revision: std.types.CommitSha = "ae3f13cead619854afadb36d449c44ba27b5d1fd"
+
+data nbd_boot_once_sighting_revision: std.types.CommitSha = "7aab0ecfc9b25efdeb5270b436e61a197e48791b"
+
+data pxe_2c_base_revision: std.types.CommitSha = "58852e892425e4c5de1f3bb3d73a0352d26e27be"
 
 data orch_emit_refusal_reaches_committed_bytes_unobserved_review: SightingEvidence = CitesDeclaration {
-  declaration: decl_ref(module_path: "test.claim.compiler_gate_contract_stamp_witness", decl_name: "the_generated_step_has_no_warning_arm_and_no_override_input_holds"),
+  declaration: std.decl_ref.decl_ref(module_path: "test.claim.compiler_gate_contract_stamp_witness", decl_name: "the_generated_step_has_no_warning_arm_and_no_override_input_holds"),
 }
 
 data contract_stamp_string_return_carries_no_typed_refusal_review: SightingEvidence = CitesDeclaration {
-  declaration: decl_ref(module_path: "test.claim.compiler_gate_contract_stamp_witness", decl_name: "the_generated_step_has_no_warning_arm_and_no_override_input_holds"),
+  declaration: std.decl_ref.decl_ref(module_path: "test.claim.compiler_gate_contract_stamp_witness", decl_name: "the_generated_step_has_no_warning_arm_and_no_override_input_holds"),
 }
 
 data emitter_string_return_carries_no_typed_refusal_review: SightingEvidence = CitesDeclaration {
-  declaration: decl_ref(module_path: "v2.workflow.gunbc_invoke_step_emit", decl_name: "gunbc_run_step_script_for_target"),
+  declaration: std.decl_ref.decl_ref(module_path: "v2.workflow.gunbc_invoke_step_emit", decl_name: "gunbc_run_step_script_for_target"),
 }
 
 data step_emitter_word_wall_coverage_gap_review: SightingEvidence = CitesDeclaration {
-  declaration: decl_ref(module_path: "v2.workflow.gunbc_invoke_step_emit", decl_name: "gunbc_run_step_script"),
+  declaration: std.decl_ref.decl_ref(module_path: "v2.workflow.gunbc_invoke_step_emit", decl_name: "gunbc_run_step_script"),
 }
 
-data h11ssl_unit3_edge_gate_refusal_revision: CommitSha = "2db279ccba934a574048371882c9f631c923a2d0"
-data h11ssl_unit3_edge_live_read_revision: CommitSha = "23523235c601a102e79a753294ea9f7c9c3a36d7"
-data h11ssl_unit3_intake_sighting_revision: CommitSha = "22649d22d2fd15332770e4c344fecc8c388b89f6"
+data h11ssl_unit3_edge_gate_refusal_revision: std.types.CommitSha = "2db279ccba934a574048371882c9f631c923a2d0"
+data h11ssl_unit3_edge_live_read_revision: std.types.CommitSha = "23523235c601a102e79a753294ea9f7c9c3a36d7"
+data h11ssl_unit3_intake_sighting_revision: std.types.CommitSha = "22649d22d2fd15332770e4c344fecc8c388b89f6"
 
 
-data authenticated_lanplus_retry_bound_receipts_revision: CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
+data authenticated_lanplus_retry_bound_receipts_revision: std.types.CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
 
-data authenticated_lanplus_retry_bound_sighting_revision: CommitSha = "84eb9683a379e5500fe57216089405cd4ff6a2db"
-
-
-data string_duration_transport_surface_revision: CommitSha = "27529a9a416b84ad94dfae8576c7661d5687bc39"
+data authenticated_lanplus_retry_bound_sighting_revision: std.types.CommitSha = "84eb9683a379e5500fe57216089405cd4ff6a2db"
 
 
-data string_duration_transport_surface_receipts_revision: CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
+data string_duration_transport_surface_revision: std.types.CommitSha = "27529a9a416b84ad94dfae8576c7661d5687bc39"
 
 
-data redfish_get_status_read_fork_revision: CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
+data string_duration_transport_surface_receipts_revision: std.types.CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
 
-data remote_build_serving_converge_merge_revision: CommitSha = "e8aeb06037b88a5b1fd93dcd453f22ed24cd2504"
 
-data restricted_compile_risks_accepted_revision: CommitSha = "5119c960a5b984250d6a6414d9137e340a2be85f"
+data redfish_get_status_read_fork_revision: std.types.CommitSha = "467de6693bee535aaa9a5b61e5dfd2dd99c91ddf"
 
-data restricted_compile_risks_extended_revision: CommitSha = "8dd435a9d5b087c8599932dc1252b80fcf9296e0"
+data remote_build_serving_converge_merge_revision: std.types.CommitSha = "e8aeb06037b88a5b1fd93dcd453f22ed24cd2504"
 
-data restricted_compile_hermetic_claims_risks_accepted_revision: CommitSha = "903527fcdfd7e35a6568ba4b4d556f42d7be2f83"
+data restricted_compile_risks_accepted_revision: std.types.CommitSha = "5119c960a5b984250d6a6414d9137e340a2be85f"
 
-data machine_width_uint8_int_crossing_revision: CommitSha = "d3e46b86c4ef4236a5d2c89de45d6c766b044d65"
+data restricted_compile_risks_extended_revision: std.types.CommitSha = "8dd435a9d5b087c8599932dc1252b80fcf9296e0"
 
-data sighting_basis_guard_revision: CommitSha = "0fd8ac6e0ed2d8e277a5d1f477e14dfabf25991a"
+data restricted_compile_hermetic_claims_risks_accepted_revision: std.types.CommitSha = "903527fcdfd7e35a6568ba4b4d556f42d7be2f83"
 
-data live_deploy_apply_plan_witness_2026_11_18_revision: CommitSha = "e6dfd84cc16de6e203974cf8bde02a30d0d11112"
-data h11ssl_unit3_reach_report_sighting_revision: CommitSha = "2674c00724d7fcf446d1fd3b8d12228c360e6959"
-data h11ssl_unit3_build_pool_fork_sighting_revision: CommitSha = "091f3a9b924ba4ff63268fee3f289d8ef14a27c6"
-data h11ssl_unit3_census_standing_sighting_revision: CommitSha = "6be8eaef58a481519c839f9ade82e2ae027554f7"
-data h11ssl_unit3_processor_axis_read_revision: CommitSha = "9fe8571a5862b3b577a3bc98c64c57482de322af"
-data h11ssl_unit3_lan_address_superseded_revision: CommitSha = "9fe8571a5862b3b577a3bc98c64c57482de322af"
-data h11ssl_unit3_fleet_access_read_revision: CommitSha = "d201926c575cbd993b5ddbfd021e7af905291c5c"
-data h11ssl_unit3_build_pool_carve_derived_revision: CommitSha = "5215eaaf821ef0bfb9e22e9b88932dd294deaa4b"
-data h11ssl_unit3_roster_departure_sighting_revision: CommitSha = "255d7aae358e02e466f4c2b6dd29ebf2ded8cdf3"
-data h11ssl_unit3_retired_from_remote_build_revision: CommitSha = "d361ca1f12b5e9214055b3d0b358abcec45568d4"
-data h11ssl_unit3_srv9_endpoint_retirement_revision: CommitSha = "7dc10cb275c80455e2c1a9c2b834f5881d7fef60"
-data h11ssl_unit3_gpu_rows_revision: CommitSha = "9b8801afdd2d57b23ca27cfaffdcab6b19db6ce6"
-data spark_endpoint_rows_sighting_revision: CommitSha = "7c7526f116276f67b9a183d33b1a3f4f09901364"
-data spark_endpoint_rows_integrated_revision: CommitSha = "09217e45fa2ad941d1a19bda8bfd40bc6c91b690"
-data h11ssl_unit3_operator_answers_revision: CommitSha = "b156ebb3c225"
-data h11ssl_unit3_gpu_count_integrated_revision: CommitSha = "218429cecebd204441ac8323b304687d4ae537e7"
-data edge_residue_read_revision: CommitSha = "398136026b345e087968a9db4ba42ec551c5ca4c"
-data edge_install_residue_fold_integrated_revision: CommitSha = "6f1e4de1eac8ee3db1a307ec616980229fc74fd4"
+data machine_width_uint8_int_crossing_revision: std.types.CommitSha = "d3e46b86c4ef4236a5d2c89de45d6c766b044d65"
+
+data sighting_basis_guard_revision: std.types.CommitSha = "0fd8ac6e0ed2d8e277a5d1f477e14dfabf25991a"
+
+data live_deploy_apply_plan_witness_2026_11_18_revision: std.types.CommitSha = "e6dfd84cc16de6e203974cf8bde02a30d0d11112"
+data h11ssl_unit3_reach_report_sighting_revision: std.types.CommitSha = "2674c00724d7fcf446d1fd3b8d12228c360e6959"
+data h11ssl_unit3_build_pool_fork_sighting_revision: std.types.CommitSha = "091f3a9b924ba4ff63268fee3f289d8ef14a27c6"
+data h11ssl_unit3_census_standing_sighting_revision: std.types.CommitSha = "6be8eaef58a481519c839f9ade82e2ae027554f7"
+data h11ssl_unit3_processor_axis_read_revision: std.types.CommitSha = "9fe8571a5862b3b577a3bc98c64c57482de322af"
+data h11ssl_unit3_lan_address_superseded_revision: std.types.CommitSha = "9fe8571a5862b3b577a3bc98c64c57482de322af"
+data h11ssl_unit3_fleet_access_read_revision: std.types.CommitSha = "d201926c575cbd993b5ddbfd021e7af905291c5c"
+data h11ssl_unit3_build_pool_carve_derived_revision: std.types.CommitSha = "5215eaaf821ef0bfb9e22e9b88932dd294deaa4b"
+data h11ssl_unit3_roster_departure_sighting_revision: std.types.CommitSha = "255d7aae358e02e466f4c2b6dd29ebf2ded8cdf3"
+data h11ssl_unit3_retired_from_remote_build_revision: std.types.CommitSha = "d361ca1f12b5e9214055b3d0b358abcec45568d4"
+data h11ssl_unit3_srv9_endpoint_retirement_revision: std.types.CommitSha = "7dc10cb275c80455e2c1a9c2b834f5881d7fef60"
+data h11ssl_unit3_gpu_rows_revision: std.types.CommitSha = "9b8801afdd2d57b23ca27cfaffdcab6b19db6ce6"
+data spark_endpoint_rows_sighting_revision: std.types.CommitSha = "7c7526f116276f67b9a183d33b1a3f4f09901364"
+data spark_endpoint_rows_integrated_revision: std.types.CommitSha = "09217e45fa2ad941d1a19bda8bfd40bc6c91b690"
+data h11ssl_unit3_operator_answers_revision: std.types.CommitSha = "b156ebb3c225"
+data h11ssl_unit3_gpu_count_integrated_revision: std.types.CommitSha = "218429cecebd204441ac8323b304687d4ae537e7"
+data edge_residue_read_revision: std.types.CommitSha = "398136026b345e087968a9db4ba42ec551c5ca4c"
+data edge_install_residue_fold_integrated_revision: std.types.CommitSha = "6f1e4de1eac8ee3db1a307ec616980229fc74fd4"
 data h11ssl_unit3_gpu_identity_receipt: SightingEvidence = CitesArtifact {
   label: "ken (host-e2d4b7) 2026-11-18, artifacts/host-observations/ken-gpu-read-2026-11-18/gpu_identity_query.txt -- nvidia-smi --query-gpu=pci.bus_id,uuid,serial, three functions with their GPU UUIDs and card serials. The same session first tried the sysfs vendor/device read with paths that lack the PCI domain prefix and those failed (the failures are in the file); the retry with domain-prefixed paths SUCCEEDED and every function read vendor 0x10de device 0x1e37, which unit_read2.txt in this same directory carries.",
-  sha256: Sha256Digest { hex: "5a751a0bc3c13b373f704be95e898e0cafdf99954ad28af8dd000f7adb1d77ef" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "5a751a0bc3c13b373f704be95e898e0cafdf99954ad28af8dd000f7adb1d77ef" as std.content_hash.Sha256DigestHex },
 }
 data h11ssl_unit3_gpu_pci_ids_receipt: SightingEvidence = CitesArtifact {
   label: "ken (host-e2d4b7) 2026-11-18, artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read2.txt, section '### sysfs nvidia devices' -- the sysfs vendor/device read retried with PCI-domain-prefixed paths: 0000:01:00.0, 0000:81:00.0 and 0000:c1:00.0 each read vendor=0x10de device=0x1e37 class=0x030200. That closes the vendor:device half of the question below; the failures in the earlier unprefixed attempt are carried in gpu_identity_query.txt.",
-  sha256: Sha256Digest { hex: "de7ec943c9482ce189f9ffcd9ee23bb3e2381fe33b6fb0597b18fc76d70f1d7c" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "de7ec943c9482ce189f9ffcd9ee23bb3e2381fe33b6fb0597b18fc76d70f1d7c" as std.content_hash.Sha256DigestHex },
 }
-data fleet_host_state_pass_2026_11_24_revision: CommitSha = "25f66b6a844dad438b1a3dcbaabf3619fb85026d"
+data fleet_host_state_pass_2026_11_24_revision: std.types.CommitSha = "25f66b6a844dad438b1a3dcbaabf3619fb85026d"
 
 data h11ssl_unit3_gpu_power_receipt: SightingEvidence = CitesArtifact {
   label: "ken (host-e2d4b7) 2026-11-18, artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read3.txt -- t10-power-cap.sh (the driver power-limit loop with EXPECT=3) followed by nvidia-smi -q -d POWER: min 100.00 W, max 150.00 W, default 150.00 W, current 100.00 W on each of the three functions",
-  sha256: Sha256Digest { hex: "44c06f80bec69397b88d85ae578beab388b2a1d92dd66d691120044db271c92b" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "44c06f80bec69397b88d85ae578beab388b2a1d92dd66d691120044db271c92b" as std.content_hash.Sha256DigestHex },
 }
 
 
 
-fn env_list(name: String) -> List<String> {
-  match shell.Env.Get(name: name as NonEmptyStr).value {
-    Absent => []
-    Present { value: v } => filter(split(s: v, delimiter: ","), x => x != "")
+fn env_list(name: String) -> std.types.List<String> {
+  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
+    std.optional.Absent => []
+    std.optional.Present { value: v } => filter(split(s: v, delimiter: ","), x => x != "")
   }
 }
 
-fn declaration_text(r: DeclarationRef) -> String {
+fn declaration_text(r: std.decl_ref.DeclarationRef) -> String {
   let base = concat(r.module_path as String, concat(" ", r.decl_name as String))
   match r.field {
-    WholeDeclaration => base
-    NamedField { field_name: f } => concat(base, concat(".", f as String))
-    TypeParameter { name: n } => concat(base, concat("<", concat(n as String, ">")))
+    std.decl_ref.WholeDeclaration => base
+    std.decl_ref.NamedField { field_name: f } => concat(base, concat(".", f as String))
+    std.decl_ref.TypeParameter { name: n } => concat(base, concat("<", concat(n as String, ">")))
   }
 }
 
@@ -334,14 +323,14 @@ fn evidence_text(e: SightingEvidence) -> String {
   }
 }
 
-fn sighting_lines(g: ConcernSighting) -> List<String> {
+fn sighting_lines(g: ConcernSighting) -> std.types.List<String> {
   concat(
     [concat("  sighting at ", g.revision as String), concat("    account: ", g.account as String)],
     map(concat([g.evidence.head], g.evidence.tail), e => concat("    cites: ", evidence_text(e: e))),
   )
 }
 
-fn requirement_lines(k: ConcernKind) -> List<String> {
+fn requirement_lines(k: ConcernKind) -> std.types.List<String> {
   match k {
     SuspectedFork { authorities: _ } => []
     SuspectedCapabilityGap { model: m, requirement: r, standing: st } => [
@@ -355,7 +344,7 @@ fn requirement_lines(k: ConcernKind) -> List<String> {
   }
 }
 
-fn obligation_lines(d: ConcernDisposition) -> List<String> {
+fn obligation_lines(d: ConcernDisposition) -> std.types.List<String> {
   match d {
     Triaged { home: _, preserve: ps, next: _ } => map(ps, o => join(["  preserve (", declaration_text(r: o.holder), "): ", o.statement as String], ""))
     _ => []
@@ -376,268 +365,268 @@ fn concern_text(c: IntegrationConcern) -> String {
     flat_map(concat([c.sightings.head], c.sightings.tail), g => sighting_lines(g: g))), "\n")
 }
 
-fn reading_text(title: String, rows: List<IntegrationConcern>) -> String {
+fn reading_text(title: String, rows: std.types.List<IntegrationConcern>) -> String {
   join(concat(concat([title], map(rows, c => concern_text(c: c))), concat(["unconnected routes:"], map(unconnected_routes, r => concat("- ", r)))), "\n")
 }
 
-data prelude_bound_constructor_base_revision: CommitSha = "330575641c536141fc9babb12df97dfd38ef3827"
+data prelude_bound_constructor_base_revision: std.types.CommitSha = "330575641c536141fc9babb12df97dfd38ef3827"
 
 data operator_decisions_held_in_a_plan_body_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
-  second: decl_ref(module_path: "gunbc.design_ruling", decl_name: "design_rulings"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "design_rulings"),
   rest: [],
 }
 
 data seed_vs_native_prelude_bound_constructor_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v2.compiler.resolve", decl_name: "unbound_symbol_diagnostic"),
-  second: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
+  first: std.decl_ref.decl_ref(module_path: "v2.compiler.resolve", decl_name: "unbound_symbol_diagnostic"),
+  second: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
   rest: [],
 }
 
 data approval_submit_deadline_restated_per_caller_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "request_and_wait_as"),
-  second: decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_approval_run", decl_name: "srv1_root_mutation_file_and_wait"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.auth.gcp_iam_converge_run", decl_name: "request_and_wait_as"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_approval_run", decl_name: "srv1_root_mutation_file_and_wait"),
   rest: [
-    decl_ref(module_path: "gunbc.runner.runner_group_restriction_ensure_run", decl_name: "microvm_runner_group_file_and_create"),
-    decl_ref(module_path: "gunbc.auth.approved_gcp_access", decl_name: "approved_gcp_file_request"),
-    decl_ref(module_path: "gunbc.auth.branch_run_grant", decl_name: "branch_run_grant_request_wet"),
-    decl_ref(module_path: "gunbc.fleet.printer_operator_approval", decl_name: "approve_and_print"),
-    decl_ref(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_file_and_wait"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_group_restriction_ensure_run", decl_name: "microvm_runner_group_file_and_create"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approved_gcp_access", decl_name: "approved_gcp_file_request"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.branch_run_grant", decl_name: "branch_run_grant_request_wet"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_operator_approval", decl_name: "approve_and_print"),
+    std.decl_ref.decl_ref(module_path: "gunbc.tailscale_tailnet_converge_run", decl_name: "tailnet_file_and_wait"),
   ],
 }
 
 data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "ipmitool_prefix"),
-  second: decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script"),
-  rest: [decl_ref(module_path: "gunbc.machine_intake.sol_hold", decl_name: "sol_hold_activate_script")],
+  first: std.decl_ref.decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "ipmitool_prefix"),
+  second: std.decl_ref.decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script"),
+  rest: [std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.sol_hold", decl_name: "sol_hold_activate_script")],
 }
 data builtin_fold_accumulator_bound_beside_generic_unification_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1.compiler.infer", decl_name: "refine_fold_acc_from_step_return"),
-  second: decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics"),
+  first: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "refine_fold_acc_from_step_return"),
+  second: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "unify_generics"),
   rest: [],
 }
 data byte_sequence_search_reimplemented_per_module_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "ui_octets_index_of"),
-  second: decl_ref(module_path: "gunbc.instruments.known_red_derivation", decl_name: "known_red_index_of"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "ui_octets_index_of"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.instruments.known_red_derivation", decl_name: "known_red_index_of"),
   rest: [
-    decl_ref(module_path: "extdeps.version.semver", decl_name: "semver_index_of"),
-    decl_ref(module_path: "gunbc.instruments.emit_copy_qualification_transport", decl_name: "path_ends_with"),
-    decl_ref(module_path: "gunbc.auth.dedicated_federation_provision", decl_name: "ends_with_segment"),
-    decl_ref(module_path: "extdeps.languages.json.grammar", decl_name: "json_text_starts_with_at"),
-    decl_ref(module_path: "extdeps.whatwg.html_attribute_tokenization", decl_name: "html_octets_match_at"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "ui_octets_starts_with"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "ui_string_ends_with"),
+    std.decl_ref.decl_ref(module_path: "extdeps.version.semver", decl_name: "semver_index_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.emit_copy_qualification_transport", decl_name: "path_ends_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.dedicated_federation_provision", decl_name: "ends_with_segment"),
+    std.decl_ref.decl_ref(module_path: "extdeps.languages.json.grammar", decl_name: "json_text_starts_with_at"),
+    std.decl_ref.decl_ref(module_path: "extdeps.whatwg.html_attribute_tokenization", decl_name: "html_octets_match_at"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "ui_octets_starts_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "ui_string_ends_with"),
   ],
 }
 
 data cas_generation_expectation_admitted_twice_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_compare_and_set_outcome"),
-  second: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_expectation_admits"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_compare_and_set_outcome"),
+  second: std.decl_ref.decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_expectation_admits"),
   rest: [],
 }
 
 data compiled_shell_exit_arms_applied_by_the_compiled_lowering_and_not_the_interpreter_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_shell_call"),
-  second: decl_ref(module_path: "v1.compiler.v1_interpreter", decl_name: "map_shell_outputs"),
+  first: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_shell_call"),
+  second: std.decl_ref.decl_ref(module_path: "v1.compiler.v1_interpreter", decl_name: "map_shell_outputs"),
   rest: [],
 }
 
 data entry_closure_provider_settling_has_two_loops_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "demand_acquired_provider_fixed_point"),
-  second: decl_ref(module_path: "v1_compiler.cli_run.provider_acquire", decl_name: "compile_to_provider_fixed_point_with"),
+  first: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "demand_acquired_provider_fixed_point"),
+  second: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.provider_acquire", decl_name: "compile_to_provider_fixed_point_with"),
   rest: [],
 }
 
 data fleet_automation_principal_has_two_names_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.fleet.fleet_posix_accounts", decl_name: "fleet_automation_user"),
-  second: decl_ref(module_path: "gunbc.fleet.fleet_ssh_locus", decl_name: "fleet_automation_principal_login"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_posix_accounts", decl_name: "fleet_automation_user"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_ssh_locus", decl_name: "fleet_automation_principal_login"),
   rest: [],
 }
 
 data fleet_converge_roster_vs_closed_sum_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts"),
-  second: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes"),
   rest: [],
 }
 data group_membership_append_spelled_by_two_tools_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "extdeps.shadow.account_creation", decl_name: "usermod_append_group_argv"),
-  second: decl_ref(module_path: "gunbc.fleet.host_credential_custody_converge", decl_name: "custody_group_add_member_argv"),
+  first: std.decl_ref.decl_ref(module_path: "extdeps.shadow.account_creation", decl_name: "usermod_append_group_argv"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.host_credential_custody_converge", decl_name: "custody_group_add_member_argv"),
   rest: [],
 }
 data h11ssl_unit3_three_gpu_functions_against_two_reported_cards_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_gpu_report"),
-  second: decl_ref(module_path: "gunbc.fleet.gpu_device_observation", decl_name: "current_gpu_device_observations"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_gpu_report"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.gpu_device_observation", decl_name: "current_gpu_device_observations"),
   rest: [
-    decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_11_asset"),
-    decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_12_asset"),
-    decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_13_asset"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_11_asset"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_12_asset"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_13_asset"),
   ],
 }
 data inband_smbios_board_parse_fleet_and_arrival_lanes_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "transcript_line_value"),
-  second: decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "decode_smbios_base_board_block"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "transcript_line_value"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "decode_smbios_base_board_block"),
   rest: [],
 }
 
 data install_target_disk_binds_a_disk_beside_the_seed_selector_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk"),
-  second: decl_ref(module_path: "gunbc.provisioning.install_target_disk", decl_name: "admit_install_target_disk"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.provisioning.install_target_disk", decl_name: "admit_install_target_disk"),
   rest: [],
 }
 
 data instrument_backed_absence_claims_have_three_authorities_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.recurring_failure_mode.green_reported_over_a_population_the_instrument_does_not_own", decl_name: "green_reported_over_a_population_the_instrument_does_not_own"),
-  second: decl_ref(module_path: "gunbc.recurring_failure_mode.a_census_is_cited_wider_than_the_closure_its_instrument_compiles", decl_name: "a_census_is_cited_wider_than_the_closure_its_instrument_compiles"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.green_reported_over_a_population_the_instrument_does_not_own", decl_name: "green_reported_over_a_population_the_instrument_does_not_own"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.a_census_is_cited_wider_than_the_closure_its_instrument_compiles", decl_name: "a_census_is_cited_wider_than_the_closure_its_instrument_compiles"),
   rest: [
-    decl_ref(module_path: "gunbc.recurring_failure_mode.doctrine_safety_claim_stated_wider_than_the_census_that_delivers_it", decl_name: "doctrine_safety_claim_stated_wider_than_the_census_that_delivers_it"),
+    std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.doctrine_safety_claim_stated_wider_than_the_census_that_delivers_it", decl_name: "doctrine_safety_claim_stated_wider_than_the_census_that_delivers_it"),
   ],
 }
 
 data where_refined_receiver_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolve_known_method_node"),
-  second: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_receiver_has_callable_method_field"),
-  rest: [decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call")],
+  first: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "resolve_known_method_node"),
+  second: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_receiver_has_callable_method_field"),
+  rest: [std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_method_call")],
 }
 
-data where_refined_receiver_base_revision: CommitSha = "60ccefd8927aecdc66928294dd60485153ddccaa"
+data where_refined_receiver_base_revision: std.types.CommitSha = "60ccefd8927aecdc66928294dd60485153ddccaa"
 
 data integration_concern_third_party_apt_repo_leaves_unified_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "extdeps.container.docker_ce", decl_name: "DockerCeAptRepo"),
-  second: decl_ref(module_path: "extdeps.container.nvidia_container_toolkit", decl_name: "NvidiaContainerToolkitAptRepo"),
+  first: std.decl_ref.decl_ref(module_path: "extdeps.container.docker_ce", decl_name: "DockerCeAptRepo"),
+  second: std.decl_ref.decl_ref(module_path: "extdeps.container.nvidia_container_toolkit", decl_name: "NvidiaContainerToolkitAptRepo"),
   rest: [],
 }
 data keyed_module_reads_walk_the_whole_pool_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1_compiler.cli_run.entry_resolve", decl_name: "with_module_path_index"),
-  second: decl_ref(module_path: "v1_compiler.cli_run.source_layout_lookup", decl_name: "module_storage_relative"),
+  first: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.entry_resolve", decl_name: "with_module_path_index"),
+  second: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.source_layout_lookup", decl_name: "module_storage_relative"),
   rest: [],
 }
 
 data managed_host_boot_once_and_oob_boot_handoff_gate_the_same_boot_once_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back"),
-  second: decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "settle_boot_once_read_back"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "boot_readback_verdict"),
   rest: [],
 }
 data mkdir_parents_command_has_two_module_authorities_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "extdeps.tools.gnu_coreutils", decl_name: "mkdir_parents_command"),
-  second: decl_ref(module_path: "extdeps.tools.mkdir", decl_name: "mkdir_parents_command"),
+  first: std.decl_ref.decl_ref(module_path: "extdeps.tools.gnu_coreutils", decl_name: "mkdir_parents_command"),
+  second: std.decl_ref.decl_ref(module_path: "extdeps.tools.mkdir", decl_name: "mkdir_parents_command"),
   rest: [],
 }
 data nbd_install_actuator_boot_once_hard_codes_srv3_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "boot_once_step"),
-  second: decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "ActuatorBootOnce"),
-  rest: [decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_plan_for_managed_host")],
+  first: std.decl_ref.decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "boot_once_step"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "ActuatorBootOnce"),
+  rest: [std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_once", decl_name: "boot_once_plan_for_managed_host")],
 }
 
 data container_registry_decides_owner_applied_form_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "std.types", decl_name: "container_type_arity"),
-  second: decl_ref(module_path: "v1.compiler.infer_resolve", decl_name: "is_user_generic_use_site"),
-  rest: [decl_ref(module_path: "v1.compiler.infer_resolve", decl_name: "generic_declaration_application")],
+  first: std.decl_ref.decl_ref(module_path: "std.types", decl_name: "container_type_arity"),
+  second: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_resolve", decl_name: "is_user_generic_use_site"),
+  rest: [std.decl_ref.decl_ref(module_path: "v1.compiler.infer_resolve", decl_name: "generic_declaration_application")],
 }
 
 data operator_route_unit_chosen_by_hand_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.harness.harness_operator_route", decl_name: "harness_operator_unit_policy"),
-  second: decl_ref(module_path: "std.decision", decl_name: "select_realization"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.harness.harness_operator_route", decl_name: "harness_operator_unit_policy"),
+  second: std.decl_ref.decl_ref(module_path: "std.decision", decl_name: "select_realization"),
   rest: [],
 }
 
 data redfish_get_status_read_fork_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "extdeps.bmc.http", decl_name: "GetResourceByPath"),
-  second: decl_ref(module_path: "extdeps.bmc.http", decl_name: "GetResourceByPathWithStatus"),
+  first: std.decl_ref.decl_ref(module_path: "extdeps.bmc.http", decl_name: "GetResourceByPath"),
+  second: std.decl_ref.decl_ref(module_path: "extdeps.bmc.http", decl_name: "GetResourceByPathWithStatus"),
   rest: [],
 }
 
 data optional_meaning_carries_two_pre_emit_representations_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1.std.core", decl_name: "Cardinality"),
-  second: decl_ref(module_path: "std.optional", decl_name: "Optional"),
+  first: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "Cardinality"),
+  second: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional"),
   rest: [],
 }
 
 data reuse_identity_minted_per_feature_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "std.materialization_provider", decl_name: "request_key"),
-  second: decl_ref(module_path: "v1_compiler.cli_run.native_product_cache", decl_name: "assemble_key"),
+  first: std.decl_ref.decl_ref(module_path: "std.materialization_provider", decl_name: "request_key"),
+  second: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.native_product_cache", decl_name: "assemble_key"),
   rest: [
-    decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide"),
-    decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide"),
+    std.decl_ref.decl_ref(module_path: "gunbc.parse_verdict_schema", decl_name: "parse_verdict_standing"),
   ],
 }
 data roadmap_utc_instant_reader_beside_the_shared_parse_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_instant"),
-  second: decl_ref(module_path: "gunbc.roadmap.roadmap_launch_deployment_observe", decl_name: "iso8601_utc_epoch_seconds"),
+  first: std.decl_ref.decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_instant"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_launch_deployment_observe", decl_name: "iso8601_utc_epoch_seconds"),
   rest: [],
 }
 
 data runner_capacity_realize_apply_has_no_executing_route_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.runner.runner_capacity_realize", decl_name: "runner_capacity_apply_wet_exit"),
-  second: decl_ref(module_path: "gunbc.runner.runner_host_file_converge", decl_name: "runner_host_file_converge_ci_wet"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_capacity_realize", decl_name: "runner_capacity_apply_wet_exit"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_file_converge", decl_name: "runner_host_file_converge_ci_wet"),
   rest: [],
 }
 
 data runner_jit_wrapper_installed_by_two_authorities_until_cutovers_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.runner.runner_unit_file", decl_name: "runner_jit_wrapper_script"),
-  second: decl_ref(module_path: "gunbc.runner.runner_lifecycle", decl_name: "runner_lifecycle_jit_wrapper_path"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_unit_file", decl_name: "runner_jit_wrapper_script"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_lifecycle", decl_name: "runner_lifecycle_jit_wrapper_path"),
   rest: [],
 }
 data self_host_typecheck_refuses_the_decl_facts_fixture_the_cli_lane_admits_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
-  second: decl_ref(module_path: "gunbc.recurring_failure_mode.a_primitive_actual_at_a_declared_container_is_unjudged", decl_name: "a_primitive_actual_at_a_declared_container_is_unjudged"),
+  first: std.decl_ref.decl_ref(module_path: "v2.compiler.refinement_discharge", decl_name: "infer_and_discharge"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode.a_primitive_actual_at_a_declared_container_is_unjudged", decl_name: "a_primitive_actual_at_a_declared_container_is_unjudged"),
   rest: [],
 }
 
 data session_expiry_refused_as_free_text_beside_typed_stale_evidence_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "std.credential_admission", decl_name: "credential_validity_decision"),
-  second: decl_ref(module_path: "gunbc.auth.request_authentication", decl_name: "human_authentication_decision"),
+  first: std.decl_ref.decl_ref(module_path: "std.credential_admission", decl_name: "credential_validity_decision"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.auth.request_authentication", decl_name: "human_authentication_decision"),
   rest: [],
 }
 
 data srv11_spark_b66c_reported_sold_its_lan_endpoint_row_still_stands_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.spark.dgx_procurement", decl_name: "dgx_spark_group_b_sale_2026_10_10"),
-  second: decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_f1a125"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.spark.dgx_procurement", decl_name: "dgx_spark_group_b_sale_2026_10_10"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_f1a125"),
   rest: [
-    decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "srv14_host_lan_endpoint"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "srv14_host_lan_endpoint"),
   ],
 }
 data srv13_and_srv15_name_one_board_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_srv13"),
-  second: decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_021171"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_srv13"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_021171"),
   rest: [
-    decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "srv13_baseboard"),
-    decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "host_021171_baseboard"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "srv13_baseboard"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "host_021171_baseboard"),
   ],
 }
 
 data srv14_slot_admission_answered_by_envelope_and_verdict_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "runner_memory_envelope_of"),
-  second: decl_ref(module_path: "gunbc.fleet.fleet_host_budget", decl_name: "host_allocation_verdict"),
-  rest: [decl_ref(module_path: "test.claim.host.host_allocation_conservation", decl_name: "live_verdict_with_session_charge")],
+  first: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "runner_memory_envelope_of"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_budget", decl_name: "host_allocation_verdict"),
+  rest: [std.decl_ref.decl_ref(module_path: "test.claim.host.host_allocation_conservation", decl_name: "live_verdict_with_session_charge")],
 }
 data srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
-  second: decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "srv1_router_nginx_conf_observation"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "srv1_router_nginx_conf_observation"),
   rest: [
-    decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
-    decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "srv1_router_live_rows_2026_11_25"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "srv1_router_live_rows_2026_11_25"),
   ],
 }
 data the_seed_parser_accepts_a_reserved_keyword_as_a_binder_name_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1.compiler.parse", decl_name: "parse_module"),
-  second: decl_ref(module_path: "v2.compiler.parse", decl_name: "authored_parse_semantic"),
+  first: std.decl_ref.decl_ref(module_path: "v1.compiler.parse", decl_name: "parse_module"),
+  second: std.decl_ref.decl_ref(module_path: "v2.compiler.parse", decl_name: "authored_parse_semantic"),
   rest: [],
 }
 data three_spark_lan_endpoint_rows_answer_their_addresses_twice_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "gunbc.spark.dgx_procurement", decl_name: "dgx_spark_group_b_sale_2026_10_10"),
-  second: decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "host_lan_address"),
+  first: std.decl_ref.decl_ref(module_path: "gunbc.spark.dgx_procurement", decl_name: "dgx_spark_group_b_sale_2026_10_10"),
+  second: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "host_lan_address"),
   rest: [
-    decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "endpoints"),
-    decl_ref(module_path: "test.claim.fleet.fleet_intent_network_witness", decl_name: "fleet_intent_network_no_sold_group_b_host_holds_an_endpoint_row"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent_network", decl_name: "endpoints"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_intent_network_witness", decl_name: "fleet_intent_network_no_sold_group_b_host_holds_an_endpoint_row"),
   ],
 }
 
 data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope_authorities: DistinctAuthorities = DistinctAuthorities {
-  first: decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry"),
-  second: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
+  first: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry"),
+  second: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
   rest: [],
 }
 
-data third_party_apt_repo_leaves_sighting_revision: CommitSha = "600e6a835afbcdccbf29c7cc1e44df9248cccf7b"
-data h11ssl_unit3_console_host_key_confirmation_revision: CommitSha = "3db1b5f096294903c63dfa43496523dcd2562996"
-data fleet_converge_arm64_label_sighting_revision: CommitSha = "d4d5088c216cb93fb83bf286ed0ef08e3c646be7"
+data third_party_apt_repo_leaves_sighting_revision: std.types.CommitSha = "600e6a835afbcdccbf29c7cc1e44df9248cccf7b"
+data h11ssl_unit3_console_host_key_confirmation_revision: std.types.CommitSha = "3db1b5f096294903c63dfa43496523dcd2562996"
+data fleet_converge_arm64_label_sighting_revision: std.types.CommitSha = "d4d5088c216cb93fb83bf286ed0ef08e3c646be7"

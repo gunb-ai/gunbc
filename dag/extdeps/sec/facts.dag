@@ -1,49 +1,43 @@
 module extdeps.sec.facts
 
-import std.types { Int, NonEmptyStr, String, List, Float }
-import std.nat { Nat }
-import std.measure { MoneyAmount, One, measure_count }
-import extdeps.sec.types { FilingForm, AnnualReport, EdgarCalendarDate }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sec.gov/edgar/sec-api-documentation"
   }
 }
 
-type UsdWholeDollars = MoneyAmount<One>
+type UsdWholeDollars = std.measure.MoneyAmount<std.measure.One>
 
-fn usd_whole_dollars(count: Nat) -> UsdWholeDollars {
+fn usd_whole_dollars(count: std.nat.Nat) -> UsdWholeDollars {
   UsdWholeDollars { count: count }
 }
 
-fn usd_whole_dollars_count(m: UsdWholeDollars) -> Nat {
-  measure_count(m)
+fn usd_whole_dollars_count(m: UsdWholeDollars) -> std.nat.Nat {
+  std.measure.measure_count(m)
 }
 
 type FiledPeriod
-  = FiledDuration { start: EdgarCalendarDate, end: EdgarCalendarDate }
-  | FiledInstant { as_of: EdgarCalendarDate }
+  = FiledDuration { start: extdeps.sec.types.EdgarCalendarDate, end: extdeps.sec.types.EdgarCalendarDate }
+  | FiledInstant { as_of: extdeps.sec.types.EdgarCalendarDate }
 
 type FiledFactCitation {
-  accession: NonEmptyStr
+  accession: std.types.NonEmptyStr
   fiscal_year: Int
-  fiscal_period: NonEmptyStr
-  form: FilingForm
+  fiscal_period: std.types.NonEmptyStr
+  form: extdeps.sec.types.FilingForm
   period: FiledPeriod
-  filed_date: EdgarCalendarDate
+  filed_date: extdeps.sec.types.EdgarCalendarDate
 }
 
 type FiledAmount
   = Filed { amount: UsdWholeDollars }
-  | Unfiled { cause: NonEmptyStr }
+  | Unfiled { cause: std.types.NonEmptyStr }
 
 type FiledMonetaryFact {
-  element: NonEmptyStr
+  element: std.types.NonEmptyStr
   amount: FiledAmount
   citation: FiledFactCitation
 }
@@ -59,11 +53,11 @@ type SignedUsdWholeDollars
   = NonNegativeUsd { amount: UsdWholeDollars }
   | NegativeUsd { magnitude: UsdWholeDollars }
 
-fn signed_usd_non_negative(count: Nat) -> SignedUsdWholeDollars {
+fn signed_usd_non_negative(count: std.nat.Nat) -> SignedUsdWholeDollars {
   NonNegativeUsd { amount: usd_whole_dollars(count: count) }
 }
 
-fn signed_usd_negative(magnitude_count: Nat) -> SignedUsdWholeDollars {
+fn signed_usd_negative(magnitude_count: std.nat.Nat) -> SignedUsdWholeDollars {
   NegativeUsd { magnitude: usd_whole_dollars(count: magnitude_count) }
 }
 
@@ -76,10 +70,10 @@ fn signed_usd_value(v: SignedUsdWholeDollars) -> Int {
 
 type FiledSignedAmount
   = FiledSigned { value: SignedUsdWholeDollars }
-  | UnfiledSigned { cause: NonEmptyStr }
+  | UnfiledSigned { cause: std.types.NonEmptyStr }
 
 type FiledSignedMonetaryFact {
-  element: NonEmptyStr
+  element: std.types.NonEmptyStr
   amount: FiledSignedAmount
   citation: FiledFactCitation
 }

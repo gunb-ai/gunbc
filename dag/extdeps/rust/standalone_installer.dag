@@ -1,46 +1,41 @@
 module extdeps.rust.standalone_installer
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "forge.rust-lang.org/infra/other-installation-methods.html#standalone-installers"
   }
 }
 
-fn rust_dist_archive_name(version: NonEmptyStr, target: NonEmptyStr) -> NonEmptyStr {
-  join(["rust-", version as String, "-", target as String, ".tar.xz"], "") as NonEmptyStr
+fn rust_dist_archive_name(version: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["rust-", version as String, "-", target as String, ".tar.xz"], "") as std.types.NonEmptyStr
 }
 
-fn rust_dist_url(version: NonEmptyStr, target: NonEmptyStr) -> NonEmptyStr {
-  concat("https://static.rust-lang.org/dist/", rust_dist_archive_name(version: version, target: target) as String) as NonEmptyStr
+fn rust_dist_url(version: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("https://static.rust-lang.org/dist/", rust_dist_archive_name(version: version, target: target) as String) as std.types.NonEmptyStr
 }
 
-fn rust_dist_unpacked_dir_name(version: NonEmptyStr, target: NonEmptyStr) -> NonEmptyStr {
-  join(["rust-", version as String, "-", target as String], "") as NonEmptyStr
+fn rust_dist_unpacked_dir_name(version: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["rust-", version as String, "-", target as String], "") as std.types.NonEmptyStr
 }
 
-fn rust_standalone_installer_program_at(path: NonEmptyStr) -> ProgramIdentity = uncataloged_program(invocation: path)
+fn rust_standalone_installer_program_at(path: std.types.NonEmptyStr) -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: path)
 
-fn rust_standalone_install_command(unpacked_dir: String, prefix: String) -> ArgvCommand {
-  argv_command(
-    program: rust_standalone_installer_program_at(path: concat(unpacked_dir, "/install.sh") as NonEmptyStr),
+fn rust_standalone_install_command(unpacked_dir: String, prefix: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: rust_standalone_installer_program_at(path: concat(unpacked_dir, "/install.sh") as std.types.NonEmptyStr),
     arguments: [concat("--prefix=", prefix), "--disable-ldconfig"],
   )
 }
 
-fn rust_dist_std_component(target: NonEmptyStr) -> NonEmptyStr {
-  concat("rust-std-", target as String) as NonEmptyStr
+fn rust_dist_std_component(target: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("rust-std-", target as String) as std.types.NonEmptyStr
 }
 
-fn rust_standalone_install_components_command(unpacked_dir: String, prefix: String, components: List<NonEmptyStr>) -> ArgvCommand {
-  argv_command(
-    program: rust_standalone_installer_program_at(path: concat(unpacked_dir, "/install.sh") as NonEmptyStr),
+fn rust_standalone_install_components_command(unpacked_dir: String, prefix: String, components: std.types.List<std.types.NonEmptyStr>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: rust_standalone_installer_program_at(path: concat(unpacked_dir, "/install.sh") as std.types.NonEmptyStr),
     arguments: [concat("--prefix=", prefix), concat("--components=", join(map(components, c => c as String), ",")), "--disable-ldconfig"],
   )
 }

@@ -1,36 +1,24 @@
 module v2.test.required_floor_gate_selector
 
-import v2.workflow.required_floor {
-  RequiredFloorDisposition,
-  Planned, PlannedAsChangedWitness, PlannedAsReachConsumer, DeclinedLongModule, DeclinedFixtureMember,
-  DeclinedOutsideRequiredGate, DeclinedOutsideGateClosure, DeclinedDiscoveryExcluded, DeclinedNoCiWetLane, DeclinedChangedWitnessOutsideDiscovery,
-  DeclinedCostDebt,
-  required_floor_site_disposition,
-  RequiredGateSelector, GateModuleFamily, GateAuthoredModule,
-  RequiredGateMatch, GateUnmatched, GateMatched,
-  first_required_gate_match, required_gate_selectors,
-}
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn site_is_planned(module_path: String) -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: module_path,
     identity: concat(module_path, ".a_claim")
   ) {
-    Planned => true
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.Planned => true
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
@@ -52,20 +40,20 @@ test fn a_family_row_still_admits_its_members_textually() -> Bool {
 }
 
 test fn the_match_names_the_kind_that_admitted() -> Bool {
-  match first_required_gate_match(module_path: "test.claim.runner.runner_capacity_plan_witness", selectors: required_gate_selectors()) {
-    GateUnmatched => false
-    GateMatched { selector: s } =>
+  match v2.workflow.required_floor.first_required_gate_match(module_path: "test.claim.runner.runner_capacity_plan_witness", selectors: v2.workflow.required_floor.required_gate_selectors()) {
+    v2.workflow.required_floor.GateUnmatched => false
+    v2.workflow.required_floor.GateMatched { selector: s } =>
       match s {
-        GateAuthoredModule { module_path: m } => m == "test.claim.runner.runner_capacity_plan_witness"
-        GateModuleFamily { prefix: _ } => false
+        v2.workflow.required_floor.GateAuthoredModule { module_path: m } => m == "test.claim.runner.runner_capacity_plan_witness"
+        v2.workflow.required_floor.GateModuleFamily { prefix: _ } => false
       }
   }
-    && match first_required_gate_match(module_path: "test.claim.namespace_resolution_witness", selectors: required_gate_selectors()) {
-      GateUnmatched => false
-      GateMatched { selector: s } =>
+    && match v2.workflow.required_floor.first_required_gate_match(module_path: "test.claim.namespace_resolution_witness", selectors: v2.workflow.required_floor.required_gate_selectors()) {
+      v2.workflow.required_floor.GateUnmatched => false
+      v2.workflow.required_floor.GateMatched { selector: s } =>
         match s {
-          GateAuthoredModule { module_path: _ } => false
-          GateModuleFamily { prefix: p } => p == "test.claim.namespace_"
+          v2.workflow.required_floor.GateAuthoredModule { module_path: _ } => false
+          v2.workflow.required_floor.GateModuleFamily { prefix: p } => p == "test.claim.namespace_"
         }
     }
 }

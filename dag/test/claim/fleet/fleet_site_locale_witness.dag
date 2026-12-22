@@ -1,207 +1,155 @@
 module test.claim.fleet.fleet_site_locale_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticUnmodeledHost }
-import std.types { Bool, String, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.iana.time_zone_database { zone_etc_utc, zone_america_new_york }
-import extdeps.posix.locale { locale_en_us_utf8 }
-import extdeps.ietf.language_tag { LanguageTag, language_tag_en_us }
-import gunbc.fleet.fleet_site_locale {
-  SiteCivilTimeFacts,
-  HostZoneCensus,
-  zone_observations_pending_host_allocation,
-  HostZoneSiteRefused,
-  HostZoneReading,
-  HostZoneReadingVerdict,
-  HostZoneReadingUnavailable,
-  HostZoneObservationMissing,
-  HostZoneObservationUnique,
-  HostZoneObservationAmbiguous,
-  SiteFactsAccepted,
-  SiteAssignmentMissing,
-  SiteAssignmentAmbiguous,
-  SiteFactsMismatch,
-  select_site_facts,
-  reach_label_of,
-  ReachLabelFromReservation,
-  ReachLabelUnmodeled,
-  HostZoneConvergence,
-  IanaTimeZoneId,
-  fleet_host_site_assignments,
-  provisioned_portal_language_tag,
-}
-import product.placement_supply { SiteIdentity }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_5b57b9, operator_host_6967b0 }
-import std.types { Int }
-import gunbc.fleet.fleet_site_locale {
-  HostZoneConverged,
-  HostZoneDivergent,
-  HostZoneUndecidable,
-  observed_host_zones,
-  host_zone_convergence,
-  host_zone_census,
-  host_zone_disposition_of,
-  HostFollowsSiteCivilZone,
-  HostRunsCoordinatedUniversalTime,
-  HostZonePolicyUnruled,
-  ProvisionedZone,
-  ZoneRefusedPolicyUnruled,
-  operator_premises_civil_time,
-  fleet_host_zone_policy,
-  provisioned_time_zone,
-  provisioned_locale,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_unruled_policy_refuses_rather_than_defaulting() -> Bool {
-  match provisioned_time_zone(site: operator_premises_civil_time, policy: HostZonePolicyUnruled) {
-    ZoneRefusedPolicyUnruled => true
-    ProvisionedZone { zone: _ } => false
+  match gunbc.fleet.fleet_site_locale.provisioned_time_zone(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostZonePolicyUnruled) {
+    gunbc.fleet.fleet_site_locale.ZoneRefusedPolicyUnruled => true
+    gunbc.fleet.fleet_site_locale.ProvisionedZone { zone: _ } => false
   }
 }
 
 test fn w_site_following_policy_yields_the_sites_civil_zone() -> Bool {
-  match provisioned_time_zone(site: operator_premises_civil_time, policy: HostFollowsSiteCivilZone) {
-    ProvisionedZone { zone: z } => z == zone_america_new_york
-    ZoneRefusedPolicyUnruled => false
+  match gunbc.fleet.fleet_site_locale.provisioned_time_zone(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostFollowsSiteCivilZone) {
+    gunbc.fleet.fleet_site_locale.ProvisionedZone { zone: z } => z == extdeps.iana.time_zone_database.zone_america_new_york
+    gunbc.fleet.fleet_site_locale.ZoneRefusedPolicyUnruled => false
   }
 }
 
 test fn w_utc_policy_yields_utc_not_the_sites_zone() -> Bool {
-  match provisioned_time_zone(site: operator_premises_civil_time, policy: HostRunsCoordinatedUniversalTime) {
-    ProvisionedZone { zone: z } => z == zone_etc_utc && z != zone_america_new_york
-    ZoneRefusedPolicyUnruled => false
+  match gunbc.fleet.fleet_site_locale.provisioned_time_zone(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostRunsCoordinatedUniversalTime) {
+    gunbc.fleet.fleet_site_locale.ProvisionedZone { zone: z } => z == extdeps.iana.time_zone_database.zone_etc_utc && z != extdeps.iana.time_zone_database.zone_america_new_york
+    gunbc.fleet.fleet_site_locale.ZoneRefusedPolicyUnruled => false
   }
 }
 
 test fn w_the_two_settled_policies_disagree() -> Bool {
-  match provisioned_time_zone(site: operator_premises_civil_time, policy: HostFollowsSiteCivilZone) {
-    ProvisionedZone { zone: a } =>
-      match provisioned_time_zone(site: operator_premises_civil_time, policy: HostRunsCoordinatedUniversalTime) {
-        ProvisionedZone { zone: b } => a != b
-        ZoneRefusedPolicyUnruled => false
+  match gunbc.fleet.fleet_site_locale.provisioned_time_zone(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostFollowsSiteCivilZone) {
+    gunbc.fleet.fleet_site_locale.ProvisionedZone { zone: a } =>
+      match gunbc.fleet.fleet_site_locale.provisioned_time_zone(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostRunsCoordinatedUniversalTime) {
+        gunbc.fleet.fleet_site_locale.ProvisionedZone { zone: b } => a != b
+        gunbc.fleet.fleet_site_locale.ZoneRefusedPolicyUnruled => false
       }
-    ZoneRefusedPolicyUnruled => false
+    gunbc.fleet.fleet_site_locale.ZoneRefusedPolicyUnruled => false
   }
 }
 
 test fn w_fleet_policy_follows_the_site_civil_zone() -> Bool {
-  match fleet_host_zone_policy {
-    HostFollowsSiteCivilZone => true
-    HostRunsCoordinatedUniversalTime => false
-    HostZonePolicyUnruled => false
+  match gunbc.fleet.fleet_site_locale.fleet_host_zone_policy {
+    gunbc.fleet.fleet_site_locale.HostFollowsSiteCivilZone => true
+    gunbc.fleet.fleet_site_locale.HostRunsCoordinatedUniversalTime => false
+    gunbc.fleet.fleet_site_locale.HostZonePolicyUnruled => false
   }
 }
 
 test fn w_census_counts_the_three_dispositions_apart() -> Bool {
-  host_zone_census(site: operator_premises_civil_time, policy: fleet_host_zone_policy).divergent == 1
-    && host_zone_census(site: operator_premises_civil_time, policy: fleet_host_zone_policy).converged == 0
-    && host_zone_census(site: operator_premises_civil_time, policy: fleet_host_zone_policy).undecidable == 0
+  gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).divergent == 1
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).converged == 0
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).undecidable == 0
 }
 
 test fn w_unruled_policy_is_counted_as_undecidable_not_divergent() -> Bool {
-  host_zone_census(site: operator_premises_civil_time, policy: HostZonePolicyUnruled).undecidable == 1
-    && host_zone_census(site: operator_premises_civil_time, policy: HostZonePolicyUnruled).divergent == 0
-    && host_zone_census(site: operator_premises_civil_time, policy: HostZonePolicyUnruled).converged == 0
+  gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostZonePolicyUnruled).undecidable == 1
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostZonePolicyUnruled).divergent == 0
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostZonePolicyUnruled).converged == 0
 }
 
-fn relocated_probe_site() -> SiteCivilTimeFacts {
-  SiteCivilTimeFacts {
+fn relocated_probe_site() -> gunbc.fleet.fleet_site_locale.SiteCivilTimeFacts {
+  gunbc.fleet.fleet_site_locale.SiteCivilTimeFacts {
     site: operator_site,
-    civil_time_zone: zone_etc_utc,
-    civil_locale: locale_en_us_utf8,
-    portal_language_tag: language_tag_en_us,
+    civil_time_zone: extdeps.iana.time_zone_database.zone_etc_utc,
+    civil_locale: extdeps.posix.locale.locale_en_us_utf8,
+    portal_language_tag: extdeps.ietf.language_tag.language_tag_en_us,
   }
 }
 
-fn foreign_site_facts() -> SiteCivilTimeFacts {
-  SiteCivilTimeFacts {
-    site: "some-other-site" as SiteIdentity,
-    civil_time_zone: zone_etc_utc,
-    civil_locale: locale_en_us_utf8,
-    portal_language_tag: language_tag_en_us,
+fn foreign_site_facts() -> gunbc.fleet.fleet_site_locale.SiteCivilTimeFacts {
+  gunbc.fleet.fleet_site_locale.SiteCivilTimeFacts {
+    site: "some-other-site" as product.placement_supply.SiteIdentity,
+    civil_time_zone: extdeps.iana.time_zone_database.zone_etc_utc,
+    civil_locale: extdeps.posix.locale.locale_en_us_utf8,
+    portal_language_tag: extdeps.ietf.language_tag.language_tag_en_us,
   }
 }
 
 test fn w_facts_from_another_site_are_refused_not_adjudicated() -> Bool {
-  host_zone_census(site: foreign_site_facts(), policy: fleet_host_zone_policy).site_refused == 1
-    && host_zone_census(site: foreign_site_facts(), policy: fleet_host_zone_policy).converged == 0
-    && host_zone_census(site: foreign_site_facts(), policy: fleet_host_zone_policy).divergent == 0
+  gunbc.fleet.fleet_site_locale.host_zone_census(site: foreign_site_facts(), policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).site_refused == 1
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: foreign_site_facts(), policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).converged == 0
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: foreign_site_facts(), policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).divergent == 0
 }
 
 test fn w_site_mismatch_names_assigned_and_supplied() -> Bool {
-  match host_zone_disposition_of(host: operator_host_srv4, site: foreign_site_facts(), policy: fleet_host_zone_policy) {
-    HostZoneReadingUnavailable { selection: _ } => false
-    HostZoneReadingVerdict { verdict: v } =>
+  match gunbc.fleet.fleet_site_locale.host_zone_disposition_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, site: foreign_site_facts(), policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy) {
+    gunbc.fleet.fleet_site_locale.HostZoneReadingUnavailable { selection: _ } => false
+    gunbc.fleet.fleet_site_locale.HostZoneReadingVerdict { verdict: v } =>
       match v {
-    HostZoneSiteRefused { selection: sel } =>
+    gunbc.fleet.fleet_site_locale.HostZoneSiteRefused { selection: sel } =>
       match sel {
-        SiteFactsMismatch { assigned: a, supplied: u } => a == operator_site && u != operator_site
-        SiteAssignmentMissing => false
-        SiteAssignmentAmbiguous { host: _, count: _ } => false
-        SiteFactsAccepted => false
+        gunbc.fleet.fleet_site_locale.SiteFactsMismatch { assigned: a, supplied: u } => a == operator_site && u != operator_site
+        gunbc.fleet.fleet_site_locale.SiteAssignmentMissing => false
+        gunbc.fleet.fleet_site_locale.SiteAssignmentAmbiguous { host: _, count: _ } => false
+        gunbc.fleet.fleet_site_locale.SiteFactsAccepted => false
       }
-    HostZoneConverged => false
-    HostZoneDivergent { observed: _, desired: _ } => false
-    HostZoneUndecidable => false
+    gunbc.fleet.fleet_site_locale.HostZoneConverged => false
+    gunbc.fleet.fleet_site_locale.HostZoneDivergent { observed: _, desired: _ } => false
+    gunbc.fleet.fleet_site_locale.HostZoneUndecidable => false
       }
   }
 }
 
 test fn w_unobserved_host_reading_is_missing_not_a_verdict() -> Bool {
-  match host_zone_disposition_of(host: (fixture_handle(key: SyntheticUnmodeledHost)), site: operator_premises_civil_time, policy: fleet_host_zone_policy) {
-    HostZoneReadingUnavailable { selection: sel } =>
+  match gunbc.fleet.fleet_site_locale.host_zone_disposition_of(host: (test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticUnmodeledHost)), site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy) {
+    gunbc.fleet.fleet_site_locale.HostZoneReadingUnavailable { selection: sel } =>
       match sel {
-        HostZoneObservationMissing => true
-        HostZoneObservationUnique { observed: _ } => false
-        HostZoneObservationAmbiguous { host: _, count: _ } => false
+        gunbc.fleet.fleet_site_locale.HostZoneObservationMissing => true
+        gunbc.fleet.fleet_site_locale.HostZoneObservationUnique { observed: _ } => false
+        gunbc.fleet.fleet_site_locale.HostZoneObservationAmbiguous { host: _, count: _ } => false
       }
-    HostZoneReadingVerdict { verdict: _ } => false
+    gunbc.fleet.fleet_site_locale.HostZoneReadingVerdict { verdict: _ } => false
   }
 }
 
 test fn w_assigned_but_unobserved_host_reports_an_observation_gap() -> Bool {
-  match host_zone_disposition_of(host: unassigned_probe_host(), site: operator_premises_civil_time, policy: fleet_host_zone_policy) {
-    HostZoneReadingUnavailable { selection: sel } =>
+  match gunbc.fleet.fleet_site_locale.host_zone_disposition_of(host: unassigned_probe_host(), site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy) {
+    gunbc.fleet.fleet_site_locale.HostZoneReadingUnavailable { selection: sel } =>
       match sel {
-        HostZoneObservationMissing => true
-        HostZoneObservationUnique { observed: _ } => false
-        HostZoneObservationAmbiguous { host: _, count: _ } => false
+        gunbc.fleet.fleet_site_locale.HostZoneObservationMissing => true
+        gunbc.fleet.fleet_site_locale.HostZoneObservationUnique { observed: _ } => false
+        gunbc.fleet.fleet_site_locale.HostZoneObservationAmbiguous { host: _, count: _ } => false
       }
-    HostZoneReadingVerdict { verdict: _ } => false
+    gunbc.fleet.fleet_site_locale.HostZoneReadingVerdict { verdict: _ } => false
   }
 }
 
-fn unassigned_probe_host() -> HostIdentity {
-  fixture_handle(key: SyntheticUnmodeledHost)
+fn unassigned_probe_host() -> product.host_identity.HostIdentity {
+  test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticUnmodeledHost)
 }
 
 test fn w_unassigned_host_is_missing_not_mismatched() -> Bool {
-  match select_site_facts(host: (fixture_handle(key: SyntheticUnmodeledHost)), facts: operator_premises_civil_time) {
-    SiteAssignmentMissing => true
-    SiteAssignmentAmbiguous { host: _, count: _ } => false
-    SiteFactsMismatch { assigned: _, supplied: _ } => false
-    SiteFactsAccepted => false
+  match gunbc.fleet.fleet_site_locale.select_site_facts(host: (test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticUnmodeledHost)), facts: gunbc.fleet.fleet_site_locale.operator_premises_civil_time) {
+    gunbc.fleet.fleet_site_locale.SiteAssignmentMissing => true
+    gunbc.fleet.fleet_site_locale.SiteAssignmentAmbiguous { host: _, count: _ } => false
+    gunbc.fleet.fleet_site_locale.SiteFactsMismatch { assigned: _, supplied: _ } => false
+    gunbc.fleet.fleet_site_locale.SiteFactsAccepted => false
   }
 }
 
 test fn w_reach_labels_come_from_the_procurement_binding() -> Bool {
-  match reach_label_of(host: operator_host_5b57b9) {
-    ReachLabelFromReservation { label: _ } => false
-    ReachLabelUnmodeled => true
+  match gunbc.fleet.fleet_site_locale.reach_label_of(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    gunbc.fleet.fleet_site_locale.ReachLabelFromReservation { label: _ } => false
+    gunbc.fleet.fleet_site_locale.ReachLabelUnmodeled => true
   }
-    && match reach_label_of(host: operator_host_6967b0) {
-      ReachLabelFromReservation { label: _ } => false
-      ReachLabelUnmodeled => true
+    && match gunbc.fleet.fleet_site_locale.reach_label_of(host: gunbc.fleet.fleet_host_identity.operator_host_6967b0) {
+      gunbc.fleet.fleet_site_locale.ReachLabelFromReservation { label: _ } => false
+      gunbc.fleet.fleet_site_locale.ReachLabelUnmodeled => true
     }
 }
 
 test fn w_srv4_reach_label_is_unmodeled_rather_than_invented() -> Bool {
-  match reach_label_of(host: operator_host_srv4) {
-    ReachLabelUnmodeled => true
-    ReachLabelFromReservation { label: _ } => false
+  match gunbc.fleet.fleet_site_locale.reach_label_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    gunbc.fleet.fleet_site_locale.ReachLabelUnmodeled => true
+    gunbc.fleet.fleet_site_locale.ReachLabelFromReservation { label: _ } => false
   }
 }
 
@@ -209,81 +157,81 @@ test fn w_srv4_reach_label_is_unmodeled_rather_than_invented() -> Bool {
 
 
 
-fn divergent_reading(observed: IanaTimeZoneId, desired: IanaTimeZoneId) -> HostZoneReading {
-  HostZoneReadingVerdict { verdict: HostZoneDivergent { observed: observed, desired: desired } }
+fn divergent_reading(observed: extdeps.iana.time_zone_database.IanaTimeZoneId, desired: extdeps.iana.time_zone_database.IanaTimeZoneId) -> gunbc.fleet.fleet_site_locale.HostZoneReading {
+  gunbc.fleet.fleet_site_locale.HostZoneReadingVerdict { verdict: gunbc.fleet.fleet_site_locale.HostZoneDivergent { observed: observed, desired: desired } }
 }
 
-fn converged_reading() -> HostZoneReading {
-  HostZoneReadingVerdict { verdict: HostZoneConverged }
+fn converged_reading() -> gunbc.fleet.fleet_site_locale.HostZoneReading {
+  gunbc.fleet.fleet_site_locale.HostZoneReadingVerdict { verdict: gunbc.fleet.fleet_site_locale.HostZoneConverged }
 }
 
 test fn w_moving_the_site_inverts_each_named_hosts_disposition() -> Bool {
-  host_zone_disposition_of(host: operator_host_srv4, site: operator_premises_civil_time, policy: fleet_host_zone_policy)
-      == divergent_reading(observed: zone_etc_utc, desired: zone_america_new_york)
-    && host_zone_disposition_of(host: operator_host_srv4, site: relocated_probe_site(), policy: fleet_host_zone_policy)
+  gunbc.fleet.fleet_site_locale.host_zone_disposition_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy)
+      == divergent_reading(observed: extdeps.iana.time_zone_database.zone_etc_utc, desired: extdeps.iana.time_zone_database.zone_america_new_york)
+    && gunbc.fleet.fleet_site_locale.host_zone_disposition_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, site: relocated_probe_site(), policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy)
       == converged_reading()
 }
 
 test fn w_relocation_changes_the_census_totals() -> Bool {
-  host_zone_census(site: operator_premises_civil_time, policy: fleet_host_zone_policy).divergent == 1
-    && host_zone_census(site: relocated_probe_site(), policy: fleet_host_zone_policy).divergent == 0
+  gunbc.fleet.fleet_site_locale.host_zone_census(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).divergent == 1
+    && gunbc.fleet.fleet_site_locale.host_zone_census(site: relocated_probe_site(), policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy).divergent == 0
 }
 
-fn is_canonical_fleet_host(h: HostIdentity) -> Bool {
-  h == operator_host_srv4
+fn is_canonical_fleet_host(h: product.host_identity.HostIdentity) -> Bool {
+  h == gunbc.fleet.fleet_host_identity.operator_host_srv4
 }
 
 test fn w_every_observation_keys_on_a_canonical_fleet_host() -> Bool {
-  fold(observed_host_zones, init: true, f: (acc, o) => acc && is_canonical_fleet_host(h: o.host))
+  fold(gunbc.fleet.fleet_site_locale.observed_host_zones, init: true, f: (acc, o) => acc && is_canonical_fleet_host(h: o.host))
 }
 
 test fn w_pi_observation_is_retained_without_an_invented_identity() -> Bool {
-  fold(zone_observations_pending_host_allocation, init: false,
-    f: (acc, o) => acc || (o.observed_through == ("pi1" as NonEmptyStr) && o.observed_zone == zone_america_new_york))
+  fold(gunbc.fleet.fleet_site_locale.zone_observations_pending_host_allocation, init: false,
+    f: (acc, o) => acc || (o.observed_through == ("pi1" as std.types.NonEmptyStr) && o.observed_zone == extdeps.iana.time_zone_database.zone_america_new_york))
 }
 
 test fn w_exactly_one_observation_awaits_host_allocation() -> Bool {
-  fold(zone_observations_pending_host_allocation, init: 0, f: (n, _o) => n + 1) == 1
+  fold(gunbc.fleet.fleet_site_locale.zone_observations_pending_host_allocation, init: 0, f: (n, _o) => n + 1) == 1
 }
 
 test fn w_pi_is_not_in_the_canonical_host_population() -> Bool {
-  fold(observed_host_zones, init: true, f: (acc, h) => acc && is_canonical_fleet_host(h: h.host))
+  fold(gunbc.fleet.fleet_site_locale.observed_host_zones, init: true, f: (acc, h) => acc && is_canonical_fleet_host(h: h.host))
 }
 
 test fn w_divergence_reports_observed_and_desired_in_the_right_direction() -> Bool {
-  match host_zone_disposition_of(host: operator_host_srv4, site: operator_premises_civil_time, policy: fleet_host_zone_policy) {
-    HostZoneReadingVerdict { verdict: v } =>
+  match gunbc.fleet.fleet_site_locale.host_zone_disposition_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy) {
+    gunbc.fleet.fleet_site_locale.HostZoneReadingVerdict { verdict: v } =>
       match v {
-        HostZoneDivergent { observed: o, desired: d } =>
-          o == zone_etc_utc && d == zone_america_new_york
-        HostZoneConverged => false
-        HostZoneUndecidable => false
-        HostZoneSiteRefused { selection: _ } => false
+        gunbc.fleet.fleet_site_locale.HostZoneDivergent { observed: o, desired: d } =>
+          o == extdeps.iana.time_zone_database.zone_etc_utc && d == extdeps.iana.time_zone_database.zone_america_new_york
+        gunbc.fleet.fleet_site_locale.HostZoneConverged => false
+        gunbc.fleet.fleet_site_locale.HostZoneUndecidable => false
+        gunbc.fleet.fleet_site_locale.HostZoneSiteRefused { selection: _ } => false
       }
-    HostZoneReadingUnavailable { selection: _ } => false
+    gunbc.fleet.fleet_site_locale.HostZoneReadingUnavailable { selection: _ } => false
   }
 }
 
 test fn w_divergence_names_observed_and_desired() -> Bool {
-  fold(observed_host_zones, init: true,
-    f: (acc, h) => acc && match host_zone_convergence(observed: h, site: operator_premises_civil_time, policy: fleet_host_zone_policy) {
-      HostZoneConverged => true
-      HostZoneDivergent { observed: o, desired: d } => o != d
-      HostZoneUndecidable => false
-      HostZoneSiteRefused { selection: _ } => false
+  fold(gunbc.fleet.fleet_site_locale.observed_host_zones, init: true,
+    f: (acc, h) => acc && match gunbc.fleet.fleet_site_locale.host_zone_convergence(observed: h, site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.fleet_host_zone_policy) {
+      gunbc.fleet.fleet_site_locale.HostZoneConverged => true
+      gunbc.fleet.fleet_site_locale.HostZoneDivergent { observed: o, desired: d } => o != d
+      gunbc.fleet.fleet_site_locale.HostZoneUndecidable => false
+      gunbc.fleet.fleet_site_locale.HostZoneSiteRefused { selection: _ } => false
     })
 }
 
 test fn w_unruled_policy_makes_convergence_undecidable() -> Bool {
-  fold(observed_host_zones, init: true,
-    f: (acc, h) => acc && match host_zone_convergence(observed: h, site: operator_premises_civil_time, policy: HostZonePolicyUnruled) {
-      HostZoneUndecidable => true
-      HostZoneConverged => false
-      HostZoneDivergent { observed: _, desired: _ } => false
-      HostZoneSiteRefused { selection: _ } => false
+  fold(gunbc.fleet.fleet_site_locale.observed_host_zones, init: true,
+    f: (acc, h) => acc && match gunbc.fleet.fleet_site_locale.host_zone_convergence(observed: h, site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time, policy: gunbc.fleet.fleet_site_locale.HostZonePolicyUnruled) {
+      gunbc.fleet.fleet_site_locale.HostZoneUndecidable => true
+      gunbc.fleet.fleet_site_locale.HostZoneConverged => false
+      gunbc.fleet.fleet_site_locale.HostZoneDivergent { observed: _, desired: _ } => false
+      gunbc.fleet.fleet_site_locale.HostZoneSiteRefused { selection: _ } => false
     })
 }
 
 test fn w_locale_derives_from_the_site_without_a_policy() -> Bool {
-  provisioned_locale(site: operator_premises_civil_time) == locale_en_us_utf8
+  gunbc.fleet.fleet_site_locale.provisioned_locale(site: gunbc.fleet.fleet_site_locale.operator_premises_civil_time) == extdeps.posix.locale.locale_en_us_utf8
 }

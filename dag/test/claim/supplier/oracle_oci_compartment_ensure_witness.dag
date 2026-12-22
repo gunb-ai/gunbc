@@ -1,20 +1,14 @@
 module test.claim.supplier.oracle_oci_compartment_ensure_witness
 
-import std.types { Bool, Int, String }
-import std.upsert_decision { Noop, Apply, Refuse, Converged, Absent, Conflict, Inaccessible, UnknownRefused, Drifted, observation_verdict_label }
-import gunbc.oracle_oci.api { OciExchange, OciAnswered, OciExchangeRefused, oci_retry_token }
-import gunbc.oracle_oci.compartment_ensure {
-  classify_oci_compartment_list, classify_oci_compartment_ensure, oci_compartment_create_body,
-}
 
 fn decide(status: Int, body: String) -> String {
-  let c = classify_oci_compartment_ensure(read: classify_oci_compartment_list(exchange: OciAnswered { status: status, body: body, next_page: "" }))
+  let c = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: status, body: body, next_page: "" }))
   let d = match c.decision {
-    Noop => "noop"
-    Apply { plan } => "apply"
-    Refuse { reason } => "refuse"
+    std.upsert_decision.Noop => "noop"
+    std.upsert_decision.Apply { plan } => "apply"
+    std.upsert_decision.Refuse { reason } => "refuse"
   }
-  join([observation_verdict_label(verdict: c.verdict), d], "/")
+  join([std.upsert_decision.observation_verdict_label(verdict: c.verdict), d], "/")
 }
 
 fn row(state: String) -> String {
@@ -22,37 +16,37 @@ fn row(state: String) -> String {
 }
 
 test fn an_empty_list_creates() -> Bool {
-  decide(status: 200, body: "[]") == join([observation_verdict_label(verdict: Absent), "apply"], "/")
+  decide(status: 200, body: "[]") == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.Absent), "apply"], "/")
 }
 
 test fn an_active_compartment_is_converged() -> Bool {
-  decide(status: 200, body: join(["[", row(state: "ACTIVE"), "]"], "")) == join([observation_verdict_label(verdict: Converged), "noop"], "/")
+  decide(status: 200, body: join(["[", row(state: "ACTIVE"), "]"], "")) == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.Converged), "noop"], "/")
 }
 
 test fn a_creating_compartment_refuses_until_readback_reaches_active() -> Bool {
-  decide(status: 200, body: join(["[", row(state: "CREATING"), "]"], "")) == join([observation_verdict_label(verdict: Drifted), "refuse"], "/")
+  decide(status: 200, body: join(["[", row(state: "CREATING"), "]"], "")) == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.Drifted), "refuse"], "/")
 }
 
 test fn a_deleted_namesake_does_not_block_creation() -> Bool {
-  decide(status: 200, body: join(["[", row(state: "DELETED"), "]"], "")) == join([observation_verdict_label(verdict: Absent), "apply"], "/")
+  decide(status: 200, body: join(["[", row(state: "DELETED"), "]"], "")) == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.Absent), "apply"], "/")
 }
 
 test fn two_live_namesakes_conflict() -> Bool {
-  decide(status: 200, body: join(["[", row(state: "ACTIVE"), ",", row(state: "ACTIVE"), "]"], "")) == join([observation_verdict_label(verdict: Conflict), "refuse"], "/")
+  decide(status: 200, body: join(["[", row(state: "ACTIVE"), ",", row(state: "ACTIVE"), "]"], "")) == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.Conflict), "refuse"], "/")
 }
 
 test fn a_rejected_key_is_inaccessible_not_absent() -> Bool {
-  decide(status: 401, body: "{\"code\":\"NotAuthenticated\"}") == join([observation_verdict_label(verdict: Inaccessible), "refuse"], "/")
+  decide(status: 401, body: "{\"code\":\"NotAuthenticated\"}") == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.Inaccessible), "refuse"], "/")
 }
 
 test fn an_unparseable_or_wrong_shaped_answer_refuses() -> Bool {
-  decide(status: 200, body: "not json") == join([observation_verdict_label(verdict: UnknownRefused), "refuse"], "/")
-    && decide(status: 200, body: "{\"items\":[]}") == join([observation_verdict_label(verdict: UnknownRefused), "refuse"], "/")
-    && decide(status: 500, body: "") == join([observation_verdict_label(verdict: UnknownRefused), "refuse"], "/")
+  decide(status: 200, body: "not json") == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.UnknownRefused), "refuse"], "/")
+    && decide(status: 200, body: "{\"items\":[]}") == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.UnknownRefused), "refuse"], "/")
+    && decide(status: 500, body: "") == join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.UnknownRefused), "refuse"], "/")
 }
 
 test fn a_malformed_row_refuses_rather_than_reading_as_absent_or_converged() -> Bool {
-  let refused = join([observation_verdict_label(verdict: UnknownRefused), "refuse"], "/")
+  let refused = join([std.upsert_decision.observation_verdict_label(verdict: std.upsert_decision.UnknownRefused), "refuse"], "/")
   decide(status: 200, body: "[{}]") == refused
     && decide(status: 200, body: "[null]") == refused
     && decide(status: 200, body: "[{\"name\":\"gunbc-always-free\",\"lifecycleState\":\"ACTIVE\"}]") == refused
@@ -61,30 +55,30 @@ test fn a_malformed_row_refuses_rather_than_reading_as_absent_or_converged() -> 
 }
 
 test fn an_empty_page_with_a_continuation_does_not_authorize_creation() -> Bool {
-  let continued = classify_oci_compartment_ensure(read: classify_oci_compartment_list(exchange: OciAnswered { status: 200, body: "[]", next_page: "page-2-token" }))
-  let finished = classify_oci_compartment_ensure(read: classify_oci_compartment_list(exchange: OciAnswered { status: 200, body: "[]", next_page: "" }))
-  let continued_refuses = match continued.decision { Refuse { reason } => true  Noop => false  Apply { plan } => false }
-  let finished_creates = match finished.decision { Apply { plan } => true  Noop => false  Refuse { reason } => false }
+  let continued = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "page-2-token" }))
+  let finished = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciAnswered { status: 200, body: "[]", next_page: "" }))
+  let continued_refuses = match continued.decision { std.upsert_decision.Refuse { reason } => true  std.upsert_decision.Noop => false  std.upsert_decision.Apply { plan } => false }
+  let finished_creates = match finished.decision { std.upsert_decision.Apply { plan } => true  std.upsert_decision.Noop => false  std.upsert_decision.Refuse { reason } => false }
   continued_refuses && finished_creates
 }
 
 test fn an_exchange_that_never_answered_refuses() -> Bool {
-  let c = classify_oci_compartment_ensure(read: classify_oci_compartment_list(exchange: OciExchangeRefused { cause: "THE REQUEST WAS NOT SIGNED" }))
+  let c = gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_ensure(read: gunbc.oracle_oci.compartment_ensure.classify_oci_compartment_list(exchange: gunbc.oracle_oci.api.OciExchangeRefused { cause: "THE REQUEST WAS NOT SIGNED" }))
   match c.decision {
-    Refuse { reason } => true
-    Noop => false
-    Apply { plan } => false
+    std.upsert_decision.Refuse { reason } => true
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan } => false
   }
 }
 
 test fn the_create_body_carries_the_three_required_fields() -> Bool {
-  oci_compartment_create_body() == "{\"compartmentId\": \"ocid1.tenancy.oc1..aaaaaaaaxarkm67vc5fiaqayhea33y2k6j3zdhnt5a4e434ddrrsxipmcf7a\", \"name\": \"gunbc-always-free\", \"description\": \"gunbc: Always Free compute, created and converged by gunbc.oracle_oci.compartment_ensure\"}"
+  gunbc.oracle_oci.compartment_ensure.oci_compartment_create_body() == "{\"compartmentId\": \"ocid1.tenancy.oc1..aaaaaaaaxarkm67vc5fiaqayhea33y2k6j3zdhnt5a4e434ddrrsxipmcf7a\", \"name\": \"gunbc-always-free\", \"description\": \"gunbc: Always Free compute, created and converged by gunbc.oracle_oci.compartment_ensure\"}"
 }
 
 test fn the_retry_token_is_stable_per_request_and_distinct_across_requests() -> Bool {
-  let a = oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"x\"}") as String
-  let again = oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"x\"}") as String
-  let other_body = oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"y\"}") as String
-  let other_path = oci_retry_token(path_and_query: "/20160918/vcns", body: "{\"name\": \"x\"}") as String
+  let a = gunbc.oracle_oci.api.oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"x\"}") as String
+  let again = gunbc.oracle_oci.api.oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"x\"}") as String
+  let other_body = gunbc.oracle_oci.api.oci_retry_token(path_and_query: "/20160918/compartments", body: "{\"name\": \"y\"}") as String
+  let other_path = gunbc.oracle_oci.api.oci_retry_token(path_and_query: "/20160918/vcns", body: "{\"name\": \"x\"}") as String
   a == again && a != other_body && a != other_path && string_length(a) == 54
 }

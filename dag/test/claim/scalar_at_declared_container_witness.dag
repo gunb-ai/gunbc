@@ -1,89 +1,78 @@
 module test.claim.scalar_at_declared_container_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_blocking_classes_at_least,
-  row_blocking_classes_eq,
-  row_count,
-  selector_all_blocking,
-  single_module_fixture,
-}
 
 data scalar_at_list_let_source: String = "module sc_let\nimport std.types { Bool, String, List }\nfn probe() -> Bool {\n  let items: List<String> = 5\n  true\n}\n"
 
-test data a_scalar_at_a_declared_list_let_is_refused: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: inline_fixture_module(content: scalar_at_list_let_source)),
+test data a_scalar_at_a_declared_list_let_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scalar_at_list_let_source)),
     classes: ["DeclaredTypeNotInhabited"],
     k: 1,
   )
 
 data scalar_at_list_return_source: String = "module sc_ret\nimport std.types { String, List }\nfn probe() -> List<String> { 5 }\n"
 
-test data a_scalar_at_a_declared_list_return_is_refused: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: inline_fixture_module(content: scalar_at_list_return_source)),
+test data a_scalar_at_a_declared_list_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scalar_at_list_return_source)),
     classes: ["DeclaredTypeNotInhabited"],
     k: 1,
   )
 
 data scalar_at_list_field_source: String = "module sc_field\nimport std.types { String, List }\ntype ScRec = { xs: List<String> }\nfn probe() -> ScRec { ScRec { xs: 5 } }\n"
 
-test data a_scalar_at_a_declared_list_field_is_refused: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: inline_fixture_module(content: scalar_at_list_field_source)),
+test data a_scalar_at_a_declared_list_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scalar_at_list_field_source)),
     classes: ["DeclaredTypeNotInhabited"],
     k: 1,
   )
 
 data scalar_at_list_call_source: String = "module sc_call\nimport std.types { Bool, String, List }\nfn take(xs: List<String>) -> Bool { true }\nfn probe() -> Bool { take(xs: 5) }\n"
 
-test data a_scalar_at_a_declared_list_call_argument_is_refused: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: inline_fixture_module(content: scalar_at_list_call_source)),
+test data a_scalar_at_a_declared_list_call_argument_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scalar_at_list_call_source)),
     classes: ["DeclaredTypeNotInhabited"],
     k: 1,
   )
 
 data scalar_let_bool_control_source: String = "module sc_bool\nimport std.types { Bool, String }\nfn probe() -> Bool {\n  let flag: Bool = \"s\"\n  flag\n}\n"
 
-test data the_let_bool_control_is_not_this_class: CompileFixtureRow =
-  row_blocking_classes_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: scalar_let_bool_control_source)),
+test data the_let_bool_control_is_not_this_class: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scalar_let_bool_control_source)),
     classes: ["DeclaredTypeNotInhabited"],
     k: 0,
   )
 
 data list_at_list_positions_source: String = "module sc_ok\nimport std.types { String, List }\ntype ScRec = { xs: List<String> }\nfn take(xs: List<String>) -> Bool { true }\nfn probe() -> List<String> {\n  let items: List<String> = [\"a\"]\n  let r = ScRec { xs: items }\n  let b = take(xs: items)\n  r.xs\n}\n"
 
-test data lists_at_declared_list_positions_are_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: list_at_list_positions_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data lists_at_declared_list_positions_are_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: list_at_list_positions_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
 data concat_unestablished_list_field_source: String = "module sc_cat\nimport std.types { String, List, Bool }\ntype CatR = { xs: List<String>, b: Bool }\ntype CatAlg<T> = { init: fn(String) -> T, step: fn(T, String, T) -> T }\nfn cat_run<T>(n: String, a: CatAlg<T>) -> T { a.step(a.init(n), n, a.init(n)) }\nfn probe(n: String) -> CatR { cat_run(n: n, a: CatAlg { init: fn(s) { CatR { xs: [s], b: true } }, step: fn(acc, e, child) { CatR { xs: concat(acc.xs, child.xs), b: acc.b } } }) }\n"
 
-test data concat_of_unestablished_lists_at_a_list_field_is_admitted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: concat_unestablished_list_field_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data concat_of_unestablished_lists_at_a_list_field_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat_unestablished_list_field_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
 data concat_strings_at_list_field_source: String = "module sc_cat_red\nimport std.types { String, List }\ntype CatRedR = { xs: List<String> }\nfn probe() -> CatRedR { CatRedR { xs: concat(\"a\", \"b\") } }\n"
 
-test data concat_of_strings_at_a_list_field_is_still_refused: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: inline_fixture_module(content: concat_strings_at_list_field_source)),
+test data concat_of_strings_at_a_list_field_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat_strings_at_list_field_source)),
     classes: ["DeclaredTypeNotInhabited"],
     k: 1,
   )
