@@ -7936,15 +7936,22 @@ fn qualified_method_candidate(recv: Node, method_name: String, scope: InferScope
   }
 }
 
+fn unresolved_qualified_reference(path: String, span: SourceSpan, scope: InferScope) -> InferResult? {
+  match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: path) {
+    Present { value: _ } => none
+    Absent => Present { value: InferResult {
+      typed: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: concat("unresolved qualified reference '", path, "'"), span: span),
+      emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: UnresolvedQualifiedReference { path: path, span: span }, module_name: scope.module_name)])
+    } }
+  }
+}
+
 fn unresolved_qualified_reference_optional(receiver: Node, spine: FieldAccessSpine, span: SourceSpan, scope: InferScope) -> InferResult? {
   let path = spine.dotted
   if name_is_enclosing_declared_type_parameter(name: spine.root, scope: scope) || qualified_path_has_declared_prefix(index: scope.type_env.symbol_index, path: path) {
     none
   } else if typed_var_is_unbound(typed: infer_expr(texpr: field_access_spine_root_node(texpr: receiver), scope: scope, expected: none).typed) {
-    Present { value: InferResult {
-      typed: make_expr_error_node(occurrence_identity: OccurrenceSynthetic, kind: SemanticExprError, message: concat("unresolved qualified reference '", path, "'"), span: span),
-      emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: UnresolvedQualifiedReference { path: path, span: span }, module_name: scope.module_name)])
-    } }
+    unresolved_qualified_reference(path: path, span: span, scope: scope)
   } else {
     none
   }
@@ -8655,7 +8662,13 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let call_args = texpr.children
 
       let call_target = call_target_for_direct_call(scope: scope, func_name: func_name)
-      match call_target {
+      if has(needle: ".", in: func_name) && match call_target { CallableUnresolved { name: _ } => true
+        _ => false } && match symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: func_name) {
+        Present { value: _ } => false
+        Absent => true
+      } {
+        unresolved_qualified_reference(path: func_name, span: span, scope: scope)
+      } else match call_target {
       CallableAmbiguous { candidates: ambiguous_fn_candidates } =>
         ambiguous_reference_refusal(name: func_name, candidates: callable_candidate_labels(candidates: ambiguous_fn_candidates), span: span, scope: scope)
       LocallyBoundBindingMissing { name: missing_local } =>
