@@ -2,7 +2,7 @@ module test.claim.infer_function_value_argument_arrow_witness
 
 import std.types { Bool, Int, String }
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, cmp_at_least, cmp_eq, inline_fixture_module, row_count, selector_all_blocking, selector_classes, severity_either, single_module_fixture, measure_occurrences,
+  CompileFixtureRow, RunnerFixtureManifest, cmp_at_least, cmp_eq, inline_fixture_module, inline_fixture_module_at, row_count, selector_all_blocking, selector_classes, severity_either, single_module_fixture, measure_occurrences,
   selector_filtered, class_is, subject_contains, severity_blocking, rows_all, manifest_fixture,
 }
 
@@ -391,7 +391,7 @@ fn refuses_exactly_one_blocking_type_mismatch(source: String) -> CompileFixtureR
 }
 
 test data fn_value_short_type_argument_at_callable_formal_refuses: CompileFixtureRow =
-  refuses_exactly_one_blocking_type_mismatch(source: fn_value_short_type_argument_at_callable_formal_source)
+  refuses_naming_the_produced_instantiation(source: fn_value_short_type_argument_at_callable_formal_source, produced: "Named(Rec)")
 
 data nested_alias_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_wrap(r: Rec<Inner<Wrap<Int>>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_wrap) }\n"
 
@@ -413,22 +413,32 @@ data nested_alias_mismatching_wrap_string_source: String = "module test.claim.tm
 test data nested_alias_mismatching_instantiation_refuses: CompileFixtureRow =
   refuses_naming_the_produced_instantiation(source: nested_alias_mismatching_wrap_string_source, produced: "Rec<Node(Inner<Node(Wrap<Primitive(String)>)>)>")
 
-data cross_owner_homonym_a_source: String = "module test.claim.tmp_fn_value_arrow_probe.a\nimport std.types { Int }\ntype Tag { v: Int }\n"
+data cross_owner_homonym_a_source: String = "module test.claim.tmp_fn_value_arrow_probe.a\ntype Tag { v: Int }\n"
 
-data cross_owner_homonym_b_source: String = "module test.claim.tmp_fn_value_arrow_probe.b\nimport std.types { Int }\ntype Tag { v: Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_tag_b(r: Rec<Tag>) -> Int { r.payload.v }\n"
+data cross_owner_homonym_b_source: String = "module test.claim.tmp_fn_value_arrow_probe.b\ntype Tag { v: Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\n"
 
-data cross_owner_homonym_host_source: String = "module test.claim.tmp_fn_value_arrow_probe.host\nimport std.types { Int }\nimport test.claim.tmp_fn_value_arrow_probe.b { Rec, apply_rec, take_tag_b }\nfn host(x: Rec<test.claim.tmp_fn_value_arrow_probe.a.Tag>) -> Int { apply_rec(r: x, f: take_tag_b) }\n"
+data cross_owner_homonym_host_source: String = "module test.claim.tmp_fn_value_arrow_probe.host\nimport test.claim.tmp_fn_value_arrow_probe.b { Rec, apply_rec }\nfn take_tag_qualified_a(r: Rec<test.claim.tmp_fn_value_arrow_probe.a.Tag>) -> Int { 0 }\nfn host(x: Rec<test.claim.tmp_fn_value_arrow_probe.b.Tag>) -> Int { apply_rec(r: x, f: take_tag_qualified_a) }\n"
+
+fn cross_owner_homonym_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "a.dag", content: cross_owner_homonym_a_source),
+      inline_fixture_module_at(path: "b.dag", content: cross_owner_homonym_b_source),
+      inline_fixture_module_at(path: "host.dag", content: cross_owner_homonym_host_source)
+    ],
+    entry: "host.dag")
+}
 
 test data cross_owner_homonym_settled_head_refuses: CompileFixtureRow =
   rows_all([
     row_count(
-      fixture: manifest_fixture([inline_fixture_module(cross_owner_homonym_a_source), inline_fixture_module(cross_owner_homonym_b_source), inline_fixture_module(cross_owner_homonym_host_source)], entry: "test.claim.tmp_fn_value_arrow_probe.host"),
+      fixture: cross_owner_homonym_manifest(),
       selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains("Rec<Named(test.claim.tmp_fn_value_arrow_probe.a.Tag)>"), severity: severity_blocking()),
       cmp: cmp_at_least(),
       k: 1,
     measure: measure_occurrences()),
     row_count(
-      fixture: manifest_fixture([inline_fixture_module(cross_owner_homonym_a_source), inline_fixture_module(cross_owner_homonym_b_source), inline_fixture_module(cross_owner_homonym_host_source)], entry: "test.claim.tmp_fn_value_arrow_probe.host"),
+      fixture: cross_owner_homonym_manifest(),
       selector: selector_all_blocking(),
       cmp: cmp_eq(),
       k: 1,
