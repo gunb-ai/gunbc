@@ -29,16 +29,16 @@ pub fn text_of_chars(scalars: Rc<Vec<i64>>) -> std::string::String {
     v1_rt::text_of_chars(&scalars)
 }
 
-pub fn string_length(text: String) -> i64 {
-    v1_rt::string_length(&text)
+pub fn string_length(text: std::string::String) -> Nat {
+    match v1_rt::pure_dag_seam_unreachable() {}
 }
 
 pub fn starts_with(text: std::string::String, prefix: std::string::String) -> bool {
     v1_rt::starts_with(text, prefix)
 }
 
-pub fn substring(text: String, start: i64, end: i64) -> String {
-    v1_rt::substring(&text, start, end)
+pub fn substring(text: std::string::String, start: Nat, end: Nat) -> std::string::String {
+    match v1_rt::pure_dag_seam_unreachable() {}
 }
 
 pub fn string_split_on(s: String, delimiter: String) -> Rc<Vec<String>> {
@@ -77,8 +77,8 @@ pub fn string_split_on_empty_delimiter() -> Rc<Vec<String>> {
     crate::std_error_primitives::absurd(v1_rt::pure_dag_seam_unreachable())
 }
 
-pub fn char_at(text: String, pos: i64) -> Option<String> {
-    v1_rt::char_at_optional(&text, pos)
+pub fn char_at(text: std::string::String, pos: Nat) -> Option<std::string::String> {
+    match v1_rt::pure_dag_seam_unreachable() {}
 }
 
 pub fn trim(s: String) -> String {
@@ -98,9 +98,9 @@ pub fn chars_to_string(chars: Rc<Vec<i64>>, start: i64, end: i64) -> String {
 }
 
 pub fn concat_separated(fields: Rc<Vec<String>>, separator: String) -> String {
-    v1_rt::concat_separated(&fields, separator)
+    match v1_rt::pure_dag_seam_unreachable() {}
 }
 
-pub fn text_concat(left: String, right: String) -> String {
-    v1_rt::concat(left, right)
+pub fn text_concat(left: std::string::String, right: std::string::String) -> std::string::String {
+    match v1_rt::pure_dag_seam_unreachable() {}
 }
