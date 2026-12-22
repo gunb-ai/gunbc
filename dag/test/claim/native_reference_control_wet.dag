@@ -35,14 +35,14 @@ fn door_program() -> ProgramIdentity = uncataloged_program(invocation: door_bina
 fn check_references_argv(root: String) -> ArgvCommand {
   argv_command(
     program: door_program(),
-    arguments: [cli_verb_check_references(), cli_option_source_root(), root]
+    arguments: [cli_verb_check_references, cli_option_source_root, root]
   )
 }
 
 fn live_roots_argv() -> ArgvCommand {
   argv_command(
     program: door_program(),
-    arguments: [cli_verb_check_references(), cli_option_source_root(), live_dag_root, cli_option_source_root(), live_v2_root]
+    arguments: [cli_verb_check_references, cli_option_source_root, live_dag_root, cli_option_source_root, live_v2_root]
   )
 }
 
@@ -63,21 +63,21 @@ fn refused_run() -> ProcessObservation = door_run(argv: check_references_argv(ro
 test fn the_live_governed_roots_resolve_every_marked_reference() -> Bool {
   let run = live_roots_run()
   run.exit_code == admitted_exit
-    && run.stdout.starts_with(prefix: reference_check_holds_head())
+    && run.stdout.starts_with(prefix: reference_check_holds_head)
     && string_contains(s: run.stdout, pattern: " marked reference(s), ")
 }
 
 test fn the_holding_fixture_resolves_every_marker() -> Bool {
   let run = holds_run()
   run.exit_code == admitted_exit
-    && run.stdout.starts_with(prefix: reference_check_holds_head())
+    && run.stdout.starts_with(prefix: reference_check_holds_head)
     && string_contains(s: run.stdout, pattern: holds_count_line)
 }
 
 test fn the_refusing_fixture_resolves_only_its_one_good_marker() -> Bool {
   let run = refused_run()
   run.exit_code == door_refusal_exit
-    && run.stdout.starts_with(prefix: reference_check_refused_head())
+    && run.stdout.starts_with(prefix: reference_check_refused_head)
     && string_contains(s: run.stdout, pattern: refused_count_line)
 }
 
@@ -109,7 +109,7 @@ test fn a_planted_finding_is_not_accepted_and_a_refusal_is_never_a_hold() -> Boo
   let refused = refused_run()
   let holds = holds_run()
   !string_contains(s: refused.stdout, pattern: planted_absent_finding)
-    && !holds.stdout.starts_with(prefix: reference_check_refused_head())
-    && !refused.stdout.starts_with(prefix: reference_check_holds_head())
+    && !holds.stdout.starts_with(prefix: reference_check_refused_head)
+    && !refused.stdout.starts_with(prefix: reference_check_holds_head)
     && refused.exit_code != holds.exit_code
 }
