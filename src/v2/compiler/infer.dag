@@ -965,9 +965,9 @@ fn infer_field_projection_facts(
             entries: entries,
             resolved: resolved
           ) {
-            ReceiverTypeUnderived =>
+            ReceiverTypeUnderived { cause: cause } =>
               bind_outcome_accepted(
-                od: cd,
+                od: infer_receiver_underived_diagnostics(cd: cd, cause: cause),
                 inner: inferred_facts_not_derived(
                   site: ProjectionReceiverUnderived,
                   node: node,
@@ -996,6 +996,13 @@ fn infer_field_projection_facts(
               }
           }
       }
+  }
+}
+
+fn infer_receiver_underived_diagnostics(cd: Diagnostics, cause: Optional<Diagnostic>) -> Diagnostics {
+  match cause {
+    Present { value: d } => diagnostics_merge(outer: cd, inner: Some { diagnostics: diagnostics_singleton(d: d) })
+    Absent => cd
   }
 }
 
@@ -1028,7 +1035,7 @@ type ProjectionReceiver
   | ReceiverTypeNotADeclaration
   | ReceiverArityMismatch
   | ReceiverDeclarationUnavailable { path: QualifiedName }
-  | ReceiverTypeUnderived
+  | ReceiverTypeUnderived { cause: Optional<Diagnostic> }
 
 fn infer_projection_receiver(
   base: Node,
@@ -1036,10 +1043,10 @@ fn infer_projection_receiver(
   resolved: ResolvedTree
 ) -> ProjectionReceiver {
   match lookup_inferred_facts_in_entries(entries: entries, key: base) {
-    Absent => ReceiverTypeUnderived
+    Absent => ReceiverTypeUnderived { cause: optional_absent() }
     Present { value: base_facts } =>
       match inferred_facts_resolved_type(facts: base_facts) {
-        Violates { diagnostic: _ } => ReceiverTypeUnderived
+        Violates { diagnostic: d } => ReceiverTypeUnderived { cause: optional_present(value: d) }
         Holds { value: receiver_type } =>
           infer_projection_receiver_of_type(
             receiver_type: infer_type_alias_normalized_at(t: receiver_type, bodies: resolved.resolved_declarations, bindings: resolved.symbol_index),
