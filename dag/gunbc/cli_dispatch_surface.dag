@@ -75,13 +75,11 @@ type CliBootstrapExecutionClass = BootstrapSuccessorOperation {}
 type AdmittedBootstrapOperationIdentity
   = GunbcProductBuildBootstrapOperation {}
   | GunbcFleetConvergeOperation {}
-  | GunbcRemoteBuildOperation {}
 
 fn admitted_bootstrap_operation_declaration(identity: AdmittedBootstrapOperationIdentity) -> DeclarationRef {
   match identity {
     GunbcProductBuildBootstrapOperation {} => gunbc_build_operation_ref()
     GunbcFleetConvergeOperation {} => gunbc_fleet_converge_operation_ref()
-    GunbcRemoteBuildOperation {} => gunbc_remote_build_operation_ref()
   }
 }
 
@@ -229,42 +227,15 @@ fn gunbc_fleet_converge_operation_binding() -> CliBootstrapDagOperationBinding {
   }
 }
 
-fn gunbc_remote_build_operation_ref() -> DeclarationRef {
-  DeclarationRef {
-    module_path: "gunbc.compute.remote_build_client",
-    decl_name: "remote_build_operator_cli_entry",
-    field: WholeDeclaration,
-  }
-}
-
-fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
-  CliBootstrapDagOperationBinding {
-    operation: GunbcRemoteBuildOperation {},
-    source_origin: RunningBinarySources {},
-    source_roots: ["dag", "src/v2"],
-    public_operands: [
-      CliBootstrapOperandBinding { parameter: "operation", operand_field: "operation" },
-      CliBootstrapOperandBinding { parameter: "target", operand_field: "target" },
-    ],
-    public_options: [
-      CliBootstrapOptionBinding { parameter: "identity_file", option_field: "identity_file" },
-      CliBootstrapOptionBinding { parameter: "host", option_field: cli_remote_build_host_option_field() },
-      CliBootstrapOptionBinding { parameter: "isolation", option_field: "isolation" },
-      CliBootstrapOptionBinding { parameter: "wait_bound", option_field: "wait_bound" },
-    ],
-    receipt: CliBootstrapReceiptChannel { parameter: "receipt_path", path: ".gunbc-remote-receipts" },
-    execution_class: BootstrapSuccessorOperation {},
-  }
-}
-
 fn cli_remote_build_host_option_field() -> String {
   "host"
 }
 
 fn cli_remote_build_host_pin_doc() -> List<String> {
   [
-    "Pin a //test/claim request to one remote-build host. The remote client reads",
-    "the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
+    "Pin a remote request -- a //test/claim pattern, or a declared-operation label",
+    "such as //gunbc/instruments:clippy -- to one remote-build host. The remote",
+    "client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
     "host is pinned, an admitted measuring host is pinned as measuring, and any",
     "other name refuses with the roster. Without it the client walks the roster.",
     "Refused with --local, --wet, --record or --fixture-store, which run here.",
@@ -767,10 +738,12 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           arity: CliRequired {},
           doc: [
             "Run here instead of on a remote-build serving host. Without it, //test/claim",
-            "targets run remotely by default and refuse when remote does not serve them;",
-            "nothing runs here in their place. Also local: --wet, --record, a run under",
+            "targets and declared-operation labels (//gunbc/instruments:clippy) run",
+            "remotely by default and refuse when remote does not serve them; nothing",
+            "runs here in their place. Also local: --wet, --record, a run under",
             "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
-            "or GUNBC_TEST_ROUTE=local.",
+            "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no",
+            "local-provider entry admits a declared row yet.",
           ],
           emission: CarriedByGeneratedDispatch
         },
