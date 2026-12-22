@@ -6,7 +6,7 @@ import extdeps.boards.types {standoff_placement,StandoffAdmitted,StandoffProhibi
 import extdeps.standards.motherboard_mounting_grid {standard_mounting_grid_locations}
 import product.printed_chassis.cassette_layout {current_layout}
 import product.printed_chassis.cassette_profiles {altra_profile}
-import product.printed_chassis.board_mechanical_reference {StandardLocationReference,ImageLocationReference,MountingReferencePending}
+import product.printed_chassis.board_mechanical_reference {StandardLocationReference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending}
 
 type SeatPost {x:Int,z:Int}
 type SeatWindow {x0:Int,x1:Int,z0:Int,z1:Int}
@@ -37,6 +37,7 @@ fn altra_seat() -> BoardSeat {
   admitted_posts(rows:flat_map(admitted,c=>map(filter(grid,m=>m.id==c.location),m=>SeatPost {x:tray_x(along:m.along_rear_edge),z:tray_z(depth:m.depth_from_rear_edge)})))
  }
  ImageLocationReference {reading:_}=>BoardSeatRefused {cause:"An image-estimated hole map admits no post."}
+ MeasuredLocationReference {reading:_}=>BoardSeatRefused {cause:"A measured keyhole map leaves the fastening undetermined, so it admits no post yet."}
  MountingReferencePending {read_obligation:o}=>BoardSeatRefused {cause:o}
  }
 }
