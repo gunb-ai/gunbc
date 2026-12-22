@@ -1,36 +1,22 @@
 module test.claim.emit.call_forwarding_relation_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureCheck,
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  compile_fixture_check,
-  compile_fixture_row,
-  emitted_text_expected,
-  inline_fixture_module,
-  inline_fixture_module_at,
-  manifest_fixture,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data swapped_named_arguments_pair_by_formal_name: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.swapped\n\ntype Box<T> {\n  inner: T\n}\n\nfn pair_probe<A, B>(tag: Box<A>, probe: B, box: Box<B>) -> Bool {\n  box.inner == probe\n}\n\nfn pair_probe_caller<A, B>(tag: Box<A>, probe: B, box: Box<B>) -> Bool {\n  pair_probe(probe: probe, box: box, tag: tag)\n}\n")), "src/fn_equality_witness_swapped.rs", ["fn pair_probe_caller<A: Clone, B: Clone + PartialEq>"], ["A: PartialEq", "A: Clone + PartialEq", "fn pair_probe_caller<A: Clone + PartialEq, B>"])
+test data swapped_named_arguments_pair_by_formal_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_equality_witness.swapped\n\ntype Box<T> {\n  inner: T\n}\n\nfn pair_probe<A, B>(tag: Box<A>, probe: B, box: Box<B>) -> Bool {\n  box.inner == probe\n}\n\nfn pair_probe_caller<A, B>(tag: Box<A>, probe: B, box: Box<B>) -> Bool {\n  pair_probe(probe: probe, box: box, tag: tag)\n}\n")), "src/fn_equality_witness_swapped.rs", ["fn pair_probe_caller<A: Clone, B: Clone + PartialEq>"], ["A: PartialEq", "A: Clone + PartialEq", "fn pair_probe_caller<A: Clone + PartialEq, B>"])
 
-test data forwarded_function_value_forwards_its_arrow: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.fn_value\n\nfn key_probe<K>(decide: fn(K) -> Bool, seed: K) -> Bool {\n  decide(seed) && (seed == seed)\n}\n\nfn key_probe_arrow_only<T>(decide: fn(T) -> Bool) -> Bool {\n  key_probe(decide: decide, seed: 7)\n}\n")), "src/fn_equality_witness_fn_value.rs", ["fn key_probe_arrow_only<T: Clone + PartialEq>"], ["fn key_probe_arrow_only<T>", "fn key_probe_arrow_only<T: Clone>"])
+test data forwarded_function_value_forwards_its_arrow: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_equality_witness.fn_value\n\nfn key_probe<K>(decide: fn(K) -> Bool, seed: K) -> Bool {\n  decide(seed) && (seed == seed)\n}\n\nfn key_probe_arrow_only<T>(decide: fn(T) -> Bool) -> Bool {\n  key_probe(decide: decide, seed: 7)\n}\n")), "src/fn_equality_witness_fn_value.rs", ["fn key_probe_arrow_only<T: Clone + PartialEq>"], ["fn key_probe_arrow_only<T>", "fn key_probe_arrow_only<T: Clone>"])
 
-test data shadowed_name_forwards_nothing_by_spelling: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.shadowed\n\ntype Box<T> {\n  inner: T\n}\n\nfn compare_probe<L, V>(first: Box<V>, second: Box<L>, also: Box<V>) -> Bool {\n  first.inner == also.inner\n}\n\nfn shadow_caller<L, V>(first: Box<L>, second: Box<V>, also: Box<V>) -> Bool {\n  compare_probe(also: also, first: second, second: first)\n}\n")), "src/fn_equality_witness_shadowed.rs", ["fn shadow_caller<L: Clone, V: Clone + PartialEq>"], ["L: PartialEq", "L: Clone + PartialEq"])
+test data shadowed_name_forwards_nothing_by_spelling: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_equality_witness.shadowed\n\ntype Box<T> {\n  inner: T\n}\n\nfn compare_probe<L, V>(first: Box<V>, second: Box<L>, also: Box<V>) -> Bool {\n  first.inner == also.inner\n}\n\nfn shadow_caller<L, V>(first: Box<L>, second: Box<V>, also: Box<V>) -> Bool {\n  compare_probe(also: also, first: second, second: first)\n}\n")), "src/fn_equality_witness_shadowed.rs", ["fn shadow_caller<L: Clone, V: Clone + PartialEq>"], ["L: PartialEq", "L: Clone + PartialEq"])
 
-test data unused_generic_stays_unbound: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.unreached\n\nfn card_matches<K>(a: K, b: K) -> Bool {\n  a == b\n}\n\nfn forwards_one_generic_of_two<M, U>(m: M, us: List<U>) -> Bool {\n  card_matches(a: m, b: m) && (us |> count) > 0\n}\n")), "src/fn_equality_witness_unreached.rs", ["fn forwards_one_generic_of_two<M: Clone + PartialEq, U: Clone>"], ["U: PartialEq", "U: Clone + PartialEq"])
+test data unused_generic_stays_unbound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_equality_witness.unreached\n\nfn card_matches<K>(a: K, b: K) -> Bool {\n  a == b\n}\n\nfn forwards_one_generic_of_two<M, U>(m: M, us: List<U>) -> Bool {\n  card_matches(a: m, b: m) && (us |> count) > 0\n}\n")), "src/fn_equality_witness_unreached.rs", ["fn forwards_one_generic_of_two<M: Clone + PartialEq, U: Clone>"], ["U: PartialEq", "U: Clone + PartialEq"])
 
-test data three_link_chain_forwards_the_equality_bound_through_the_stored_row: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_equality_witness.relation_three_link\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype Pair<A, B> {\n  left: A\n  right: B\n}\n\nfn pair_cmp<A, B>(x: Pair<A, B>, y: Pair<A, B>, tag: ShapeTag) -> Bool {\n  x.left == y.left && x.right == y.right\n}\n\nfn pair_count<A, B>(xs: List<Pair<A, B>>, probe: Pair<A, B>, tag: ShapeTag) -> Int {\n  fold(xs, init: 0, f: (acc, x) => if pair_cmp(tag: tag, y: probe, x: x) { acc + 1 } else { acc })\n}\n\nfn pair_present<A, B>(xs: List<Pair<A, B>>, probe: Pair<A, B>, tag: ShapeTag) -> Bool {\n  pair_count(xs: xs, probe: probe, tag: tag) > 0\n}\n")), "src/fn_equality_witness_relation_three_link.rs", ["fn pair_count<A: Clone + PartialEq, B: Clone + PartialEq>", "fn pair_present<A: Clone + PartialEq, B: Clone + PartialEq>"], ["fn pair_count<A: Clone, B", "fn pair_present<A: Clone, B"])
+test data three_link_chain_forwards_the_equality_bound_through_the_stored_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_equality_witness.relation_three_link\n\ntype ShapeTag = ShapeAlpha | ShapeBeta\n\ntype Pair<A, B> {\n  left: A\n  right: B\n}\n\nfn pair_cmp<A, B>(x: Pair<A, B>, y: Pair<A, B>, tag: ShapeTag) -> Bool {\n  x.left == y.left && x.right == y.right\n}\n\nfn pair_count<A, B>(xs: List<Pair<A, B>>, probe: Pair<A, B>, tag: ShapeTag) -> Int {\n  fold(xs, init: 0, f: (acc, x) => if pair_cmp(tag: tag, y: probe, x: x) { acc + 1 } else { acc })\n}\n\nfn pair_present<A, B>(xs: List<Pair<A, B>>, probe: Pair<A, B>, tag: ShapeTag) -> Bool {\n  pair_count(xs: xs, probe: probe, tag: tag) > 0\n}\n")), "src/fn_equality_witness_relation_three_link.rs", ["fn pair_count<A: Clone + PartialEq, B: Clone + PartialEq>", "fn pair_present<A: Clone + PartialEq, B: Clone + PartialEq>"], ["fn pair_count<A: Clone, B", "fn pair_present<A: Clone, B"])
 
 fn alpha_owner_source_named(decl_name: String) -> String {
   concat("module fn_equality_witness.", decl_name,
@@ -42,35 +28,35 @@ fn beta_owner_source_named(decl_name: String) -> String {
     "\n\ntype BetaRow<T> {\n  item: T\n}\n\nfn wrap<T>(row: BetaRow<T>) -> Bool {\n  true\n}\n")
 }
 
-fn owner_identity_manifest(alpha_decl_name: String, beta_decl_name: String) -> RunnerFixtureManifest {
-  manifest_fixture(
+fn owner_identity_manifest(alpha_decl_name: String, beta_decl_name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source_named(decl_name: alpha_decl_name)),
-      inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source_named(decl_name: beta_decl_name))
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/alpha.dag", content: alpha_owner_source_named(decl_name: alpha_decl_name)),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/beta.dag", content: beta_owner_source_named(decl_name: beta_decl_name))
     ],
     entry: "fx/alpha.dag"
   )
 }
 
-data alpha_then_beta_manifest: RunnerFixtureManifest =
+data alpha_then_beta_manifest: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
   owner_identity_manifest(alpha_decl_name: "alpha_owner", beta_decl_name: "beta_owner")
 
-data beta_first_manifest: RunnerFixtureManifest =
+data beta_first_manifest: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
   owner_identity_manifest(alpha_decl_name: "zz_alpha_owner", beta_decl_name: "aa_beta_owner")
 
-fn owner_identity_checks(fixture: RunnerFixtureManifest, alpha_file: String, beta_file: String) -> List<CompileFixtureCheck> {
+fn owner_identity_checks(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, alpha_file: String, beta_file: String) -> List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureCheck> {
   [
-    compile_fixture_check(
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
       fixture: fixture,
-      expectation: emitted_text_expected(
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
         emitted_file: alpha_file,
         includes: ["fn row_equal<T: Clone + PartialEq>", "fn wrap<T: Clone + PartialEq>"],
         excludes: ["fn wrap<T>("]
       )
     ),
-    compile_fixture_check(
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
       fixture: fixture,
-      expectation: emitted_text_expected(
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
         emitted_file: beta_file,
         includes: ["fn wrap<T: Clone>"],
         excludes: ["fn wrap<T: Clone + PartialEq>"]
@@ -79,22 +65,22 @@ fn owner_identity_checks(fixture: RunnerFixtureManifest, alpha_file: String, bet
   ]
 }
 
-test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls: CompileFixtureRow =
-  compile_fixture_row(checks: owner_identity_checks(
+test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: owner_identity_checks(
     fixture: alpha_then_beta_manifest,
     alpha_file: "src/fn_equality_witness_alpha_owner.rs",
     beta_file: "src/fn_equality_witness_beta_owner.rs"
   ))
 
-test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls_beta_first: CompileFixtureRow =
-  compile_fixture_row(checks: owner_identity_checks(
+test data same_leaf_name_in_two_modules_forwards_only_the_one_that_calls_beta_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: owner_identity_checks(
     fixture: beta_first_manifest,
     alpha_file: "src/fn_equality_witness_zz_alpha_owner.rs",
     beta_file: "src/fn_equality_witness_aa_beta_owner.rs"
   ))
 
-test data map_key_forwarding_pairs_named_arguments_by_formal_name: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module map_key_witness.forward_only\n\ntype Box<T> {\n  inner: T\n}\n\nfn keyed_inner<K>(tag: Box<K>, key: K) -> Map<K, Int> {\n  { key: 1 }\n}\n\nfn keyed_forwarder<A, B>(tag: Box<A>, probe: B) -> Bool {\n  (keyed_inner(key: probe, tag: tag) |> count) > 0\n}\n")), "src/map_key_witness_forward_only.rs", ["fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>"], ["fn keyed_forwarder<A: Clone, B", "fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone>"])
+test data map_key_forwarding_pairs_named_arguments_by_formal_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.forward_only\n\ntype Box<T> {\n  inner: T\n}\n\nfn keyed_inner<K>(tag: Box<K>, key: K) -> Map<K, Int> {\n  { key: 1 }\n}\n\nfn keyed_forwarder<A, B>(tag: Box<A>, probe: B) -> Bool {\n  (keyed_inner(key: probe, tag: tag) |> count) > 0\n}\n")), "src/map_key_witness_forward_only.rs", ["fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>"], ["fn keyed_forwarder<A: Clone, B", "fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone>"])
 
-test data map_key_three_link_chain_forwards_through_the_stored_row: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module map_key_witness.relation_three_link\n\ntype Box<T> {\n  inner: T\n}\n\nfn keyed_inner<K>(tag: Box<K>, key: K) -> Map<K, Int> {\n  { key: 1 }\n}\n\nfn keyed_forwarder<A, B>(tag: Box<A>, probe: B) -> Bool {\n  (keyed_inner(key: probe, tag: tag) |> count) > 0\n}\n\nfn keyed_outside<A, B>(tag: Box<A>, probe: B) -> Bool {\n  keyed_forwarder(tag: tag, probe: probe)\n}\n")), "src/map_key_witness_relation_three_link.rs", ["fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>", "fn keyed_outside<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>"], ["fn keyed_forwarder<A: Clone, B", "fn keyed_outside<A: Clone, B"])
+test data map_key_three_link_chain_forwards_through_the_stored_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.relation_three_link\n\ntype Box<T> {\n  inner: T\n}\n\nfn keyed_inner<K>(tag: Box<K>, key: K) -> Map<K, Int> {\n  { key: 1 }\n}\n\nfn keyed_forwarder<A, B>(tag: Box<A>, probe: B) -> Bool {\n  (keyed_inner(key: probe, tag: tag) |> count) > 0\n}\n\nfn keyed_outside<A, B>(tag: Box<A>, probe: B) -> Bool {\n  keyed_forwarder(tag: tag, probe: probe)\n}\n")), "src/map_key_witness_relation_three_link.rs", ["fn keyed_forwarder<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>", "fn keyed_outside<A: Clone + std::cmp::Eq + std::hash::Hash, B: Clone + std::cmp::Eq + std::hash::Hash>"], ["fn keyed_forwarder<A: Clone, B", "fn keyed_outside<A: Clone, B"])

@@ -1,44 +1,5 @@
 module gunbc.dispatch_preflight
 
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.host.host_layout { belt_spawn_workdir_env_var }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  DashboardInstanceLookup,
-  DashboardInstanceResolved,
-  DashboardInstanceRootUnknown,
-  dashboard_instance_for_repo_root,
-}
-import gunbc.roadmap.roadmap_execution_contract {
-  DispatchHostEnvironment,
-  CapabilityRealization,
-}
-import gunbc.roadmap.roadmap_dispatch_environment {
-  CapabilityEnsureReceipt,
-  CapabilityGrounded,
-  CapabilityNotGrounded,
-  capability_ensure_observe,
-  capability_ensure_receipt_json,
-}
-import gunbc.fleet.origin_main_revision_observe {
-  LocalTreeRevision,
-  LocalTreeRevisionObserved,
-  LocalTreeRevisionUnobserved,
-  local_tree_revision,
-}
-import extdeps.git.object_store { git_object_id_wire_hex }
-import extdeps.languages.json.emit {
-  JsonValue,
-  serialize_json,
-  json_string,
-  json_int,
-  json_bool,
-  json_array,
-  json_object,
-  json_kv,
-}
-import extdeps.shell
 
 data dispatch_preflight_schema: String = "roadmap-dispatch-preflight/v1"
 
@@ -53,19 +14,19 @@ fn axis_verdict_is_refused(verdict: PreflightAxisVerdict) -> Bool {
   }
 }
 
-fn axis_verdict_json(verdict: PreflightAxisVerdict) -> JsonValue {
+fn axis_verdict_json(verdict: PreflightAxisVerdict) -> extdeps.languages.json.emit.JsonValue {
   match verdict {
     AxisGrounded { axis_label, evidence } =>
-      json_object(members: [
-        json_kv(key: "axis", value: json_string(s: axis_label)),
-        json_kv(key: "grounded", value: json_bool(b: true)),
-        json_kv(key: "evidence", value: json_string(s: evidence)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "axis", value: extdeps.languages.json.emit.json_string(s: axis_label)),
+        extdeps.languages.json.emit.json_kv(key: "grounded", value: extdeps.languages.json.emit.json_bool(b: true)),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_string(s: evidence)),
       ])
     AxisRefused { axis_label, reason } =>
-      json_object(members: [
-        json_kv(key: "axis", value: json_string(s: axis_label)),
-        json_kv(key: "grounded", value: json_bool(b: false)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "axis", value: extdeps.languages.json.emit.json_string(s: axis_label)),
+        extdeps.languages.json.emit.json_kv(key: "grounded", value: extdeps.languages.json.emit.json_bool(b: false)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
   }
 }
@@ -73,14 +34,14 @@ fn axis_verdict_json(verdict: PreflightAxisVerdict) -> JsonValue {
 data dispatch_preflight_capability_axis_label: String = "capability"
 data dispatch_preflight_revision_axis_label: String = "deployed-revision"
 
-fn capability_axis_verdict(receipt: CapabilityEnsureReceipt) -> PreflightAxisVerdict {
+fn capability_axis_verdict(receipt: gunbc.roadmap.roadmap_dispatch_environment.CapabilityEnsureReceipt) -> PreflightAxisVerdict {
   match receipt {
-    CapabilityGrounded { grounded: g } =>
+    gunbc.roadmap.roadmap_dispatch_environment.CapabilityGrounded { grounded: g } =>
       AxisGrounded {
         axis_label: join([dispatch_preflight_capability_axis_label, ":", g.capability_label], ""),
         evidence: g.evidence,
       }
-    CapabilityNotGrounded {
+    gunbc.roadmap.roadmap_dispatch_environment.CapabilityNotGrounded {
       capability: _,
       capability_label: label,
       executable: _,
@@ -96,23 +57,23 @@ fn capability_axis_verdict(receipt: CapabilityEnsureReceipt) -> PreflightAxisVer
 }
 
 fn preflight_capability_receipts(
-  environment: DispatchHostEnvironment,
-) -> List<CapabilityEnsureReceipt> {
+  environment: gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment,
+) -> std.types.List<gunbc.roadmap.roadmap_dispatch_environment.CapabilityEnsureReceipt> {
   map(environment.realizations, realization =>
-    capability_ensure_observe(realization: realization))
+    gunbc.roadmap.roadmap_dispatch_environment.capability_ensure_observe(realization: realization))
 }
 
-fn revision_axis_verdict(standing: LocalTreeRevision) -> PreflightAxisVerdict {
+fn revision_axis_verdict(standing: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision) -> PreflightAxisVerdict {
   match standing {
-    LocalTreeRevisionObserved { revision } =>
+    gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionObserved { revision } =>
       AxisGrounded {
         axis_label: dispatch_preflight_revision_axis_label,
         evidence: join([
           "deployed tree is at revision ",
-          git_object_id_wire_hex(oid: revision) as String,
+          extdeps.git.object_store.git_object_id_wire_hex(oid: revision) as String,
         ], ""),
       }
-    LocalTreeRevisionUnobserved { cause } =>
+    gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionUnobserved { cause } =>
       AxisRefused {
         axis_label: dispatch_preflight_revision_axis_label,
         reason: join([
@@ -126,11 +87,11 @@ fn revision_axis_verdict(standing: LocalTreeRevision) -> PreflightAxisVerdict {
 type DispatchPreflightReport {
   instance_id: String
   repo_root: String
-  capability_receipts: List<CapabilityEnsureReceipt>
-  revision: LocalTreeRevision
+  capability_receipts: std.types.List<gunbc.roadmap.roadmap_dispatch_environment.CapabilityEnsureReceipt>
+  revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision
 }
 
-fn preflight_axes(report: DispatchPreflightReport) -> List<PreflightAxisVerdict> {
+fn preflight_axes(report: DispatchPreflightReport) -> std.types.List<PreflightAxisVerdict> {
   concat(
     map(report.capability_receipts, receipt =>
       capability_axis_verdict(receipt: receipt)),
@@ -143,7 +104,7 @@ type DispatchPreflight
   | PreflightRefused { report: DispatchPreflightReport, refused_axis_count: Int }
 
 fn preflight_report_for_instance(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> DispatchPreflightReport {
   let receipts = preflight_capability_receipts(
     environment: instance.execution_environment,
@@ -152,7 +113,7 @@ fn preflight_report_for_instance(
     instance_id: instance.instance_id as String,
     repo_root: instance.repo_root as String,
     capability_receipts: receipts,
-    revision: local_tree_revision(repo: instance.repo_root),
+    revision: gunbc.fleet.origin_main_revision_observe.local_tree_revision(repo: instance.repo_root),
   }
 }
 
@@ -169,88 +130,88 @@ fn preflight_verdict_for_report(report: DispatchPreflightReport) -> DispatchPref
 }
 
 fn dispatch_preflight_for_instance(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> DispatchPreflight {
   preflight_verdict_for_report(
     report: preflight_report_for_instance(instance: instance),
   )
 }
 
-fn dispatch_preflight_json_value(preflight: DispatchPreflight) -> JsonValue {
+fn dispatch_preflight_json_value(preflight: DispatchPreflight) -> extdeps.languages.json.emit.JsonValue {
   match preflight {
     PreflightAdmitted { report } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: dispatch_preflight_schema)),
-        json_kv(key: "instance_id", value: json_string(s: report.instance_id)),
-        json_kv(key: "repo_root", value: json_string(s: report.repo_root)),
-        json_kv(key: "status", value: json_string(s: "admitted")),
-        json_kv(key: "refused_axis_count", value: json_int(n: 0)),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dispatch_preflight_schema)),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: report.instance_id)),
+        extdeps.languages.json.emit.json_kv(key: "repo_root", value: extdeps.languages.json.emit.json_string(s: report.repo_root)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "admitted")),
+        extdeps.languages.json.emit.json_kv(key: "refused_axis_count", value: extdeps.languages.json.emit.json_int(n: 0)),
+        extdeps.languages.json.emit.json_kv(
           key: "axes",
-          value: json_array(elements: map(
+          value: extdeps.languages.json.emit.json_array(elements: map(
             preflight_axes(report: report),
             a => axis_verdict_json(verdict: a),
           )),
         ),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(
           key: "capability_receipts",
-          value: json_array(elements: map(report.capability_receipts, r =>
-            capability_ensure_receipt_json(receipt: r))),
+          value: extdeps.languages.json.emit.json_array(elements: map(report.capability_receipts, r =>
+            gunbc.roadmap.roadmap_dispatch_environment.capability_ensure_receipt_json(receipt: r))),
         ),
       ])
     PreflightRefused { report, refused_axis_count } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: dispatch_preflight_schema)),
-        json_kv(key: "instance_id", value: json_string(s: report.instance_id)),
-        json_kv(key: "repo_root", value: json_string(s: report.repo_root)),
-        json_kv(key: "status", value: json_string(s: "refused")),
-        json_kv(key: "refused_axis_count", value: json_int(n: refused_axis_count)),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dispatch_preflight_schema)),
+        extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: report.instance_id)),
+        extdeps.languages.json.emit.json_kv(key: "repo_root", value: extdeps.languages.json.emit.json_string(s: report.repo_root)),
+        extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "refused")),
+        extdeps.languages.json.emit.json_kv(key: "refused_axis_count", value: extdeps.languages.json.emit.json_int(n: refused_axis_count)),
+        extdeps.languages.json.emit.json_kv(
           key: "axes",
-          value: json_array(elements: map(
+          value: extdeps.languages.json.emit.json_array(elements: map(
             preflight_axes(report: report),
             a => axis_verdict_json(verdict: a),
           )),
         ),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(
           key: "capability_receipts",
-          value: json_array(elements: map(report.capability_receipts, r =>
-            capability_ensure_receipt_json(receipt: r))),
+          value: extdeps.languages.json.emit.json_array(elements: map(report.capability_receipts, r =>
+            gunbc.roadmap.roadmap_dispatch_environment.capability_ensure_receipt_json(receipt: r))),
         ),
       ])
   }
 }
 
-fn dispatch_preflight_cli_for_instance(instance: HostDashboardInstance) -> ProcessExit {
+fn dispatch_preflight_cli_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.process.ProcessExit {
   let preflight = dispatch_preflight_for_instance(instance: instance)
   match preflight {
-    PreflightAdmitted { report: _ } => ExitSuccess
+    PreflightAdmitted { report: _ } => std.process.ExitSuccess
     PreflightRefused { report: _, refused_axis_count: _ } =>
-      exit_failure(
-        reason: serialize_json(v: dispatch_preflight_json_value(preflight: preflight)),
+      std.process.exit_failure(
+        reason: extdeps.languages.json.emit.serialize_json(v: dispatch_preflight_json_value(preflight: preflight)),
       )
   }
 }
 
-fn dispatch_preflight_cli_in(spawn_workdir: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: spawn_workdir) {
-    DashboardInstanceRootUnknown { repo_root: w } =>
-      exit_failure(reason: join([
+fn dispatch_preflight_cli_in(spawn_workdir: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: spawn_workdir) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } =>
+      std.process.exit_failure(reason: join([
         "dispatch_preflight_cli: GUNBC_BELT_SPAWN_WORKDIR does not match a known dashboard instance repo root: ",
         w,
       ], ""))
-    DashboardInstanceResolved { instance } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
       dispatch_preflight_cli_for_instance(instance: instance)
   }
 }
 
-fn dispatch_preflight_cli() -> ProcessExit {
-  match shell.Env.Get(name: belt_spawn_workdir_env_var).value {
+fn dispatch_preflight_cli() -> std.process.ProcessExit {
+  match extdeps.shell.shell.Env.Get(name: gunbc.host.host_layout.belt_spawn_workdir_env_var).value {
     Absent =>
-      exit_failure(reason: "dispatch_preflight_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the preflight subject is a per-deployment fact and defaulting it would report about production's tree (fail-closed)")
+      std.process.exit_failure(reason: "dispatch_preflight_cli: GUNBC_BELT_SPAWN_WORKDIR not set — the preflight subject is a per-deployment fact and defaulting it would report about production's tree (fail-closed)")
     Present { value: workdir } =>
       if string_length(s: workdir) == 0 {
-        exit_failure(reason: "dispatch_preflight_cli: GUNBC_BELT_SPAWN_WORKDIR is empty — the preflight subject is a per-deployment fact and defaulting it would report about production's tree (fail-closed)")
+        std.process.exit_failure(reason: "dispatch_preflight_cli: GUNBC_BELT_SPAWN_WORKDIR is empty — the preflight subject is a per-deployment fact and defaulting it would report about production's tree (fail-closed)")
       } else {
         dispatch_preflight_cli_in(spawn_workdir: workdir)
       }

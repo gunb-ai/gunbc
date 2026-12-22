@@ -1,12 +1,5 @@
 module test.claim.declared_container_argument_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn carg_prelude() -> String {
   "fn mk() -> Map<String, Int> {\n  map_insert(empty_map(), \"a\", 1)\n}\n\nfn nest() -> List<List<Int>> {\n  [[1]]\n}\n\n"
@@ -16,41 +9,41 @@ fn carg_source(module_leaf: String, body: String) -> String {
   concat(concat(concat("module cargs.", module_leaf), "\n\n"), concat(carg_prelude(), body))
 }
 
-test data a_let_annotation_refuses_a_wrong_map_value_argument_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "letv", body: "fn f() -> Int {\n  let q: Map<String, Bool> = mk()\n  map_keys(q) |> count\n}\n"))), "src/cargs_letv.rs")
+test data a_let_annotation_refuses_a_wrong_map_value_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "letv", body: "fn f() -> Int {\n  let q: Map<String, Bool> = mk()\n  map_keys(q) |> count\n}\n"))), "src/cargs_letv.rs")
 
-test data a_let_annotation_refuses_a_wrong_map_value_argument_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "letv", body: "fn f() -> Int {\n  let q: Map<String, Int> = mk()\n  map_keys(q) |> count\n}\n"))), "src/cargs_letv.rs", ["fn f"], ["compile_error"])
+test data a_let_annotation_refuses_a_wrong_map_value_argument_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "letv", body: "fn f() -> Int {\n  let q: Map<String, Int> = mk()\n  map_keys(q) |> count\n}\n"))), "src/cargs_letv.rs", ["fn f"], ["compile_error"])
 
-test data a_let_annotation_refuses_a_wrong_map_key_argument_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "letk", body: "fn f() -> Int {\n  let q: Map<Bool, Int> = mk()\n  map_keys(q) |> count\n}\n"))), "src/cargs_letk.rs")
+test data a_let_annotation_refuses_a_wrong_map_key_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "letk", body: "fn f() -> Int {\n  let q: Map<Bool, Int> = mk()\n  map_keys(q) |> count\n}\n"))), "src/cargs_letk.rs")
 
-test data a_declared_return_refuses_a_wrong_map_value_argument_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "ret", body: "fn f() -> Map<String, Bool> {\n  mk()\n}\n"))), "src/cargs_ret.rs")
+test data a_declared_return_refuses_a_wrong_map_value_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "ret", body: "fn f() -> Map<String, Bool> {\n  mk()\n}\n"))), "src/cargs_ret.rs")
 
-test data a_declared_return_refuses_a_wrong_map_value_argument_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "ret", body: "fn f() -> Map<String, Int> {\n  mk()\n}\n"))), "src/cargs_ret.rs", ["fn f"], ["compile_error"])
+test data a_declared_return_refuses_a_wrong_map_value_argument_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "ret", body: "fn f() -> Map<String, Int> {\n  mk()\n}\n"))), "src/cargs_ret.rs", ["fn f"], ["compile_error"])
 
-test data a_declared_return_refuses_a_wrong_argument_two_levels_down_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "nested", body: "fn f() -> List<List<String>> {\n  nest()\n}\n"))), "src/cargs_nested.rs")
+test data a_declared_return_refuses_a_wrong_argument_two_levels_down_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "nested", body: "fn f() -> List<List<String>> {\n  nest()\n}\n"))), "src/cargs_nested.rs")
 
-test data a_declared_return_refuses_a_wrong_argument_two_levels_down_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "nested", body: "fn f() -> List<List<Int>> {\n  nest()\n}\n"))), "src/cargs_nested.rs", ["fn f"], ["compile_error"])
+test data a_declared_return_refuses_a_wrong_argument_two_levels_down_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "nested", body: "fn f() -> List<List<Int>> {\n  nest()\n}\n"))), "src/cargs_nested.rs", ["fn f"], ["compile_error"])
 
-test data a_record_field_refuses_a_wrong_map_value_argument_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "field", body: "type Box {\n  m: Map<String, Bool>\n}\n\nfn f() -> Box {\n  Box { m: mk() }\n}\n"))), "src/cargs_field.rs")
+test data a_record_field_refuses_a_wrong_map_value_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "field", body: "type Box {\n  m: Map<String, Bool>\n}\n\nfn f() -> Box {\n  Box { m: mk() }\n}\n"))), "src/cargs_field.rs")
 
-test data a_record_field_refuses_a_wrong_map_value_argument_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "field", body: "type Box {\n  m: Map<String, Int>\n}\n\nfn f() -> Box {\n  Box { m: mk() }\n}\n"))), "src/cargs_field.rs", ["fn f"], ["compile_error"])
+test data a_record_field_refuses_a_wrong_map_value_argument_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "field", body: "type Box {\n  m: Map<String, Int>\n}\n\nfn f() -> Box {\n  Box { m: mk() }\n}\n"))), "src/cargs_field.rs", ["fn f"], ["compile_error"])
 
-test data a_call_argument_refuses_a_wrong_map_value_argument_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "arg", body: "fn take(m: Map<String, Bool>) -> Int {\n  0\n}\n\nfn f() -> Int {\n  take(m: mk())\n}\n"))), "src/cargs_arg.rs")
+test data a_call_argument_refuses_a_wrong_map_value_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "arg", body: "fn take(m: Map<String, Bool>) -> Int {\n  0\n}\n\nfn f() -> Int {\n  take(m: mk())\n}\n"))), "src/cargs_arg.rs")
 
-test data a_call_argument_refuses_a_wrong_map_value_argument_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "arg", body: "fn take(m: Map<String, Int>) -> Int {\n  0\n}\n\nfn f() -> Int {\n  take(m: mk())\n}\n"))), "src/cargs_arg.rs", ["fn f"], ["compile_error"])
+test data a_call_argument_refuses_a_wrong_map_value_argument_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "arg", body: "fn take(m: Map<String, Int>) -> Int {\n  0\n}\n\nfn f() -> Int {\n  take(m: mk())\n}\n"))), "src/cargs_arg.rs", ["fn f"], ["compile_error"])
 
-test data an_unsolved_key_does_not_hide_a_wrong_value_argument_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "sibling", body: "fn g<T>(x: T) -> Map<T, Int> {\n  map_insert(empty_map(), x, 1)\n}\n\nfn f<T>(x: T) -> Map<T, Bool> {\n  g(x: x)\n}\n"))), "src/cargs_sibling.rs")
+test data an_unsolved_key_does_not_hide_a_wrong_value_argument_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "sibling", body: "fn g<T>(x: T) -> Map<T, Int> {\n  map_insert(empty_map(), x, 1)\n}\n\nfn f<T>(x: T) -> Map<T, Bool> {\n  g(x: x)\n}\n"))), "src/cargs_sibling.rs")
 
-test data an_unsolved_key_does_not_hide_a_wrong_value_argument_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(carg_source(module_leaf: "sibling", body: "fn g<T>(x: T) -> Map<T, Int> {\n  map_insert(empty_map(), x, 1)\n}\n\nfn f<T>(x: T) -> Map<T, Int> {\n  g(x: x)\n}\n"))), "src/cargs_sibling.rs", ["fn f"], ["compile_error"])
+test data an_unsolved_key_does_not_hide_a_wrong_value_argument_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(carg_source(module_leaf: "sibling", body: "fn g<T>(x: T) -> Map<T, Int> {\n  map_insert(empty_map(), x, 1)\n}\n\nfn f<T>(x: T) -> Map<T, Int> {\n  g(x: x)\n}\n"))), "src/cargs_sibling.rs", ["fn f"], ["compile_error"])

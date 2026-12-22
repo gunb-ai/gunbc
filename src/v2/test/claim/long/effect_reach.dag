@@ -1,49 +1,27 @@
 module v2.test.claim.long.effect_reach
 
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.effect_reach {
-  effect_reach_classification_from_facts,
-  derived_host_reading,
-  classification_is_local,
-  effect_reach_flow_count,
-  effect_reach_touched_by_paths
-}
-import v2.lens.witness_cost_locality { ModuleImportFact }
-import v2.std.data_index { DataInitDecl }
-import v2.std.effect_reach {
-  EffectReachClassification,
-  FilesystemReadSink,
-  WitnessBinRunSink,
-  ShellExecRunSink,
-  GunbcCompileEntrySink,
-  UnknownHostEffectSink
-}
-import v2.std.fn_index { FnArrowDecl }
-import v2.std.node { Atom, ComputationNode, Conj, Edge, Node, Positional, Transform, TypeNode, symbol_intern_lexeme, NotADeclaration }
-import v2.std.text { String }
 
 data sn_source_rel_path: String = "src/v2/compiler/normalize.dag"
 
-data fixture_transport_facts: List<ModuleImportFact> = [
-  ModuleImportFact {
+data fixture_transport_facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact> = [
+  v2.lens.witness_cost_locality.ModuleImportFact {
     module: "fix.witness",
     imports: ["fix.transport", "fix.std_logic"]
   },
-  ModuleImportFact { module: "fix.transport", imports: ["fix.harness"] },
-  ModuleImportFact { module: "fix.harness", imports: [] }
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.transport", imports: ["fix.harness"] },
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.harness", imports: [] }
 ]
 
-data fixture_severed_facts: List<ModuleImportFact> = [
-  ModuleImportFact { module: "fix.witness", imports: ["fix.std_logic"] }
+data fixture_severed_facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact> = [
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.witness", imports: ["fix.std_logic"] }
 ]
 
-data fixture_hermetic_facts: List<ModuleImportFact> = [
-  ModuleImportFact { module: "fix.hermetic_witness", imports: ["fix.std_logic"] }
+data fixture_hermetic_facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact> = [
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.hermetic_witness", imports: ["fix.std_logic"] }
 ]
 
-data fixture_path_data_inits: List<DataInitDecl> = [
-  DataInitDecl {
+data fixture_path_data_inits: std.types.List<v2.std.data_index.DataInitDecl> = [
+  v2.std.data_index.DataInitDecl {
     qualified_name: "fix.transport.sn_source_rel",
     module: "fix.transport",
     name: "sn_source_rel",
@@ -51,33 +29,33 @@ data fixture_path_data_inits: List<DataInitDecl> = [
   }
 ]
 
-data fixture_empty_data_inits: List<DataInitDecl> = []
+data fixture_empty_data_inits: std.types.List<v2.std.data_index.DataInitDecl> = []
 
-data fixture_empty_decls: List<FnArrowDecl> = []
+data fixture_empty_decls: std.types.List<v2.std.fn_index.FnArrowDecl> = []
 
-data fixture_call_channel_facts: List<ModuleImportFact> = [
-  ModuleImportFact { module: "fix.call_channel.entry", imports: ["fix.call_channel.helper"] },
-  ModuleImportFact { module: "fix.call_channel.helper", imports: [] }
+data fixture_call_channel_facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact> = [
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.call_channel.entry", imports: ["fix.call_channel.helper"] },
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.call_channel.helper", imports: [] }
 ]
 
-fn call_channel_atom(text: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: text) } },
+fn call_channel_atom(text: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: text) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn call_channel_call(callee: String) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: [Edge { label: Positional, target: call_channel_atom(text: callee), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn call_channel_call(callee: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: call_channel_atom(text: callee), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn call_channel_entry(output: Node) -> FnArrowDecl {
-  FnArrowDecl {
+fn call_channel_entry(output: v2.std.node.Node) -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "fix.call_channel.entry.seed",
     name: "seed",
@@ -86,8 +64,8 @@ fn call_channel_entry(output: Node) -> FnArrowDecl {
   }
 }
 
-fn call_channel_helper() -> FnArrowDecl {
-  FnArrowDecl {
+fn call_channel_helper() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "fix.call_channel.helper.helper_fn",
     name: "helper_fn",
@@ -96,8 +74,8 @@ fn call_channel_helper() -> FnArrowDecl {
   }
 }
 
-fn call_channel_effect_classification(entry_output: Node) -> EffectReachClassification {
-  effect_reach_classification_from_facts(
+fn call_channel_effect_classification(entry_output: v2.std.node.Node) -> v2.std.effect_reach.EffectReachClassification {
+  v2.lens.effect_reach.effect_reach_classification_from_facts(
     entry_module: "fix.call_channel.entry",
     facts: fixture_call_channel_facts,
     decls: [call_channel_entry(output: entry_output), call_channel_helper()],
@@ -106,27 +84,27 @@ fn call_channel_effect_classification(entry_output: Node) -> EffectReachClassifi
 }
 
 test fn effect_reach_follows_a_structural_call_to_the_sink_helper() -> Bool {
-  derived_host_reading(classification: call_channel_effect_classification(
+  v2.lens.effect_reach.derived_host_reading(classification: call_channel_effect_classification(
     entry_output: call_channel_call(callee: "helper_fn")
   ))
 }
 
 test fn effect_reach_does_not_follow_a_non_call_atom_collision() -> Bool {
-  classification_is_local(classification: call_channel_effect_classification(
-    entry_output: Node {
-      kind: TypeNode { connective: Conj },
-      children: [Edge { label: Positional, target: call_channel_atom(text: "helper_fn"), declaration: NotADeclaration }],
-      occurrence_id: OccurrenceSynthetic
+  v2.lens.effect_reach.classification_is_local(classification: call_channel_effect_classification(
+    entry_output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: [v2.std.node.Edge { label: v2.std.node.Positional, target: call_channel_atom(text: "helper_fn"), declaration: v2.std.node.NotADeclaration }],
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     }
   ))
 }
 
-data fixture_prose_facts: List<ModuleImportFact> = [
-  ModuleImportFact { module: "fix.prose_witness", imports: ["fix.std_logic"] }
+data fixture_prose_facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact> = [
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.prose_witness", imports: ["fix.std_logic"] }
 ]
 
-data fixture_prose_doc_inits: List<DataInitDecl> = [
-  DataInitDecl {
+data fixture_prose_doc_inits: std.types.List<v2.std.data_index.DataInitDecl> = [
+  v2.std.data_index.DataInitDecl {
     qualified_name: "fix.prose_witness.witness_doc",
     module: "fix.prose_witness",
     name: "witness_doc",
@@ -134,22 +112,22 @@ data fixture_prose_doc_inits: List<DataInitDecl> = [
   }
 ]
 
-data fixture_concat_path_facts: List<ModuleImportFact> = [
-  ModuleImportFact {
+data fixture_concat_path_facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact> = [
+  v2.lens.witness_cost_locality.ModuleImportFact {
     module: "fix.concat_witness",
     imports: ["fix.concat_transport", "fix.std_logic"]
   },
-  ModuleImportFact { module: "fix.concat_transport", imports: [] }
+  v2.lens.witness_cost_locality.ModuleImportFact { module: "fix.concat_transport", imports: [] }
 ]
 
-data fixture_concat_path_data_inits: List<DataInitDecl> = [
-  DataInitDecl {
+data fixture_concat_path_data_inits: std.types.List<v2.std.data_index.DataInitDecl> = [
+  v2.std.data_index.DataInitDecl {
     qualified_name: "fix.concat_transport.sn_path_prefix",
     module: "fix.concat_transport",
     name: "sn_path_prefix",
     literal_fp: "str:\"src/\""
   },
-  DataInitDecl {
+  v2.std.data_index.DataInitDecl {
     qualified_name: "fix.concat_transport.sn_path_suffix",
     module: "fix.concat_transport",
     name: "sn_path_suffix",
@@ -157,8 +135,8 @@ data fixture_concat_path_data_inits: List<DataInitDecl> = [
   }
 ]
 
-fn transport_classification() -> EffectReachClassification {
-  effect_reach_classification_from_facts(
+fn transport_classification() -> v2.std.effect_reach.EffectReachClassification {
+  v2.lens.effect_reach.effect_reach_classification_from_facts(
     entry_module: "fix.witness",
     facts: fixture_transport_facts,
     decls: fixture_empty_decls,
@@ -167,67 +145,67 @@ fn transport_classification() -> EffectReachClassification {
 }
 
 test fn effect_reach_path_data_init_derived_host_reading_holds() -> Bool {
-  derived_host_reading(classification: transport_classification())
+  v2.lens.effect_reach.derived_host_reading(classification: transport_classification())
 }
 
 test fn effect_reach_path_data_init_red_when_import_severed_holds() -> Bool {
-  let c = effect_reach_classification_from_facts(
+  let c = v2.lens.effect_reach.effect_reach_classification_from_facts(
     entry_module: "fix.witness",
     facts: fixture_severed_facts,
     decls: fixture_empty_decls,
     data_inits: fixture_path_data_inits
   )
-  classification_is_local(classification: c)
+  v2.lens.effect_reach.classification_is_local(classification: c)
 }
 
 test fn effect_reach_path_touch_selects_on_normalize_path_holds() -> Bool {
-  effect_reach_touched_by_paths(
+  v2.lens.effect_reach.effect_reach_touched_by_paths(
     classification: transport_classification(),
     touched_paths: [sn_source_rel_path]
   )
 }
 
 test fn effect_reach_unrelated_path_does_not_select_holds() -> Bool {
-  derived_host_reading(classification: transport_classification())
-    && !effect_reach_touched_by_paths(
+  v2.lens.effect_reach.derived_host_reading(classification: transport_classification())
+    && !v2.lens.effect_reach.effect_reach_touched_by_paths(
     classification: transport_classification(),
     touched_paths: ["src/v2/std/logic.dag"]
   )
 }
 
 test fn effect_reach_hermetic_fixture_stays_local_holds() -> Bool {
-  let c = effect_reach_classification_from_facts(
+  let c = v2.lens.effect_reach.effect_reach_classification_from_facts(
     entry_module: "fix.hermetic_witness",
     facts: fixture_hermetic_facts,
     decls: fixture_empty_decls,
     data_inits: fixture_empty_data_inits
   )
-  classification_is_local(classification: c)
-    && effect_reach_flow_count(classification: c) == 0
+  v2.lens.effect_reach.classification_is_local(classification: c)
+    && v2.lens.effect_reach.effect_reach_flow_count(classification: c) == 0
 }
 
 test fn effect_reach_prose_string_path_does_not_classify_holds() -> Bool {
-  let c = effect_reach_classification_from_facts(
+  let c = v2.lens.effect_reach.effect_reach_classification_from_facts(
     entry_module: "fix.prose_witness",
     facts: fixture_prose_facts,
     decls: fixture_empty_decls,
     data_inits: fixture_prose_doc_inits
   )
-  classification_is_local(classification: c)
-    && !derived_host_reading(classification: c)
-    && effect_reach_flow_count(classification: c) == 0
+  v2.lens.effect_reach.classification_is_local(classification: c)
+    && !v2.lens.effect_reach.derived_host_reading(classification: c)
+    && v2.lens.effect_reach.effect_reach_flow_count(classification: c) == 0
 }
 
 fn witness_frontier_concat_built_path_not_classified() -> Bool {
-  let c = effect_reach_classification_from_facts(
+  let c = v2.lens.effect_reach.effect_reach_classification_from_facts(
     entry_module: "fix.concat_witness",
     facts: fixture_concat_path_facts,
     decls: fixture_empty_decls,
     data_inits: fixture_concat_path_data_inits
   )
-  classification_is_local(classification: c)
-    && !derived_host_reading(classification: c)
-    && effect_reach_flow_count(classification: c) == 0
+  v2.lens.effect_reach.classification_is_local(classification: c)
+    && !v2.lens.effect_reach.derived_host_reading(classification: c)
+    && v2.lens.effect_reach.effect_reach_flow_count(classification: c) == 0
 }
 
 test fn effect_reach_concat_built_path_frontier_not_classified_holds() -> Bool {
@@ -235,12 +213,12 @@ test fn effect_reach_concat_built_path_frontier_not_classified_holds() -> Bool {
 }
 
 test fn effect_reach_sink_kind_structural_eq_distinguishes() -> Bool {
-  FilesystemReadSink != WitnessBinRunSink
-    && WitnessBinRunSink != ShellExecRunSink
-    && ShellExecRunSink != GunbcCompileEntrySink
-    && GunbcCompileEntrySink != UnknownHostEffectSink
+  v2.std.effect_reach.FilesystemReadSink != v2.std.effect_reach.WitnessBinRunSink
+    && v2.std.effect_reach.WitnessBinRunSink != v2.std.effect_reach.ShellExecRunSink
+    && v2.std.effect_reach.ShellExecRunSink != v2.std.effect_reach.GunbcCompileEntrySink
+    && v2.std.effect_reach.GunbcCompileEntrySink != v2.std.effect_reach.UnknownHostEffectSink
 }
 
 test fn effect_reach_sink_kind_structural_eq_equal_control() -> Bool {
-  FilesystemReadSink == FilesystemReadSink && UnknownHostEffectSink == UnknownHostEffectSink
+  v2.std.effect_reach.FilesystemReadSink == v2.std.effect_reach.FilesystemReadSink && v2.std.effect_reach.UnknownHostEffectSink == v2.std.effect_reach.UnknownHostEffectSink
 }

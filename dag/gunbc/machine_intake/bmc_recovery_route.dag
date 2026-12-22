@@ -1,99 +1,35 @@
 module gunbc.machine_intake.bmc_recovery_route
 
-import std.types { Bool, Int, List, NonEmptyStr, Port, String, string_non_empty }
-import std.algebra { length, string_contains }
-import std.interval { closed_interval, interval_high, interval_low, IntervalRefused }
-import std.optional { Present, Absent, optional_present, optional_absent, optional_prefer_first_present }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq, declaration_ref_display_key }
-import std.content_hash {
-  Sha256Digest, Sha256Hash, content_hash_of_value,
-}
-import extdeps.bmc.endpoint {
-  BmcControllerEndpoint, OpenBmc,
-}
-import extdeps.bmc.capability {
-  BmcFirmwareReleaseIdentity, BmcFirmwareVersion,
-}
-import extdeps.bmc.ipmi {
-  IpmiCommandInterfaceParsed, IpmiCommandInterfaceUnrecognized, ipmi_command_interface_from_wire,
-  InBandHostTransportChannel, NotInBandHostTransport, InBandHostTransport, IpmiCommandTransport,
-  OpenIpmiDriver, BmcKernelDriver, LanPlusTransport, LanTransport,
-  IpmiDeviceIdentity, IpmiDeviceNode, IpmiDevIpmiNode, IpmiImbDeviceNode,
-  ipmi_device_node_canonical_text,
-}
-import gunbc.machine_intake.bmc_inband_recovery_receipts {
-  PublishedFactoryPasswordWritePolicy, FirmwareRefusesPublishedPassword, NotMeasured, PublishedPasswordWritePolicySighting, RefusalMeasuredOnThisController, ControllerNeverMeasured, CatalogAmbiguousForController, CatalogIndexesDisagree, RowDisagreesWithItsOwnReading, asrock_altrad8ud_published_factory_password_write_policy_sighted_on, asrock_altrad8ud_published_factory_password_write_policy_for, asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy, asrock_altrad8ud_1l2t_inband_device_identity, RecoveryPostResetReadbackRecord, asrock_altrad8ud_post_reset_readback_record_for,
-  recovery_capture_day, captured_bound_utc_text, recovery_inband_channel_instant,
-  recovery_device_node_creation_instant, recovery_reset_instant, recovery_post_reset_instant,
-}
-import extdeps.clock {
-  CapturedInstant, CaptureTimeBand, CaptureTimeBandInverted, captured_epoch_millisecond, captured_band,
-  captured_instant_band, captured_band_precedes, captured_band_ordering, CapturedBandOrdering,
-  BandPrecedes, BandDoesNotPrecede, EarlierBandRefuses, LaterBandRefuses,
-}
-import extdeps.bmc.access_profile { BmcAccessObservation, BmcObservedIdentity }
-import extdeps.bmc.ipmi_channel {
-  IpmiUserId, IpmiChannelNumber, IpmiChannelPrivilegeLimit, IpmiPrivilegeAdministrator,
-  IpmiPrivilegeOperator, IpmiPrivilegeNoAccess,
-  IpmiUserChannelAccess, ipmi_user_channel_access,
-}
-import extdeps.bmc.redfish {
-  RedfishResetToDefaultsType, ResetAll, PreserveNetworkAndUsers, PreserveNetwork,
-  redfish_message_id_is_password_change_required, redfish_password_change_verdict,
-  RedfishPasswordChangeRequired, RedfishPasswordChangeNotIndicated, RedfishResponseBodyUnreadable,
-}
-import extdeps.linux.kernel { LinuxKernelModuleName }
-import extdeps.network.ipv4 {
-  Ipv4Address,
-  Ipv4ParseError,
-  parse_ipv4_address,
-  render_ipv4_address,
-}
-import extdeps.ssh.known_hosts { openssh_standard_port }
-import gunbc.machine_intake.subject {
-  MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey,
-}
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.auth.privileged_effect_registry {
-  PrivilegedEffectSite, RealizedAuthorization, RealizedApprovalCapability, SiteVerdict, Conforms, Diverges, DivergesWithReason, SiteNotDecidable, site_verdict, privileged_effect_registry, ruling_discharge_interlock_defect, recovery_reset_operator_ruling, recovery_manager_reset_to_defaults_effect,
-}
-import gunbc.auth.authorization_pattern_selection {
-  AuthorizationPattern, PatternSelected, OperatorApprovedCapability, HumanOnlyStep, ManualStepRequired, PatternSelectionRefused, PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, NoAdmissiblePattern, StandingDestructiveAuthorization,
-}
-import std.decision { DecisionScope, SelectionEvidenceNeed }
-import gunbc.host.managed_host_unit_hold {
-  UnitHoldAcquisition, UnitHeld, UnitHoldRefused, AdmittedUnitHoldSubject,
+
+fn recovery_measured_refusal_policy() -> gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy {
+  gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy
 }
 
-fn recovery_measured_refusal_policy() -> PublishedFactoryPasswordWritePolicy {
-  asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy
-}
-
-type ExecutedRescueMedium { evidence: EvidenceRef, observed_at: CapturedInstant }
+type ExecutedRescueMedium { evidence: gunbc.machine_intake.receipt.EvidenceRef, observed_at: extdeps.clock.CapturedInstant }
 
 type RescueHostMedium
   = UsbRescueMediumObserved { medium: ExecutedRescueMedium }
   | NetbootRescueMediumDeclared
 
-data recovery_ipmi_kernel_modules: List<LinuxKernelModuleName> = [
+data recovery_ipmi_kernel_modules: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName> = [
   "ipmi_ssif",
   "ipmi_devintf",
   "ipmi_msghandler",
   "acpi_ipmi",
 ]
 
-data recovery_ipmi_device_node: IpmiDeviceNode = IpmiDevIpmiNode { device_number: 0 }
+data recovery_ipmi_device_node: extdeps.bmc.ipmi.IpmiDeviceNode = extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 0 }
 
 type InBandIpmiPresence {
-  device_node: IpmiDeviceNode
-  kernel_modules: List<LinuxKernelModuleName>
-  evidence: EvidenceRef
+  device_node: extdeps.bmc.ipmi.IpmiDeviceNode
+  kernel_modules: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName>
+  evidence: gunbc.machine_intake.receipt.EvidenceRef
 }
 
 type InBandIpmiPresenceVerdict
   = InBandIpmiPresenceComplete { presence: InBandIpmiPresence }
-  | RecoveryDeviceNodeIsNotTheInBandNode { expected: IpmiDeviceNode, reported: IpmiDeviceNode }
-  | RecoveryKernelModulesMissing { missing: List<LinuxKernelModuleName> }
+  | RecoveryDeviceNodeIsNotTheInBandNode { expected: extdeps.bmc.ipmi.IpmiDeviceNode, reported: extdeps.bmc.ipmi.IpmiDeviceNode }
+  | RecoveryKernelModulesMissing { missing: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName> }
 
 fn in_band_ipmi_presence_verdict(presence: InBandIpmiPresence) -> InBandIpmiPresenceVerdict {
   if presence.device_node != recovery_ipmi_device_node {
@@ -104,7 +40,7 @@ fn in_band_ipmi_presence_verdict(presence: InBandIpmiPresence) -> InBandIpmiPres
   } else {
     let missing = recovery_ipmi_kernel_modules
       |> filter(m => presence.kernel_modules |> any(h => h == m) == false)
-    if length(xs: missing) == 0 {
+    if std.algebra.length(xs: missing) == 0 {
       InBandIpmiPresenceComplete { presence: presence }
     } else {
       RecoveryKernelModulesMissing { missing: missing }
@@ -114,19 +50,19 @@ fn in_band_ipmi_presence_verdict(presence: InBandIpmiPresence) -> InBandIpmiPres
 
 
 type RecoveryRequiresReachableHostOS
-  = NoRescueHostAddressResponded { address: Ipv4Address, ssh_port: Port }
-  | RescueHostReachedWithoutInBandIpmi { address: Ipv4Address, missing_modules: List<LinuxKernelModuleName> }
+  = NoRescueHostAddressResponded { address: extdeps.network.ipv4.Ipv4Address, ssh_port: std.types.Port }
+  | RescueHostReachedWithoutInBandIpmi { address: extdeps.network.ipv4.Ipv4Address, missing_modules: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName> }
   | RescueHostReachedAtTheWrongDeviceNode {
-      address: Ipv4Address
-      expected: IpmiDeviceNode
-      reported: IpmiDeviceNode
+      address: extdeps.network.ipv4.Ipv4Address
+      expected: extdeps.bmc.ipmi.IpmiDeviceNode
+      reported: extdeps.bmc.ipmi.IpmiDeviceNode
     }
   | RescueMediumNotExecuted
 
 type RescueHostReachability
   = RescueHostReachable {
-      address: Ipv4Address
-      ssh_port: Port
+      address: extdeps.network.ipv4.Ipv4Address
+      ssh_port: std.types.Port
       ipmi: InBandIpmiPresence
       medium: ExecutedRescueMedium
     }
@@ -135,13 +71,13 @@ type RescueHostReachability
 fn recovery_host_refusal(reachability: RescueHostReachability) -> RecoveryRequiresReachableHostOS? {
   match reachability {
     RescueHostReachable { address: _, ssh_port: _, ipmi: _, medium: _ } => none
-    RescueHostUnreachable { cause: c } => Present { value: c }
+    RescueHostUnreachable { cause: c } => std.optional.Present { value: c }
   }
 }
 
 fn rescue_host_reachable(
-  address: Ipv4Address,
-  ssh_port: Port,
+  address: extdeps.network.ipv4.Ipv4Address,
+  ssh_port: std.types.Port,
   ipmi: InBandIpmiPresence,
   medium: RescueHostMedium,
 ) -> RescueHostReachability {
@@ -167,9 +103,9 @@ fn rescue_host_reachable(
 }
 
 type InBandAccessWithoutCredential
-  = InBandChannelPasswordless { transport: InBandHostTransport }
+  = InBandChannelPasswordless { transport: extdeps.bmc.ipmi.InBandHostTransport }
   | InBandChannelCredentialCarriedOnArgv {
-      transport: InBandHostTransport
+      transport: extdeps.bmc.ipmi.InBandHostTransport
       credential_option: IpmiArgvCredentialOption
     }
   | InBandChannelNotObserved { refusal: InBandCommandRefusal }
@@ -181,21 +117,21 @@ type IpmiArgvCredentialOption
   | IpmiArgvPasswordFromEnv
 
 type IpmiCommandInvocation
-  = IpmiCommandInBand { transport: InBandHostTransport, credential: IpmiArgvCredentialOption? }
-  | IpmiCommandNotInBand { wire: String, why_not_in_band: NonEmptyStr }
+  = IpmiCommandInBand { transport: extdeps.bmc.ipmi.InBandHostTransport, credential: IpmiArgvCredentialOption? }
+  | IpmiCommandNotInBand { wire: String, why_not_in_band: std.types.NonEmptyStr }
   | IpmiCommandUnrecognised { wire: String }
-  | IpmiCommandTransportAbsent { detail: NonEmptyStr }
-  | IpmiCommandUnmodelledOption { option: String, detail: NonEmptyStr }
-  | IpmiCommandOptionNeedsValue { option: String, detail: NonEmptyStr }
-  | IpmiCommandRemoteHostWithInBandName { host: NonEmptyStr, wire: String }
+  | IpmiCommandTransportAbsent { detail: std.types.NonEmptyStr }
+  | IpmiCommandUnmodelledOption { option: String, detail: std.types.NonEmptyStr }
+  | IpmiCommandOptionNeedsValue { option: String, detail: std.types.NonEmptyStr }
+  | IpmiCommandRemoteHostWithInBandName { host: std.types.NonEmptyStr, wire: String }
 
 type InBandCommandRefusal
-  = RefusalTransportAbsent { why: NonEmptyStr }
-  | RefusalTransportUnrecognized { wire: String, why: NonEmptyStr }
-  | RefusalTransportOutOfBand { wire: String, why_not_in_band: NonEmptyStr }
-  | RefusalUnmodelledOption { option: String, why: NonEmptyStr }
-  | RefusalOptionNeedsValue { option: String, why: NonEmptyStr }
-  | RefusalRemoteHostWithInBandName { host: NonEmptyStr, wire: String, why: NonEmptyStr }
+  = RefusalTransportAbsent { why: std.types.NonEmptyStr }
+  | RefusalTransportUnrecognized { wire: String, why: std.types.NonEmptyStr }
+  | RefusalTransportOutOfBand { wire: String, why_not_in_band: std.types.NonEmptyStr }
+  | RefusalUnmodelledOption { option: String, why: std.types.NonEmptyStr }
+  | RefusalOptionNeedsValue { option: String, why: std.types.NonEmptyStr }
+  | RefusalRemoteHostWithInBandName { host: std.types.NonEmptyStr, wire: String, why: std.types.NonEmptyStr }
 
 type IpmiPendingOption
   = PendingCredentialArgument { word: String }
@@ -204,7 +140,7 @@ type IpmiPendingOption
   | PendingTuningArgument { word: String }
 
 type IpmiTransportSeen
-  = TransportNamed { transport: IpmiCommandTransport, wire: String }
+  = TransportNamed { transport: extdeps.bmc.ipmi.IpmiCommandTransport, wire: String }
   | TransportNameUnrecognised { wire: String }
 
 type IpmiCommandWalkState {
@@ -221,24 +157,24 @@ fn ipmi_credential_after_letter(
   letter_word: String,
 ) -> IpmiArgvCredentialOption? {
   if match seen {
-    Present { value: IpmiArgvPasswordFile } => true
-    Absent => false
-    Present { value: _ } => false
+    std.optional.Present { value: IpmiArgvPasswordFile } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => false
   } {
     seen
   } else if letter_word == "-P" {
-    optional_present(value: IpmiArgvPassword)
+    std.optional.optional_present(value: IpmiArgvPassword)
   } else if letter_word == "-U" {
-    optional_present(value: IpmiArgvUserName)
+    std.optional.optional_present(value: IpmiArgvUserName)
   } else {
-    optional_present(value: IpmiArgvPasswordFile)
+    std.optional.optional_present(value: IpmiArgvPasswordFile)
   }
 }
 
 fn ipmi_credential_after_env(seen: IpmiArgvCredentialOption?) -> IpmiArgvCredentialOption? {
-  optional_prefer_first_present(
+  std.optional.optional_prefer_first_present(
     left: seen,
-    right: optional_present(value: IpmiArgvPasswordFromEnv),
+    right: std.optional.optional_present(value: IpmiArgvPasswordFromEnv),
   )
 }
 
@@ -259,8 +195,8 @@ fn ipmi_credential_after_option_effect(
 
 fn ipmi_command_walk_init() -> IpmiCommandWalkState {
   IpmiCommandWalkState {
-    pending: optional_absent(), host_seen: false,
-    transport: optional_absent(), credential: optional_absent(),
+    pending: std.optional.optional_absent(), host_seen: false,
+    transport: std.optional.optional_absent(), credential: std.optional.optional_absent(),
     unmodelled: "", verb: "",
   }
 }
@@ -288,67 +224,67 @@ fn ipmi_command_walk_step(state: IpmiCommandWalkState, word: String) -> IpmiComm
   if word == "" {
     state
   } else if match state.pending {
-    Present { value: PendingCredentialArgument { word: _ } } => true
-    Present { value: PendingHostArgument { word: _ } } => true
-    Present { value: PendingTransportArgument { word: _ } } => true
-    Present { value: PendingTuningArgument { word: _ } } => true
-    Absent => false
+    std.optional.Present { value: PendingCredentialArgument { word: _ } } => true
+    std.optional.Present { value: PendingHostArgument { word: _ } } => true
+    std.optional.Present { value: PendingTransportArgument { word: _ } } => true
+    std.optional.Present { value: PendingTuningArgument { word: _ } } => true
+    std.optional.Absent => false
   } {
     match state.pending {
-      Present { value: PendingCredentialArgument { word: pending_word } } =>
+      std.optional.Present { value: PendingCredentialArgument { word: pending_word } } =>
         IpmiCommandWalkState {
-          pending: optional_absent(),
+          pending: std.optional.optional_absent(),
           host_seen: state.host_seen, transport: state.transport,
           credential: ipmi_credential_after_letter(seen: state.credential, letter_word: pending_word),
           unmodelled: state.unmodelled,
           verb: state.verb,
         }
-      Present { value: PendingHostArgument { word: _ } } =>
+      std.optional.Present { value: PendingHostArgument { word: _ } } =>
         IpmiCommandWalkState {
-          pending: optional_absent(),
+          pending: std.optional.optional_absent(),
           host_seen: true, transport: state.transport,
           credential: state.credential, unmodelled: state.unmodelled,
           verb: state.verb,
         }
-      Present { value: PendingTransportArgument { word: _ } } =>
-        match ipmi_command_interface_from_wire(wire: word) {
-          IpmiCommandInterfaceParsed { wire: w, transport: arm } =>
+      std.optional.Present { value: PendingTransportArgument { word: _ } } =>
+        match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: word) {
+          extdeps.bmc.ipmi.IpmiCommandInterfaceParsed { wire: w, transport: arm } =>
             IpmiCommandWalkState {
-              pending: optional_absent(),
+              pending: std.optional.optional_absent(),
               host_seen: state.host_seen,
-              transport: optional_present(value: TransportNamed { transport: arm, wire: w }),
+              transport: std.optional.optional_present(value: TransportNamed { transport: arm, wire: w }),
               credential: state.credential, unmodelled: state.unmodelled,
               verb: state.verb,
             }
-          IpmiCommandInterfaceUnrecognized { wire: w } =>
+          extdeps.bmc.ipmi.IpmiCommandInterfaceUnrecognized { wire: w } =>
             IpmiCommandWalkState {
-              pending: optional_absent(),
+              pending: std.optional.optional_absent(),
               host_seen: state.host_seen,
-              transport: optional_present(value: TransportNameUnrecognised { wire: w }),
+              transport: std.optional.optional_present(value: TransportNameUnrecognised { wire: w }),
               credential: state.credential, unmodelled: state.unmodelled,
               verb: state.verb,
             }
         }
-      Present { value: PendingTuningArgument { word: _ } } =>
+      std.optional.Present { value: PendingTuningArgument { word: _ } } =>
         IpmiCommandWalkState {
-          pending: optional_absent(),
+          pending: std.optional.optional_absent(),
           host_seen: state.host_seen, transport: state.transport,
           credential: state.credential, unmodelled: state.unmodelled,
           verb: state.verb,
         }
-      Absent => state
+      std.optional.Absent => state
     }
   } else if starts_with(s: word, prefix: "-") && word != "-" {
     let effect = ipmi_option_word_effect(word: word)
     IpmiCommandWalkState {
       pending: match effect {
-        EffectPendingTransport => Present { value: PendingTransportArgument { word: word } }
-        EffectPendingCredential => Present { value: PendingCredentialArgument { word: word } }
-        EffectPendingHost => Present { value: PendingHostArgument { word: word } }
-        EffectPendingTuning => Present { value: PendingTuningArgument { word: word } }
-        EffectReadsEnv => optional_absent()
-        EffectSkip => optional_absent()
-        EffectUnmodelled => optional_absent()
+        EffectPendingTransport => std.optional.Present { value: PendingTransportArgument { word: word } }
+        EffectPendingCredential => std.optional.Present { value: PendingCredentialArgument { word: word } }
+        EffectPendingHost => std.optional.Present { value: PendingHostArgument { word: word } }
+        EffectPendingTuning => std.optional.Present { value: PendingTuningArgument { word: word } }
+        EffectReadsEnv => std.optional.optional_absent()
+        EffectSkip => std.optional.optional_absent()
+        EffectUnmodelled => std.optional.optional_absent()
       },
       host_seen: state.host_seen, transport: state.transport,
       credential: ipmi_credential_after_option_effect(seen: state.credential, effect: effect),
@@ -357,7 +293,7 @@ fn ipmi_command_walk_step(state: IpmiCommandWalkState, word: String) -> IpmiComm
     }
   } else if state.verb == "" {
     IpmiCommandWalkState {
-      pending: optional_absent(),
+      pending: std.optional.optional_absent(),
       host_seen: state.host_seen, transport: state.transport,
       credential: state.credential, unmodelled: state.unmodelled,
       verb: word,
@@ -367,39 +303,39 @@ fn ipmi_command_walk_step(state: IpmiCommandWalkState, word: String) -> IpmiComm
   }
 }
 
-fn in_band_command_from_argv(argv_words: List<String>) -> IpmiCommandInvocation {
+fn in_band_command_from_argv(argv_words: std.types.List<String>) -> IpmiCommandInvocation {
   let st = fold(argv_words, init: ipmi_command_walk_init(), f: (s, w) => ipmi_command_walk_step(state: s, word: w))
   if st.unmodelled != "" {
     IpmiCommandUnmodelledOption {
       option: st.unmodelled,
-      detail: "this word is not modelled here. ipmitool's own getopt aborts on an option it does not recognise (lib/ipmi_main.c default: prints the usage and exits), so these words would not have run either; the letters left out of this module's table -- -k/-y/-K (the IPMIv2 Kg key), -a (prompt for the password), -C/-L/-A (cipher, privilege, auth type), -t/-T/-b/-B/-l/-m (bridging), -p/-R (port, retries) -- all of them change how a write to the BMC is authenticated or where it is delivered" as NonEmptyStr,
+      detail: "this word is not modelled here. ipmitool's own getopt aborts on an option it does not recognise (lib/ipmi_main.c default: prints the usage and exits), so these words would not have run either; the letters left out of this module's table -- -k/-y/-K (the IPMIv2 Kg key), -a (prompt for the password), -C/-L/-A (cipher, privilege, auth type), -t/-T/-b/-B/-l/-m (bridging), -p/-R (port, retries) -- all of them change how a write to the BMC is authenticated or where it is delivered" as std.types.NonEmptyStr,
     }
   } else if match st.pending {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   } {
     IpmiCommandOptionNeedsValue {
       option: match st.pending {
-        Present { value: PendingCredentialArgument { word: w } } => w
-        Present { value: PendingHostArgument { word: w } } => w
-        Present { value: PendingTransportArgument { word: w } } => w
-        Present { value: PendingTuningArgument { word: w } } => w
-        Absent => ""
+        std.optional.Present { value: PendingCredentialArgument { word: w } } => w
+        std.optional.Present { value: PendingHostArgument { word: w } } => w
+        std.optional.Present { value: PendingTransportArgument { word: w } } => w
+        std.optional.Present { value: PendingTuningArgument { word: w } } => w
+        std.optional.Absent => ""
       },
-      detail: "the words end with this option still holding for its argument, so neither the transport it was naming nor any credential it was naming was ever given; plain getopt would have errored on the missing required argument (OPTION_STRING, lib/ipmi_main.c:82)" as NonEmptyStr,
+      detail: "the words end with this option still holding for its argument, so neither the transport it was naming nor any credential it was naming was ever given; plain getopt would have errored on the missing required argument (OPTION_STRING, lib/ipmi_main.c:82)" as std.types.NonEmptyStr,
     }
   } else {
     match st.transport {
-    Present { value: TransportNameUnrecognised { wire: w } } => IpmiCommandUnrecognised { wire: w }
-    Absent => IpmiCommandTransportAbsent { detail: "no -I appears in the words. ipmitool would fall back to the interface DEFAULT_INTF baked into the binary by ./configure -- a property of whichever ipmitool is installed on the rescue OS, not of this invocation. 00_README.txt records only that -I lanplus was ABSENT, which is not the same as knowing which driver answered; 02's header reads no -I lanplus, no credential" }
-    Present { value: TransportNamed { transport: named, wire: w } } =>
+    std.optional.Present { value: TransportNameUnrecognised { wire: w } } => IpmiCommandUnrecognised { wire: w }
+    std.optional.Absent => IpmiCommandTransportAbsent { detail: "no -I appears in the words. ipmitool would fall back to the interface DEFAULT_INTF baked into the binary by ./configure -- a property of whichever ipmitool is installed on the rescue OS, not of this invocation. 00_README.txt records only that -I lanplus was ABSENT, which is not the same as knowing which driver answered; 02's header reads no -I lanplus, no credential" }
+    std.optional.Present { value: TransportNamed { transport: named, wire: w } } =>
       match named {
-        NotInBandHostTransport { transport: _, why_not_in_band: why } =>
+        extdeps.bmc.ipmi.NotInBandHostTransport { transport: _, why_not_in_band: why } =>
           IpmiCommandNotInBand { wire: w, why_not_in_band: why }
-        InBandHostTransportChannel { transport: in_band } =>
+        extdeps.bmc.ipmi.InBandHostTransportChannel { transport: in_band } =>
           if st.host_seen {
             IpmiCommandRemoteHostWithInBandName {
-              host: "a -H argument was supplied to this invocation" as NonEmptyStr,
+              host: "a -H argument was supplied to this invocation" as std.types.NonEmptyStr,
               wire: w,
             }
           } else {
@@ -414,9 +350,9 @@ fn in_band_command_from_argv(argv_words: List<String>) -> IpmiCommandInvocation 
 
 fn in_band_channel_of_command(command: IpmiCommandInvocation) -> InBandAccessWithoutCredential {
   match command {
-    IpmiCommandInBand { transport: t, credential: Absent } =>
+    IpmiCommandInBand { transport: t, credential: std.optional.Absent } =>
       InBandChannelPasswordless { transport: t }
-    IpmiCommandInBand { transport: t, credential: Present { value: c } } =>
+    IpmiCommandInBand { transport: t, credential: std.optional.Present { value: c } } =>
       InBandChannelCredentialCarriedOnArgv { transport: t, credential_option: c }
     IpmiCommandTransportAbsent { detail: d } =>
       InBandChannelNotObserved { refusal: RefusalTransportAbsent { why: d } }
@@ -425,9 +361,9 @@ fn in_band_channel_of_command(command: IpmiCommandInvocation) -> InBandAccessWit
         refusal: RefusalTransportUnrecognized {
           wire: w,
           why: concat(
-            "the -I name is not a transport ipmitool implements, so ipmi_intf_load would return NULL" as NonEmptyStr,
+            "the -I name is not a transport ipmitool implements, so ipmi_intf_load would return NULL" as std.types.NonEmptyStr,
             " and the command would exit before any channel was read"
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         },
       }
     IpmiCommandNotInBand { wire: w, why_not_in_band: why } =>
@@ -443,49 +379,49 @@ fn in_band_channel_of_command(command: IpmiCommandInvocation) -> InBandAccessWit
           wire: w,
           why: concat(
             concat(
-              "an in-band -I name beside a -H host is a contradiction: in-band reaches the BMC through the" as NonEmptyStr,
+              "an in-band -I name beside a -H host is a contradiction: in-band reaches the BMC through the" as std.types.NonEmptyStr,
               " host's own device node, so this is not a host-to-BMC path,"
-            ) as NonEmptyStr,
+            ) as std.types.NonEmptyStr,
             " and the name cannot be trusted over the argument that contradicts it"
-          ) as NonEmptyStr,
+          ) as std.types.NonEmptyStr,
         },
       }
   }
 }
 
-fn in_band_channel_from_argv(argv_words: List<String>) -> InBandAccessWithoutCredential {
+fn in_band_channel_from_argv(argv_words: std.types.List<String>) -> InBandAccessWithoutCredential {
   in_band_channel_of_command(command: in_band_command_from_argv(argv_words: argv_words))
 }
 
 type InBandAdministratorAccount {
-  access: IpmiUserChannelAccess
-  evidence: EvidenceRef
+  access: extdeps.bmc.ipmi_channel.IpmiUserChannelAccess
+  evidence: gunbc.machine_intake.receipt.EvidenceRef
 }
 
 type InBandAdministratorAccountReading
-  = AdministratorAccountReadBack { user: IpmiUserId, channel: IpmiChannelNumber }
-  | PrivilegeReadBackIsNotAdministrator { reported: IpmiChannelPrivilegeLimit }
+  = AdministratorAccountReadBack { user: extdeps.bmc.ipmi_channel.IpmiUserId, channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber }
+  | PrivilegeReadBackIsNotAdministrator { reported: extdeps.bmc.ipmi_channel.IpmiChannelPrivilegeLimit }
 
 fn in_band_administrator_account_reading(account: InBandAdministratorAccount) -> InBandAdministratorAccountReading {
   match account.access {
-    IpmiUserChannelAccess { channel: channel, user: user, privilege: IpmiPrivilegeAdministrator } =>
+    extdeps.bmc.ipmi_channel.IpmiUserChannelAccess { channel: channel, user: user, privilege: extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator } =>
       AdministratorAccountReadBack { user: user, channel: channel }
-    IpmiUserChannelAccess { channel: _, user: _, privilege: other } =>
+    extdeps.bmc.ipmi_channel.IpmiUserChannelAccess { channel: _, user: _, privilege: other } =>
       PrivilegeReadBackIsNotAdministrator { reported: other }
   }
 }
 
 type InBandChannelObservation {
-  subject: MachineIntakeSubject
-  rescue_host_address: Ipv4Address
-  device_node: IpmiDeviceNode
-  kernel_modules: List<LinuxKernelModuleName>
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  rescue_host_address: extdeps.network.ipv4.Ipv4Address
+  device_node: extdeps.bmc.ipmi.IpmiDeviceNode
+  kernel_modules: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName>
   channel: InBandAccessWithoutCredential
   administrator: InBandAdministratorAccount
-  evidence: EvidenceRef
-  observed_at: CapturedInstant
-  device_node_created_at: CapturedInstant
-  bmc_self_reported_address: Optional<Ipv4Address>
+  evidence: gunbc.machine_intake.receipt.EvidenceRef
+  observed_at: extdeps.clock.CapturedInstant
+  device_node_created_at: extdeps.clock.CapturedInstant
+  bmc_self_reported_address: Optional<extdeps.network.ipv4.Ipv4Address>
 }
 
 type InBandChannelAdmission
@@ -496,7 +432,7 @@ type RecoveryChannelAbsence
   = AbsenceNoRescueHost
   | AbsenceChannelCarriedCredential { credential_option: IpmiArgvCredentialOption }
   | AbsenceChannelNeverRead { refusal: InBandCommandRefusal }
-  | AbsenceAccountIsNotAdministrator { reported: IpmiChannelPrivilegeLimit }
+  | AbsenceAccountIsNotAdministrator { reported: extdeps.bmc.ipmi_channel.IpmiChannelPrivilegeLimit }
   | AbsenceHostAddressDisagrees
   | AbsenceDeviceNodeDisagrees
   | AbsenceKernelModulesDisagree
@@ -526,16 +462,16 @@ fn in_band_channel_admission(
               } else if observation.device_node != ipmi.device_node {
                 ChannelRefused { reason: AbsenceDeviceNodeDisagrees }
               } else {
-                match captured_band_ordering(
+                match extdeps.clock.captured_band_ordering(
                   earlier: observation.device_node_created_at,
                   later: observation.observed_at,
                 ) {
-                  BandDoesNotPrecede => ChannelRefused { reason: AbsenceNodeCreatedAfterTheReading }
-                  EarlierBandRefuses { reason: r } =>
+                  extdeps.clock.BandDoesNotPrecede => ChannelRefused { reason: AbsenceNodeCreatedAfterTheReading }
+                  extdeps.clock.EarlierBandRefuses { reason: r } =>
                     ChannelRefused { reason: AbsenceEarlierCaptureBandRefuses { reason: r } }
-                  LaterBandRefuses { reason: r } =>
+                  extdeps.clock.LaterBandRefuses { reason: r } =>
                     ChannelRefused { reason: AbsenceLaterCaptureBandRefuses { reason: r } }
-                  BandPrecedes =>
+                  extdeps.clock.BandPrecedes =>
                     if observation.kernel_modules |> all(m => ipmi.kernel_modules |> any(h => h == m)) == false
                       || ipmi.kernel_modules
                         |> all(m => observation.kernel_modules |> any(h => h == m)) == false {
@@ -551,18 +487,18 @@ fn in_band_channel_admission(
 }
 
 type ResetToDefaultsUserTableDisposition
-  = ClearsUserTableIncludingUnknownCredential { kind: RedfishResetToDefaultsType }
-  | LeavesUserTableIntact { kind: RedfishResetToDefaultsType, what_survives: NonEmptyStr }
+  = ClearsUserTableIncludingUnknownCredential { kind: extdeps.bmc.redfish.RedfishResetToDefaultsType }
+  | LeavesUserTableIntact { kind: extdeps.bmc.redfish.RedfishResetToDefaultsType, what_survives: std.types.NonEmptyStr }
 
-fn reset_to_defaults_user_table_disposition(kind: RedfishResetToDefaultsType) -> ResetToDefaultsUserTableDisposition {
+fn reset_to_defaults_user_table_disposition(kind: extdeps.bmc.redfish.RedfishResetToDefaultsType) -> ResetToDefaultsUserTableDisposition {
   match kind {
-    ResetAll => ClearsUserTableIncludingUnknownCredential { kind: ResetAll }
-    PreserveNetworkAndUsers => LeavesUserTableIntact {
-      kind: PreserveNetworkAndUsers,
+    extdeps.bmc.redfish.ResetAll => ClearsUserTableIncludingUnknownCredential { kind: extdeps.bmc.redfish.ResetAll }
+    extdeps.bmc.redfish.PreserveNetworkAndUsers => LeavesUserTableIntact {
+      kind: extdeps.bmc.redfish.PreserveNetworkAndUsers,
       what_survives: "the local usernames and passwords, per the arm's published description -- including the account whose unknown password motivated the reset",
     }
-    PreserveNetwork => LeavesUserTableIntact {
-      kind: PreserveNetwork,
+    extdeps.bmc.redfish.PreserveNetwork => LeavesUserTableIntact {
+      kind: extdeps.bmc.redfish.PreserveNetwork,
       what_survives: "network settings are excepted from this arm and the user table is not; it is refused because ResetAll is the arm this route is admitted to send, not because it preserves the credential",
     }
   }
@@ -570,10 +506,10 @@ fn reset_to_defaults_user_table_disposition(kind: RedfishResetToDefaultsType) ->
 
 type RecoveryActuationKind
   = InBandTemporaryAdministratorPassword
-  | RedfishManagerResetToDefaults { reset_type: RedfishResetToDefaultsType }
+  | RedfishManagerResetToDefaults { reset_type: extdeps.bmc.redfish.RedfishResetToDefaultsType }
 
 fn recovery_reset_actuation() -> RecoveryActuationKind {
-  RedfishManagerResetToDefaults { reset_type: ResetAll }
+  RedfishManagerResetToDefaults { reset_type: extdeps.bmc.redfish.ResetAll }
 }
 
 fn recovery_in_band_password_actuation() -> RecoveryActuationKind {
@@ -589,29 +525,29 @@ fn recovery_write_was_attempted(record: RecoveryWriteRecord, kind: RecoveryActua
 }
 
 type PasswordWriteAdmissionTicket sole_constructor {
-  subject: MachineIntakeSubject
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   operation: RecoveryActuationKind
-  authorized_by: DeclarationRef
+  authorized_by: std.decl_ref.DeclarationRef
 }
 
 type ResetWriteAdmissionTicket sole_constructor {
-  subject: MachineIntakeSubject
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   operation: RecoveryActuationKind
-  reset_type: RedfishResetToDefaultsType
-  authorized_by: DeclarationRef
-  operator_ruling: StandingDestructiveAuthorization
+  reset_type: extdeps.bmc.redfish.RedfishResetToDefaultsType
+  authorized_by: std.decl_ref.DeclarationRef
+  operator_ruling: gunbc.auth.authorization_pattern_selection.StandingDestructiveAuthorization
 }
 
 fn recovery_mint_password_admission_ticket(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   operation: RecoveryActuationKind,
-  authorized_by: DeclarationRef,
+  authorized_by: std.decl_ref.DeclarationRef,
 ) -> PasswordWriteAdmissionTicket
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "password_write_admitted_after_ledger"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_admitted_in_band_write"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_password_admission_for_another_unit"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_password_admission_for_another_operation"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "password_write_admitted_after_ledger"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_admitted_in_band_write"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_password_admission_for_another_unit"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_password_admission_for_another_operation"),
   ]
 {
   PasswordWriteAdmissionTicket {
@@ -622,15 +558,15 @@ fn recovery_mint_password_admission_ticket(
 }
 
 fn recovery_mint_reset_admission_ticket(
-  subject: MachineIntakeSubject,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   operation: RecoveryActuationKind,
-  reset_type: RedfishResetToDefaultsType,
-  authorized_by: DeclarationRef,
-  operator_ruling: StandingDestructiveAuthorization,
+  reset_type: extdeps.bmc.redfish.RedfishResetToDefaultsType,
+  authorized_by: std.decl_ref.DeclarationRef,
+  operator_ruling: gunbc.auth.authorization_pattern_selection.StandingDestructiveAuthorization,
 ) -> ResetWriteAdmissionTicket
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "reset_write_admitted_after_ledger"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_admitted_reset_write"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "reset_write_admitted_after_ledger"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_admitted_reset_write"),
   ]
 {
   ResetWriteAdmissionTicket {
@@ -644,65 +580,65 @@ fn recovery_mint_reset_admission_ticket(
 
 type PasswordWriteAuthorization
   = PasswordWriteAdmitted { ticket: PasswordWriteAdmissionTicket }
-  | PasswordWriteRefusedByLedger { site: DeclarationRef, cause: LedgerRefusalCause }
-  | PasswordWriteRefused { cause: NonEmptyStr }
+  | PasswordWriteRefusedByLedger { site: std.decl_ref.DeclarationRef, cause: LedgerRefusalCause }
+  | PasswordWriteRefused { cause: std.types.NonEmptyStr }
 
 type ResetWriteAuthorization
   = ResetWriteAdmitted { ticket: ResetWriteAdmissionTicket }
-  | ResetWriteRefusedByLedger { site: DeclarationRef, cause: LedgerRefusalCause }
-  | ResetWriteRefused { cause: NonEmptyStr }
+  | ResetWriteRefusedByLedger { site: std.decl_ref.DeclarationRef, cause: LedgerRefusalCause }
+  | ResetWriteRefused { cause: std.types.NonEmptyStr }
 
 type RecoveryWriteRecord
   = ExecutedWithCapturedExchange {
       kind: RecoveryActuationKind
-      request: EvidenceRef
-      response: EvidenceRef
-      observed_at: CapturedInstant
+      request: gunbc.machine_intake.receipt.EvidenceRef
+      response: gunbc.machine_intake.receipt.EvidenceRef
+      observed_at: extdeps.clock.CapturedInstant
     }
-  | ExecutedWithoutByteCapture { kind: RecoveryActuationKind, observed_exit: Int, detail: NonEmptyStr }
+  | ExecutedWithoutByteCapture { kind: RecoveryActuationKind, observed_exit: Int, detail: std.types.NonEmptyStr }
   | NotExecuted { kind: RecoveryActuationKind }
 
-fn recovery_in_band_password_write_site() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_in_band_password_write")
+fn recovery_in_band_password_write_site() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_in_band_password_write")
 }
 
-fn recovery_manager_reset_site() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_manager_reset_to_defaults")
+fn recovery_manager_reset_site() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_manager_reset_to_defaults")
 }
 
-fn recovery_census_row_at(site_ref: DeclarationRef) -> PrivilegedEffectSite? {
-  filter(privileged_effect_registry, row => declaration_ref_eq(a: row.site, b: site_ref)) |> first()
+fn recovery_census_row_at(site_ref: std.decl_ref.DeclarationRef) -> gunbc.auth.privileged_effect_registry.PrivilegedEffectSite? {
+  filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, row => std.decl_ref.declaration_ref_eq(a: row.site, b: site_ref)) |> first()
 }
 
 type LedgerAdmission
-  = LedgerConforms { verdict: SiteVerdict }
+  = LedgerConforms { verdict: gunbc.auth.privileged_effect_registry.SiteVerdict }
   | LedgerRefusal { cause: LedgerRefusalCause }
 
 type LedgerRefusalCause
-  = CensusRowMissing { site: DeclarationRef }
-  | SelectionNeedsEvidence { needs: List<SelectionEvidenceNeed> }
-  | SelectionNeedsPolicy { survivors: List<DeclarationRef> }
-  | SelectionRefusedByConstraints { defects: List<NonEmptyStr> }
-  | NoPatternAdmissible { causes: List<NonEmptyStr>, scope: DecisionScope }
-  | PatternIsNotOperatorApproved { selected: AuthorizationPattern }
+  = CensusRowMissing { site: std.decl_ref.DeclarationRef }
+  | SelectionNeedsEvidence { needs: std.types.List<std.decision.SelectionEvidenceNeed> }
+  | SelectionNeedsPolicy { survivors: std.types.List<std.decl_ref.DeclarationRef> }
+  | SelectionRefusedByConstraints { defects: std.types.List<std.types.NonEmptyStr> }
+  | NoPatternAdmissible { causes: std.types.List<std.types.NonEmptyStr>, scope: std.decision.DecisionScope }
+  | PatternIsNotOperatorApproved { selected: gunbc.auth.authorization_pattern_selection.AuthorizationPattern }
   | RealizedFieldDisagreesWithSelection {
       divergence: SiteConformance,
-      selected: AuthorizationPattern,
-      realized: RealizedAuthorization,
+      selected: gunbc.auth.authorization_pattern_selection.AuthorizationPattern,
+      realized: gunbc.auth.privileged_effect_registry.RealizedAuthorization,
     }
   | RowNotDecidable { standing: AuthorizationPatternSelection }
 
-fn recovery_ledger_admits_password_write(site_ref: DeclarationRef) -> LedgerAdmission {
+fn recovery_ledger_admits_password_write(site_ref: std.decl_ref.DeclarationRef) -> LedgerAdmission {
   match recovery_census_row_at(site_ref: site_ref) {
-    Absent => LedgerRefusal { cause: CensusRowMissing { site: site_ref } }
-    Present { value: row } =>
-      match site_verdict(row: row) {
-        SiteVerdict { site: _, selection: selection, conformance: conformance } =>
+    std.optional.Absent => LedgerRefusal { cause: CensusRowMissing { site: site_ref } }
+    std.optional.Present { value: row } =>
+      match gunbc.auth.privileged_effect_registry.site_verdict(row: row) {
+        gunbc.auth.privileged_effect_registry.SiteVerdict { site: _, selection: selection, conformance: conformance } =>
           match selection {
-            PatternSelected { pattern: p, receipt: _ } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: p, receipt: _ } =>
               match conformance {
-                Conforms => LedgerConforms { verdict: site_verdict(row: row) }
-                Diverges =>
+                gunbc.auth.privileged_effect_registry.Conforms => LedgerConforms { verdict: gunbc.auth.privileged_effect_registry.site_verdict(row: row) }
+                gunbc.auth.privileged_effect_registry.Diverges =>
                   LedgerRefusal {
                     cause: RealizedFieldDisagreesWithSelection {
                       divergence: conformance,
@@ -710,7 +646,7 @@ fn recovery_ledger_admits_password_write(site_ref: DeclarationRef) -> LedgerAdmi
                       realized: row.realized,
                     },
                   }
-                DivergesWithReason { reason: _ } =>
+                gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: _ } =>
                   LedgerRefusal {
                     cause: RealizedFieldDisagreesWithSelection {
                       divergence: conformance,
@@ -718,139 +654,139 @@ fn recovery_ledger_admits_password_write(site_ref: DeclarationRef) -> LedgerAdmi
                       realized: row.realized,
                     },
                   }
-                SiteNotDecidable { standing: standing } =>
+                gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: standing } =>
                   LedgerRefusal { cause: RowNotDecidable { standing: standing } }
               }
-            ManualStepRequired { step: step, receipt: _ } =>
-              LedgerRefusal { cause: PatternIsNotOperatorApproved { selected: HumanOnlyStep { step: step } } }
-            PatternSelectionNeedsEvidence { needs: needs } =>
+            gunbc.auth.authorization_pattern_selection.ManualStepRequired { step: step, receipt: _ } =>
+              LedgerRefusal { cause: PatternIsNotOperatorApproved { selected: gunbc.auth.authorization_pattern_selection.HumanOnlyStep { step: step } } }
+            gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsEvidence { needs: needs } =>
               LedgerRefusal { cause: SelectionNeedsEvidence { needs: needs } }
-            PatternSelectionNeedsPolicy { survivors: survivors } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsPolicy { survivors: survivors } =>
               LedgerRefusal { cause: SelectionNeedsPolicy { survivors: survivors } }
-            PatternSelectionRefused { defects: defects } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelectionRefused { defects: defects } =>
               LedgerRefusal { cause: SelectionRefusedByConstraints { defects: defects } }
-            NoAdmissiblePattern { causes: causes, scope: scope } =>
+            gunbc.auth.authorization_pattern_selection.NoAdmissiblePattern { causes: causes, scope: scope } =>
               LedgerRefusal { cause: NoPatternAdmissible { causes: causes, scope: scope } }
           }
       }
   }
 }
 
-fn recovery_ledger_selects_operator_approval(site_ref: DeclarationRef) -> LedgerAdmission {
+fn recovery_ledger_selects_operator_approval(site_ref: std.decl_ref.DeclarationRef) -> LedgerAdmission {
   match recovery_census_row_at(site_ref: site_ref) {
-    Absent => LedgerRefusal { cause: CensusRowMissing { site: site_ref } }
-    Present { value: row } =>
-      match site_verdict(row: row) {
-        SiteVerdict { site: _, selection: selection, conformance: conformance } =>
+    std.optional.Absent => LedgerRefusal { cause: CensusRowMissing { site: site_ref } }
+    std.optional.Present { value: row } =>
+      match gunbc.auth.privileged_effect_registry.site_verdict(row: row) {
+        gunbc.auth.privileged_effect_registry.SiteVerdict { site: _, selection: selection, conformance: conformance } =>
           match selection {
-            PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability, receipt: _ } =>
               match conformance {
-                Conforms =>
+                gunbc.auth.privileged_effect_registry.Conforms =>
                   match row.realized {
-                    RealizedApprovalCapability => LedgerConforms { verdict: site_verdict(row: row) }
+                    gunbc.auth.privileged_effect_registry.RealizedApprovalCapability => LedgerConforms { verdict: gunbc.auth.privileged_effect_registry.site_verdict(row: row) }
                     _ =>
                       LedgerRefusal {
                         cause: RealizedFieldDisagreesWithSelection {
                           divergence: conformance,
-                          selected: OperatorApprovedCapability,
+                          selected: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability,
                           realized: row.realized,
                         },
                       }
                   }
-                Diverges =>
+                gunbc.auth.privileged_effect_registry.Diverges =>
                   LedgerRefusal {
                     cause: RealizedFieldDisagreesWithSelection {
                       divergence: conformance,
-                      selected: OperatorApprovedCapability,
+                      selected: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability,
                       realized: row.realized,
                     },
                   }
-                DivergesWithReason { reason: _ } =>
+                gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: _ } =>
                   LedgerRefusal {
                     cause: RealizedFieldDisagreesWithSelection {
                       divergence: conformance,
-                      selected: OperatorApprovedCapability,
+                      selected: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability,
                       realized: row.realized,
                     },
                   }
-                SiteNotDecidable { standing: standing } =>
+                gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: standing } =>
                   LedgerRefusal { cause: RowNotDecidable { standing: standing } }
               }
-            PatternSelected { pattern: other, receipt: _ } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: other, receipt: _ } =>
               LedgerRefusal { cause: PatternIsNotOperatorApproved { selected: other } }
-            ManualStepRequired { step: step, receipt: _ } =>
-              LedgerRefusal { cause: PatternIsNotOperatorApproved { selected: HumanOnlyStep { step: step } } }
-            PatternSelectionNeedsEvidence { needs: needs } =>
+            gunbc.auth.authorization_pattern_selection.ManualStepRequired { step: step, receipt: _ } =>
+              LedgerRefusal { cause: PatternIsNotOperatorApproved { selected: gunbc.auth.authorization_pattern_selection.HumanOnlyStep { step: step } } }
+            gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsEvidence { needs: needs } =>
               LedgerRefusal { cause: SelectionNeedsEvidence { needs: needs } }
-            PatternSelectionNeedsPolicy { survivors: survivors } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsPolicy { survivors: survivors } =>
               LedgerRefusal { cause: SelectionNeedsPolicy { survivors: survivors } }
-            PatternSelectionRefused { defects: defects } =>
+            gunbc.auth.authorization_pattern_selection.PatternSelectionRefused { defects: defects } =>
               LedgerRefusal { cause: SelectionRefusedByConstraints { defects: defects } }
-            NoAdmissiblePattern { causes: causes, scope: scope } =>
+            gunbc.auth.authorization_pattern_selection.NoAdmissiblePattern { causes: causes, scope: scope } =>
               LedgerRefusal { cause: NoPatternAdmissible { causes: causes, scope: scope } }
           }
       }
   }
 }
 
-fn pattern_identity_text(p: AuthorizationPattern) -> NonEmptyStr {
+fn pattern_identity_text(p: gunbc.auth.authorization_pattern_selection.AuthorizationPattern) -> std.types.NonEmptyStr {
   match p {
-    FederatedScopedGrant => "federated scoped grant" as NonEmptyStr
-    OperatorApprovedCapability => "operator-approved capability" as NonEmptyStr
-    HumanOnlyStep { step: _ } => "human-only step" as NonEmptyStr
-    OperatorOwnSession => "operator's own session" as NonEmptyStr
-    AdministratorEdge => "administrator edge" as NonEmptyStr
-    ApprovedConvergenceGrant => "approved-convergence grant" as NonEmptyStr
-    ApprovedRuleGrant => "approved-rule grant" as NonEmptyStr
+    FederatedScopedGrant => "federated scoped grant" as std.types.NonEmptyStr
+    gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability => "operator-approved capability" as std.types.NonEmptyStr
+    gunbc.auth.authorization_pattern_selection.HumanOnlyStep { step: _ } => "human-only step" as std.types.NonEmptyStr
+    OperatorOwnSession => "operator's own session" as std.types.NonEmptyStr
+    AdministratorEdge => "administrator edge" as std.types.NonEmptyStr
+    ApprovedConvergenceGrant => "approved-convergence grant" as std.types.NonEmptyStr
+    ApprovedRuleGrant => "approved-rule grant" as std.types.NonEmptyStr
   }
 }
 
-fn realized_authorization_text(r: RealizedAuthorization) -> NonEmptyStr {
+fn realized_authorization_text(r: gunbc.auth.privileged_effect_registry.RealizedAuthorization) -> std.types.NonEmptyStr {
   match r {
-    RealizedFederatedGrant => "federated grant" as NonEmptyStr
-    RealizedRunSelected => "run-selected" as NonEmptyStr
-    RealizedApprovalCapability => "approval capability" as NonEmptyStr
-    RealizedHumanStep => "human step" as NonEmptyStr
-    RealizedOperatorSession { arm: _ } => "operator session" as NonEmptyStr
-    RealizedUnauthorized => "unauthorized" as NonEmptyStr
-    RealizedAdministratorEdge => "administrator edge" as NonEmptyStr
-    RealizedUnderApprovedConvergence => "under an approved convergence" as NonEmptyStr
-    RealizedUnderApprovedRule => "under an approved rule" as NonEmptyStr
+    RealizedFederatedGrant => "federated grant" as std.types.NonEmptyStr
+    RealizedRunSelected => "run-selected" as std.types.NonEmptyStr
+    gunbc.auth.privileged_effect_registry.RealizedApprovalCapability => "approval capability" as std.types.NonEmptyStr
+    RealizedHumanStep => "human step" as std.types.NonEmptyStr
+    RealizedOperatorSession { arm: _ } => "operator session" as std.types.NonEmptyStr
+    RealizedUnauthorized => "unauthorized" as std.types.NonEmptyStr
+    RealizedAdministratorEdge => "administrator edge" as std.types.NonEmptyStr
+    RealizedUnderApprovedConvergence => "under an approved convergence" as std.types.NonEmptyStr
+    RealizedUnderApprovedRule => "under an approved rule" as std.types.NonEmptyStr
   }
 }
 
-fn conformance_text(c: SiteConformance) -> NonEmptyStr {
+fn conformance_text(c: SiteConformance) -> std.types.NonEmptyStr {
   match c {
-    Conforms => "conforms" as NonEmptyStr
-    Diverges => "diverges, with no reason attached" as NonEmptyStr
-    DivergesWithReason { reason: reason } =>
-      concat("diverges: ", reason.statement as NonEmptyStr) as NonEmptyStr
-    SiteNotDecidable { standing: _ } => "not decidable against its selection" as NonEmptyStr
+    gunbc.auth.privileged_effect_registry.Conforms => "conforms" as std.types.NonEmptyStr
+    gunbc.auth.privileged_effect_registry.Diverges => "diverges, with no reason attached" as std.types.NonEmptyStr
+    gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: reason } =>
+      concat("diverges: ", reason.statement as std.types.NonEmptyStr) as std.types.NonEmptyStr
+    gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: _ } => "not decidable against its selection" as std.types.NonEmptyStr
   }
 }
 
-fn ledger_refusal_text(site_ref: DeclarationRef, cause: LedgerRefusalCause) -> NonEmptyStr {
-  let where_ = concat(" at ", declaration_ref_display_key(ref: site_ref) as String) as String
+fn ledger_refusal_text(site_ref: std.decl_ref.DeclarationRef, cause: LedgerRefusalCause) -> std.types.NonEmptyStr {
+  let where_ = concat(" at ", std.decl_ref.declaration_ref_display_key(ref: site_ref) as String) as String
   join([
     "the census does not admit ",
-    declaration_ref_display_key(ref: site_ref) as String,
+    std.decl_ref.declaration_ref_display_key(ref: site_ref) as String,
     ": ",
     match cause {
       CensusRowMissing { site: s } =>
-        join(["no row is filed against ", declaration_ref_display_key(ref: s) as String,
+        join(["no row is filed against ", std.decl_ref.declaration_ref_display_key(ref: s) as String,
               ", so the write is unclassified and nothing admits it"], "")
       SelectionNeedsEvidence { needs: needs } =>
-        join(["the selection is waiting on ", to_string(value: length(xs: needs)),
+        join(["the selection is waiting on ", to_string(value: std.algebra.length(xs: needs)),
               " evidence need(s) -- the exact list travels in the refusal's carrier"], "")
       SelectionNeedsPolicy { survivors: survivors } =>
-        join(["nothing decides among ", to_string(value: length(xs: survivors)),
+        join(["nothing decides among ", to_string(value: std.algebra.length(xs: survivors)),
               " surviving candidate pattern(s); a policy must say which"], "")
       SelectionRefusedByConstraints { defects: defects } =>
         join(["the effect's own characteristics are refused by the pattern constraints (",
-              to_string(value: length(xs: defects)), " defect(s))"], "")
+              to_string(value: std.algebra.length(xs: defects)), " defect(s))"], "")
       NoPatternAdmissible { causes: causes, scope: _ } =>
         join(["no admissible pattern exists for this effect's decision scope (",
-              to_string(value: length(xs: causes)), " cause(s))"], "")
+              to_string(value: std.algebra.length(xs: causes)), " cause(s))"], "")
       PatternIsNotOperatorApproved { selected: selected } =>
         join(["the selection chose ", pattern_identity_text(p: selected) as String,
               ", not the operator-approved capability, so a standing that could be revoked would stand behind",
@@ -862,11 +798,11 @@ fn ledger_refusal_text(site_ref: DeclarationRef, cause: LedgerRefusalCause) -> N
       RowNotDecidable { standing: _ } =>
         join(["the row is not decidable against the standing its selection produced", where_], "")
     },
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn recovery_policy_sighted_on_controller(route: RecoveryInBandRoute) -> PublishedPasswordWritePolicySighting {
-  asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: route.in_band_device_identity)
+fn recovery_policy_sighted_on_controller(route: RecoveryInBandRoute) -> gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedPasswordWritePolicySighting {
+  gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: route.in_band_device_identity)
 }
 
 fn admit_recovery_in_band_password_write(
@@ -885,7 +821,7 @@ fn password_write_admitted_after_ledger(
   write: RecoveryWriteRecord,
 ) -> PasswordWriteAuthorization
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_in_band_password_write"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_in_band_password_write"),
   ]
 {
   let kind = recovery_in_band_password_actuation()
@@ -894,9 +830,9 @@ fn password_write_admitted_after_ledger(
     InBandChannelCredentialCarriedOnArgv { transport: _, credential_option: _ } => true
     InBandChannelNotObserved { refusal: _ } => true
   } {
-    PasswordWriteRefused { cause: "the in-band channel is not the credential-free arm, so this is not the write the census admits" as NonEmptyStr }
+    PasswordWriteRefused { cause: "the in-band channel is not the credential-free arm, so this is not the write the census admits" as std.types.NonEmptyStr }
   } else if recovery_write_was_attempted(record: write, kind: kind) == false {
-    PasswordWriteRefused { cause: "the write handed over does not name the in-band password actuation this gate classifies" as NonEmptyStr }
+    PasswordWriteRefused { cause: "the write handed over does not name the in-band password actuation this gate classifies" as std.types.NonEmptyStr }
   } else {
     PasswordWriteAdmitted {
       ticket: recovery_mint_password_admission_ticket(
@@ -910,8 +846,8 @@ fn password_write_admitted_after_ledger(
 
 fn admit_recovery_manager_reset_to_defaults(
   route: RecoveryInBandRoute,
-  under_ruling: StandingDestructiveAuthorization,
-  unit_hold: UnitHoldAcquisition?,
+  under_ruling: gunbc.auth.authorization_pattern_selection.StandingDestructiveAuthorization,
+  unit_hold: gunbc.host.managed_host_unit_hold.UnitHoldAcquisition?,
   reset_write: RecoveryWriteRecord,
 ) -> ResetWriteAuthorization {
   match recovery_ledger_selects_operator_approval(site_ref: recovery_manager_reset_site()) {
@@ -929,31 +865,31 @@ fn admit_recovery_manager_reset_to_defaults(
 
 fn reset_write_admitted_after_ledger(
   route: RecoveryInBandRoute,
-  under_ruling: StandingDestructiveAuthorization,
-  unit_hold: UnitHoldAcquisition?,
+  under_ruling: gunbc.auth.authorization_pattern_selection.StandingDestructiveAuthorization,
+  unit_hold: gunbc.host.managed_host_unit_hold.UnitHoldAcquisition?,
   reset_write: RecoveryWriteRecord,
 ) -> ResetWriteAuthorization
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_manager_reset_to_defaults"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "admit_recovery_manager_reset_to_defaults"),
   ]
 {
   match recovery_write_reset_arm(record: reset_write) {
-    Absent => ResetWriteRefused {
-      cause: "the write record names no ResetToDefaults arm at all, so there is nothing to check clears the user table" as NonEmptyStr
+    std.optional.Absent => ResetWriteRefused {
+      cause: "the write record names no ResetToDefaults arm at all, so there is nothing to check clears the user table" as std.types.NonEmptyStr
     }
-    Present { value: a } =>
+    std.optional.Present { value: a } =>
       if match reset_to_defaults_user_table_disposition(kind: a) {
         ClearsUserTableIncludingUnknownCredential { kind: _ } => false
         LeavesUserTableIntact { kind: _, what_survives: _ } => true
       } {
         ResetWriteRefused {
-          cause: "the write record names a ResetToDefaults arm that does not clear the table holding the unknown credential" as NonEmptyStr
+          cause: "the write record names a ResetToDefaults arm that does not clear the table holding the unknown credential" as std.types.NonEmptyStr
         }
-      } else if match ruling_discharge_interlock_defect(site_ref: recovery_manager_reset_site(), ruling: under_ruling) {
-        Present { value: _ } => true
-        Absent => false
+      } else if match gunbc.auth.privileged_effect_registry.ruling_discharge_interlock_defect(site_ref: recovery_manager_reset_site(), ruling: under_ruling) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       } {
-        ResetWriteRefused { cause: "the ruling's interlock is not rostered against this site, so no standing discharges it" as NonEmptyStr }
+        ResetWriteRefused { cause: "the ruling's interlock is not rostered against this site, so no standing discharges it" as std.types.NonEmptyStr }
       } else if match recovery_reset_warrant(sighting: recovery_policy_sighted_on_controller(route: route)) {
         WarrantedOnMeasuredRefusal { refusal: _, observed: _ } => false
         NeverMeasuredOnThisController { observed: _ } => true
@@ -992,47 +928,47 @@ fn reset_write_admitted_after_ledger(
   }
 }
 
-fn recovery_write_reset_arm(record: RecoveryWriteRecord) -> RedfishResetToDefaultsType? {
+fn recovery_write_reset_arm(record: RecoveryWriteRecord) -> extdeps.bmc.redfish.RedfishResetToDefaultsType? {
   match record {
     ExecutedWithCapturedExchange { kind: RedfishManagerResetToDefaults { reset_type: arm }, request: _, response: _, observed_at: _ } =>
-      Present { value: arm }
+      std.optional.Present { value: arm }
     ExecutedWithoutByteCapture { kind: RedfishManagerResetToDefaults { reset_type: arm }, observed_exit: _, detail: _ } =>
-      Present { value: arm }
-    _ => Absent
+      std.optional.Present { value: arm }
+    _ => std.optional.Absent
   }
 }
 
 type RecoveryResetWarrant
   = WarrantedOnMeasuredRefusal {
-      refusal: PublishedFactoryPasswordWritePolicy
-      observed: IpmiDeviceIdentity
+      refusal: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
     }
-  | NeverMeasuredOnThisController { observed: IpmiDeviceIdentity }
+  | NeverMeasuredOnThisController { observed: extdeps.bmc.ipmi.IpmiDeviceIdentity }
   | CatalogAmbiguousForThisController {
-      observed: IpmiDeviceIdentity
-      matched: List<PublishedFactoryPasswordWritePolicy>
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
+      matched: std.types.List<gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy>
     }
-  | ReleaseKeyUnresolvableInCatalog { firmware: BmcFirmwareVersion, observed: IpmiDeviceIdentity }
+  | ReleaseKeyUnresolvableInCatalog { firmware: extdeps.bmc.capability.BmcFirmwareVersion, observed: extdeps.bmc.ipmi.IpmiDeviceIdentity }
   | RowFiledUnderTheWrongReading {
-      row: PublishedFactoryPasswordWritePolicy
-      observed: IpmiDeviceIdentity
+      row: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
     }
 
-fn recovery_reset_warrant(sighting: PublishedPasswordWritePolicySighting) -> RecoveryResetWarrant {
+fn recovery_reset_warrant(sighting: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedPasswordWritePolicySighting) -> RecoveryResetWarrant {
   match sighting {
-    RefusalMeasuredOnThisController { refusal: refusal, observed: observed } =>
+    gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: refusal, observed: observed } =>
       WarrantedOnMeasuredRefusal { refusal: refusal, observed: observed }
-    ControllerNeverMeasured { observed: observed } => NeverMeasuredOnThisController { observed: observed }
-    CatalogAmbiguousForController { observed: observed, matched: matched } =>
+    gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: observed } => NeverMeasuredOnThisController { observed: observed }
+    gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: observed, matched: matched } =>
       CatalogAmbiguousForThisController { observed: observed, matched: matched }
-    CatalogIndexesDisagree { firmware: firmware, observed: observed } =>
+    gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: firmware, observed: observed } =>
       ReleaseKeyUnresolvableInCatalog { firmware: firmware, observed: observed }
-    RowDisagreesWithItsOwnReading { row: row, observed: observed } =>
+    gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: row, observed: observed } =>
       RowFiledUnderTheWrongReading { row: row, observed: observed }
   }
 }
 
-fn recovery_reset_warrant_refusal_text(warrant: RecoveryResetWarrant) -> NonEmptyStr {
+fn recovery_reset_warrant_refusal_text(warrant: RecoveryResetWarrant) -> std.types.NonEmptyStr {
   match warrant {
     NeverMeasuredOnThisController { observed: _ } =>
       "no refusal was ever measured on this controller: the Get Device ID reading on this route matches no measured row, so a ResetAll is not warranted"
@@ -1050,18 +986,18 @@ fn recovery_reset_warrant_refusal_text(warrant: RecoveryResetWarrant) -> NonEmpt
 type RecoveryHoldAdmission
   = HoldHeldForThisUnit { proof: UnitHoldProof }
   | HoldNeverTaken
-  | HoldRefusedByStore { reason: NonEmptyStr }
-  | HoldHeldForAnotherUnit { held_for: NonEmptyStr, this_unit: NonEmptyStr }
+  | HoldRefusedByStore { reason: std.types.NonEmptyStr }
+  | HoldHeldForAnotherUnit { held_for: std.types.NonEmptyStr, this_unit: std.types.NonEmptyStr }
 
-fn recovery_hold_admits_this_unit(unit_key: UnitKey, hold: UnitHoldAcquisition?) -> RecoveryHoldAdmission {
+fn recovery_hold_admits_this_unit(unit_key: gunbc.machine_intake.subject.UnitKey, hold: gunbc.host.managed_host_unit_hold.UnitHoldAcquisition?) -> RecoveryHoldAdmission {
   match hold {
-    Absent => HoldNeverTaken
-    Present { value: acquisition } =>
+    std.optional.Absent => HoldNeverTaken
+    std.optional.Present { value: acquisition } =>
       match acquisition {
-        UnitHoldRefused { reason: reason } => HoldRefusedByStore { reason: reason }
-        UnitHeld { proof: proof } =>
+        gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: reason } => HoldRefusedByStore { reason: reason }
+        gunbc.host.managed_host_unit_hold.UnitHeld { proof: proof } =>
           match proof.subject {
-            AdmittedUnitHoldSubject { host: _, key: key, store_host: _ } =>
+            gunbc.host.managed_host_unit_hold.AdmittedUnitHoldSubject { host: _, key: key, store_host: _ } =>
               match recovery_hold_key_verdict(held_key: key, this_unit: unit_key.value) {
                 HoldKeyMatchesThisUnit => HoldHeldForThisUnit { proof: proof }
                 HoldKeyNamesAnotherUnit { held_for: held_for, this_unit: this_unit } =>
@@ -1074,9 +1010,9 @@ fn recovery_hold_admits_this_unit(unit_key: UnitKey, hold: UnitHoldAcquisition?)
 
 type RecoveryHoldKeyVerdict
   = HoldKeyMatchesThisUnit
-  | HoldKeyNamesAnotherUnit { held_for: NonEmptyStr, this_unit: NonEmptyStr }
+  | HoldKeyNamesAnotherUnit { held_for: std.types.NonEmptyStr, this_unit: std.types.NonEmptyStr }
 
-fn recovery_hold_key_verdict(held_key: NonEmptyStr, this_unit: NonEmptyStr) -> RecoveryHoldKeyVerdict {
+fn recovery_hold_key_verdict(held_key: std.types.NonEmptyStr, this_unit: std.types.NonEmptyStr) -> RecoveryHoldKeyVerdict {
   if held_key == this_unit {
     HoldKeyMatchesThisUnit
   } else {
@@ -1084,7 +1020,7 @@ fn recovery_hold_key_verdict(held_key: NonEmptyStr, this_unit: NonEmptyStr) -> R
   }
 }
 
-fn recovery_hold_refusal_text(unit_key: UnitKey, hold: UnitHoldAcquisition?) -> NonEmptyStr {
+fn recovery_hold_refusal_text(unit_key: gunbc.machine_intake.subject.UnitKey, hold: gunbc.host.managed_host_unit_hold.UnitHoldAcquisition?) -> std.types.NonEmptyStr {
   match recovery_hold_admits_this_unit(unit_key: unit_key, hold: hold) {
     HoldHeldForThisUnit { proof: _ } => "the hold admits this unit"
     HoldNeverTaken => "the durable unit hold was never acquired, so a factory reset may not be actuated on this unit"
@@ -1102,59 +1038,59 @@ fn recovery_hold_refusal_text(unit_key: UnitKey, hold: UnitHoldAcquisition?) -> 
 
 type RecoveryReadbackGap
   = ReadbackNamedNoPasswordChangeMessage
-  | ReadbackBodyCouldNotBeRead { why: NonEmptyStr }
+  | ReadbackBodyCouldNotBeRead { why: std.types.NonEmptyStr }
 
 type RecoveryFactoryCredentialReadback
   = FactoryCredentialActiveAwaitingChange {
       message_id: String
-      evidence: EvidenceRef
-      observed_at: CapturedInstant
+      evidence: gunbc.machine_intake.receipt.EvidenceRef
+      observed_at: extdeps.clock.CapturedInstant
     }
-  | CredentialNotAccepted { evidence: EvidenceRef, observed_at: CapturedInstant }
-  | ReadbackInconclusive { cause: RecoveryReadbackGap, evidence: EvidenceRef, observed_at: CapturedInstant }
+  | CredentialNotAccepted { evidence: gunbc.machine_intake.receipt.EvidenceRef, observed_at: extdeps.clock.CapturedInstant }
+  | ReadbackInconclusive { cause: RecoveryReadbackGap, evidence: gunbc.machine_intake.receipt.EvidenceRef, observed_at: extdeps.clock.CapturedInstant }
 
 fn recovery_readback_proves_reset(readback: RecoveryFactoryCredentialReadback) -> ProvenResetReadback? {
   match readback {
     FactoryCredentialActiveAwaitingChange { message_id: message_id, evidence: evidence, observed_at: observed_at } =>
-      if redfish_message_id_is_password_change_required(id: message_id) {
+      if extdeps.bmc.redfish.redfish_message_id_is_password_change_required(id: message_id) {
         let proven_readback = ProvenResetReadback {
           message_id: message_id,
           evidence: evidence,
           observed_at: observed_at,
         }
-        Present { value: proven_readback }
+        std.optional.Present { value: proven_readback }
       } else {
-        Absent
+        std.optional.Absent
       }
-    CredentialNotAccepted { evidence: _, observed_at: _ } => Absent
-    ReadbackInconclusive { cause: _, evidence: _, observed_at: _ } => Absent
+    CredentialNotAccepted { evidence: _, observed_at: _ } => std.optional.Absent
+    ReadbackInconclusive { cause: _, evidence: _, observed_at: _ } => std.optional.Absent
   }
 }
 
 type ProvenResetReadback sole_constructor {
   message_id: String
-  evidence: EvidenceRef
-  observed_at: CapturedInstant
+  evidence: gunbc.machine_intake.receipt.EvidenceRef
+  observed_at: extdeps.clock.CapturedInstant
 }
 
-fn recovery_readback_of(body: String, evidence: EvidenceRef, observed_at: CapturedInstant) -> RecoveryFactoryCredentialReadback {
-  match redfish_password_change_verdict(body: body) {
-    RedfishPasswordChangeRequired { message_id: message_id } =>
+fn recovery_readback_of(body: String, evidence: gunbc.machine_intake.receipt.EvidenceRef, observed_at: extdeps.clock.CapturedInstant) -> RecoveryFactoryCredentialReadback {
+  match extdeps.bmc.redfish.redfish_password_change_verdict(body: body) {
+    extdeps.bmc.redfish.RedfishPasswordChangeRequired { message_id: message_id } =>
       FactoryCredentialActiveAwaitingChange {
         message_id: message_id,
         evidence: evidence,
         observed_at: observed_at,
       }
-    RedfishPasswordChangeNotIndicated =>
+    extdeps.bmc.redfish.RedfishPasswordChangeNotIndicated =>
       ReadbackInconclusive {
         cause: ReadbackNamedNoPasswordChangeMessage,
         evidence: evidence,
         observed_at: observed_at,
       }
-    RedfishResponseBodyUnreadable { cause: cause } =>
+    extdeps.bmc.redfish.RedfishResponseBodyUnreadable { cause: cause } =>
       ReadbackInconclusive {
         cause: ReadbackBodyCouldNotBeRead {
-          why: join(["the post-reset response could not be read as a Redfish body: ", cause as String], "") as NonEmptyStr,
+          why: join(["the post-reset response could not be read as a Redfish body: ", cause as String], "") as std.types.NonEmptyStr,
         },
         evidence: evidence,
         observed_at: observed_at,
@@ -1163,17 +1099,17 @@ fn recovery_readback_of(body: String, evidence: EvidenceRef, observed_at: Captur
 }
 
 type RecoveryInBandRoute {
-  subject: MachineIntakeSubject
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   rescue_host: RescueHostReachability
   in_band: InBandChannelObservation
-  controller: BmcAccessObservation
-  in_band_device_identity: IpmiDeviceIdentity
+  controller: extdeps.bmc.access_profile.BmcAccessObservation
+  in_band_device_identity: extdeps.bmc.ipmi.IpmiDeviceIdentity
 }
 
 type RecoveryBoundRecoveryObservation sole_constructor {
-  subject: MachineIntakeSubject
-  controller: BmcAccessObservation
-  in_band_device_identity: IpmiDeviceIdentity
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  controller: extdeps.bmc.access_profile.BmcAccessObservation
+  in_band_device_identity: extdeps.bmc.ipmi.IpmiDeviceIdentity
   readback: RecoveryFactoryCredentialReadback
 }
 
@@ -1182,18 +1118,18 @@ fn recovery_bind_observation(
   readback: RecoveryFactoryCredentialReadback,
 ) -> Optional<RecoveryBoundRecoveryObservation> {
   match recovery_bind_refusal(route: route) {
-    Present { value: _ } => Absent
-    Absent =>
+    std.optional.Present { value: _ } => std.optional.Absent
+    std.optional.Absent =>
     match recovery_readback_evidence(readback: readback) {
-      Absent => Absent
-      Present { value: cited } =>
-        match asrock_altrad8ud_post_reset_readback_record_for(observed: route.in_band_device_identity) {
-          Absent => Absent
-          Present { value: record } =>
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: cited } =>
+        match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_post_reset_readback_record_for(observed: route.in_band_device_identity) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: record } =>
             if record.capture != cited {
-              Absent
+              std.optional.Absent
             } else {
-              Present {
+              std.optional.Present {
                 value: RecoveryBoundRecoveryObservation {
                   subject: route.subject,
                   controller: route.controller,
@@ -1208,29 +1144,29 @@ fn recovery_bind_observation(
 }
 
 type RecoveryBindRefusal
-  = RecoveryBindSubjectsDisagree { route_subject: MachineIntakeSubject, channel_subject: MachineIntakeSubject }
-  | RecoveryBindChannelReportedNoAddress { endpoint_host: NonEmptyStr }
-  | RecoveryBindEndpointNotAnAddress { endpoint_host: NonEmptyStr, error: Ipv4ParseError }
+  = RecoveryBindSubjectsDisagree { route_subject: gunbc.machine_intake.subject.MachineIntakeSubject, channel_subject: gunbc.machine_intake.subject.MachineIntakeSubject }
+  | RecoveryBindChannelReportedNoAddress { endpoint_host: std.types.NonEmptyStr }
+  | RecoveryBindEndpointNotAnAddress { endpoint_host: std.types.NonEmptyStr, error: extdeps.network.ipv4.Ipv4ParseError }
   | RecoveryBindEndpointDisagreesWithChannelReport {
-      endpoint_host: NonEmptyStr
-      reported_host: NonEmptyStr
+      endpoint_host: std.types.NonEmptyStr
+      reported_host: std.types.NonEmptyStr
     }
-  | RecoveryBindReadingsDisagreeOnRelease { redfish_release: NonEmptyStr, ipmi_release: NonEmptyStr }
+  | RecoveryBindReadingsDisagreeOnRelease { redfish_release: std.types.NonEmptyStr, ipmi_release: std.types.NonEmptyStr }
 
-fn recovery_ipv4_parse_error_text(error: Ipv4ParseError) -> NonEmptyStr {
+fn recovery_ipv4_parse_error_text(error: extdeps.network.ipv4.Ipv4ParseError) -> std.types.NonEmptyStr {
   match error {
     Ipv4WrongOctetCount { observed_count: n } =>
-      join([to_string(value: n), " octets where four were expected"], "") as NonEmptyStr
+      join([to_string(value: n), " octets where four were expected"], "") as std.types.NonEmptyStr
     Ipv4OctetNotNumeric { position: p, raw: raw } =>
-      join(["octet ", to_string(value: p), " (", raw as String, ") is not a number"], "") as NonEmptyStr
+      join(["octet ", to_string(value: p), " (", raw as String, ") is not a number"], "") as std.types.NonEmptyStr
     Ipv4OctetOutOfRange { position: p, value: v } =>
-      join(["octet ", to_string(value: p), " is ", to_string(value: v), ", outside 0..255"], "") as NonEmptyStr
+      join(["octet ", to_string(value: p), " is ", to_string(value: v), ", outside 0..255"], "") as std.types.NonEmptyStr
   }
 }
 
 fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRefusal> {
   if route.in_band.subject != route.subject {
-    Present {
+    std.optional.Present {
       value: RecoveryBindSubjectsDisagree {
         route_subject: route.subject,
         channel_subject: route.in_band.subject,
@@ -1238,23 +1174,23 @@ fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRef
     }
   } else {
     match route.in_band.bmc_self_reported_address {
-      Absent =>
-        Present { value: RecoveryBindChannelReportedNoAddress { endpoint_host: route.controller.endpoint.host } }
-      Present { value: reported } =>
-        match parse_ipv4_address(text: route.controller.endpoint.host as String) {
+      std.optional.Absent =>
+        std.optional.Present { value: RecoveryBindChannelReportedNoAddress { endpoint_host: route.controller.endpoint.host } }
+      std.optional.Present { value: reported } =>
+        match extdeps.network.ipv4.parse_ipv4_address(text: route.controller.endpoint.host as String) {
           Ipv4ParseFailed { error: error } =>
-            Present {
+            std.optional.Present {
               value: RecoveryBindEndpointNotAnAddress {
                 endpoint_host: route.controller.endpoint.host,
                 error: error,
               },
             }
           Ipv4Parsed { address: endpoint_address } =>
-            if render_ipv4_address(addr: endpoint_address) != render_ipv4_address(addr: reported) {
-              Present {
+            if extdeps.network.ipv4.render_ipv4_address(addr: endpoint_address) != extdeps.network.ipv4.render_ipv4_address(addr: reported) {
+              std.optional.Present {
                 value: RecoveryBindEndpointDisagreesWithChannelReport {
                   endpoint_host: route.controller.endpoint.host,
-                  reported_host: render_ipv4_address(addr: reported),
+                  reported_host: extdeps.network.ipv4.render_ipv4_address(addr: reported),
                 },
               }
             } else {
@@ -1262,14 +1198,14 @@ fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRef
                                       ".",
                                       to_string(value: route.in_band_device_identity.firmware_revision_minor)], "")
               if route.controller.identity.firmware.raw_version != ipmi_release {
-                Present {
+                std.optional.Present {
                   value: RecoveryBindReadingsDisagreeOnRelease {
                     redfish_release: route.controller.identity.firmware.raw_version,
                     ipmi_release: ipmi_release,
                   },
                 }
               } else {
-                Absent
+                std.optional.Absent
               }
             }
         }
@@ -1277,12 +1213,12 @@ fn recovery_bind_refusal(route: RecoveryInBandRoute) -> Optional<RecoveryBindRef
   }
 }
 
-fn recovery_readback_evidence(readback: RecoveryFactoryCredentialReadback) -> Optional<EvidenceRef> {
+fn recovery_readback_evidence(readback: RecoveryFactoryCredentialReadback) -> Optional<gunbc.machine_intake.receipt.EvidenceRef> {
   match readback {
     FactoryCredentialActiveAwaitingChange { message_id: _, evidence: evidence, observed_at: _ } =>
-      Present { value: evidence }
-    CredentialNotAccepted { evidence: evidence, observed_at: _ } => Present { value: evidence }
-    ReadbackInconclusive { cause: _, evidence: evidence, observed_at: _ } => Present { value: evidence }
+      std.optional.Present { value: evidence }
+    CredentialNotAccepted { evidence: evidence, observed_at: _ } => std.optional.Present { value: evidence }
+    ReadbackInconclusive { cause: _, evidence: evidence, observed_at: _ } => std.optional.Present { value: evidence }
   }
 }
 
@@ -1290,14 +1226,14 @@ type InBandRecoveryOutcome
   = RecoveryRouteProofComplete {
       bound: RecoveryBoundRecoveryObservation
       proven: ProvenResetReadback
-      writes: List<RecoveryWriteRecord>
+      writes: std.types.List<RecoveryWriteRecord>
     }
   | RecoveryHostUnreachable { cause: RecoveryRequiresReachableHostOS }
   | RecoveryChannelUnobserved { refusal: RecoveryChannelAbsence }
-  | RecoveryControllerPolicyUnavailable { sighting: PublishedPasswordWritePolicySighting }
+  | RecoveryControllerPolicyUnavailable { sighting: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedPasswordWritePolicySighting }
   | RecoveryWriteUnverified { kind: RecoveryActuationKind }
-  | RecoveryWriteNotAdmitted { kind: RecoveryActuationKind, cause: NonEmptyStr }
-  | RecoveryWriteRefusedByLedger { kind: RecoveryActuationKind, site: DeclarationRef, cause: LedgerRefusalCause }
+  | RecoveryWriteNotAdmitted { kind: RecoveryActuationKind, cause: std.types.NonEmptyStr }
+  | RecoveryWriteRefusedByLedger { kind: RecoveryActuationKind, site: std.decl_ref.DeclarationRef, cause: LedgerRefusalCause }
   | RecoveryReadbackRefusedFactoryCredential { readback: RecoveryFactoryCredentialReadback }
   | RecoveryReadbackNotBoundToThisController {
       readback: RecoveryFactoryCredentialReadback
@@ -1305,42 +1241,42 @@ type InBandRecoveryOutcome
     }
 
 type InBandRecoveryStanding sole_constructor {
-  subject: MachineIntakeSubject
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   route: RecoveryInBandRoute
   outcome: InBandRecoveryOutcome
 }
 
-data recovery_reachable_host_step: DeclarationRef = decl_ref(
+data recovery_reachable_host_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.bmc_recovery_route",
   decl_name: "recovery_host_refusal",
 )
 
-data recovery_channel_observation_step: DeclarationRef = decl_ref(
+data recovery_channel_observation_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.bmc_recovery_route",
   decl_name: "in_band_channel_admission",
 )
 
-data recovery_in_band_password_write_step: DeclarationRef = decl_ref(
+data recovery_in_band_password_write_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.bmc_recovery_route",
   decl_name: "admit_recovery_in_band_password_write",
 )
 
-data recovery_reset_to_defaults_step: DeclarationRef = decl_ref(
+data recovery_reset_to_defaults_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.bmc_recovery_route",
   decl_name: "admit_recovery_manager_reset_to_defaults",
 )
 
-data recovery_factory_credential_readback_step: DeclarationRef = decl_ref(
+data recovery_factory_credential_readback_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.bmc_recovery_route",
   decl_name: "recovery_readback_proves_reset",
 )
 
-data recovery_route_proof_step: DeclarationRef = decl_ref(
+data recovery_route_proof_step: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "gunbc.machine_intake.bmc_recovery_route",
   decl_name: "converge_in_band_recovery",
 )
 
-fn recovery_convergence_steps() -> List<DeclarationRef> {
+fn recovery_convergence_steps() -> std.types.List<std.decl_ref.DeclarationRef> {
   [
     recovery_reachable_host_step,
     recovery_channel_observation_step,
@@ -1351,7 +1287,7 @@ fn recovery_convergence_steps() -> List<DeclarationRef> {
   ]
 }
 
-fn recovery_proof_requires() -> List<DeclarationRef> {
+fn recovery_proof_requires() -> std.types.List<std.decl_ref.DeclarationRef> {
   [
     recovery_reachable_host_step,
     recovery_channel_observation_step,
@@ -1370,9 +1306,9 @@ fn converge_in_band_recovery(
 ) -> InBandRecoveryStanding {
   let channel = in_band_channel_admission(observation: route.in_band, reachability: route.rescue_host)
   match recovery_host_refusal(reachability: route.rescue_host) {
-    Present { value: c } =>
+    std.optional.Present { value: c } =>
       InBandRecoveryStanding { subject: route.subject, route: route, outcome: RecoveryHostUnreachable { cause: c } }
-    Absent =>
+    std.optional.Absent =>
       match channel {
         ChannelRefused { reason: reason } =>
           InBandRecoveryStanding {
@@ -1382,11 +1318,11 @@ fn converge_in_band_recovery(
           }
         ChannelAdmits =>
           if match recovery_policy_sighted_on_controller(route: route) {
-            RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
-            ControllerNeverMeasured { observed: _ } => true
-            CatalogAmbiguousForController { observed: _, matched: _ } => true
-            CatalogIndexesDisagree { firmware: _, observed: _ } => true
-            RowDisagreesWithItsOwnReading { row: _, observed: _ } => true
+            gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
+            gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: _ } => true
+            gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: _, matched: _ } => true
+            gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: _, observed: _ } => true
+            gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: _, observed: _ } => true
           } {
           InBandRecoveryStanding {
             subject: route.subject,
@@ -1415,13 +1351,13 @@ fn converge_in_band_recovery(
                 },
               }
             PasswordWriteAdmitted { ticket: ticket } =>
-              if declaration_ref_eq(a: ticket.authorized_by, b: recovery_in_band_password_write_site()) == false {
+              if std.decl_ref.declaration_ref_eq(a: ticket.authorized_by, b: recovery_in_band_password_write_site()) == false {
                 InBandRecoveryStanding {
                   subject: route.subject,
                   route: route,
                   outcome: RecoveryWriteNotAdmitted {
                     kind: recovery_in_band_password_actuation(),
-                    cause: "the password admission was issued by a declaration other than the gate its census row is filed at" as NonEmptyStr,
+                    cause: "the password admission was issued by a declaration other than the gate its census row is filed at" as std.types.NonEmptyStr,
                   },
                 }
               } else if ticket.subject != route.subject
@@ -1431,7 +1367,7 @@ fn converge_in_band_recovery(
                   route: route,
                   outcome: RecoveryWriteNotAdmitted {
                     kind: recovery_in_band_password_actuation(),
-                    cause: "the password admission names a different subject or operation than this route and its in-band write" as NonEmptyStr,
+                    cause: "the password admission names a different subject or operation than this route and its in-band write" as std.types.NonEmptyStr,
                   },
                 }
               } else {
@@ -1456,13 +1392,13 @@ fn converge_in_band_recovery(
                       },
                     }
                   ResetWriteAdmitted { ticket: reset_ticket } =>
-                    if declaration_ref_eq(a: reset_ticket.authorized_by, b: recovery_manager_reset_site()) == false {
+                    if std.decl_ref.declaration_ref_eq(a: reset_ticket.authorized_by, b: recovery_manager_reset_site()) == false {
                       InBandRecoveryStanding {
                         subject: route.subject,
                         route: route,
                         outcome: RecoveryWriteNotAdmitted {
                           kind: recovery_reset_actuation(),
-                          cause: "the reset admission was issued by a declaration other than the gate its census row is filed at" as NonEmptyStr,
+                          cause: "the reset admission was issued by a declaration other than the gate its census row is filed at" as std.types.NonEmptyStr,
                         },
                       }
                     } else if reset_ticket.subject != route.subject
@@ -1472,7 +1408,7 @@ fn converge_in_band_recovery(
                         route: route,
                         outcome: RecoveryWriteNotAdmitted {
                           kind: recovery_reset_actuation(),
-                          cause: "the reset admission names a different subject or operation than this route and its ResetToDefaults write" as NonEmptyStr,
+                          cause: "the reset admission names a different subject or operation than this route and its ResetToDefaults write" as std.types.NonEmptyStr,
                         },
                       }
                     } else {
@@ -1498,7 +1434,7 @@ fn converge_after_admissions(
   readback: RecoveryFactoryCredentialReadback,
 ) -> InBandRecoveryStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "converge_in_band_recovery"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "converge_in_band_recovery"),
   ]
 {
   if recovery_write_was_attempted(record: in_band_write, kind: InBandTemporaryAdministratorPassword) == false {
@@ -1515,15 +1451,15 @@ fn converge_after_admissions(
         }
       } else {
         match recovery_readback_proves_reset(readback: readback) {
-          Absent =>
+          std.optional.Absent =>
             InBandRecoveryStanding {
               subject: route.subject,
               route: route,
               outcome: RecoveryReadbackRefusedFactoryCredential { readback: readback },
             }
-          Present { value: proven } =>
+          std.optional.Present { value: proven } =>
             match recovery_bind_observation(route: route, readback: readback) {
-              Absent =>
+              std.optional.Absent =>
                 InBandRecoveryStanding {
                   subject: route.subject,
                   route: route,
@@ -1532,7 +1468,7 @@ fn converge_after_admissions(
                     cause: recovery_bind_refusal(route: route),
                   },
                 }
-              Present { value: bound } =>
+              std.optional.Present { value: bound } =>
                 InBandRecoveryStanding {
                   subject: route.subject,
                   route: route,
@@ -1547,177 +1483,177 @@ fn converge_after_admissions(
       }
 }
 
-fn recovery_policy_firmware(policy: PublishedFactoryPasswordWritePolicy) -> BmcFirmwareVersion? {
+fn recovery_policy_firmware(policy: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy) -> extdeps.bmc.capability.BmcFirmwareVersion? {
   match policy {
-    FirmwareRefusesPublishedPassword { firmware: f, completion_code: _, capture: _, measured_under: _ } => Present { value: f }
-    NotMeasured { firmware: _ } => Absent
+    gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword { firmware: f, completion_code: _, capture: _, measured_under: _ } => std.optional.Present { value: f }
+    gunbc.machine_intake.bmc_inband_recovery_receipts.NotMeasured { firmware: _ } => std.optional.Absent
   }
 }
 
 type RecoveryRouteUnavailable
   = NoReachableRescueHost { cause: RecoveryRequiresReachableHostOS }
-  | RecoveryControllerNeverMeasured { observed: IpmiDeviceIdentity }
+  | RecoveryControllerNeverMeasured { observed: extdeps.bmc.ipmi.IpmiDeviceIdentity }
   | RecoveryCatalogAmbiguousForController {
-      observed: IpmiDeviceIdentity
-      matched: List<PublishedFactoryPasswordWritePolicy>
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
+      matched: std.types.List<gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy>
     }
-  | RecoveryCatalogIndexesDisagree { firmware: BmcFirmwareVersion, observed: IpmiDeviceIdentity }
+  | RecoveryCatalogIndexesDisagree { firmware: extdeps.bmc.capability.BmcFirmwareVersion, observed: extdeps.bmc.ipmi.IpmiDeviceIdentity }
   | RecoveryRowFiledUnderTheWrongReading {
-      row: PublishedFactoryPasswordWritePolicy
-      observed: IpmiDeviceIdentity
+      row: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy
+      observed: extdeps.bmc.ipmi.IpmiDeviceIdentity
     }
   | RecoveryReadbackInconclusive { gap: RecoveryReadbackGap }
   | RecoveryChannelNeverObserved { refusal: RecoveryChannelAbsence }
   | RecoveryWriteNeverAttempted { kind: RecoveryActuationKind }
-  | RecoveryWriteWithheldByAdmission { kind: RecoveryActuationKind, cause: NonEmptyStr }
+  | RecoveryWriteWithheldByAdmission { kind: RecoveryActuationKind, cause: std.types.NonEmptyStr }
   | RecoveryReadbackDoesNotConfirmReset { readback: RecoveryFactoryCredentialReadback }
   | RecoveryReadbackFromAnotherController {
       readback: RecoveryFactoryCredentialReadback
       refusal: RecoveryBindRefusal
     }
   | RecoveryReadbackBytesNotFiledForThisController { readback: RecoveryFactoryCredentialReadback }
-  | RecoveryCensusDoesNotAdmit { kind: RecoveryActuationKind, site: DeclarationRef, cause: LedgerRefusalCause }
+  | RecoveryCensusDoesNotAdmit { kind: RecoveryActuationKind, site: std.decl_ref.DeclarationRef, cause: LedgerRefusalCause }
 
-fn recovery_route_next_action(unavailable: RecoveryRouteUnavailable) -> NonEmptyStr {
+fn recovery_route_next_action(unavailable: RecoveryRouteUnavailable) -> std.types.NonEmptyStr {
   match unavailable {
     NoReachableRescueHost { cause: c } =>
       match c {
         NoRescueHostAddressResponded { address: _, ssh_port: _ } =>
-          "bring up the rescue OS on the board (insert the prepared rescue medium, or netboot it once a netboot provider is executed) -- nothing is reachable at the rescue address" as NonEmptyStr
+          "bring up the rescue OS on the board (insert the prepared rescue medium, or netboot it once a netboot provider is executed) -- nothing is reachable at the rescue address" as std.types.NonEmptyStr
         RescueHostReachedWithoutInBandIpmi { address: _, missing_modules: m } =>
           join(["the rescue host is up but has no in-band IPMI: load ",
-                to_string(value: length(xs: m)),
+                to_string(value: std.algebra.length(xs: m)),
                 " missing ipmi module(s); without ",
-                ipmi_device_node_canonical_text(node: recovery_ipmi_device_node) as String,
-                " there is no route to the controller from inside the chassis"], "") as NonEmptyStr
+                extdeps.bmc.ipmi.ipmi_device_node_canonical_text(node: recovery_ipmi_device_node) as String,
+                " there is no route to the controller from inside the chassis"], "") as std.types.NonEmptyStr
         RescueHostReachedAtTheWrongDeviceNode { address: _, expected: e, reported: r } =>
           join(["the rescue host is up but not on the in-band node this route reads: found ",
-                ipmi_device_node_canonical_text(node: r) as String, ", expected ",
-                ipmi_device_node_canonical_text(node: e) as String,
-                " -- check which ipmi driver is bound, not which are missing"], "") as NonEmptyStr
+                extdeps.bmc.ipmi.ipmi_device_node_canonical_text(node: r) as String, ", expected ",
+                extdeps.bmc.ipmi.ipmi_device_node_canonical_text(node: e) as String,
+                " -- check which ipmi driver is bound, not which are missing"], "") as std.types.NonEmptyStr
         RescueMediumNotExecuted =>
-          "the only rescue provider modelled for this unit is declared and has never been executed; use the executed medium or treat the unit as physical-only" as NonEmptyStr
+          "the only rescue provider modelled for this unit is declared and has never been executed; use the executed medium or treat the unit as physical-only" as std.types.NonEmptyStr
       }
     RecoveryControllerNeverMeasured { observed: _ } =>
-      "the published-password refusal was never measured on THIS controller: read its Get Device ID answer against the board catalog, or measure it, before spending a destructive reset" as NonEmptyStr
+      "the published-password refusal was never measured on THIS controller: read its Get Device ID answer against the board catalog, or measure it, before spending a destructive reset" as std.types.NonEmptyStr
     RecoveryCatalogAmbiguousForController { observed: _, matched: matched } =>
       join(["de-duplicate this board's password-write catalog: ",
-            to_string(value: length(xs: matched)),
+            to_string(value: std.algebra.length(xs: matched)),
             " refusal rows answer one Get Device ID reading, so no single refusal can warrant a reset",
-            " -- the refusal carries the rows; reconcile them against the capture"], "") as NonEmptyStr
+            " -- the refusal carries the rows; reconcile them against the capture"], "") as std.types.NonEmptyStr
     RecoveryCatalogIndexesDisagree { firmware: _, observed: _ } =>
-      "this board's catalog files a refusal whose release key does not resolve in its own capability catalog: fix the filing before any reset is admitted" as NonEmptyStr
+      "this board's catalog files a refusal whose release key does not resolve in its own capability catalog: fix the filing before any reset is admitted" as std.types.NonEmptyStr
     RecoveryRowFiledUnderTheWrongReading { row: _, observed: _ } =>
-      "this board's catalog files a refusal whose release does not match the Get Device ID answer recorded with it: correct the row, or measure the controller again under the release it now claims -- re-measuring alone leaves the bad row filed" as NonEmptyStr
+      "this board's catalog files a refusal whose release does not match the Get Device ID answer recorded with it: correct the row, or measure the controller again under the release it now claims -- re-measuring alone leaves the bad row filed" as std.types.NonEmptyStr
     RecoveryReadbackInconclusive { gap: ReadbackNamedNoPasswordChangeMessage } =>
-      "the controller answered the post-reset login without naming a password change: the reset did not put the user table back, so re-run it under the same ruling and read the login again" as NonEmptyStr
+      "the controller answered the post-reset login without naming a password change: the reset did not put the user table back, so re-run it under the same ruling and read the login again" as std.types.NonEmptyStr
     RecoveryReadbackInconclusive { gap: ReadbackBodyCouldNotBeRead { why: _ } } =>
-      "the post-reset login response was never readable as a Redfish body, so nothing about the controller is known yet: re-take the reading before touching the reset again" as NonEmptyStr
+      "the post-reset login response was never readable as a Redfish body, so nothing about the controller is known yet: re-take the reading before touching the reset again" as std.types.NonEmptyStr
     RecoveryChannelNeverObserved { refusal: _ } =>
-      "take the in-band channel observation this route has never had: read the device node and the ipmi module set on the rescue host before any privileged write is admitted" as NonEmptyStr
+      "take the in-band channel observation this route has never had: read the device node and the ipmi module set on the rescue host before any privileged write is admitted" as std.types.NonEmptyStr
     RecoveryWriteNeverAttempted { kind: kind } =>
       join(["the ", match kind {
               InBandTemporaryAdministratorPassword => "in-band temporary administrator password write"
               RedfishManagerResetToDefaults { reset_type: _ } => "Manager.ResetToDefaults actuation"
             } as String,
             " of this unit's reset sequence was never attempted: perform it, or hand the unit back as un-recovered",
-            " -- re-reading the controller proves nothing about an action nobody took"], "") as NonEmptyStr
+            " -- re-reading the controller proves nothing about an action nobody took"], "") as std.types.NonEmptyStr
     RecoveryWriteWithheldByAdmission { kind: kind, cause: cause } =>
       join(["the ", match kind {
               InBandTemporaryAdministratorPassword => "in-band temporary administrator password write"
               RedfishManagerResetToDefaults { reset_type: _ } => "Manager.ResetToDefaults actuation"
             } as String,
             " is withheld by this route's admission, not by the board: ", cause as String,
-            " -- no re-read lifts an admission, only the admission does"], "") as NonEmptyStr
+            " -- no re-read lifts an admission, only the admission does"], "") as std.types.NonEmptyStr
     RecoveryReadbackDoesNotConfirmReset { readback: _ } =>
-      "the post-reset login answered, but not with the password-change refusal that proves the factory credential took: establish the reset's effect before this unit can be called recovered" as NonEmptyStr
+      "the post-reset login answered, but not with the password-change refusal that proves the factory credential took: establish the reset's effect before this unit can be called recovered" as std.types.NonEmptyStr
     RecoveryReadbackFromAnotherController { readback: _, refusal: refusal } =>
       match refusal {
         RecoveryBindSubjectsDisagree { route_subject: rs, channel_subject: cs } =>
           join(["the channel observation is a reading of unit ", cs.subject.unit_key.value as String,
                 " while the route drives ", rs.subject.unit_key.value as String,
-                " -- two readings of two different machines: re-read the channel of the unit this route drives"], "") as NonEmptyStr
+                " -- two readings of two different machines: re-read the channel of the unit this route drives"], "") as std.types.NonEmptyStr
         RecoveryBindChannelReportedNoAddress { endpoint_host: h } =>
           join(["the in-band capture never recorded the address the BMC reports for itself, so nothing can be ",
                 "matched against the endpoint ", h as String,
-                " -- re-capture the channel with the BMC's own address"], "") as NonEmptyStr
+                " -- re-capture the channel with the BMC's own address"], "") as std.types.NonEmptyStr
         RecoveryBindEndpointNotAnAddress { endpoint_host: h, error: e } =>
           join(["the controller endpoint ", h as String, " is not an address (",
                 recovery_ipv4_parse_error_text(error: e) as String,
-                ") -- the Redfish reading cannot be compared with what the BMC reported"], "") as NonEmptyStr
+                ") -- the Redfish reading cannot be compared with what the BMC reported"], "") as std.types.NonEmptyStr
         RecoveryBindEndpointDisagreesWithChannelReport { endpoint_host: h, reported_host: r } =>
           join(["the Redfish reading knocked ", h as String, " while the BMC, asked over the in-band channel, ",
-                "named ", r as String, " -- two controllers: address the one that spoke"], "") as NonEmptyStr
+                "named ", r as String, " -- two controllers: address the one that spoke"], "") as std.types.NonEmptyStr
         RecoveryBindReadingsDisagreeOnRelease { redfish_release: rf, ipmi_release: ip } =>
           join(["the Redfish reading reported firmware ", rf as String,
                 " while the in-band Get Device ID reported ", ip as String,
-                " -- two readings of two different controllers: pair the route, the readings and the capture for one board"], "") as NonEmptyStr
+                " -- two readings of two different controllers: pair the route, the readings and the capture for one board"], "") as std.types.NonEmptyStr
       }
     RecoveryReadbackBytesNotFiledForThisController { readback: _ } =>
-      "the readback cites capture bytes that were never filed against this controller's Get Device ID answer: file the reading with the controller it came from, or read this one" as NonEmptyStr
+      "the readback cites capture bytes that were never filed against this controller's Get Device ID answer: file the reading with the controller it came from, or read this one" as std.types.NonEmptyStr
     RecoveryCensusDoesNotAdmit { kind: _, site: site, cause: cause } =>
       join(["fix the ledger before touching the board again: ",
             ledger_refusal_text(site_ref: site, cause: cause) as String,
-            " -- no credential actuation is admitted until the row admits it"], "") as NonEmptyStr
+            " -- no credential actuation is admitted until the row admits it"], "") as std.types.NonEmptyStr
   }
 }
 
 fn recovery_route_unavailability(standing: InBandRecoveryStanding) -> RecoveryRouteUnavailable? {
   match standing.outcome {
     RecoveryRouteProofComplete { bound: _, proven: _, writes: _ } => none
-    RecoveryHostUnreachable { cause: c } => Present { value: NoReachableRescueHost { cause: c } }
-    RecoveryChannelUnobserved { refusal: r } => Present { value: RecoveryChannelNeverObserved { refusal: r } }
+    RecoveryHostUnreachable { cause: c } => std.optional.Present { value: NoReachableRescueHost { cause: c } }
+    RecoveryChannelUnobserved { refusal: r } => std.optional.Present { value: RecoveryChannelNeverObserved { refusal: r } }
     RecoveryControllerPolicyUnavailable { sighting: sighting } =>
       match sighting {
-        RefusalMeasuredOnThisController { refusal: _, observed: _ } => none
-        ControllerNeverMeasured { observed: observed } => Present { value: RecoveryControllerNeverMeasured { observed: observed } }
-        CatalogAmbiguousForController { observed: observed, matched: matched } =>
-          Present { value: RecoveryCatalogAmbiguousForController { observed: observed, matched: matched } }
-        CatalogIndexesDisagree { firmware: f, observed: observed } =>
-          Present { value: RecoveryCatalogIndexesDisagree { firmware: f, observed: observed } }
-        RowDisagreesWithItsOwnReading { row: row, observed: observed } =>
-          Present { value: RecoveryRowFiledUnderTheWrongReading { row: row, observed: observed } }
+        gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: _, observed: _ } => none
+        gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: observed } => std.optional.Present { value: RecoveryControllerNeverMeasured { observed: observed } }
+        gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: observed, matched: matched } =>
+          std.optional.Present { value: RecoveryCatalogAmbiguousForController { observed: observed, matched: matched } }
+        gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: f, observed: observed } =>
+          std.optional.Present { value: RecoveryCatalogIndexesDisagree { firmware: f, observed: observed } }
+        gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: row, observed: observed } =>
+          std.optional.Present { value: RecoveryRowFiledUnderTheWrongReading { row: row, observed: observed } }
       }
     RecoveryWriteUnverified { kind: kind } =>
-      Present { value: RecoveryWriteNeverAttempted { kind: kind } }
+      std.optional.Present { value: RecoveryWriteNeverAttempted { kind: kind } }
     RecoveryWriteNotAdmitted { kind: kind, cause: cause } =>
-      Present { value: RecoveryWriteWithheldByAdmission { kind: kind, cause: cause } }
+      std.optional.Present { value: RecoveryWriteWithheldByAdmission { kind: kind, cause: cause } }
     RecoveryWriteRefusedByLedger { kind: kind, site: site, cause: cause } =>
-      Present { value: RecoveryCensusDoesNotAdmit { kind: kind, site: site, cause: cause } }
+      std.optional.Present { value: RecoveryCensusDoesNotAdmit { kind: kind, site: site, cause: cause } }
     RecoveryReadbackRefusedFactoryCredential { readback: r } =>
-      Present { value: RecoveryReadbackDoesNotConfirmReset { readback: r } }
+      std.optional.Present { value: RecoveryReadbackDoesNotConfirmReset { readback: r } }
     RecoveryReadbackNotBoundToThisController { readback: r, cause: cause } =>
       match cause {
-        Present { value: refusal } =>
-          Present { value: RecoveryReadbackFromAnotherController { readback: r, refusal: refusal } }
-        Absent =>
-          Present { value: RecoveryReadbackBytesNotFiledForThisController { readback: r } }
+        std.optional.Present { value: refusal } =>
+          std.optional.Present { value: RecoveryReadbackFromAnotherController { readback: r, refusal: refusal } }
+        std.optional.Absent =>
+          std.optional.Present { value: RecoveryReadbackBytesNotFiledForThisController { readback: r } }
       }
   }
 }
 
-data recovery_inband_channel_capture: Sha256Digest = Sha256Digest {
+data recovery_inband_channel_capture: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
   hex: "8c1750d13a6c9832b459a61b8aadab246f4e74f138d85861e2758200c07202a4",
 }
 
-data recovery_post_reset_readback_capture: Sha256Digest = Sha256Digest {
+data recovery_post_reset_readback_capture: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
   hex: "9837b3a8e47ff2ec59ecc3ddd41b81c7f3757b3d47082bec969d1fb75be5751c",
 }
 
-data recovery_inband_channel_capture_ref: EvidenceRef = EvidenceRef {
+data recovery_inband_channel_capture_ref: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/02_inband_channel.txt",
-  digest: Sha256Hash(recovery_inband_channel_capture),
+  digest: std.content_hash.Sha256Hash(recovery_inband_channel_capture),
 }
 
-data recovery_post_reset_readback_capture_ref: EvidenceRef = EvidenceRef {
+data recovery_post_reset_readback_capture_ref: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/04_post_reset_readback.txt",
-  digest: Sha256Hash(recovery_post_reset_readback_capture),
+  digest: std.content_hash.Sha256Hash(recovery_post_reset_readback_capture),
 }
 
 test fn a_rescue_host_without_the_ipmi_stack_is_unreachable_and_says_which_module_is_missing() -> Bool {
   let reached = rescue_host_reachable(
     address: recovery_rescue_host_address(),
-    ssh_port: openssh_standard_port,
+    ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
     ipmi: InBandIpmiPresence {
       device_node: recovery_ipmi_device_node,
       kernel_modules: ["ipmi_devintf", "ipmi_msghandler", "acpi_ipmi"],
@@ -1728,7 +1664,7 @@ test fn a_rescue_host_without_the_ipmi_stack_is_unreachable_and_says_which_modul
   match reached {
     RescueHostUnreachable { cause: RescueHostReachedWithoutInBandIpmi { address: a, missing_modules: m } } =>
       a == recovery_rescue_host_address()
-        && length(xs: m) == 1
+        && std.algebra.length(xs: m) == 1
         && (m |> any(x => (x as String) == "ipmi_ssif"))
     _ => false
   }
@@ -1737,9 +1673,9 @@ test fn a_rescue_host_without_the_ipmi_stack_is_unreachable_and_says_which_modul
 test fn a_wrong_device_node_is_refused_as_the_node_it_is_and_names_both_nodes() -> Bool {
   let at_the_wrong_node = rescue_host_reachable(
     address: recovery_rescue_host_address(),
-    ssh_port: openssh_standard_port,
+    ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
     ipmi: InBandIpmiPresence {
-      device_node: IpmiImbDeviceNode,
+      device_node: extdeps.bmc.ipmi.IpmiImbDeviceNode,
       kernel_modules: recovery_ipmi_kernel_modules,
       evidence: recovery_inband_channel_capture_ref,
     },
@@ -1749,12 +1685,12 @@ test fn a_wrong_device_node_is_refused_as_the_node_it_is_and_names_both_nodes() 
     RescueHostUnreachable { cause: RescueHostReachedAtTheWrongDeviceNode { address: a, expected: e, reported: r } } =>
       a == recovery_rescue_host_address()
         && e == recovery_ipmi_device_node
-        && r == IpmiImbDeviceNode
+        && r == extdeps.bmc.ipmi.IpmiImbDeviceNode
         && match recovery_host_refusal(reachability: at_the_wrong_node) {
-             Present { value: RescueHostReachedWithoutInBandIpmi { address: _, missing_modules: m } } =>
-               length(xs: m) > 0
-             Present { value: _ } => true
-             Absent => false
+             std.optional.Present { value: RescueHostReachedWithoutInBandIpmi { address: _, missing_modules: m } } =>
+               std.algebra.length(xs: m) > 0
+             std.optional.Present { value: _ } => true
+             std.optional.Absent => false
            }
     RescueHostReachable { address: _, ssh_port: _, ipmi: _, medium: _ } => false
     RescueHostUnreachable { cause: _ } => false
@@ -1764,12 +1700,12 @@ test fn a_wrong_device_node_is_refused_as_the_node_it_is_and_names_both_nodes() 
 test fn a_declared_netboot_provider_never_satisfies_the_precondition_and_is_not_the_same_refusal_as_no_host() -> Bool {
   let via_netboot = rescue_host_reachable(
     address: recovery_rescue_host_address(),
-    ssh_port: openssh_standard_port,
+    ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
     ipmi: recovery_complete_ipmi_presence(),
     medium: NetbootRescueMediumDeclared,
   )
   match recovery_host_refusal(reachability: via_netboot) {
-    Present { value: RescueMediumNotExecuted } =>
+    std.optional.Present { value: RescueMediumNotExecuted } =>
       match via_netboot {
         RescueHostUnreachable { cause: _ } => true
         RescueHostReachable { address: _, ssh_port: _, ipmi: _, medium: _ } => false
@@ -1781,7 +1717,7 @@ test fn a_declared_netboot_provider_never_satisfies_the_precondition_and_is_not_
 test fn a_channel_carried_in_from_another_host_admits_nothing() -> Bool {
   let reached = rescue_host_reachable(
     address: recovery_rescue_host_address(),
-    ssh_port: openssh_standard_port,
+    ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
     ipmi: recovery_complete_ipmi_presence(),
     medium: recovery_usb_medium(),
   )
@@ -1790,12 +1726,12 @@ test fn a_channel_carried_in_from_another_host_admits_nothing() -> Bool {
     rescue_host_address: recovery_controller_address(),
     device_node: recovery_ipmi_device_node,
     kernel_modules: recovery_ipmi_kernel_modules,
-    channel: InBandChannelPasswordless { transport: OpenIpmiDriver },
+    channel: InBandChannelPasswordless { transport: extdeps.bmc.ipmi.OpenIpmiDriver },
     administrator: recovery_administrator_account(),
     evidence: recovery_inband_channel_capture_ref,
-    observed_at: recovery_inband_channel_instant(),
-    device_node_created_at: recovery_device_node_creation_instant(),
-    bmc_self_reported_address: Present { value: recovery_controller_address() },
+    observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
+    device_node_created_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_device_node_creation_instant(),
+    bmc_self_reported_address: std.optional.Present { value: recovery_controller_address() },
   }
   (match in_band_channel_admission(observation: observation, reachability: reached) {
     ChannelAdmits => false
@@ -1837,16 +1773,16 @@ fn recovery_admitted_channel_fixture() -> AdmittedChannelFixture {
       rescue_host_address: recovery_rescue_host_address(),
       device_node: recovery_ipmi_device_node,
       kernel_modules: recovery_ipmi_kernel_modules,
-      channel: InBandChannelPasswordless { transport: OpenIpmiDriver },
+      channel: InBandChannelPasswordless { transport: extdeps.bmc.ipmi.OpenIpmiDriver },
       administrator: recovery_administrator_account(),
       evidence: recovery_inband_channel_capture_ref,
-      observed_at: recovery_inband_channel_instant(),
-      device_node_created_at: recovery_device_node_creation_instant(),
-      bmc_self_reported_address: Present { value: recovery_controller_address() },
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
+      device_node_created_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_device_node_creation_instant(),
+      bmc_self_reported_address: std.optional.Present { value: recovery_controller_address() },
     },
     reachability: rescue_host_reachable(
       address: recovery_rescue_host_address(),
-      ssh_port: openssh_standard_port,
+      ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
       ipmi: recovery_complete_ipmi_presence(),
       medium: recovery_usb_medium(),
     ),
@@ -1854,28 +1790,28 @@ fn recovery_admitted_channel_fixture() -> AdmittedChannelFixture {
 }
 
 fn channel_carries_credential(word: IpmiArgvCredentialOption) -> InBandAccessWithoutCredential {
-  InBandChannelCredentialCarriedOnArgv { transport: OpenIpmiDriver, credential_option: word }
+  InBandChannelCredentialCarriedOnArgv { transport: extdeps.bmc.ipmi.OpenIpmiDriver, credential_option: word }
 }
 
 fn channel_account_at(
   fixture: AdmittedChannelFixture,
-  privilege: IpmiChannelPrivilegeLimit,
+  privilege: extdeps.bmc.ipmi_channel.IpmiChannelPrivilegeLimit,
 ) -> InBandAdministratorAccount {
   InBandAdministratorAccount {
-    access: ipmi_user_channel_access(channel: 1, user: 1, privilege: privilege),
+    access: extdeps.bmc.ipmi_channel.ipmi_user_channel_access(channel: 1, user: 1, privilege: privilege),
     evidence: fixture.observation.administrator.evidence,
   }
 }
 
 fn recovery_perturbed_channel_observation(
   fixture: AdmittedChannelFixture,
-  rescue_host_address: Ipv4Address,
-  device_node: IpmiDeviceNode,
-  kernel_modules: List<LinuxKernelModuleName>,
+  rescue_host_address: extdeps.network.ipv4.Ipv4Address,
+  device_node: extdeps.bmc.ipmi.IpmiDeviceNode,
+  kernel_modules: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName>,
   channel: InBandAccessWithoutCredential,
   administrator: InBandAdministratorAccount,
-  observed_at: CapturedInstant,
-  device_node_created_at: CapturedInstant,
+  observed_at: extdeps.clock.CapturedInstant,
+  device_node_created_at: extdeps.clock.CapturedInstant,
 ) -> InBandChannelObservation {
   InBandChannelObservation {
     subject: fixture.observation.subject,
@@ -1887,7 +1823,7 @@ fn recovery_perturbed_channel_observation(
     evidence: fixture.observation.evidence,
     observed_at: observed_at,
     device_node_created_at: device_node_created_at,
-    bmc_self_reported_address: Present { value: recovery_controller_address() },
+    bmc_self_reported_address: std.optional.Present { value: recovery_controller_address() },
   }
 }
 
@@ -1896,7 +1832,7 @@ test fn a_channel_read_on_a_host_nobody_reached_admits_nothing() -> Bool {
   let unreachable = RescueHostUnreachable {
     cause: NoRescueHostAddressResponded {
       address: recovery_rescue_host_address(),
-      ssh_port: openssh_standard_port,
+      ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
     },
   }
   (match in_band_channel_admission(observation: f.observation, reachability: unreachable) {
@@ -1955,10 +1891,10 @@ test fn a_channel_never_read_carries_the_parse_refusal_that_caused_it() -> Bool 
   let f = recovery_admitted_channel_fixture()
   let out_of_band = RefusalTransportOutOfBand {
     wire: "lanplus",
-    why_not_in_band: "lanplus reaches the BMC over the network from another machine" as NonEmptyStr,
+    why_not_in_band: "lanplus reaches the BMC over the network from another machine" as std.types.NonEmptyStr,
   }
   let transport_absent = RefusalTransportAbsent {
-    why: "no -I was given, so ipmitool would fall back to the build-time default interface" as NonEmptyStr,
+    why: "no -I was given, so ipmitool would fall back to the build-time default interface" as std.types.NonEmptyStr,
   }
   (match in_band_channel_admission(
     observation: recovery_perturbed_channel_observation(
@@ -2007,7 +1943,7 @@ test fn an_account_that_is_not_administrator_names_the_privilege_it_reported() -
       device_node: f.observation.device_node,
       kernel_modules: f.observation.kernel_modules,
       channel: f.observation.channel,
-      administrator: channel_account_at(fixture: f, privilege: IpmiPrivilegeOperator),
+      administrator: channel_account_at(fixture: f, privilege: extdeps.bmc.ipmi_channel.IpmiPrivilegeOperator),
       observed_at: f.observation.observed_at,
       device_node_created_at: f.observation.device_node_created_at,
     ),
@@ -2015,7 +1951,7 @@ test fn an_account_that_is_not_administrator_names_the_privilege_it_reported() -
   ) {
     ChannelAdmits => false
     ChannelRefused { reason: reason } =>
-      reason == AbsenceAccountIsNotAdministrator { reported: IpmiPrivilegeOperator }
+      reason == AbsenceAccountIsNotAdministrator { reported: extdeps.bmc.ipmi_channel.IpmiPrivilegeOperator }
   })
     && (match in_band_channel_admission(
       observation: recovery_perturbed_channel_observation(
@@ -2024,7 +1960,7 @@ test fn an_account_that_is_not_administrator_names_the_privilege_it_reported() -
         device_node: f.observation.device_node,
         kernel_modules: f.observation.kernel_modules,
         channel: f.observation.channel,
-        administrator: channel_account_at(fixture: f, privilege: IpmiPrivilegeNoAccess),
+        administrator: channel_account_at(fixture: f, privilege: extdeps.bmc.ipmi_channel.IpmiPrivilegeNoAccess),
         observed_at: f.observation.observed_at,
         device_node_created_at: f.observation.device_node_created_at,
       ),
@@ -2032,7 +1968,7 @@ test fn an_account_that_is_not_administrator_names_the_privilege_it_reported() -
     ) {
       ChannelAdmits => false
       ChannelRefused { reason: reason } =>
-        reason == AbsenceAccountIsNotAdministrator { reported: IpmiPrivilegeNoAccess }
+        reason == AbsenceAccountIsNotAdministrator { reported: extdeps.bmc.ipmi_channel.IpmiPrivilegeNoAccess }
     })
     && (match in_band_channel_admission(observation: f.observation, reachability: f.reachability) {
       ChannelAdmits => true
@@ -2042,9 +1978,9 @@ test fn an_account_that_is_not_administrator_names_the_privilege_it_reported() -
 
 test fn a_capture_band_that_refuses_to_construct_is_not_reported_as_an_inversion() -> Bool {
   let f = recovery_admitted_channel_fixture()
-  let inverted: CapturedInstant = captured_band(
-    low: captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 59, second: 59),
-    high: captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 27, second: 0),
+  let inverted: extdeps.clock.CapturedInstant = extdeps.clock.captured_band(
+    low: extdeps.clock.captured_epoch_millisecond(day: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_capture_day(), hour: 6, minute: 59, second: 59),
+    high: extdeps.clock.captured_epoch_millisecond(day: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_capture_day(), hour: 6, minute: 27, second: 0),
   )
   (match in_band_channel_admission(
     observation: recovery_perturbed_channel_observation(
@@ -2062,7 +1998,7 @@ test fn a_capture_band_that_refuses_to_construct_is_not_reported_as_an_inversion
     ChannelRefused { reason: reason } =>
       match reason {
         AbsenceEarlierCaptureBandRefuses { reason: r } =>
-          string_contains(s: r, pattern: "low exceeds high")
+          std.algebra.string_contains(s: r, pattern: "low exceeds high")
         _ => false
       }
     ChannelAdmits => false
@@ -2082,7 +2018,7 @@ test fn a_capture_band_that_refuses_to_construct_is_not_reported_as_an_inversion
     ) {
       ChannelRefused { reason: reason } =>
         match reason {
-          AbsenceLaterCaptureBandRefuses { reason: r } => string_contains(s: r, pattern: "low exceeds high")
+          AbsenceLaterCaptureBandRefuses { reason: r } => std.algebra.string_contains(s: r, pattern: "low exceeds high")
           _ => false
         }
       ChannelAdmits => false
@@ -2099,7 +2035,7 @@ test fn a_channel_read_through_a_different_device_node_is_refused_by_that_arm() 
     observation: recovery_perturbed_channel_observation(
       fixture: f,
       rescue_host_address: f.observation.rescue_host_address,
-      device_node: IpmiDevIpmiNode { device_number: 1 },
+      device_node: (extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 1 }),
       kernel_modules: f.observation.kernel_modules,
       channel: f.observation.channel,
       administrator: f.observation.administrator,
@@ -2127,8 +2063,8 @@ test fn a_channel_reading_stamped_before_the_device_node_existed_is_refused() ->
       kernel_modules: f.observation.kernel_modules,
       channel: f.observation.channel,
       administrator: f.observation.administrator,
-      observed_at: recovery_device_node_creation_instant(),
-      device_node_created_at: recovery_inband_channel_instant(),
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_device_node_creation_instant(),
+      device_node_created_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
     ),
     reachability: f.reachability,
   ) {
@@ -2143,14 +2079,14 @@ test fn a_channel_reading_stamped_before_the_device_node_existed_is_refused() ->
 
 test fn a_channel_whose_modules_differ_from_the_hosts_are_refused() -> Bool {
   let f = recovery_admitted_channel_fixture()
-  let extra: List<LinuxKernelModuleName> = [
+  let extra: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName> = [
     "ipmi_ssif",
     "ipmi_devintf",
     "ipmi_msghandler",
     "acpi_ipmi",
     "ipmi_watchdog",
   ]
-  let short: List<LinuxKernelModuleName> = ["ipmi_ssif", "ipmi_devintf", "ipmi_msghandler"]
+  let short: std.types.List<extdeps.linux.kernel.LinuxKernelModuleName> = ["ipmi_ssif", "ipmi_devintf", "ipmi_msghandler"]
   (match in_band_channel_admission(
     observation: recovery_perturbed_channel_observation(
       fixture: f,
@@ -2192,7 +2128,7 @@ test fn a_channel_whose_modules_differ_from_the_hosts_are_refused() -> Bool {
 test fn a_channel_that_passed_a_credential_on_the_command_line_is_not_passwordless() -> Bool {
   (match in_band_channel_from_argv(argv_words: ["-I", "open", "-P", "0penBmc", "user", "set", "password", "1", "0penBmc"]) {
     InBandChannelCredentialCarriedOnArgv { transport: t, credential_option: opt } =>
-      t == OpenIpmiDriver && opt == IpmiArgvPassword
+      t == extdeps.bmc.ipmi.OpenIpmiDriver && opt == IpmiArgvPassword
     _ => false
   })
     && (match in_band_channel_from_argv(argv_words: ["-I", "open", "-U", "root", "user", "list", "1"]) {
@@ -2213,7 +2149,7 @@ test fn a_channel_that_passed_a_credential_on_the_command_line_is_not_passwordle
       _ => false
     })
     && (match in_band_channel_from_argv(argv_words: ["-I", "open", "user", "list", "1"]) {
-      InBandChannelPasswordless { transport: t } => t == OpenIpmiDriver
+      InBandChannelPasswordless { transport: t } => t == extdeps.bmc.ipmi.OpenIpmiDriver
       _ => false
     })
     && (match in_band_channel_from_argv(argv_words: ["-I", "ssif", "user", "list", "1"]) {
@@ -2256,29 +2192,29 @@ test fn a_channel_that_passed_a_credential_on_the_command_line_is_not_passwordle
 }
 
 test fn the_transport_sums_place_every_wire_name_on_exactly_one_side() -> Bool {
-  (match ipmi_command_interface_from_wire(wire: "open") {
-    IpmiCommandInterfaceParsed { wire: w, transport: InBandHostTransportChannel { transport: t } } =>
-      w == "open" && t == OpenIpmiDriver
-    IpmiCommandInterfaceParsed { wire: _, transport: NotInBandHostTransport { transport: _, why_not_in_band: _ } } => false
-    IpmiCommandInterfaceUnrecognized { wire: _ } => false
+  (match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "open") {
+    extdeps.bmc.ipmi.IpmiCommandInterfaceParsed { wire: w, transport: extdeps.bmc.ipmi.InBandHostTransportChannel { transport: t } } =>
+      w == "open" && t == extdeps.bmc.ipmi.OpenIpmiDriver
+    extdeps.bmc.ipmi.IpmiCommandInterfaceParsed { wire: _, transport: extdeps.bmc.ipmi.NotInBandHostTransport { transport: _, why_not_in_band: _ } } => false
+    extdeps.bmc.ipmi.IpmiCommandInterfaceUnrecognized { wire: _ } => false
   })
-    && (match ipmi_command_interface_from_wire(wire: "lanplus") {
-      IpmiCommandInterfaceParsed { wire: _, transport: NotInBandHostTransport { transport: t, why_not_in_band: _ } } =>
-        t == LanPlusTransport
+    && (match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "lanplus") {
+      extdeps.bmc.ipmi.IpmiCommandInterfaceParsed { wire: _, transport: extdeps.bmc.ipmi.NotInBandHostTransport { transport: t, why_not_in_band: _ } } =>
+        t == extdeps.bmc.ipmi.LanPlusTransport
       _ => false
     })
-    && (match ipmi_command_interface_from_wire(wire: "bmc") {
-      IpmiCommandInterfaceParsed { wire: _, transport: InBandHostTransportChannel { transport: t } } => t == BmcKernelDriver
+    && (match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "bmc") {
+      extdeps.bmc.ipmi.IpmiCommandInterfaceParsed { wire: _, transport: extdeps.bmc.ipmi.InBandHostTransportChannel { transport: t } } => t == extdeps.bmc.ipmi.BmcKernelDriver
       _ => false
     })
-    && (match ipmi_command_interface_from_wire(wire: "lan") {
-      IpmiCommandInterfaceParsed { wire: _, transport: NotInBandHostTransport { transport: t, why_not_in_band: _ } } => t == LanTransport
+    && (match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "lan") {
+      extdeps.bmc.ipmi.IpmiCommandInterfaceParsed { wire: _, transport: extdeps.bmc.ipmi.NotInBandHostTransport { transport: t, why_not_in_band: _ } } => t == extdeps.bmc.ipmi.LanTransport
       _ => false
     })
-    && match ipmi_command_interface_from_wire(wire: "ssif") { IpmiCommandInterfaceUnrecognized { wire: w } => w == "ssif" _ => false }
-    && match ipmi_command_interface_from_wire(wire: "LANPLUS") { IpmiCommandInterfaceUnrecognized { wire: _ } => true _ => false }
-    && match ipmi_command_interface_from_wire(wire: "lanplus ") { IpmiCommandInterfaceUnrecognized { wire: _ } => true _ => false }
-    && match ipmi_command_interface_from_wire(wire: "") { IpmiCommandInterfaceUnrecognized { wire: _ } => true _ => false }
+    && match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "ssif") { extdeps.bmc.ipmi.IpmiCommandInterfaceUnrecognized { wire: w } => w == "ssif" _ => false }
+    && match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "LANPLUS") { extdeps.bmc.ipmi.IpmiCommandInterfaceUnrecognized { wire: _ } => true _ => false }
+    && match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "lanplus ") { extdeps.bmc.ipmi.IpmiCommandInterfaceUnrecognized { wire: _ } => true _ => false }
+    && match extdeps.bmc.ipmi.ipmi_command_interface_from_wire(wire: "") { extdeps.bmc.ipmi.IpmiCommandInterfaceUnrecognized { wire: _ } => true _ => false }
     && (match in_band_channel_from_argv(argv_words: ["-I", "open", "user", "list", "1"]) {
       InBandChannelPasswordless { transport: _ } => true
       _ => false
@@ -2322,32 +2258,32 @@ test fn the_option_table_models_exactly_the_letters_the_route_actually_acts_on()
     && ipmi_option_word_effect(word: "-Z") == EffectSkip
 }
 test fn a_reset_arm_that_keeps_the_user_table_is_never_a_recovery() -> Bool {
-  (match reset_to_defaults_user_table_disposition(kind: ResetAll) {
-    ClearsUserTableIncludingUnknownCredential { kind: k } => k == ResetAll
+  (match reset_to_defaults_user_table_disposition(kind: extdeps.bmc.redfish.ResetAll) {
+    ClearsUserTableIncludingUnknownCredential { kind: k } => k == extdeps.bmc.redfish.ResetAll
     LeavesUserTableIntact { kind: _, what_survives: _ } => false
   })
-    && (match reset_to_defaults_user_table_disposition(kind: PreserveNetworkAndUsers) {
+    && (match reset_to_defaults_user_table_disposition(kind: extdeps.bmc.redfish.PreserveNetworkAndUsers) {
         LeavesUserTableIntact { kind: k, what_survives: w } =>
-          k == PreserveNetworkAndUsers
-            && string_contains(s: w, pattern: "passwords")
+          k == extdeps.bmc.redfish.PreserveNetworkAndUsers
+            && std.algebra.string_contains(s: w, pattern: "passwords")
         ClearsUserTableIncludingUnknownCredential { kind: _ } => false
       })
-    && (match reset_to_defaults_user_table_disposition(kind: PreserveNetwork) {
+    && (match reset_to_defaults_user_table_disposition(kind: extdeps.bmc.redfish.PreserveNetwork) {
         LeavesUserTableIntact { kind: k, what_survives: w } =>
-          k == PreserveNetwork
-            && !string_contains(s: w, pattern: "usernames and passwords")
-            && string_contains(s: w, pattern: "network")
+          k == extdeps.bmc.redfish.PreserveNetwork
+            && !std.algebra.string_contains(s: w, pattern: "usernames and passwords")
+            && std.algebra.string_contains(s: w, pattern: "network")
         ClearsUserTableIncludingUnknownCredential { kind: _ } => false
       })
-    && (match reset_to_defaults_user_table_disposition(kind: PreserveNetworkAndUsers) {
+    && (match reset_to_defaults_user_table_disposition(kind: extdeps.bmc.redfish.PreserveNetworkAndUsers) {
          LeavesUserTableIntact { kind: _, what_survives: wa } =>
-           match reset_to_defaults_user_table_disposition(kind: PreserveNetwork) {
+           match reset_to_defaults_user_table_disposition(kind: extdeps.bmc.redfish.PreserveNetwork) {
              LeavesUserTableIntact { kind: _, what_survives: wb } => wa != wb
              ClearsUserTableIncludingUnknownCredential { kind: _ } => false
            }
          ClearsUserTableIncludingUnknownCredential { kind: _ } => false
        })
-    && (match RedfishManagerResetToDefaults { reset_type: PreserveNetworkAndUsers } {
+    && (match RedfishManagerResetToDefaults { reset_type: extdeps.bmc.redfish.PreserveNetworkAndUsers } {
          RedfishManagerResetToDefaults { reset_type: rt } =>
            match reset_to_defaults_user_table_disposition(kind: rt) {
              LeavesUserTableIntact { kind: _, what_survives: _ } => true
@@ -2357,16 +2293,16 @@ test fn a_reset_arm_that_keeps_the_user_table_is_never_a_recovery() -> Bool {
        })
     && (match recovery_admitted_reset_write() {
           ResetWriteAdmitted { ticket: t } =>
-            t.reset_type == ResetAll
-              && declaration_ref_eq(a: t.authorized_by, b: recovery_manager_reset_site())
-              && t.operator_ruling.ruling_text == recovery_reset_operator_ruling.ruling_text
+            t.reset_type == extdeps.bmc.redfish.ResetAll
+              && std.decl_ref.declaration_ref_eq(a: t.authorized_by, b: recovery_manager_reset_site())
+              && t.operator_ruling.ruling_text == gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling.ruling_text
           ResetWriteRefused { cause: _ } => false
           ResetWriteRefusedByLedger { site: _, cause: _ } => false
         })
     && (match recovery_admitted_in_band_write() {
           PasswordWriteAdmitted { ticket: t } =>
             t.operation == recovery_in_band_password_actuation()
-              && declaration_ref_eq(a: t.authorized_by, b: recovery_in_band_password_write_site())
+              && std.decl_ref.declaration_ref_eq(a: t.authorized_by, b: recovery_in_band_password_write_site())
           PasswordWriteRefused { cause: _ } => false
           PasswordWriteRefusedByLedger { site: _, cause: _ } => false
         })
@@ -2377,37 +2313,37 @@ test fn a_readback_that_names_a_different_message_does_not_prove_the_reset() -> 
     readback: FactoryCredentialActiveAwaitingChange {
       message_id: "Base.1.16.0.NoResource",
       evidence: recovery_post_reset_readback_capture_ref,
-      observed_at: recovery_post_reset_instant(),
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
     },
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   })
     && (match recovery_readback_proves_reset(
       readback: FactoryCredentialActiveAwaitingChange {
         message_id: "Base.1.16.0.PasswordChangeRequired",
         evidence: recovery_post_reset_readback_capture_ref,
-        observed_at: recovery_post_reset_instant(),
+        observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
       },
     ) {
-      Present { value: p } =>
-        redfish_message_id_is_password_change_required(id: p.message_id as String)
+      std.optional.Present { value: p } =>
+        extdeps.bmc.redfish.redfish_message_id_is_password_change_required(id: p.message_id as String)
           && p.evidence == recovery_post_reset_readback_capture_ref
-      Absent => false
+      std.optional.Absent => false
     })
     && (match recovery_readback_proves_reset(
       readback: CredentialNotAccepted {
         evidence: recovery_post_reset_readback_capture_ref,
-        observed_at: recovery_post_reset_instant(),
+        observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
       },
     ) {
-      Absent => true
-      Present { value: _ } => false
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     })
     && (match recovery_readback_of(
       body: "{\"error\":{\"@Message.ExtendedInfo\":[{\"MessageId\":\"Base.1.16.0.Passw",
       evidence: recovery_post_reset_readback_capture_ref,
-      observed_at: recovery_post_reset_instant(),
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
     ) {
       ReadbackInconclusive { cause: ReadbackBodyCouldNotBeRead { why: _ } } => true
       ReadbackInconclusive { cause: ReadbackNamedNoPasswordChangeMessage } => false
@@ -2416,45 +2352,45 @@ test fn a_readback_that_names_a_different_message_does_not_prove_the_reset() -> 
     })
     && (match recovery_readback_proves_reset(
       readback: ReadbackInconclusive {
-        cause: ReadbackBodyCouldNotBeRead { why: "response body was truncated before the message" as NonEmptyStr },
+        cause: ReadbackBodyCouldNotBeRead { why: "response body was truncated before the message" as std.types.NonEmptyStr },
         evidence: recovery_post_reset_readback_capture_ref,
-        observed_at: recovery_post_reset_instant(),
+        observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
       },
     ) {
-      Absent => true
-      Present { value: _ } => false
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     })
     && recovery_readback_of(
       body: "{\"error\":{\"@Message.ExtendedInfo\":[{\"MessageId\":\"Base.1.16.0.PasswordChangeRequired\"}]}}",
       evidence: recovery_post_reset_readback_capture_ref,
-      observed_at: recovery_post_reset_instant(),
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
     ) == recovery_factory_credential_readback()
 }
 
 test fn the_write_policy_is_a_function_of_the_controller_and_refuses_every_unmeasured_one() -> Bool {
-  let measured = asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_measured_identity())
-  let unmeasured_release = asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_unmeasured_identity())
-  let other_vendor = asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_foreign_identity())
+  let measured = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_measured_identity())
+  let unmeasured_release = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_unmeasured_identity())
+  let other_vendor = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_foreign_identity())
   (match measured {
-    RefusalMeasuredOnThisController { refusal: _, observed: _ } => true
-    ControllerNeverMeasured { observed: _ } => false
-    CatalogIndexesDisagree { firmware: _, observed: _ } => false
-    CatalogAmbiguousForController { observed: _, matched: _ } => false
-    RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: _, observed: _ } => true
+    gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: _, observed: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: _, matched: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   })
     && (match unmeasured_release {
-      ControllerNeverMeasured { observed: o } => o.firmware_revision_major == 3 && o.firmware_revision_minor == 6
-      RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
-      CatalogIndexesDisagree { firmware: _, observed: _ } => false
-      CatalogAmbiguousForController { observed: _, matched: _ } => false
-      RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: o } => o.firmware_revision_major == 3 && o.firmware_revision_minor == 6
+      gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: _, observed: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: _, matched: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
     })
     && (match other_vendor {
-      ControllerNeverMeasured { observed: o } => o.manufacturer_id == 41832 && o.product_id == 8245
-      RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
-      CatalogIndexesDisagree { firmware: _, observed: _ } => false
-      CatalogAmbiguousForController { observed: _, matched: _ } => false
-      RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: o } => o.manufacturer_id == 41832 && o.product_id == 8245
+      gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: _, observed: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: _, matched: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
     })
 }
 
@@ -2470,20 +2406,20 @@ test fn a_route_on_a_controller_nobody_measured_refuses_the_destructive_reset() 
   match standing.outcome {
     RecoveryControllerPolicyUnavailable { sighting: sighting } =>
       match sighting {
-        RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
-        ControllerNeverMeasured { observed: o } =>
+        gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
+        gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: o } =>
           o.firmware_revision_major == 3 && o.firmware_revision_minor == 6
             && match standing.outcome {
               RecoveryRouteProofComplete { bound: _, proven: _, writes: _ } => false
               _ => true
             }
             && match recovery_route_unavailability(standing: standing) {
-              Present { value: RecoveryControllerNeverMeasured { observed: un } } => un == o
+              std.optional.Present { value: RecoveryControllerNeverMeasured { observed: un } } => un == o
               _ => false
             }
-        RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
-        CatalogAmbiguousForController { observed: _, matched: _ } => false
-        CatalogIndexesDisagree { firmware: _, observed: _ } => false
+        gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
+        gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: _, matched: _ } => false
+        gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: _, observed: _ } => false
       }
     _ => false
   }
@@ -2492,8 +2428,8 @@ test fn a_route_on_a_controller_nobody_measured_refuses_the_destructive_reset() 
 test fn the_reset_gate_refuses_an_unmeasured_controller_by_its_warrant_and_not_by_the_hold() -> Bool {
   (match admit_recovery_manager_reset_to_defaults(
     route: recovery_test_route(reading: recovery_unmeasured_identity()),
-    under_ruling: recovery_reset_operator_ruling,
-    unit_hold: optional_absent(),
+    under_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
+    unit_hold: std.optional.optional_absent(),
     reset_write: recovery_reset_write_record(),
   ) {
     ResetWriteRefused { cause: cause } =>
@@ -2504,8 +2440,8 @@ test fn the_reset_gate_refuses_an_unmeasured_controller_by_its_warrant_and_not_b
   })
     && (match admit_recovery_manager_reset_to_defaults(
       route: recovery_test_route(reading: recovery_measured_identity()),
-      under_ruling: recovery_reset_operator_ruling,
-      unit_hold: optional_absent(),
+      under_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
+      unit_hold: std.optional.optional_absent(),
       reset_write: recovery_reset_write_record(),
     ) {
       ResetWriteRefused { cause: cause } =>
@@ -2516,17 +2452,17 @@ test fn the_reset_gate_refuses_an_unmeasured_controller_by_its_warrant_and_not_b
 }
 
 test fn the_sighting_carries_both_readings_so_a_refusal_is_locatable() -> Bool {
-  match asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_measured_identity()) {
-    RefusalMeasuredOnThisController { refusal: refusal, observed: observed } =>
+  match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on(observed: recovery_measured_identity()) {
+    gunbc.machine_intake.bmc_inband_recovery_receipts.RefusalMeasuredOnThisController { refusal: refusal, observed: observed } =>
       observed == recovery_measured_identity()
         && match recovery_policy_firmware(policy: refusal) {
-          Present { value: f } => f.version.major == 3 && f.version.minor == 22 && f.version.patch == 0
-          Absent => false
+          std.optional.Present { value: f } => f.version.major == 3 && f.version.minor == 22 && f.version.patch == 0
+          std.optional.Absent => false
         }
-    ControllerNeverMeasured { observed: _ } => false
-    CatalogAmbiguousForController { observed: _, matched: _ } => false
-    CatalogIndexesDisagree { firmware: _, observed: _ } => false
-    RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.ControllerNeverMeasured { observed: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogAmbiguousForController { observed: _, matched: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.CatalogIndexesDisagree { firmware: _, observed: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   }
 }
 
@@ -2537,9 +2473,9 @@ test fn the_standing_refuses_to_claim_proof_without_the_readback() -> Bool {
     in_band_write: recovery_in_band_write_record(),
     reset_write: recovery_reset_write_record(),
     readback: ReadbackInconclusive {
-      cause: ReadbackBodyCouldNotBeRead { why: "no body was saved" as NonEmptyStr },
+      cause: ReadbackBodyCouldNotBeRead { why: "no body was saved" as std.types.NonEmptyStr },
       evidence: recovery_post_reset_readback_capture_ref,
-      observed_at: recovery_post_reset_instant(),
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
     },
     in_band_admission: recovery_admitted_in_band_write(),
     reset_admission: recovery_admitted_reset_write(),
@@ -2559,8 +2495,8 @@ test fn the_standing_refuses_to_claim_proof_without_the_readback() -> Bool {
   })
     && (match with_readback.outcome {
       RecoveryRouteProofComplete { bound: b, proven: p, writes: w } =>
-        b.in_band_device_identity == route.in_band_device_identity && length(xs: w) == 2
-          && redfish_message_id_is_password_change_required(id: p.message_id as String)
+        b.in_band_device_identity == route.in_band_device_identity && std.algebra.length(xs: w) == 2
+          && extdeps.bmc.redfish.redfish_message_id_is_password_change_required(id: p.message_id as String)
       _ => false
     })
     && match without_readback.outcome {
@@ -2568,10 +2504,10 @@ test fn the_standing_refuses_to_claim_proof_without_the_readback() -> Bool {
       _ => false
     }
     && (match recovery_route_unavailability(standing: without_readback) {
-         Present { value: RecoveryReadbackDoesNotConfirmReset { readback: rb } } =>
+         std.optional.Present { value: RecoveryReadbackDoesNotConfirmReset { readback: rb } } =>
            (match recovery_readback_proves_reset(readback: rb) {
-             Absent => true
-             Present { value: _ } => false
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            })
              && (match rb {
                ReadbackInconclusive { cause: ReadbackBodyCouldNotBeRead { why: _ }, evidence: e, observed_at: _ } =>
@@ -2581,7 +2517,7 @@ test fn the_standing_refuses_to_claim_proof_without_the_readback() -> Bool {
                FactoryCredentialActiveAwaitingChange { message_id: _, evidence: _, observed_at: _ } => false
                CredentialNotAccepted { evidence: _, observed_at: _ } => false
              })
-         Present { value: _ } => false
+         std.optional.Present { value: _ } => false
          none => false
        })
 }
@@ -2596,16 +2532,16 @@ test fn an_unattempted_reset_write_leaves_the_route_unverified_rather_than_recov
     reset_admission: recovery_admitted_reset_write(),
   )
   match standing.outcome {
-    RecoveryWriteUnverified { kind: RedfishManagerResetToDefaults { reset_type: ResetAll } } =>
+    RecoveryWriteUnverified { kind: RedfishManagerResetToDefaults { reset_type: extdeps.bmc.redfish.ResetAll } } =>
       (match recovery_route_unavailability(standing: standing) {
-         Present { value: RecoveryWriteNeverAttempted { kind: k } } =>
-           k == RedfishManagerResetToDefaults { reset_type: ResetAll }
-         Present { value: _ } => false
+         std.optional.Present { value: RecoveryWriteNeverAttempted { kind: k } } =>
+           k == RedfishManagerResetToDefaults { reset_type: extdeps.bmc.redfish.ResetAll }
+         std.optional.Present { value: _ } => false
          none => false
        })
       && (match recovery_route_unavailability(standing: standing) {
-           Present { value: RecoveryReadbackInconclusive { gap: _ } } => false
-           Present { value: _ } => true
+           std.optional.Present { value: RecoveryReadbackInconclusive { gap: _ } } => false
+           std.optional.Present { value: _ } => true
            none => false
          })
       && (match standing.outcome {
@@ -2616,20 +2552,20 @@ test fn an_unattempted_reset_write_leaves_the_route_unverified_rather_than_recov
   }
 }
 
-fn recovery_rescue_host_address() -> Ipv4Address {
-  Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 251 }
+fn recovery_rescue_host_address() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 251 }
 }
 
-fn recovery_controller_address() -> Ipv4Address {
-  Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 250 }
+fn recovery_controller_address() -> extdeps.network.ipv4.Ipv4Address {
+  extdeps.network.ipv4.Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 250 }
 }
 
-fn recovery_measured_identity() -> IpmiDeviceIdentity {
-  asrock_altrad8ud_1l2t_inband_device_identity
+fn recovery_measured_identity() -> extdeps.bmc.ipmi.IpmiDeviceIdentity {
+  gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity
 }
 
-fn recovery_unmeasured_identity() -> IpmiDeviceIdentity {
-  IpmiDeviceIdentity {
+fn recovery_unmeasured_identity() -> extdeps.bmc.ipmi.IpmiDeviceIdentity {
+  extdeps.bmc.ipmi.IpmiDeviceIdentity {
     device_id: 32,
     device_revision: 1,
     firmware_revision_major: 3,
@@ -2641,8 +2577,8 @@ fn recovery_unmeasured_identity() -> IpmiDeviceIdentity {
   }
 }
 
-fn recovery_foreign_identity() -> IpmiDeviceIdentity {
-  IpmiDeviceIdentity {
+fn recovery_foreign_identity() -> extdeps.bmc.ipmi.IpmiDeviceIdentity {
+  extdeps.bmc.ipmi.IpmiDeviceIdentity {
     device_id: 32,
     device_revision: 1,
     firmware_revision_major: 3,
@@ -2654,15 +2590,15 @@ fn recovery_foreign_identity() -> IpmiDeviceIdentity {
   }
 }
 
-fn recovery_test_release() -> BmcFirmwareReleaseIdentity {
-  BmcFirmwareReleaseIdentity { family: OpenBmc, raw_version: "3.22", semantic_version: none }
+fn recovery_test_release() -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  extdeps.bmc.capability.BmcFirmwareReleaseIdentity { family: extdeps.bmc.endpoint.OpenBmc, raw_version: "3.22", semantic_version: none }
 }
 
 fn recovery_usb_medium() -> RescueHostMedium {
   UsbRescueMediumObserved {
     medium: ExecutedRescueMedium {
       evidence: recovery_inband_channel_capture_ref,
-      observed_at: recovery_inband_channel_instant(),
+      observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
     },
   }
 }
@@ -2677,29 +2613,29 @@ fn recovery_complete_ipmi_presence() -> InBandIpmiPresence {
 
 fn recovery_administrator_account() -> InBandAdministratorAccount {
   InBandAdministratorAccount {
-    access: ipmi_user_channel_access(channel: 1, user: 1, privilege: IpmiPrivilegeAdministrator),
+    access: extdeps.bmc.ipmi_channel.ipmi_user_channel_access(channel: 1, user: 1, privilege: extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator),
     evidence: recovery_inband_channel_capture_ref,
   }
 }
 
-fn recovery_test_subject() -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: QualificationSubject {
-      unit_key: UnitKey { kind: BoardUnitKey, value: "bmc-recovery-fixture-unit" as NonEmptyStr },
-      assembly_manifest_digest: content_hash_of_value(value: "assembly-digest-for-in-band-recovery-fixtures"),
-      firmware_manifest_digest: content_hash_of_value(value: "firmware-digest-for-in-band-recovery-fixtures"),
+fn recovery_test_subject() -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.QualificationSubject {
+      unit_key: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "bmc-recovery-fixture-unit" as std.types.NonEmptyStr },
+      assembly_manifest_digest: std.content_hash.content_hash_of_value(value: "assembly-digest-for-in-band-recovery-fixtures"),
+      firmware_manifest_digest: std.content_hash.content_hash_of_value(value: "firmware-digest-for-in-band-recovery-fixtures"),
     },
     attempt_id: "in-band-recovery-attempt-1",
   }
 }
 
 fn recovery_test_controller_with(
-  endpoint_host: NonEmptyStr,
-  firmware_release: BmcFirmwareReleaseIdentity,
-) -> BmcAccessObservation {
-  BmcAccessObservation {
-    endpoint: BmcControllerEndpoint { host: endpoint_host },
-    identity: BmcObservedIdentity {
+  endpoint_host: std.types.NonEmptyStr,
+  firmware_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+) -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: endpoint_host },
+    identity: extdeps.bmc.access_profile.BmcObservedIdentity {
       board: BoardFruNotRead { cause: BoardAreaFieldsUnreadable },
       chassis_part_number: none,
       firmware: firmware_release,
@@ -2709,29 +2645,29 @@ fn recovery_test_controller_with(
     redfish_virtual_media_probe: none,
     successful_read_surfaces: [],
     successful_write_surfaces: [],
-    raw_response: content_hash_of_value(value: "in-band-recovery-fixture-raw-response"),
-    observed_at: recovery_inband_channel_instant(),
+    raw_response: std.content_hash.content_hash_of_value(value: "in-band-recovery-fixture-raw-response"),
+    observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
   }
 }
 
-fn recovery_test_controller_observation() -> BmcAccessObservation {
+fn recovery_test_controller_observation() -> extdeps.bmc.access_profile.BmcAccessObservation {
   recovery_test_controller_with(endpoint_host: "192.168.1.250", firmware_release: recovery_test_release())
 }
 
 fn recovery_test_channel_with(
-  subject: MachineIntakeSubject,
-  reported: Optional<Ipv4Address>,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  reported: Optional<extdeps.network.ipv4.Ipv4Address>,
 ) -> InBandChannelObservation {
   InBandChannelObservation {
     subject: subject,
     rescue_host_address: recovery_rescue_host_address(),
     device_node: recovery_ipmi_device_node,
     kernel_modules: recovery_ipmi_kernel_modules,
-    channel: InBandChannelPasswordless { transport: OpenIpmiDriver },
+    channel: InBandChannelPasswordless { transport: extdeps.bmc.ipmi.OpenIpmiDriver },
     administrator: recovery_administrator_account(),
     evidence: recovery_inband_channel_capture_ref,
-    observed_at: recovery_inband_channel_instant(),
-    device_node_created_at: recovery_device_node_creation_instant(),
+    observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
+    device_node_created_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_device_node_creation_instant(),
     bmc_self_reported_address: reported,
   }
 }
@@ -2739,20 +2675,20 @@ fn recovery_test_channel_with(
 fn recovery_test_channel() -> InBandChannelObservation {
   recovery_test_channel_with(
     subject: recovery_test_subject(),
-    reported: Present { value: recovery_controller_address() },
+    reported: std.optional.Present { value: recovery_controller_address() },
   )
 }
 
 fn recovery_route_with(
   channel: InBandChannelObservation,
-  controller: BmcAccessObservation,
-  reading: IpmiDeviceIdentity,
+  controller: extdeps.bmc.access_profile.BmcAccessObservation,
+  reading: extdeps.bmc.ipmi.IpmiDeviceIdentity,
 ) -> RecoveryInBandRoute {
   RecoveryInBandRoute {
     subject: recovery_test_subject(),
     rescue_host: rescue_host_reachable(
       address: recovery_rescue_host_address(),
-      ssh_port: openssh_standard_port,
+      ssh_port: extdeps.ssh.known_hosts.openssh_standard_port,
       ipmi: recovery_complete_ipmi_presence(),
       medium: recovery_usb_medium(),
     ),
@@ -2762,7 +2698,7 @@ fn recovery_route_with(
   }
 }
 
-fn recovery_test_route(reading: IpmiDeviceIdentity) -> RecoveryInBandRoute {
+fn recovery_test_route(reading: extdeps.bmc.ipmi.IpmiDeviceIdentity) -> RecoveryInBandRoute {
   recovery_route_with(
     channel: recovery_test_channel(),
     controller: recovery_test_controller_observation(),
@@ -2773,11 +2709,11 @@ fn recovery_test_route(reading: IpmiDeviceIdentity) -> RecoveryInBandRoute {
 fn recovery_password_admission_for_another_unit() -> PasswordWriteAuthorization {
   PasswordWriteAdmitted {
     ticket: recovery_mint_password_admission_ticket(
-      subject: MachineIntakeSubject {
-        subject: QualificationSubject {
-          unit_key: UnitKey { kind: BoardUnitKey, value: "bmc-recovery-another-unit" as NonEmptyStr },
-          assembly_manifest_digest: content_hash_of_value(value: "assembly-digest-for-in-band-recovery-fixtures"),
-          firmware_manifest_digest: content_hash_of_value(value: "firmware-digest-for-in-band-recovery-fixtures"),
+      subject: gunbc.machine_intake.subject.MachineIntakeSubject {
+        subject: gunbc.machine_intake.subject.QualificationSubject {
+          unit_key: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "bmc-recovery-another-unit" as std.types.NonEmptyStr },
+          assembly_manifest_digest: std.content_hash.content_hash_of_value(value: "assembly-digest-for-in-band-recovery-fixtures"),
+          firmware_manifest_digest: std.content_hash.content_hash_of_value(value: "firmware-digest-for-in-band-recovery-fixtures"),
         },
         attempt_id: "in-band-recovery-attempt-1",
       },
@@ -2797,18 +2733,18 @@ fn recovery_password_admission_for_another_operation() -> PasswordWriteAuthoriza
   }
 }
 
-fn recovery_subject_of_another_chassis() -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: QualificationSubject {
-      unit_key: UnitKey { kind: BoardUnitKey, value: "bmc-recovery-another-unit" as NonEmptyStr },
-      assembly_manifest_digest: content_hash_of_value(value: "assembly-digest-for-in-band-recovery-fixtures"),
-      firmware_manifest_digest: content_hash_of_value(value: "firmware-digest-for-in-band-recovery-fixtures"),
+fn recovery_subject_of_another_chassis() -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.QualificationSubject {
+      unit_key: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "bmc-recovery-another-unit" as std.types.NonEmptyStr },
+      assembly_manifest_digest: std.content_hash.content_hash_of_value(value: "assembly-digest-for-in-band-recovery-fixtures"),
+      firmware_manifest_digest: std.content_hash.content_hash_of_value(value: "firmware-digest-for-in-band-recovery-fixtures"),
     },
     attempt_id: "in-band-recovery-attempt-1",
   }
 }
 
-fn recovery_fold_with(channel: InBandChannelObservation, controller: BmcAccessObservation) -> InBandRecoveryStanding {
+fn recovery_fold_with(channel: InBandChannelObservation, controller: extdeps.bmc.access_profile.BmcAccessObservation) -> InBandRecoveryStanding {
   converge_in_band_recovery(
     route: recovery_route_with(
       channel: channel,
@@ -2834,14 +2770,14 @@ test fn the_bind_refuses_a_channel_observation_of_another_unit() -> Bool {
   let crossed = recovery_fold_with(
     channel: recovery_test_channel_with(
       subject: recovery_subject_of_another_chassis(),
-      reported: Present { value: recovery_controller_address() },
+      reported: std.optional.Present { value: recovery_controller_address() },
     ),
     controller: recovery_test_controller_observation(),
   )
   (match crossed.outcome {
     RecoveryReadbackNotBoundToThisController {
       readback: _,
-      cause: Present {
+      cause: std.optional.Present {
         value: RecoveryBindSubjectsDisagree { route_subject: rs, channel_subject: cs },
       },
     } => rs == recovery_test_subject() && cs == recovery_subject_of_another_chassis()
@@ -2861,7 +2797,7 @@ test fn the_bind_refuses_an_endpoint_the_bmc_never_reported() -> Bool {
   (match crossed.outcome {
     RecoveryReadbackNotBoundToThisController {
       readback: _,
-      cause: Present {
+      cause: std.optional.Present {
         value: RecoveryBindEndpointDisagreesWithChannelReport { endpoint_host: h, reported_host: r },
       },
     } => h == "192.168.1.249" && r == "192.168.1.250"
@@ -2884,7 +2820,7 @@ test fn the_bind_refuses_an_endpoint_that_is_not_an_address() -> Bool {
   (match crossed.outcome {
     RecoveryReadbackNotBoundToThisController {
       readback: _,
-      cause: Present {
+      cause: std.optional.Present {
         value: RecoveryBindEndpointNotAnAddress { endpoint_host: h, error: e },
       },
     } => h == "bmc-recovery-fixture-controller"
@@ -2902,13 +2838,13 @@ test fn the_bind_refuses_an_endpoint_that_is_not_an_address() -> Bool {
 
 test fn the_bind_refuses_a_channel_that_reported_no_address() -> Bool {
   let crossed = recovery_fold_with(
-    channel: recovery_test_channel_with(subject: recovery_test_subject(), reported: Absent),
+    channel: recovery_test_channel_with(subject: recovery_test_subject(), reported: std.optional.Absent),
     controller: recovery_test_controller_observation(),
   )
   (match crossed.outcome {
     RecoveryReadbackNotBoundToThisController {
       readback: _,
-      cause: Present { value: RecoveryBindChannelReportedNoAddress { endpoint_host: h } },
+      cause: std.optional.Present { value: RecoveryBindChannelReportedNoAddress { endpoint_host: h } },
     } => h == "192.168.1.250"
     _ => false
   })
@@ -2923,13 +2859,13 @@ test fn the_bind_refuses_release_answers_that_disagree() -> Bool {
     channel: recovery_test_channel(),
     controller: recovery_test_controller_with(
       endpoint_host: "192.168.1.250",
-      firmware_release: BmcFirmwareReleaseIdentity { family: OpenBmc, raw_version: "9.99", semantic_version: none },
+      firmware_release: extdeps.bmc.capability.BmcFirmwareReleaseIdentity { family: extdeps.bmc.endpoint.OpenBmc, raw_version: "9.99", semantic_version: none },
     ),
   )
   (match crossed.outcome {
     RecoveryReadbackNotBoundToThisController {
       readback: _,
-      cause: Present {
+      cause: std.optional.Present {
         value: RecoveryBindReadingsDisagreeOnRelease { redfish_release: rf, ipmi_release: ip },
       },
     } => rf == "9.99" && ip == "3.22"
@@ -2943,15 +2879,15 @@ test fn the_bind_refuses_release_answers_that_disagree() -> Bool {
 
 fn recovery_admitted_in_band_write() -> PasswordWriteAuthorization
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_reset_arm_that_keeps_the_user_table_is_never_a_recovery"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_route_on_a_controller_nobody_measured_refuses_the_destructive_reset"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "the_standing_refuses_to_claim_proof_without_the_readback"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_fold_with"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_unattempted_reset_write_leaves_the_route_unverified_rather_than_recovered"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_admission_bound_to_another_unit_or_another_operation_is_refused"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_locked_standing_on_a_release_nobody_measured"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_completed_standing"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness", decl_name: "sanctioned_ticket_source"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_reset_arm_that_keeps_the_user_table_is_never_a_recovery"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_route_on_a_controller_nobody_measured_refuses_the_destructive_reset"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "the_standing_refuses_to_claim_proof_without_the_readback"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_fold_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_unattempted_reset_write_leaves_the_route_unverified_rather_than_recovered"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_admission_bound_to_another_unit_or_another_operation_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_locked_standing_on_a_release_nobody_measured"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_completed_standing"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness", decl_name: "sanctioned_ticket_source"),
   ]
 {
   PasswordWriteAdmitted {
@@ -2965,24 +2901,24 @@ fn recovery_admitted_in_band_write() -> PasswordWriteAuthorization
 
 fn recovery_admitted_reset_write() -> ResetWriteAuthorization
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_reset_arm_that_keeps_the_user_table_is_never_a_recovery"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_route_on_a_controller_nobody_measured_refuses_the_destructive_reset"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "the_standing_refuses_to_claim_proof_without_the_readback"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_fold_with"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_unattempted_reset_write_leaves_the_route_unverified_rather_than_recovered"),
-    decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_admission_bound_to_another_unit_or_another_operation_is_refused"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_locked_standing_on_a_release_nobody_measured"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_completed_standing"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness", decl_name: "sanctioned_ticket_source"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_reset_arm_that_keeps_the_user_table_is_never_a_recovery"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "a_route_on_a_controller_nobody_measured_refuses_the_destructive_reset"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "the_standing_refuses_to_claim_proof_without_the_readback"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "recovery_fold_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_unattempted_reset_write_leaves_the_route_unverified_rather_than_recovered"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_recovery_route", decl_name: "an_admission_bound_to_another_unit_or_another_operation_is_refused"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_locked_standing_on_a_release_nobody_measured"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_route_witness", decl_name: "recovery_completed_standing"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness", decl_name: "sanctioned_ticket_source"),
   ]
 {
   ResetWriteAdmitted {
     ticket: recovery_mint_reset_admission_ticket(
       subject: recovery_test_subject(),
       operation: recovery_reset_actuation(),
-      reset_type: ResetAll,
+      reset_type: extdeps.bmc.redfish.ResetAll,
       authorized_by: recovery_manager_reset_site(),
-      operator_ruling: recovery_reset_operator_ruling,
+      operator_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
     ),
   }
 }
@@ -3009,7 +2945,7 @@ fn recovery_factory_credential_readback() -> RecoveryFactoryCredentialReadback {
   recovery_readback_of(
     body: recovery_post_reset_readback_body,
     evidence: recovery_post_reset_readback_capture_ref,
-    observed_at: recovery_post_reset_instant(),
+    observed_at: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant(),
   )
 }
 
@@ -3017,8 +2953,8 @@ test fn the_reset_gate_refuses_by_naming_the_hold_mistake() -> Bool {
   let route = recovery_test_route(reading: recovery_measured_identity())
   (match admit_recovery_manager_reset_to_defaults(
     route: route,
-    under_ruling: recovery_reset_operator_ruling,
-    unit_hold: optional_absent(),
+    under_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
+    unit_hold: std.optional.optional_absent(),
     reset_write: recovery_reset_write_record(),
   ) {
     ResetWriteRefused { cause: cause } =>
@@ -3028,29 +2964,29 @@ test fn the_reset_gate_refuses_by_naming_the_hold_mistake() -> Bool {
   })
     && (match admit_recovery_manager_reset_to_defaults(
       route: route,
-      under_ruling: recovery_reset_operator_ruling,
-      unit_hold: optional_present(
-        value: UnitHoldRefused { reason: "unit is held by boot-run-41; no BMC actuation until it is released" },
+      under_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
+      unit_hold: std.optional.optional_present(
+        value: (gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: "unit is held by boot-run-41; no BMC actuation until it is released" }),
       ),
       reset_write: recovery_reset_write_record(),
     ) {
       ResetWriteRefused { cause: cause } =>
         starts_with(s: cause as String, prefix: "the durable unit hold was refused by the store: ")
-          && string_contains(s: cause as String, pattern: "boot-run-41")
+          && std.algebra.string_contains(s: cause as String, pattern: "boot-run-41")
       ResetWriteAdmitted { ticket: _ } => false
       ResetWriteRefusedByLedger { site: _, cause: _ } => false
     })
     && (match admit_recovery_manager_reset_to_defaults(
       route: route,
-      under_ruling: recovery_reset_operator_ruling,
-      unit_hold: optional_present(value: UnitHoldRefused { reason: "store unavailable" }),
+      under_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
+      unit_hold: std.optional.optional_present(value: (gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: "store unavailable" })),
       reset_write: recovery_reset_write_record(),
     ) {
       ResetWriteRefused { cause: refused_by_store } =>
         match admit_recovery_manager_reset_to_defaults(
           route: route,
-          under_ruling: recovery_reset_operator_ruling,
-          unit_hold: optional_absent(),
+          under_ruling: gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling,
+          unit_hold: std.optional.optional_absent(),
           reset_write: recovery_reset_write_record(),
         ) {
           ResetWriteRefused { cause: never_taken } => (refused_by_store as String) != (never_taken as String)
@@ -3072,21 +3008,21 @@ test fn the_reset_gate_refuses_by_naming_the_hold_mistake() -> Bool {
 }
 
 test fn the_reset_ruling_names_the_channel_the_capture_recorded_and_both_rows_agree() -> Bool {
-  let ruling = recovery_reset_operator_ruling
-  let governed = recovery_manager_reset_to_defaults_effect().subject
-  string_contains(s: ruling.ruling_text as String, pattern: "out-of-band management interface")
-    && string_contains(s: ruling.effect_subject as String, pattern: "out-of-band management interface")
-    && string_contains(
+  let ruling = gunbc.auth.privileged_effect_registry.recovery_reset_operator_ruling
+  let governed = gunbc.auth.privileged_effect_registry.recovery_manager_reset_to_defaults_effect().subject
+  std.algebra.string_contains(s: ruling.ruling_text as String, pattern: "out-of-band management interface")
+    && std.algebra.string_contains(s: ruling.effect_subject as String, pattern: "out-of-band management interface")
+    && std.algebra.string_contains(
       s: ruling.ruling_text as String,
       pattern: "in-band system interface is used only to write the temporary Administrator password",
     )
-    && string_contains(s: ruling.effect_subject as String, pattern: "in-band recovery reset") == false
-    && string_contains(s: governed as String, pattern: "in-band") == false
-    && string_contains(s: governed as String, pattern: "over Redfish")
+    && std.algebra.string_contains(s: ruling.effect_subject as String, pattern: "in-band recovery reset") == false
+    && std.algebra.string_contains(s: governed as String, pattern: "in-band") == false
+    && std.algebra.string_contains(s: governed as String, pattern: "over Redfish")
 }
 
 test fn a_write_the_census_never_classified_is_refused_naming_the_site() -> Bool {
-  let unfiled = decl_ref(
+  let unfiled = std.decl_ref.decl_ref(
     module_path: "gunbc.machine_intake.bmc_recovery_route",
     decl_name: "a_declaration_the_census_has_never_filed",
   )
@@ -3094,9 +3030,9 @@ test fn a_write_the_census_never_classified_is_refused_naming_the_site() -> Bool
     LedgerConforms { verdict: _ } => false
     LedgerRefusal { cause: CensusRowMissing { site: site } } => {
       let said = ledger_refusal_text(site_ref: unfiled, cause: CensusRowMissing { site: site })
-      declaration_ref_eq(a: site, b: unfiled)
-        && string_contains(s: said as String, pattern: "a_declaration_the_census_has_never_filed")
-        && string_contains(s: said as String, pattern: "credential-free") == false
+      std.decl_ref.declaration_ref_eq(a: site, b: unfiled)
+        && std.algebra.string_contains(s: said as String, pattern: "a_declaration_the_census_has_never_filed")
+        && std.algebra.string_contains(s: said as String, pattern: "credential-free") == false
     }
     LedgerRefusal { cause: _ } => false
   }
@@ -3111,11 +3047,11 @@ test fn both_recovery_writes_are_admitted_by_their_own_filed_rows() -> Bool {
       LedgerConforms { verdict: _ } => true
       LedgerRefusal { cause: _ } => false
     })
-    && declaration_ref_eq(a: recovery_in_band_password_write_site(), b: recovery_manager_reset_site()) == false
+    && std.decl_ref.declaration_ref_eq(a: recovery_in_band_password_write_site(), b: recovery_manager_reset_site()) == false
 }
 
 test fn a_census_refusal_reaches_the_next_action_with_the_census_words_intact() -> Bool {
-  let unfiled = decl_ref(
+  let unfiled = std.decl_ref.decl_ref(
     module_path: "gunbc.machine_intake.bmc_recovery_route",
     decl_name: "a_declaration_the_census_has_never_filed",
   )
@@ -3127,8 +3063,8 @@ test fn a_census_refusal_reaches_the_next_action_with_the_census_words_intact() 
         cause: cause,
       }
       let advice = recovery_route_next_action(unavailable: unavailable)
-      string_contains(s: advice as String, pattern: "fix the ledger")
-        && string_contains(s: advice as String, pattern: "a_declaration_the_census_has_never_filed")
+      std.algebra.string_contains(s: advice as String, pattern: "fix the ledger")
+        && std.algebra.string_contains(s: advice as String, pattern: "a_declaration_the_census_has_never_filed")
         && advice != recovery_route_next_action(unavailable: NoReachableRescueHost {
              cause: RescueMediumNotExecuted,
            })
@@ -3141,7 +3077,7 @@ test fn the_password_gate_admits_the_captured_channel_and_refuses_the_wrong_kind
   let route = recovery_test_route(reading: recovery_measured_identity())
   (match admit_recovery_in_band_password_write(route: route, write: recovery_in_band_write_record()) {
     PasswordWriteAdmitted { ticket: t } =>
-      declaration_ref_eq(a: t.authorized_by, b: recovery_in_band_password_write_site())
+      std.decl_ref.declaration_ref_eq(a: t.authorized_by, b: recovery_in_band_password_write_site())
     PasswordWriteRefused { cause: _ } => false
     PasswordWriteRefusedByLedger { site: _, cause: _ } => false
   })
@@ -3153,74 +3089,74 @@ test fn the_password_gate_admits_the_captured_channel_and_refuses_the_wrong_kind
 }
 
 test fn the_reset_ledger_refuses_a_row_whose_selection_is_a_revocable_grant() -> Bool {
-  let non_recovery_site = decl_ref(
+  let non_recovery_site = std.decl_ref.decl_ref(
     module_path: "gunbc.fleet.hetzner_cloud_server_control",
     decl_name: "read",
   )
   match recovery_ledger_selects_operator_approval(site_ref: non_recovery_site) {
     LedgerRefusal { cause: PatternIsNotOperatorApproved { selected: selected } } =>
       (pattern_identity_text(p: selected) as String) != "OperatorApprovedCapability"
-        && string_non_empty(value: ledger_refusal_text(site_ref: non_recovery_site, cause: PatternIsNotOperatorApproved { selected: selected }))
+        && std.types.string_non_empty(value: ledger_refusal_text(site_ref: non_recovery_site, cause: PatternIsNotOperatorApproved { selected: selected }))
     LedgerRefusal { cause: _ } => false
     LedgerConforms { verdict: _ } => false
   }
 }
 
 test fn the_capture_bands_read_back_as_the_times_the_artifact_records() -> Bool {
-  let reversed_low = captured_epoch_millisecond(
-    day: recovery_capture_day(),
+  let reversed_low = extdeps.clock.captured_epoch_millisecond(
+    day: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_capture_day(),
     hour: 6,
     minute: 59,
     second: 59,
   )
-  let reversed_high = captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 50, second: 0)
-  let channel = captured_instant_band(instant: recovery_inband_channel_instant())
-  let device_node = captured_instant_band(instant: recovery_device_node_creation_instant())
-  let post_reset = captured_instant_band(instant: recovery_post_reset_instant())
+  let reversed_high = extdeps.clock.captured_epoch_millisecond(day: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_capture_day(), hour: 6, minute: 50, second: 0)
+  let channel = extdeps.clock.captured_instant_band(instant: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant())
+  let device_node = extdeps.clock.captured_instant_band(instant: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_device_node_creation_instant())
+  let post_reset = extdeps.clock.captured_instant_band(instant: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_post_reset_instant())
   match channel {
-    Present { value: b } =>
-      captured_bound_utc_text(bound: interval_low(interval: b)) == "2026-10-16T06:50:00Z"
-        && captured_bound_utc_text(bound: interval_high(interval: b)) == "2026-10-16T06:59:59Z"
-    Absent => false
+    std.optional.Present { value: b } =>
+      gunbc.machine_intake.bmc_inband_recovery_receipts.captured_bound_utc_text(bound: std.interval.interval_low(interval: b)) == "2026-10-16T06:50:00Z"
+        && gunbc.machine_intake.bmc_inband_recovery_receipts.captured_bound_utc_text(bound: std.interval.interval_high(interval: b)) == "2026-10-16T06:59:59Z"
+    std.optional.Absent => false
   }
     && (match device_node {
-      Present { value: b } =>
-        captured_bound_utc_text(bound: interval_low(interval: b)) == "2026-10-16T06:27:00Z"
-          && captured_bound_utc_text(bound: interval_high(interval: b)) == "2026-10-16T06:27:59Z"
-      Absent => false
+      std.optional.Present { value: b } =>
+        gunbc.machine_intake.bmc_inband_recovery_receipts.captured_bound_utc_text(bound: std.interval.interval_low(interval: b)) == "2026-10-16T06:27:00Z"
+          && gunbc.machine_intake.bmc_inband_recovery_receipts.captured_bound_utc_text(bound: std.interval.interval_high(interval: b)) == "2026-10-16T06:27:59Z"
+      std.optional.Absent => false
     })
     && (match post_reset {
-      Present { value: b } =>
-        captured_bound_utc_text(bound: interval_low(interval: b)) == "2026-10-16T06:50:00Z"
-          && captured_bound_utc_text(bound: interval_high(interval: b)) == "2026-10-16T06:59:59Z"
-      Absent => false
+      std.optional.Present { value: b } =>
+        gunbc.machine_intake.bmc_inband_recovery_receipts.captured_bound_utc_text(bound: std.interval.interval_low(interval: b)) == "2026-10-16T06:50:00Z"
+          && gunbc.machine_intake.bmc_inband_recovery_receipts.captured_bound_utc_text(bound: std.interval.interval_high(interval: b)) == "2026-10-16T06:59:59Z"
+      std.optional.Absent => false
     })
-    && (match captured_band(
-      low: captured_epoch_millisecond(
-        day: recovery_capture_day(),
+    && (match extdeps.clock.captured_band(
+      low: extdeps.clock.captured_epoch_millisecond(
+        day: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_capture_day(),
         hour: 6,
         minute: 59,
         second: 59,
       ),
-      high: captured_epoch_millisecond(day: recovery_capture_day(), hour: 6, minute: 50, second: 0),
+      high: extdeps.clock.captured_epoch_millisecond(day: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_capture_day(), hour: 6, minute: 50, second: 0),
     ) {
-      CaptureTimeBandInverted { reason: r } =>
-        match closed_interval(low: reversed_low, high: reversed_high, le: (earlier, later) => earlier <= later) {
-          IntervalRefused { reason: m } => r == m
+      extdeps.clock.CaptureTimeBandInverted { reason: r } =>
+        match std.interval.closed_interval(low: reversed_low, high: reversed_high, le: (earlier, later) => earlier <= later) {
+          std.interval.IntervalRefused { reason: m } => r == m
           IntervalReady { interval: _ } => false
         }
-      CaptureTimeBand { band: _ } => false
+      extdeps.clock.CaptureTimeBand { band: _ } => false
     })
 }
 
 test fn the_channel_reading_follows_the_reset_the_device_node_precedes_it() -> Bool {
-  captured_band_precedes(
-    earlier: recovery_device_node_creation_instant(),
-    later: recovery_reset_instant(),
+  extdeps.clock.captured_band_precedes(
+    earlier: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_device_node_creation_instant(),
+    later: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_reset_instant(),
   )
-    && captured_band_precedes(
-      earlier: recovery_reset_instant(),
-      later: recovery_inband_channel_instant(),
+    && extdeps.clock.captured_band_precedes(
+      earlier: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_reset_instant(),
+      later: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant(),
     )
 }
 
@@ -3253,11 +3189,11 @@ test fn an_admission_bound_to_another_unit_or_another_operation_is_refused() -> 
   match for_another_unit.outcome {
     RecoveryWriteNotAdmitted { kind: k, cause: c } =>
       k == recovery_in_band_password_actuation()
-        && string_non_empty(value: c)
+        && std.types.string_non_empty(value: c)
         && (match recovery_route_unavailability(standing: for_another_unit) {
-             Present { value: RecoveryWriteWithheldByAdmission { kind: pk, cause: _ } } =>
+             std.optional.Present { value: RecoveryWriteWithheldByAdmission { kind: pk, cause: _ } } =>
                pk == recovery_in_band_password_actuation()
-             Present { value: _ } => false
+             std.optional.Present { value: _ } => false
              none => false
            })
         && (match for_another_unit.outcome {
@@ -3269,11 +3205,11 @@ test fn an_admission_bound_to_another_unit_or_another_operation_is_refused() -> 
     && (match for_another_operation.outcome {
       RecoveryWriteNotAdmitted { kind: k2, cause: c2 } =>
         k2 == recovery_in_band_password_actuation()
-          && string_non_empty(value: c2)
+          && std.types.string_non_empty(value: c2)
           && (match recovery_route_unavailability(standing: for_another_operation) {
-               Present { value: RecoveryWriteWithheldByAdmission { kind: pk2, cause: _ } } =>
+               std.optional.Present { value: RecoveryWriteWithheldByAdmission { kind: pk2, cause: _ } } =>
                  pk2 == recovery_in_band_password_actuation()
-               Present { value: _ } => false
+               std.optional.Present { value: _ } => false
                none => false
              })
       _ => false
@@ -3285,9 +3221,9 @@ test fn an_admission_bound_to_another_unit_or_another_operation_is_refused() -> 
 }
 
 test fn a_device_node_is_the_same_device_only_when_the_arm_and_the_number_match() -> Bool {
-  IpmiDevIpmiNode { device_number: 0 } == IpmiDevIpmiNode { device_number: 0 }
-    && (IpmiDevIpmiNode { device_number: 0 } == IpmiDevIpmiNode { device_number: 1 }) == false
-    && (IpmiDevIpmiNode { device_number: 0 } == IpmiImbDeviceNode) == false
-    && ipmi_device_node_canonical_text(node: recovery_ipmi_device_node) == "/dev/ipmi0"
-    && ipmi_device_node_canonical_text(node: IpmiImbDeviceNode) == "/dev/imb"
+  extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 0 } == extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 0 }
+    && (extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 0 } == extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 1 }) == false
+    && (extdeps.bmc.ipmi.IpmiDevIpmiNode { device_number: 0 } == extdeps.bmc.ipmi.IpmiImbDeviceNode) == false
+    && extdeps.bmc.ipmi.ipmi_device_node_canonical_text(node: recovery_ipmi_device_node) == "/dev/ipmi0"
+    && extdeps.bmc.ipmi.ipmi_device_node_canonical_text(node: extdeps.bmc.ipmi.IpmiImbDeviceNode) == "/dev/imb"
 }

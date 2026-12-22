@@ -1,39 +1,17 @@
 module gunbc.spark.serving_performance_subject
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count, token_count_value, Watt, watt_count }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
-import extdeps.vllm.engine_args {
-  VllmKvCacheDtypeRequest, vllm_kv_cache_dtype_wire, VllmSpeculativePolicy, vllm_speculative_policy_wire, SpeculativeDecodingOff,
-  VllmIndexerKvDtypeRequest, vllm_indexer_kv_dtype_key, VllmSchedulerAdmissionRequest, vllm_scheduler_admission_key,
-}
-import extdeps.nvidia.nccl { NcclRealizedTransport, nccl_realized_transport_wire }
-import extdeps.docker.create_spec { DockerEnvAssignment }
-import extdeps.storage.types { PcieLink, pcie_generation_wire }
-import extdeps.gpu.types { GpuDeviceCatalogRow, gpu_catalog_row_eq }
-import extdeps.ninfer.ninfer_serve {
-  NinferKvDtype, NinferSpeculation, ninfer_kv_dtype_wire, ninfer_speculation_wire,
-}
-import gunbc.spark.serving_arm {
-  ServingCheckpoint, ServingRuntime, ServingTopology,
-  serving_checkpoint_wire, serving_runtime_wire, serving_topology_wire,
-  ServingLaunchProfile, serving_checkpoint_row, serving_topology_rank_count, serving_launch_profile_key, serving_deployment_env_key,
-  QuantizationSpelledOnArgv, QuantizationResolvedFromCheckpointConfig,
-}
 
 type ServingPerformanceSubject sole_constructor {
-  checkpoint: ServingCheckpoint
-  checkpoint_revision: NonEmptyStr?
-  runtime: ServingRuntime
-  runtime_image_reference: NonEmptyStr
-  topology: ServingTopology?
-  rank_population: Nat?
-  context_ceiling: TokenCount?
-  max_num_batched_tokens: TokenCount
-  max_num_seqs: Nat?
-  collective_transport: NcclRealizedTransport?
+  checkpoint: gunbc.spark.serving_arm.ServingCheckpoint
+  checkpoint_revision: std.types.NonEmptyStr?
+  runtime: gunbc.spark.serving_arm.ServingRuntime
+  runtime_image_reference: std.types.NonEmptyStr
+  topology: gunbc.spark.serving_arm.ServingTopology?
+  rank_population: std.nat.Nat?
+  context_ceiling: std.measure.TokenCount?
+  max_num_batched_tokens: std.measure.TokenCount
+  max_num_seqs: std.nat.Nat?
+  collective_transport: extdeps.nvidia.nccl.NcclRealizedTransport?
   launch_profile_key: String?
   deployment_env_key: String?
   engine: ServingEngineRequest
@@ -42,15 +20,15 @@ type ServingPerformanceSubject sole_constructor {
 
 type ServingEngineRequest
   = EngineVllm {
-      kv_cache_dtype: VllmKvCacheDtypeRequest?
-      speculative: VllmSpeculativePolicy?
-      indexer_kv_dtype: VllmIndexerKvDtypeRequest?
-      scheduler_admission: VllmSchedulerAdmissionRequest?
+      kv_cache_dtype: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest?
+      speculative: extdeps.vllm.engine_args.VllmSpeculativePolicy?
+      indexer_kv_dtype: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest?
+      scheduler_admission: extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest?
     }
   | EngineNinfer {
-      kv_dtype: NinferKvDtype?
-      speculation: NinferSpeculation?
-      max_concurrency: Nat?
+      kv_dtype: extdeps.ninfer.ninfer_serve.NinferKvDtype?
+      speculation: extdeps.ninfer.ninfer_serve.NinferSpeculation?
+      max_concurrency: std.nat.Nat?
       kv_capacity_auto: Bool?
     }
 
@@ -59,30 +37,30 @@ type ServingAcceleratorAxis
   | AcceleratorSparkGb10
   | AcceleratorCited { realization: ServingAcceleratorRealization }
 
-data serving_accelerator_spark_gb10_wire: NonEmptyStr = "spark-gb10" as NonEmptyStr
+data serving_accelerator_spark_gb10_wire: std.types.NonEmptyStr = "spark-gb10" as std.types.NonEmptyStr
 
 type ServingHostLink
   = HostLinkUnread
-  | HostLinkNegotiated { link: PcieLink }
+  | HostLinkNegotiated { link: extdeps.storage.types.PcieLink }
 
 type ServingAcceleratorRealization {
-  sku: GpuDeviceCatalogRow
-  count: Nat
+  sku: extdeps.gpu.types.GpuDeviceCatalogRow
+  count: std.nat.Nat
   host_link: ServingHostLink
-  applied_power_limit: Watt?
+  applied_power_limit: std.measure.Watt?
 }
 
 fn serving_performance_subject(
-  checkpoint: ServingCheckpoint,
-  checkpoint_revision: NonEmptyStr?,
-  runtime: ServingRuntime,
-  runtime_image_reference: NonEmptyStr,
-  topology: ServingTopology?,
-  rank_population: Nat?,
-  context_ceiling: TokenCount?,
-  max_num_batched_tokens: TokenCount,
-  max_num_seqs: Nat?,
-  collective_transport: NcclRealizedTransport?,
+  checkpoint: gunbc.spark.serving_arm.ServingCheckpoint,
+  checkpoint_revision: std.types.NonEmptyStr?,
+  runtime: gunbc.spark.serving_arm.ServingRuntime,
+  runtime_image_reference: std.types.NonEmptyStr,
+  topology: gunbc.spark.serving_arm.ServingTopology?,
+  rank_population: std.nat.Nat?,
+  context_ceiling: std.measure.TokenCount?,
+  max_num_batched_tokens: std.measure.TokenCount,
+  max_num_seqs: std.nat.Nat?,
+  collective_transport: extdeps.nvidia.nccl.NcclRealizedTransport?,
   launch_profile_key: String?,
   deployment_env_key: String?,
   engine: ServingEngineRequest,
@@ -107,10 +85,10 @@ fn serving_performance_subject(
 }
 
 fn serving_engine_vllm(
-  kv_cache_dtype: VllmKvCacheDtypeRequest?,
-  speculative: VllmSpeculativePolicy?,
-  indexer_kv_dtype: VllmIndexerKvDtypeRequest?,
-  scheduler_admission: VllmSchedulerAdmissionRequest?,
+  kv_cache_dtype: extdeps.vllm.engine_args.VllmKvCacheDtypeRequest?,
+  speculative: extdeps.vllm.engine_args.VllmSpeculativePolicy?,
+  indexer_kv_dtype: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest?,
+  scheduler_admission: extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest?,
 ) -> ServingEngineRequest {
   EngineVllm {
     kv_cache_dtype: kv_cache_dtype,
@@ -121,9 +99,9 @@ fn serving_engine_vllm(
 }
 
 fn serving_engine_ninfer(
-  kv_dtype: NinferKvDtype?,
-  speculation: NinferSpeculation?,
-  max_concurrency: Nat?,
+  kv_dtype: extdeps.ninfer.ninfer_serve.NinferKvDtype?,
+  speculation: extdeps.ninfer.ninfer_serve.NinferSpeculation?,
+  max_concurrency: std.nat.Nat?,
   kv_capacity_auto: Bool?,
 ) -> ServingEngineRequest {
   EngineNinfer {
@@ -135,44 +113,44 @@ fn serving_engine_ninfer(
 }
 
 fn serving_subject_for_launch(
-  checkpoint_revision: NonEmptyStr?,
-  runtime: ServingRuntime,
-  runtime_image_reference: NonEmptyStr,
-  topology: ServingTopology,
-  profile: ServingLaunchProfile,
-  deployment_env: List<DockerEnvAssignment>,
-  collective_transport: NcclRealizedTransport?,
+  checkpoint_revision: std.types.NonEmptyStr?,
+  runtime: gunbc.spark.serving_arm.ServingRuntime,
+  runtime_image_reference: std.types.NonEmptyStr,
+  topology: gunbc.spark.serving_arm.ServingTopology,
+  profile: gunbc.spark.serving_arm.ServingLaunchProfile,
+  deployment_env: std.types.List<extdeps.docker.create_spec.DockerEnvAssignment>,
+  collective_transport: extdeps.nvidia.nccl.NcclRealizedTransport?,
 ) -> ServingPerformanceSubject {
   serving_performance_subject(
     checkpoint: profile.checkpoint,
     checkpoint_revision: checkpoint_revision,
     runtime: runtime,
     runtime_image_reference: runtime_image_reference,
-    topology: Present { value: topology },
-    rank_population: Present { value: serving_topology_rank_count(t: topology) },
-    context_ceiling: Present { value: profile.max_model_len },
+    topology: std.optional.Present { value: topology },
+    rank_population: std.optional.Present { value: gunbc.spark.serving_arm.serving_topology_rank_count(t: topology) },
+    context_ceiling: std.optional.Present { value: profile.max_model_len },
     max_num_batched_tokens: profile.max_num_batched_tokens,
-    max_num_seqs: Present { value: profile.max_num_seqs },
+    max_num_seqs: std.optional.Present { value: profile.max_num_seqs },
     collective_transport: collective_transport,
-    launch_profile_key: Present { value: serving_launch_profile_key(p: profile) },
-    deployment_env_key: Present { value: serving_deployment_env_key(env: deployment_env) },
+    launch_profile_key: std.optional.Present { value: gunbc.spark.serving_arm.serving_launch_profile_key(p: profile) },
+    deployment_env_key: std.optional.Present { value: gunbc.spark.serving_arm.serving_deployment_env_key(env: deployment_env) },
     engine: serving_engine_vllm(
-      kv_cache_dtype: Present { value: profile.kv_cache_dtype },
-      speculative: Present { value: SpeculativeDecodingOff },
-      indexer_kv_dtype: Present { value: profile.indexer_kv_dtype },
-      scheduler_admission: Present { value: profile.scheduler_admission },
+      kv_cache_dtype: std.optional.Present { value: profile.kv_cache_dtype },
+      speculative: std.optional.Present { value: extdeps.vllm.engine_args.SpeculativeDecodingOff },
+      indexer_kv_dtype: std.optional.Present { value: profile.indexer_kv_dtype },
+      scheduler_admission: std.optional.Present { value: profile.scheduler_admission },
     ),
     accelerator: AcceleratorSparkGb10,
   )
 }
 
-fn subject_weight_quantization(s: ServingPerformanceSubject) -> NonEmptyStr? {
-  match serving_checkpoint_row(c: s.checkpoint) {
-    Absent => none
-    Present { value: row } =>
+fn subject_weight_quantization(s: ServingPerformanceSubject) -> std.types.NonEmptyStr? {
+  match gunbc.spark.serving_arm.serving_checkpoint_row(c: s.checkpoint) {
+    std.optional.Absent => none
+    std.optional.Present { value: row } =>
       match row.quantization {
-        QuantizationSpelledOnArgv { wire: w } => Present { value: w }
-        QuantizationResolvedFromCheckpointConfig { wire: w, because: _ } => Present { value: w }
+        gunbc.spark.serving_arm.QuantizationSpelledOnArgv { wire: w } => std.optional.Present { value: w }
+        gunbc.spark.serving_arm.QuantizationResolvedFromCheckpointConfig { wire: w, because: _ } => std.optional.Present { value: w }
       }
   }
 }
@@ -198,34 +176,34 @@ type ServingSubjectAxis
   | AxisEngine
   | AxisAccelerator
 
-fn serving_subject_axis_wire(a: ServingSubjectAxis) -> NonEmptyStr {
+fn serving_subject_axis_wire(a: ServingSubjectAxis) -> std.types.NonEmptyStr {
   match a {
-    AxisCheckpoint => "checkpoint" as NonEmptyStr
-    AxisCheckpointRevision => "checkpoint revision" as NonEmptyStr
-    AxisRuntime => "runtime" as NonEmptyStr
-    AxisRuntimeImageReference => "runtime image reference" as NonEmptyStr
-    AxisTopology => "topology" as NonEmptyStr
-    AxisRankPopulation => "rank population" as NonEmptyStr
-    AxisContextCeiling => "context ceiling" as NonEmptyStr
-    AxisBatchBudget => "max_num_batched_tokens" as NonEmptyStr
-    AxisMaxNumSeqs => "max_num_seqs" as NonEmptyStr
-    AxisKvCacheDtype => "kv cache dtype" as NonEmptyStr
-    AxisSpeculativePolicy => "speculative policy" as NonEmptyStr
-    AxisCollectiveTransport => "collective transport" as NonEmptyStr
-    AxisWeightQuantization => "weight quantization" as NonEmptyStr
-    AxisIndexerKvDtype => "indexer kv dtype" as NonEmptyStr
-    AxisSchedulerAdmission => "scheduler admission" as NonEmptyStr
-    AxisLaunchProfile => "launch profile" as NonEmptyStr
-    AxisDeploymentEnv => "deployment env" as NonEmptyStr
-    AxisEngine => "engine" as NonEmptyStr
-    AxisAccelerator => "accelerator" as NonEmptyStr
+    AxisCheckpoint => "checkpoint" as std.types.NonEmptyStr
+    AxisCheckpointRevision => "checkpoint revision" as std.types.NonEmptyStr
+    AxisRuntime => "runtime" as std.types.NonEmptyStr
+    AxisRuntimeImageReference => "runtime image reference" as std.types.NonEmptyStr
+    AxisTopology => "topology" as std.types.NonEmptyStr
+    AxisRankPopulation => "rank population" as std.types.NonEmptyStr
+    AxisContextCeiling => "context ceiling" as std.types.NonEmptyStr
+    AxisBatchBudget => "max_num_batched_tokens" as std.types.NonEmptyStr
+    AxisMaxNumSeqs => "max_num_seqs" as std.types.NonEmptyStr
+    AxisKvCacheDtype => "kv cache dtype" as std.types.NonEmptyStr
+    AxisSpeculativePolicy => "speculative policy" as std.types.NonEmptyStr
+    AxisCollectiveTransport => "collective transport" as std.types.NonEmptyStr
+    AxisWeightQuantization => "weight quantization" as std.types.NonEmptyStr
+    AxisIndexerKvDtype => "indexer kv dtype" as std.types.NonEmptyStr
+    AxisSchedulerAdmission => "scheduler admission" as std.types.NonEmptyStr
+    AxisLaunchProfile => "launch profile" as std.types.NonEmptyStr
+    AxisDeploymentEnv => "deployment env" as std.types.NonEmptyStr
+    AxisEngine => "engine" as std.types.NonEmptyStr
+    AxisAccelerator => "accelerator" as std.types.NonEmptyStr
   }
 }
 
 type ServingSubjectAxisReading
   = AxisNotApplicable
   | AxisUnread
-  | AxisRead { value: NonEmptyStr }
+  | AxisRead { value: std.types.NonEmptyStr }
 
 type VllmRequestAxisReadings {
   kv_cache_dtype: ServingSubjectAxisReading
@@ -234,24 +212,24 @@ type VllmRequestAxisReadings {
   scheduler_admission: ServingSubjectAxisReading
 }
 
-fn axis_optional_reading(v: NonEmptyStr?) -> ServingSubjectAxisReading {
+fn axis_optional_reading(v: std.types.NonEmptyStr?) -> ServingSubjectAxisReading {
   match v {
-    Absent => AxisUnread
-    Present { value: x } => AxisRead { value: x }
+    std.optional.Absent => AxisUnread
+    std.optional.Present { value: x } => AxisRead { value: x }
   }
 }
 
-fn axis_optional_nat_reading(v: Nat?) -> ServingSubjectAxisReading {
+fn axis_optional_nat_reading(v: std.nat.Nat?) -> ServingSubjectAxisReading {
   match v {
-    Absent => AxisUnread
-    Present { value: n } => AxisRead { value: to_string(n) as NonEmptyStr }
+    std.optional.Absent => AxisUnread
+    std.optional.Present { value: n } => AxisRead { value: to_string(n) as std.types.NonEmptyStr }
   }
 }
 
 fn axis_optional_string_reading(v: String?) -> ServingSubjectAxisReading {
   match v {
-    Absent => AxisUnread
-    Present { value: k } => AxisRead { value: k as NonEmptyStr }
+    std.optional.Absent => AxisUnread
+    std.optional.Present { value: k } => AxisRead { value: k as std.types.NonEmptyStr }
   }
 }
 
@@ -267,20 +245,20 @@ fn vllm_request_axis_readings(e: ServingEngineRequest) -> VllmRequestAxisReading
     EngineVllm { kv_cache_dtype: kv, speculative: sp, indexer_kv_dtype: ix, scheduler_admission: ad } =>
       VllmRequestAxisReadings {
         kv_cache_dtype: match kv {
-          Absent => AxisUnread
-          Present { value: d } => AxisRead { value: vllm_kv_cache_dtype_wire(request: d) }
+          std.optional.Absent => AxisUnread
+          std.optional.Present { value: d } => AxisRead { value: extdeps.vllm.engine_args.vllm_kv_cache_dtype_wire(request: d) }
         },
         speculative: match sp {
-          Absent => AxisUnread
-          Present { value: p } => AxisRead { value: vllm_speculative_policy_wire(p: p) }
+          std.optional.Absent => AxisUnread
+          std.optional.Present { value: p } => AxisRead { value: extdeps.vllm.engine_args.vllm_speculative_policy_wire(p: p) }
         },
         indexer_kv_dtype: match ix {
-          Absent => AxisUnread
-          Present { value: d } => AxisRead { value: vllm_indexer_kv_dtype_key(r: d) as NonEmptyStr }
+          std.optional.Absent => AxisUnread
+          std.optional.Present { value: d } => AxisRead { value: extdeps.vllm.engine_args.vllm_indexer_kv_dtype_key(r: d) as std.types.NonEmptyStr }
         },
         scheduler_admission: match ad {
-          Absent => AxisUnread
-          Present { value: a } => AxisRead { value: vllm_scheduler_admission_key(r: a) as NonEmptyStr }
+          std.optional.Absent => AxisUnread
+          std.optional.Present { value: a } => AxisRead { value: extdeps.vllm.engine_args.vllm_scheduler_admission_key(r: a) as std.types.NonEmptyStr }
         },
       }
   }
@@ -292,14 +270,14 @@ fn engine_axis_reading(e: ServingEngineRequest) -> ServingSubjectAxisReading {
       AxisRead { value: serving_engine_request_wire(e: e) }
     EngineNinfer { kv_dtype: kv, speculation: sp, max_concurrency: c, kv_capacity_auto: auto } =>
       match kv {
-        Absent => AxisUnread
-        Present { value: _ } => match sp {
-          Absent => AxisUnread
-          Present { value: _ } => match c {
-            Absent => AxisUnread
-            Present { value: _ } => match auto {
-              Absent => AxisUnread
-              Present { value: _ } => AxisRead { value: serving_engine_request_wire(e: e) }
+        std.optional.Absent => AxisUnread
+        std.optional.Present { value: _ } => match sp {
+          std.optional.Absent => AxisUnread
+          std.optional.Present { value: _ } => match c {
+            std.optional.Absent => AxisUnread
+            std.optional.Present { value: _ } => match auto {
+              std.optional.Absent => AxisUnread
+              std.optional.Present { value: _ } => AxisRead { value: serving_engine_request_wire(e: e) }
             }
           }
         }
@@ -316,8 +294,8 @@ fn accelerator_axis_reading(a: ServingAcceleratorAxis) -> ServingSubjectAxisRead
         HostLinkUnread => AxisUnread
         HostLinkNegotiated { link: _ } =>
           match r.applied_power_limit {
-            Absent => AxisUnread
-            Present { value: _ } => AxisRead { value: serving_accelerator_realization_wire(a: r) }
+            std.optional.Absent => AxisUnread
+            std.optional.Present { value: _ } => AxisRead { value: serving_accelerator_realization_wire(a: r) }
           }
       }
   }
@@ -326,29 +304,29 @@ fn accelerator_axis_reading(a: ServingAcceleratorAxis) -> ServingSubjectAxisRead
 fn serving_subject_axis_reading(s: ServingPerformanceSubject, a: ServingSubjectAxis) -> ServingSubjectAxisReading {
   let vllm = vllm_request_axis_readings(e: s.engine)
   match a {
-    AxisCheckpoint => AxisRead { value: serving_checkpoint_wire(c: s.checkpoint) }
+    AxisCheckpoint => AxisRead { value: gunbc.spark.serving_arm.serving_checkpoint_wire(c: s.checkpoint) }
     AxisCheckpointRevision => axis_optional_reading(v: s.checkpoint_revision)
-    AxisRuntime => AxisRead { value: serving_runtime_wire(r: s.runtime) }
+    AxisRuntime => AxisRead { value: gunbc.spark.serving_arm.serving_runtime_wire(r: s.runtime) }
     AxisRuntimeImageReference => AxisRead { value: s.runtime_image_reference }
     AxisTopology =>
       match s.topology {
-        Absent => AxisUnread
-        Present { value: t } => AxisRead { value: serving_topology_wire(t: t) }
+        std.optional.Absent => AxisUnread
+        std.optional.Present { value: t } => AxisRead { value: gunbc.spark.serving_arm.serving_topology_wire(t: t) }
       }
     AxisRankPopulation => axis_optional_nat_reading(v: s.rank_population)
     AxisContextCeiling =>
       match s.context_ceiling {
-        Absent => AxisUnread
-        Present { value: c } => AxisRead { value: to_string(token_count_value(t: c)) as NonEmptyStr }
+        std.optional.Absent => AxisUnread
+        std.optional.Present { value: c } => AxisRead { value: to_string(std.measure.token_count_value(t: c)) as std.types.NonEmptyStr }
       }
-    AxisBatchBudget => AxisRead { value: to_string(token_count_value(t: s.max_num_batched_tokens)) as NonEmptyStr }
+    AxisBatchBudget => AxisRead { value: to_string(std.measure.token_count_value(t: s.max_num_batched_tokens)) as std.types.NonEmptyStr }
     AxisMaxNumSeqs => axis_optional_nat_reading(v: s.max_num_seqs)
     AxisKvCacheDtype => vllm.kv_cache_dtype
     AxisSpeculativePolicy => vllm.speculative
     AxisCollectiveTransport =>
       match s.collective_transport {
-        Absent => AxisUnread
-        Present { value: tr } => AxisRead { value: nccl_realized_transport_wire(t: tr) }
+        std.optional.Absent => AxisUnread
+        std.optional.Present { value: tr } => AxisRead { value: extdeps.nvidia.nccl.nccl_realized_transport_wire(t: tr) }
       }
     AxisWeightQuantization => axis_optional_reading(v: subject_weight_quantization(s: s))
     AxisIndexerKvDtype => vllm.indexer_kv_dtype
@@ -360,7 +338,7 @@ fn serving_subject_axis_reading(s: ServingPerformanceSubject, a: ServingSubjectA
   }
 }
 
-fn serving_subject_axis_value(s: ServingPerformanceSubject, a: ServingSubjectAxis) -> NonEmptyStr {
+fn serving_subject_axis_value(s: ServingPerformanceSubject, a: ServingSubjectAxis) -> std.types.NonEmptyStr {
   match serving_subject_axis_reading(s: s, a: a) {
     AxisNotApplicable => axis_value_not_applicable_marker
     AxisUnread => axis_value_unread_marker
@@ -368,44 +346,44 @@ fn serving_subject_axis_value(s: ServingPerformanceSubject, a: ServingSubjectAxi
   }
 }
 
-fn serving_engine_request_wire(e: ServingEngineRequest) -> NonEmptyStr {
+fn serving_engine_request_wire(e: ServingEngineRequest) -> std.types.NonEmptyStr {
   match e {
     EngineVllm { kv_cache_dtype: _, speculative: _, indexer_kv_dtype: _, scheduler_admission: _ } =>
-      "engine-vllm" as NonEmptyStr
+      "engine-vllm" as std.types.NonEmptyStr
     EngineNinfer { kv_dtype: kv, speculation: sp, max_concurrency: c, kv_capacity_auto: auto } =>
       join([
         "engine-ninfer|kv=",
         match kv {
-          Absent => "<unread>"
-          Present { value: d } => ninfer_kv_dtype_wire(d: d) as String
+          std.optional.Absent => "<unread>"
+          std.optional.Present { value: d } => extdeps.ninfer.ninfer_serve.ninfer_kv_dtype_wire(d: d) as String
         },
         "|spec=",
         match sp {
-          Absent => "<unread>"
-          Present { value: s } => ninfer_speculation_wire(s: s) as String
+          std.optional.Absent => "<unread>"
+          std.optional.Present { value: s } => extdeps.ninfer.ninfer_serve.ninfer_speculation_wire(s: s) as String
         },
         "|conc=",
         match c {
-          Absent => "<unread>"
-          Present { value: n } => to_string(n)
+          std.optional.Absent => "<unread>"
+          std.optional.Present { value: n } => to_string(n)
         },
         "|auto=",
         match auto {
-          Absent => "<unread>"
-          Present { value: b } => if b { "1" } else { "0" }
+          std.optional.Absent => "<unread>"
+          std.optional.Present { value: b } => if b { "1" } else { "0" }
         },
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
   }
 }
 
 fn serving_host_link_wire(h: ServingHostLink) -> String {
   match h {
     HostLinkUnread => "link-unread"
-    HostLinkNegotiated { link: l } => join(["link-", pcie_generation_wire(g: l.generation), "x", to_string(l.lane_count)], "")
+    HostLinkNegotiated { link: l } => join(["link-", extdeps.storage.types.pcie_generation_wire(g: l.generation), "x", to_string(l.lane_count)], "")
   }
 }
 
-fn serving_accelerator_realization_wire(a: ServingAcceleratorRealization) -> NonEmptyStr {
+fn serving_accelerator_realization_wire(a: ServingAcceleratorRealization) -> std.types.NonEmptyStr {
   join([
     a.sku.vendor.legal_name as String,
     "|", a.sku.model as String,
@@ -413,17 +391,17 @@ fn serving_accelerator_realization_wire(a: ServingAcceleratorRealization) -> Non
     "|", serving_host_link_wire(h: a.host_link),
     "|w=",
     match a.applied_power_limit {
-      Absent => "<unread>"
-      Present { value: w } => to_string(watt_count(w: w))
+      std.optional.Absent => "<unread>"
+      std.optional.Present { value: w } => to_string(std.measure.watt_count(w: w))
     },
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn serving_accelerator_realization(
-  sku: GpuDeviceCatalogRow,
-  count: Nat,
+  sku: extdeps.gpu.types.GpuDeviceCatalogRow,
+  count: std.nat.Nat,
   host_link: ServingHostLink,
-  applied_power_limit: Watt?,
+  applied_power_limit: std.measure.Watt?,
 ) -> ServingAcceleratorRealization {
   ServingAcceleratorRealization {
     sku: sku,
@@ -433,7 +411,7 @@ fn serving_accelerator_realization(
   }
 }
 
-data serving_subject_axes: List<ServingSubjectAxis> = [
+data serving_subject_axes: std.types.List<ServingSubjectAxis> = [
   AxisCheckpoint,
   AxisCheckpointRevision,
   AxisRuntime,
@@ -460,22 +438,22 @@ fn serving_subject_axis_agrees(left: ServingPerformanceSubject, right: ServingPe
     == (serving_subject_axis_value(s: right, a: a) as String)
 }
 
-fn serving_subject_differing_axes(left: ServingPerformanceSubject, right: ServingPerformanceSubject) -> List<ServingSubjectAxis> {
+fn serving_subject_differing_axes(left: ServingPerformanceSubject, right: ServingPerformanceSubject) -> std.types.List<ServingSubjectAxis> {
   filter(serving_subject_axes, a => !serving_subject_axis_agrees(left: left, right: right, a: a))
 }
 
-fn serving_subject_axis_list_contains(axes: List<ServingSubjectAxis>, a: ServingSubjectAxis) -> Bool {
+fn serving_subject_axis_list_contains(axes: std.types.List<ServingSubjectAxis>, a: ServingSubjectAxis) -> Bool {
   length(filter(axes, x => (serving_subject_axis_wire(a: x) as String) == (serving_subject_axis_wire(a: a) as String))) > 0
 }
 
-fn serving_subject_axes_wire(axes: List<ServingSubjectAxis>) -> String {
+fn serving_subject_axes_wire(axes: std.types.List<ServingSubjectAxis>) -> String {
   join(map(axes, a => serving_subject_axis_wire(a: a) as String), ", ")
 }
 
-data axis_value_unread_marker: NonEmptyStr = "<unread>" as NonEmptyStr
-data axis_value_not_applicable_marker: NonEmptyStr = "<not-applicable>" as NonEmptyStr
+data axis_value_unread_marker: std.types.NonEmptyStr = "<unread>" as std.types.NonEmptyStr
+data axis_value_not_applicable_marker: std.types.NonEmptyStr = "<not-applicable>" as std.types.NonEmptyStr
 
-fn subject_unknown_axes(s: ServingPerformanceSubject) -> List<ServingSubjectAxis> {
+fn subject_unknown_axes(s: ServingPerformanceSubject) -> std.types.List<ServingSubjectAxis> {
   filter(serving_subject_axes, a => subject_axis_is_unknown(s: s, a: a))
 }
 
@@ -487,17 +465,17 @@ fn subject_axis_is_unknown(s: ServingPerformanceSubject, a: ServingSubjectAxis) 
   }
 }
 
-fn either_side_unknown_axes(left: ServingPerformanceSubject, right: ServingPerformanceSubject) -> List<ServingSubjectAxis> {
+fn either_side_unknown_axes(left: ServingPerformanceSubject, right: ServingPerformanceSubject) -> std.types.List<ServingSubjectAxis> {
   filter(serving_subject_axes, a => subject_axis_is_unknown(s: left, a: a) || subject_axis_is_unknown(s: right, a: a))
 }
 
 fn both_read_unequal<T>(left: Optional<T>, right: Optional<T>) -> Bool {
   match left {
-    Absent => false
-    Present { value: a } =>
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
       match right {
-        Absent => false
-        Present { value: b } => a != b
+        std.optional.Absent => false
+        std.optional.Present { value: b } => a != b
       }
   }
 }
@@ -547,7 +525,7 @@ fn accelerator_known_parts_differ(left: ServingAcceleratorAxis, right: ServingAc
         AcceleratorUnread => false
         AcceleratorSparkGb10 => true
         AcceleratorCited { realization: b } =>
-          !gpu_catalog_row_eq(a: a.sku, b: b.sku)
+          !extdeps.gpu.types.gpu_catalog_row_eq(a: a.sku, b: b.sku)
             || a.count != b.count
             || host_link_known_parts_differ(left: a.host_link, right: b.host_link)
             || both_read_unequal(left: a.applied_power_limit, right: b.applied_power_limit)
@@ -595,14 +573,14 @@ fn subject_axis_known_parts_differ(left: ServingPerformanceSubject, right: Servi
   }
 }
 
-fn serving_subject_known_differing_axes(left: ServingPerformanceSubject, right: ServingPerformanceSubject) -> List<ServingSubjectAxis> {
+fn serving_subject_known_differing_axes(left: ServingPerformanceSubject, right: ServingPerformanceSubject) -> std.types.List<ServingSubjectAxis> {
   filter(serving_subject_axes, a => subject_axis_known_parts_differ(left: left, right: right, a: a))
 }
 
 type ServingSubjectJoin
   = SameSubject
-  | DifferentSubject { axes: List<ServingSubjectAxis>, left: NonEmptyStr, right: NonEmptyStr }
-  | SubjectIncomparable { because: NonEmptyStr }
+  | DifferentSubject { axes: std.types.List<ServingSubjectAxis>, left: std.types.NonEmptyStr, right: std.types.NonEmptyStr }
+  | SubjectIncomparable { because: std.types.NonEmptyStr }
 
 fn serving_subject_reads(measurement_subject: ServingPerformanceSubject, decision_subject: ServingPerformanceSubject) -> ServingSubjectJoin {
   let known = serving_subject_known_differing_axes(left: measurement_subject, right: decision_subject)
@@ -619,30 +597,30 @@ fn serving_subject_reads(measurement_subject: ServingPerformanceSubject, decisio
         "every axis both sides read agrees, and these were never read on at least one side: ",
         serving_subject_axes_wire(axes: unknown),
         ". NCCL falls back to Socket silently and a draft model consumes the same batch budget, so an unread axis is an unknown one and not an agreeing one",
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
     } else {
       SameSubject
     }
   }
 }
 
-fn serving_performance_subject_wire(s: ServingPerformanceSubject) -> NonEmptyStr {
-  join(map(serving_subject_axes, a => serving_subject_axis_value(s: s, a: a) as String), "/") as NonEmptyStr
+fn serving_performance_subject_wire(s: ServingPerformanceSubject) -> std.types.NonEmptyStr {
+  join(map(serving_subject_axes, a => serving_subject_axis_value(s: s, a: a) as String), "/") as std.types.NonEmptyStr
 }
 
 type ServingPerformanceSubjectStanding
   = SubjectEstablished { subject: ServingPerformanceSubject }
   | SubjectPartial {
       subject: ServingPerformanceSubject,
-      unknown_axes: List<ServingSubjectAxis>,
-      believed: NonEmptyStr,
-      would_settle: NonEmptyStr,
+      unknown_axes: std.types.List<ServingSubjectAxis>,
+      believed: std.types.NonEmptyStr,
+      would_settle: std.types.NonEmptyStr,
     }
 
 fn serving_subject_standing(
   subject: ServingPerformanceSubject,
-  believed: NonEmptyStr,
-  would_settle: NonEmptyStr,
+  believed: std.types.NonEmptyStr,
+  would_settle: std.types.NonEmptyStr,
 ) -> ServingPerformanceSubjectStanding {
   let unknown = subject_unknown_axes(s: subject)
   if length(unknown) == 0 {
@@ -675,10 +653,10 @@ fn serving_subject_standing_reads(
 
 type SubjectAxisDelta
   = AxisDeltaOnOneAxis { axis: ServingSubjectAxis }
-  | AxisDeltaOnOneAxisWithUnreadAxes { axis: ServingSubjectAxis, unread: List<ServingSubjectAxis> }
+  | AxisDeltaOnOneAxisWithUnreadAxes { axis: ServingSubjectAxis, unread: std.types.List<ServingSubjectAxis> }
   | AxisDeltaNone
-  | AxisDeltaOnManyAxes { axes: List<ServingSubjectAxis> }
-  | AxisDeltaUndecidable { because: NonEmptyStr }
+  | AxisDeltaOnManyAxes { axes: std.types.List<ServingSubjectAxis> }
+  | AxisDeltaUndecidable { because: std.types.NonEmptyStr }
 
 fn serving_subject_axis_delta(
   left: ServingPerformanceSubjectStanding,
@@ -690,8 +668,8 @@ fn serving_subject_axis_delta(
   let unread = either_side_unknown_axes(left: ls, right: rs)
   if length(known) == 1 {
     match known.first() {
-      Absent => AxisDeltaUndecidable { because: "unreachable: a one-element list has a first element" as NonEmptyStr }
-      Present { value: only } =>
+      std.optional.Absent => AxisDeltaUndecidable { because: "unreachable: a one-element list has a first element" as std.types.NonEmptyStr }
+      std.optional.Present { value: only } =>
         if length(unread) == 0 {
           AxisDeltaOnOneAxis { axis: only }
         } else {
@@ -705,7 +683,7 @@ fn serving_subject_axis_delta(
       AxisDeltaUndecidable { because: join([
         "no axis both sides read differs, and these were never read on at least one side: ",
         serving_subject_axes_wire(axes: unread),
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
     } else {
       AxisDeltaNone
     }
@@ -713,15 +691,15 @@ fn serving_subject_axis_delta(
 }
 
 type ServingSubjectKey sole_constructor {
-  preimage: NonEmptyStr
-  digest: ContentHash
+  preimage: std.types.NonEmptyStr
+  digest: std.content_hash.ContentHash
 }
 
 fn length_prefixed(text: String) -> String {
   join([to_string(string_length(s: text)), ":", text], "")
 }
 
-fn serving_subject_key_axis_fragment(s: ServingPerformanceSubject, a: ServingSubjectAxis) -> NonEmptyStr {
+fn serving_subject_key_axis_fragment(s: ServingPerformanceSubject, a: ServingSubjectAxis) -> std.types.NonEmptyStr {
   match a {
     AxisEngine => serving_engine_request_wire(e: s.engine)
     AxisAccelerator =>
@@ -754,14 +732,14 @@ fn serving_subject_key(s: ServingPerformanceSubject) -> ServingSubjectKey {
   let pre = join(map(serving_subject_axes, a => join([
     length_prefixed(text: serving_subject_axis_wire(a: a) as String),
     length_prefixed(text: serving_subject_key_axis_fragment(s: s, a: a) as String),
-  ], "")), "") as NonEmptyStr
-  ServingSubjectKey { preimage: pre, digest: content_hash_of_value(value: pre) }
+  ], "")), "") as std.types.NonEmptyStr
+  ServingSubjectKey { preimage: pre, digest: std.content_hash.content_hash_of_value(value: pre) }
 }
 
 fn serving_subject_key_equal(a: ServingSubjectKey, b: ServingSubjectKey) -> Bool {
   (a.preimage as String) == (b.preimage as String)
 }
 
-fn serving_subject_key_display(k: ServingSubjectKey) -> NonEmptyStr {
-  serialize_content_hash(hash: k.digest)
+fn serving_subject_key_display(k: ServingSubjectKey) -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: k.digest)
 }

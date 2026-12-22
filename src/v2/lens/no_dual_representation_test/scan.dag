@@ -1,45 +1,7 @@
 module v2.lens.no_dual_representation_test.scan
 
-import std.types { List }
-import std.algebra { list_append, list_snoc_item, fold_list, is_empty, is_prefix_of, length, list_at_optional }
-import std.optional { Absent, Present }
-import v2.std.data_index {
-  DataInitDecl,
-  lexeme_matches_literal_fp,
-  literal_fingerprint_bool_lexeme,
-  literal_fingerprint_num_lexeme
-}
-import v2.std.fn_index { FnArrowDecl }
-import v2.std.node { node_same_occurrence, positional_child_target_nodes,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Node,
-  NodeFold,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  fold_node,
-  node_synthetic,
-  NotADeclaration
-}
-import v2.std.compilers.body_lowering {
-  ApplicationSlots,
-  ApplicationSlotsFound,
-  ApplicationSlotsRefused,
-  ArrowHead,
-  AtomHead,
-  NotApplicationSlots,
-  ResidueOperand,
-  WholeOperand,
-  application_slots
-}
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.text { Char, String }
 
-data no_declared_pool_files: List<String> = []
+data no_declared_pool_files: std.types.List<String> = []
 
 type DualRepViolationKind
   = SameSymbolEquality
@@ -60,8 +22,8 @@ type DualRepDataInit {
 
 type DualRepFnFact {
   name: String
-  params: List<Symbol>
-  output: Node
+  params: std.types.List<v2.std.node.Symbol>
+  output: v2.std.node.Node
 }
 
 type DualRepModuleRef {
@@ -72,89 +34,89 @@ type DualRepModuleRef {
 type DualRepModuleScan {
   path: String
   module: String
-  data_inits: List<DualRepDataInit>
-  fns: List<DualRepFnFact>
+  data_inits: std.types.List<DualRepDataInit>
+  fns: std.types.List<DualRepFnFact>
 }
 
 type EqNodeSite {
-  lhs: Node
-  rhs: Node
+  lhs: v2.std.node.Node
+  rhs: v2.std.node.Node
 }
 
-data empty_dual_rep_module_refs: List<DualRepModuleRef> = []
-data empty_dual_rep_violations: List<DualRepViolation> = []
-data empty_dual_rep_data_inits: List<DualRepDataInit> = []
-data empty_eq_node_sites: List<EqNodeSite> = []
-data empty_symbol_list: List<Symbol> = []
-data empty_edges: List<Edge> = []
-data empty_sym: Symbol = ^dual_rep_empty_sym
+data empty_dual_rep_module_refs: std.types.List<DualRepModuleRef> = []
+data empty_dual_rep_violations: std.types.List<DualRepViolation> = []
+data empty_dual_rep_data_inits: std.types.List<DualRepDataInit> = []
+data empty_eq_node_sites: std.types.List<EqNodeSite> = []
+data empty_symbol_list: std.types.List<v2.std.node.Symbol> = []
+data empty_edges: std.types.List<v2.std.node.Edge> = []
+data empty_sym: v2.std.node.Symbol = ^dual_rep_empty_sym
 
-data sym_m: Symbol = ^m
-data sym_a: Symbol = ^a
-data sym_b: Symbol = ^b
+data sym_m: v2.std.node.Symbol = ^m
+data sym_a: v2.std.node.Symbol = ^a
+data sym_b: v2.std.node.Symbol = ^b
 data sym_ttl_name: String = "ttl"
 data sym_flag_name: String = "flag"
 data sym_true_name: String = "true"
-data sym_x: Symbol = ^x
-data sym_y: Symbol = ^y
-data sym_wrapped: Symbol = ^wrapped
-data sym_inner: Symbol = ^inner
+data sym_x: v2.std.node.Symbol = ^x
+data sym_y: v2.std.node.Symbol = ^y
+data sym_wrapped: v2.std.node.Symbol = ^wrapped
+data sym_inner: v2.std.node.Symbol = ^inner
 data sym_lit_3600_name: String = "3600"
 data sym_lit_4_name: String = "4"
 data sym_lit_1_name: String = "1"
-data sym_add: Symbol = ^add
+data sym_add: v2.std.node.Symbol = ^add
 
-fn pos_edge(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn pos_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn atom_node(sym: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: sym } },
+fn atom_node(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
     children: []
   )
 }
 
-fn atom_node_name(name: String) -> Node {
+fn atom_node_name(name: String) -> v2.std.node.Node {
   atom_node(sym: name)
 }
 
-fn eq_conj(lhs: Node, rhs: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn eq_conj(lhs: v2.std.node.Node, rhs: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [pos_edge(target: lhs), pos_edge(target: rhs)]
   )
 }
 
-fn call_node(callee: Symbol, args: List<Node>) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn call_node(callee: v2.std.node.Symbol, args: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: fold(
       args,
       init: [pos_edge(target: atom_node(sym: callee))],
-      f: fn(acc, arg) { list_snoc_item(xs: acc, item: pos_edge(target: arg)) }
+      f: fn(acc, arg) { std.algebra.list_snoc_item(xs: acc, item: pos_edge(target: arg)) }
     )
   )
 }
 
-fn node_atom_sym(n: Node) -> Symbol {
+fn node_atom_sym(n: v2.std.node.Node) -> v2.std.node.Symbol {
   match n.kind {
-    TypeNode { connective: Atom { identity: sym } } => sym
-    TypeNode { connective: _ } => empty_sym
-    ComputationNode { behavior: _ } => empty_sym
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => sym
+    v2.std.node.TypeNode { connective: _ } => empty_sym
+    v2.std.node.ComputationNode { behavior: _ } => empty_sym
   }
 }
 
-fn node_atom_name(n: Node) -> String {
+fn node_atom_name(n: v2.std.node.Node) -> String {
   node_atom_sym(n: n)
 }
 
-fn sym_is_empty(sym: Symbol) -> Bool {
+fn sym_is_empty(sym: v2.std.node.Symbol) -> Bool {
   sym == empty_sym
 }
 
-fn lookup_data_literal(data_inits: List<DualRepDataInit>, name: String) -> String {
-  fold_list(
+fn lookup_data_literal(data_inits: std.types.List<DualRepDataInit>, name: String) -> String {
+  std.algebra.fold_list(
     xs: data_inits,
     empty: "",
     cons: fn(acc, row) {
@@ -167,43 +129,43 @@ fn lookup_data_literal(data_inits: List<DualRepDataInit>, name: String) -> Strin
   )
 }
 
-fn eq_site_from_conj(node: Node) -> List<EqNodeSite> {
+fn eq_site_from_conj(node: v2.std.node.Node) -> std.types.List<EqNodeSite> {
   match node.kind {
-    TypeNode { connective: Conj } => {
-      let kids = positional_child_target_nodes(node: node)
-      match list_at_optional(xs: kids, index: 0) {
-        Present { value: lhs } =>
-          match list_at_optional(xs: kids, index: 1) {
-            Present { value: rhs } => [EqNodeSite { lhs: lhs, rhs: rhs }]
-            Absent => empty_eq_node_sites
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => {
+      let kids = v2.std.node.positional_child_target_nodes(node: node)
+      match std.algebra.list_at_optional(xs: kids, index: 0) {
+        std.optional.Present { value: lhs } =>
+          match std.algebra.list_at_optional(xs: kids, index: 1) {
+            std.optional.Present { value: rhs } => [EqNodeSite { lhs: lhs, rhs: rhs }]
+            std.optional.Absent => empty_eq_node_sites
           }
-        Absent => empty_eq_node_sites
+        std.optional.Absent => empty_eq_node_sites
       }
     }
-    TypeNode { connective: _ } => empty_eq_node_sites
-    ComputationNode { behavior: _ } => empty_eq_node_sites
+    v2.std.node.TypeNode { connective: _ } => empty_eq_node_sites
+    v2.std.node.ComputationNode { behavior: _ } => empty_eq_node_sites
   }
 }
 
-fn eq_sites_collect_init(n: Node) -> List<EqNodeSite> {
+fn eq_sites_collect_init(n: v2.std.node.Node) -> std.types.List<EqNodeSite> {
   eq_site_from_conj(node: n)
 }
 
 fn eq_sites_collect_step(
-  acc: List<EqNodeSite>,
-  edge: Edge,
-  child_acc: List<EqNodeSite>
-) -> List<EqNodeSite> {
-  list_append(
-    left: list_append(left: acc, right: child_acc),
+  acc: std.types.List<EqNodeSite>,
+  edge: v2.std.node.Edge,
+  child_acc: std.types.List<EqNodeSite>
+) -> std.types.List<EqNodeSite> {
+  std.algebra.list_append(
+    left: std.algebra.list_append(left: acc, right: child_acc),
     right: eq_site_from_conj(node: edge.target)
   )
 }
 
-fn eq_sites_from_output(root: Node) -> List<EqNodeSite> {
-  fold_node(
+fn eq_sites_from_output(root: v2.std.node.Node) -> std.types.List<EqNodeSite> {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: eq_sites_collect_init,
       step: eq_sites_collect_step
     }
@@ -215,16 +177,16 @@ type FirstArgRead
   | FirstArgName { name: String }
   | FirstArgUnreadable
 
-fn argument_value_read(n: Node) -> FirstArgRead {
+fn argument_value_read(n: v2.std.node.Node) -> FirstArgRead {
   match n.kind {
-    TypeNode { connective: Atom { identity: _ } } => FirstArgName { name: node_atom_name(n: n) }
-    TypeNode { connective: Conj } =>
-      if length(xs: n.children) == 1 {
-        let positional = positional_child_target_nodes(node: n)
-        if length(xs: positional) == 1 {
-          match list_at_optional(xs: positional, index: 0) {
-            Present { value: inner } => argument_value_read(n: inner)
-            Absent => FirstArgUnreadable
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => FirstArgName { name: node_atom_name(n: n) }
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      if std.algebra.length(xs: n.children) == 1 {
+        let positional = v2.std.node.positional_child_target_nodes(node: n)
+        if std.algebra.length(xs: positional) == 1 {
+          match std.algebra.list_at_optional(xs: positional, index: 0) {
+            std.optional.Present { value: inner } => argument_value_read(n: inner)
+            std.optional.Absent => FirstArgUnreadable
           }
         } else {
           FirstArgUnreadable
@@ -232,17 +194,17 @@ fn argument_value_read(n: Node) -> FirstArgRead {
       } else {
         FirstArgUnreadable
       }
-    TypeNode { connective: _ } => FirstArgUnreadable
-    ComputationNode { behavior: _ } => FirstArgUnreadable
+    v2.std.node.TypeNode { connective: _ } => FirstArgUnreadable
+    v2.std.node.ComputationNode { behavior: _ } => FirstArgUnreadable
   }
 }
 
-fn first_call_arg_read(slots: ApplicationSlots) -> FirstArgRead {
-  if length(xs: slots.operands) == 1 {
-    match list_at_optional(xs: slots.operands, index: 0) {
-      Present { value: WholeOperand { node: arg } } => argument_value_read(n: arg)
-      Present { value: ResidueOperand { node: _ } } => FirstArgUnreadable
-      Absent => FirstArgUnreadable
+fn first_call_arg_read(slots: v2.std.compilers.body_lowering.ApplicationSlots) -> FirstArgRead {
+  if std.algebra.length(xs: slots.operands) == 1 {
+    match std.algebra.list_at_optional(xs: slots.operands, index: 0) {
+      std.optional.Present { value: v2.std.compilers.body_lowering.WholeOperand { node: arg } } => argument_value_read(n: arg)
+      std.optional.Present { value: v2.std.compilers.body_lowering.ResidueOperand { node: _ } } => FirstArgUnreadable
+      std.optional.Absent => FirstArgUnreadable
     }
   } else {
     NotSingleArgument
@@ -252,11 +214,11 @@ fn first_call_arg_read(slots: ApplicationSlots) -> FirstArgRead {
 fn body_alpha_equivalent_to_single_arg_call(
   callee: String,
   arg: String,
-  rhs: Node,
-  fns: List<DualRepFnFact>
+  rhs: v2.std.node.Node,
+  fns: std.types.List<DualRepFnFact>
 ) -> Bool {
   let rec = lookup_fn_fact(fns: fns, name: callee)
-  if is_empty(xs: rec.name) {
+  if std.algebra.is_empty(xs: rec.name) {
     false
   } else {
     let param = first_param_sym(params: rec.params)
@@ -265,11 +227,11 @@ fn body_alpha_equivalent_to_single_arg_call(
       param: param,
       arg_name: arg
     )
-    node_same_occurrence(a: rhs, b: inlined)
+    v2.std.node.node_same_occurrence(a: rhs, b: inlined)
   }
 }
 
-fn dual_rep_violation(path: String, fn_name: String, kind: DualRepViolationKind) -> List<DualRepViolation> {
+fn dual_rep_violation(path: String, fn_name: String, kind: DualRepViolationKind) -> std.types.List<DualRepViolation> {
   [DualRepViolation { path: path, fn_name: fn_name, kind: kind }]
 }
 
@@ -277,15 +239,15 @@ fn classify_application_lhs(
   path: String,
   fn_name: String,
   site: EqNodeSite,
-  fns: List<DualRepFnFact>
-) -> List<DualRepViolation> {
-  match application_slots(site: site.lhs) {
-    NotApplicationSlots => empty_dual_rep_violations
-    ApplicationSlotsRefused { diagnostics: _ } => dual_rep_violation(path: path, fn_name: fn_name, kind: EqOperandUnreadable)
-    ApplicationSlotsFound { slots: v } =>
+  fns: std.types.List<DualRepFnFact>
+) -> std.types.List<DualRepViolation> {
+  match v2.std.compilers.body_lowering.application_slots(site: site.lhs) {
+    v2.std.compilers.body_lowering.NotApplicationSlots => empty_dual_rep_violations
+    v2.std.compilers.body_lowering.ApplicationSlotsRefused { diagnostics: _ } => dual_rep_violation(path: path, fn_name: fn_name, kind: EqOperandUnreadable)
+    v2.std.compilers.body_lowering.ApplicationSlotsFound { slots: v } =>
       match v.head_identity {
-        ArrowHead => dual_rep_violation(path: path, fn_name: fn_name, kind: EqOperandUnreadable)
-        AtomHead { identity: sym } =>
+        v2.std.compilers.body_lowering.ArrowHead => dual_rep_violation(path: path, fn_name: fn_name, kind: EqOperandUnreadable)
+        v2.std.compilers.body_lowering.AtomHead { identity: sym } =>
           match first_call_arg_read(slots: v) {
             NotSingleArgument => empty_dual_rep_violations
             FirstArgUnreadable => dual_rep_violation(path: path, fn_name: fn_name, kind: EqOperandUnreadable)
@@ -300,18 +262,18 @@ fn classify_application_lhs(
   }
 }
 
-fn char_eq(a: Char, b: Char) -> Bool {
+fn char_eq(a: std.types.Char, b: std.types.Char) -> Bool {
   a == b
 }
 
-fn first_param_sym(params: List<Symbol>) -> Symbol {
-  match list_at_optional(xs: params, index: 0) {
-    Present { value: p } => p
-    Absent => empty_sym
+fn first_param_sym(params: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Symbol {
+  match std.algebra.list_at_optional(xs: params, index: 0) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => empty_sym
   }
 }
 
-fn lookup_fn_fact(fns: List<DualRepFnFact>, name: String) -> DualRepFnFact {
+fn lookup_fn_fact(fns: std.types.List<DualRepFnFact>, name: String) -> DualRepFnFact {
   fold(
     fns,
     init: DualRepFnFact {
@@ -328,24 +290,24 @@ fn lookup_fn_fact(fns: List<DualRepFnFact>, name: String) -> DualRepFnFact {
   })
 }
 
-fn replace_param_in_output(output: Node, param: Symbol, arg_name: String) -> Node {
-  match node_atom_identity_optional(node: output) {
-    Present { value: sym } =>
+fn replace_param_in_output(output: v2.std.node.Node, param: v2.std.node.Symbol, arg_name: String) -> v2.std.node.Node {
+  match v2.std.grammar.node_atom_identity_optional(node: output) {
+    std.optional.Present { value: sym } =>
       if sym == param {
         atom_node_name(name: arg_name)
       } else {
         output
       }
-    Absent =>
-      node_synthetic(
+    std.optional.Absent =>
+      v2.std.node.node_synthetic(
         kind: output.kind,
         children: fold(
           output.children,
           init: empty_edges,
           f: fn(acc, e) {
-            list_snoc_item(
+            std.algebra.list_snoc_item(
               xs: acc,
-              item: Edge {
+              item: v2.std.node.Edge {
                 label: e.label,
                 target: replace_param_in_output(
                   output: e.target,
@@ -365,9 +327,9 @@ fn classify_eq_node_site(
   path: String,
   fn_name: String,
   site: EqNodeSite,
-  data_inits: List<DualRepDataInit>,
-  fns: List<DualRepFnFact>
-) -> List<DualRepViolation> {
+  data_inits: std.types.List<DualRepDataInit>,
+  fns: std.types.List<DualRepFnFact>
+) -> std.types.List<DualRepViolation> {
   let lhs_sym = node_atom_sym(n: site.lhs)
   let rhs_sym = node_atom_sym(n: site.rhs)
   if (sym_is_empty(sym: lhs_sym) == false)
@@ -385,9 +347,9 @@ fn classify_eq_node_site(
     let lhs_name = node_atom_name(n: site.lhs)
     let rhs_lexeme = node_atom_name(n: site.rhs)
     let init_lit = lookup_data_literal(data_inits: data_inits, name: lhs_name)
-    if (is_empty(xs: init_lit) == false)
+    if (std.algebra.is_empty(xs: init_lit) == false)
       && (sym_is_empty(sym: rhs_sym) == false)
-      && lexeme_matches_literal_fp(lexeme: rhs_lexeme, literal_fp: init_lit)
+      && v2.std.data_index.lexeme_matches_literal_fp(lexeme: rhs_lexeme, literal_fp: init_lit)
     {
       [
         DualRepViolation {
@@ -407,14 +369,14 @@ fn classify_eq_node_site(
 fn violations_from_fn_fact(
   path: String,
   fact: DualRepFnFact,
-  data_inits: List<DualRepDataInit>,
-  fns: List<DualRepFnFact>
-) -> List<DualRepViolation> {
-  fold_list(
+  data_inits: std.types.List<DualRepDataInit>,
+  fns: std.types.List<DualRepFnFact>
+) -> std.types.List<DualRepViolation> {
+  std.algebra.fold_list(
     xs: eq_sites_from_output(root: fact.output),
     empty: empty_dual_rep_violations,
     cons: fn(acc, site) {
-      list_append(
+      std.algebra.list_append(
         left: acc,
         right: classify_eq_node_site(
           path: path,
@@ -428,12 +390,12 @@ fn violations_from_fn_fact(
   )
 }
 
-fn dual_rep_violations_from_module(scan: DualRepModuleScan) -> List<DualRepViolation> {
+fn dual_rep_violations_from_module(scan: DualRepModuleScan) -> std.types.List<DualRepViolation> {
   fold(scan.fns, init: empty_dual_rep_violations, f: fn(acc, fact) {
-    if is_empty(xs: fact.name) {
+    if std.algebra.is_empty(xs: fact.name) {
       acc
     } else {
-      list_append(
+      std.algebra.list_append(
         left: acc,
         right: violations_from_fn_fact(
           path: scan.path,
@@ -448,12 +410,12 @@ fn dual_rep_violations_from_module(scan: DualRepModuleScan) -> List<DualRepViola
 
 fn dual_rep_eq_site_count_from_module(scan: DualRepModuleScan) -> Int {
   fold(scan.fns, init: 0, f: fn(acc, fact) {
-    acc + length(xs: eq_sites_from_output(root: fact.output))
+    acc + std.algebra.length(xs: eq_sites_from_output(root: fact.output))
   })
 }
 
-fn dual_rep_eq_site_count_from_scans(scans: List<DualRepModuleScan>) -> Int {
-  fold_list(
+fn dual_rep_eq_site_count_from_scans(scans: std.types.List<DualRepModuleScan>) -> Int {
+  std.algebra.fold_list(
     xs: scans,
     empty: 0,
     cons: fn(acc, scan) {
@@ -470,13 +432,13 @@ fn dual_rep_coverage_honesty_holds(eq_site_count: Int, frontier_declared: Bool) 
   }
 }
 
-fn dual_rep_violation_count_from_scans(scans: List<DualRepModuleScan>) -> Int {
-  length(
-    xs: fold_list(
+fn dual_rep_violation_count_from_scans(scans: std.types.List<DualRepModuleScan>) -> Int {
+  std.algebra.length(
+    xs: std.algebra.fold_list(
       xs: scans,
       empty: empty_dual_rep_violations,
       cons: fn(acc, scan) {
-        list_append(
+        std.algebra.list_append(
           left: acc,
           right: dual_rep_violations_from_module(scan: scan)
         )
@@ -485,12 +447,12 @@ fn dual_rep_violation_count_from_scans(scans: List<DualRepModuleScan>) -> Int {
   )
 }
 
-fn dual_rep_clean_holds_for_scans(scans: List<DualRepModuleScan>) -> Bool {
+fn dual_rep_clean_holds_for_scans(scans: std.types.List<DualRepModuleScan>) -> Bool {
   dual_rep_violation_count_from_scans(scans: scans) == 0
 }
 
-fn dual_rep_test_file_count_from_scans(scans: List<DualRepModuleScan>) -> Int {
-  length(xs: scans)
+fn dual_rep_test_file_count_from_scans(scans: std.types.List<DualRepModuleScan>) -> Int {
+  std.algebra.length(xs: scans)
 }
 
 fn synthetic_same_symbol_scan() -> DualRepModuleScan {
@@ -515,7 +477,7 @@ fn synthetic_literal_mirror_scan() -> DualRepModuleScan {
     data_inits: [
       DualRepDataInit {
         name: sym_ttl_name,
-        literal_fp: literal_fingerprint_num_lexeme(lexeme: sym_lit_3600_name)
+        literal_fp: v2.std.data_index.literal_fingerprint_num_lexeme(lexeme: sym_lit_3600_name)
       }
     ],
     fns: [
@@ -535,7 +497,7 @@ fn synthetic_bool_literal_mirror_scan() -> DualRepModuleScan {
     data_inits: [
       DualRepDataInit {
         name: sym_flag_name,
-        literal_fp: literal_fingerprint_bool_lexeme(lexeme: sym_true_name)
+        literal_fp: v2.std.data_index.literal_fingerprint_bool_lexeme(lexeme: sym_true_name)
       }
     ],
     fns: [

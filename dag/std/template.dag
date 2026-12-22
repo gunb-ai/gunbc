@@ -1,23 +1,21 @@
 module std.template
 
-import std.types { List }
-import std.algebra { list_flat_map }
 
 type TemplatePart<H>
   = TemplateLiteralPart { text: String }
   | TemplateHolePart { hole: H }
 
 type Template<H> {
-  parts: List<TemplatePart<H>>
+  parts: std.types.List<TemplatePart<H>>
 }
 
-fn template_part_holes<H>(part: TemplatePart<H>) -> List<H> {
+fn template_part_holes<H>(part: TemplatePart<H>) -> std.types.List<H> {
   match part {
     TemplateLiteralPart { text: _ } => []
     TemplateHolePart { hole: h } => [h]
   }
 }
 
-fn template_holes<H>(t: Template<H>) -> List<H> {
-  list_flat_map(xs: t.parts, f: p => template_part_holes(part: p))
+fn template_holes<H>(t: Template<H>) -> std.types.List<H> {
+  std.algebra.list_flat_map(xs: t.parts, f: p => template_part_holes(part: p))
 }

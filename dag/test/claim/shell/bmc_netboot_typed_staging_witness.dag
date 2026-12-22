@@ -1,98 +1,69 @@
 module test.claim.shell.bmc_netboot_typed_staging_witness
 
-import std.types { Bool, String, Int, List, NonEmptyStr }
-import std.algebra { list_append, length }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit }
-import gunbc.bmc.bmc_netboot_serve {
-  srv4_bmc_netboot_serve_plan,
-  BmcNetbootMakeDir,
-  BmcNetbootPutArtifact,
-  BmcNetbootPutText,
-  BmcNetbootPutFromUri,
-  BmcNetbootStagedPathVerdict,
-  BmcNetbootStagedPathWellFormed,
-  BmcNetbootStagedPathNotRelative,
-  BmcNetbootPreparedOp,
-  BmcNetbootPreparedDisposition,
-  BmcNetbootPreparedMakeDir,
-  BmcNetbootPreparedPutArtifact,
-  BmcNetbootPreparedPutText,
-  BmcNetbootPreparedLaunchServe,
-  BmcNetbootStaging,
-  BmcNetbootStagingReady,
-  BmcNetbootStagingRefused,
-  bmc_netboot_staged_path_verdict,
-  bmc_netboot_op_prepared,
-  bmc_netboot_staging_of,
-  bmc_netboot_provision_staging,
-  bmc_netboot_staged_path,
-  bmc_netboot_local_staging_path,
-}
 
-fn staging_ready(staging: BmcNetbootStaging) -> Bool {
+fn staging_ready(staging: gunbc.bmc.bmc_netboot_serve.BmcNetbootStaging) -> Bool {
   match staging {
-    BmcNetbootStagingReady { operations: _ } => true
-    BmcNetbootStagingRefused { reason: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagingReady { operations: _ } => true
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagingRefused { reason: _ } => false
   }
 }
 
-fn staging_reason(staging: BmcNetbootStaging) -> String {
+fn staging_reason(staging: gunbc.bmc.bmc_netboot_serve.BmcNetbootStaging) -> String {
   match staging {
-    BmcNetbootStagingReady { operations: _ } => ""
-    BmcNetbootStagingRefused { reason: r } => r as String
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagingReady { operations: _ } => ""
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagingRefused { reason: r } => r as String
   }
 }
 
-fn staging_ops(staging: BmcNetbootStaging) -> List<BmcNetbootPreparedOp> {
+fn staging_ops(staging: gunbc.bmc.bmc_netboot_serve.BmcNetbootStaging) -> std.types.List<gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedOp> {
   match staging {
-    BmcNetbootStagingReady { operations: os } => os
-    BmcNetbootStagingRefused { reason: _ } => []
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagingReady { operations: os } => os
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagingRefused { reason: _ } => []
   }
 }
 
-fn is_make_dir(d: BmcNetbootPreparedDisposition) -> Bool {
+fn is_make_dir(d: gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedDisposition) -> Bool {
   match d {
-    BmcNetbootPreparedMakeDir { remote_path: _ } => true
-    BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => false
-    BmcNetbootPreparedPutText { remote_path: _, text: _ } => false
-    BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedMakeDir { remote_path: _ } => true
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutText { remote_path: _, text: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => false
   }
 }
 
-fn is_put(d: BmcNetbootPreparedDisposition) -> Bool {
+fn is_put(d: gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedDisposition) -> Bool {
   match d {
-    BmcNetbootPreparedMakeDir { remote_path: _ } => false
-    BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => true
-    BmcNetbootPreparedPutText { remote_path: _, text: _ } => true
-    BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedMakeDir { remote_path: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => true
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutText { remote_path: _, text: _ } => true
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => false
   }
 }
 
-fn is_launch_serve(d: BmcNetbootPreparedDisposition) -> Bool {
+fn is_launch_serve(d: gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedDisposition) -> Bool {
   match d {
-    BmcNetbootPreparedMakeDir { remote_path: _ } => false
-    BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => false
-    BmcNetbootPreparedPutText { remote_path: _, text: _ } => false
-    BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => true
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedMakeDir { remote_path: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutText { remote_path: _, text: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => true
   }
 }
 
-fn prepared_make_dir_path(ops: List<BmcNetbootPreparedOp>) -> String {
+fn prepared_make_dir_path(ops: std.types.List<gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedOp>) -> String {
   fold(ops, init: "", f: (acc, op) => match op.disposition {
-    BmcNetbootPreparedMakeDir { remote_path: p } => p as String
-    BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => acc
-    BmcNetbootPreparedPutText { remote_path: _, text: _ } => acc
-    BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => acc
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedMakeDir { remote_path: p } => p as String
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => acc
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutText { remote_path: _, text: _ } => acc
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => acc
   })
 }
 
-fn prepared_put_path(ops: List<BmcNetbootPreparedOp>) -> String {
+fn prepared_put_path(ops: std.types.List<gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedOp>) -> String {
   fold(ops, init: "", f: (acc, op) => match op.disposition {
-    BmcNetbootPreparedMakeDir { remote_path: _ } => acc
-    BmcNetbootPreparedPutArtifact { remote_path: p, local_path: _ } => p as String
-    BmcNetbootPreparedPutText { remote_path: p, text: _ } => p as String
-    BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => acc
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedMakeDir { remote_path: _ } => acc
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutArtifact { remote_path: p, local_path: _ } => p as String
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutText { remote_path: p, text: _ } => p as String
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedLaunchServe { serve_root: _, serve_port: _, busybox_path: _ } => acc
   })
 }
 
@@ -102,36 +73,36 @@ type LaunchFields {
   busybox_path: String
 }
 
-fn prepared_launch_fields(ops: List<BmcNetbootPreparedOp>) -> LaunchFields {
+fn prepared_launch_fields(ops: std.types.List<gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedOp>) -> LaunchFields {
   fold(ops, init: LaunchFields { serve_root: "", serve_port: "", busybox_path: "" }, f: (acc, op) =>
     match op.disposition {
-      BmcNetbootPreparedMakeDir { remote_path: _ } => acc
-      BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => acc
-      BmcNetbootPreparedPutText { remote_path: _, text: _ } => acc
-      BmcNetbootPreparedLaunchServe { serve_root: r, serve_port: p, busybox_path: b } =>
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedMakeDir { remote_path: _ } => acc
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutArtifact { remote_path: _, local_path: _ } => acc
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedPutText { remote_path: _, text: _ } => acc
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootPreparedLaunchServe { serve_root: r, serve_port: p, busybox_path: b } =>
         LaunchFields { serve_root: r as String, serve_port: to_string(p), busybox_path: b as String }
     })
 }
 
 test fn whole_provision_stages_ready_with_the_serve_launch_derived_from_the_plan() -> Bool {
-  let plan = srv4_bmc_netboot_serve_plan
-  let staged = bmc_netboot_provision_staging(plan: plan)
+  let plan = gunbc.bmc.bmc_netboot_serve.srv4_bmc_netboot_serve_plan
+  let staged = gunbc.bmc.bmc_netboot_serve.bmc_netboot_provision_staging(plan: plan)
   let ops = staging_ops(staging: staged)
   let launch = prepared_launch_fields(ops: ops)
   staging_ready(staging: staged)
-    && length(xs: ops) == 9
+    && std.algebra.length(xs: ops) == 9
     && count(filter(ops, op => is_make_dir(d: op.disposition))) == 1
     && count(filter(ops, op => is_put(d: op.disposition))) == 7
     && count(filter(ops, op => is_launch_serve(d: op.disposition))) == 1
     && launch.serve_root == (plan.netboot_dir as String)
     && launch.serve_port == to_string(plan.serve_port)
-    && launch.busybox_path == (bmc_netboot_staged_path(plan: plan, name: "busybox") as String)
+    && launch.busybox_path == (gunbc.bmc.bmc_netboot_serve.bmc_netboot_staged_path(plan: plan, name: "busybox") as String)
 }
 
 test fn staged_names_derive_the_remote_path_from_the_plan() -> Bool {
-  let plan = srv4_bmc_netboot_serve_plan
-  let dir = bmc_netboot_op_prepared(plan: plan, op: BmcNetbootMakeDir { name: "nocloud" })
-  let sub = bmc_netboot_op_prepared(plan: plan, op: BmcNetbootPutText {
+  let plan = gunbc.bmc.bmc_netboot_serve.srv4_bmc_netboot_serve_plan
+  let dir = gunbc.bmc.bmc_netboot_serve.bmc_netboot_op_prepared(plan: plan, op: gunbc.bmc.bmc_netboot_serve.BmcNetbootMakeDir { name: "nocloud" })
+  let sub = gunbc.bmc.bmc_netboot_serve.bmc_netboot_op_prepared(plan: plan, op: gunbc.bmc.bmc_netboot_serve.BmcNetbootPutText {
     name: "nocloud/user-data",
     text: "instance-id: srv4",
   })
@@ -140,54 +111,54 @@ test fn staged_names_derive_the_remote_path_from_the_plan() -> Bool {
     && prepared_make_dir_path(ops: staging_ops(staging: dir))
       == join([plan.netboot_dir as String, "/nocloud"], "")
     && prepared_put_path(ops: staging_ops(staging: sub))
-      == (bmc_netboot_staged_path(plan: plan, name: "nocloud/user-data") as String)
+      == (gunbc.bmc.bmc_netboot_serve.bmc_netboot_staged_path(plan: plan, name: "nocloud/user-data") as String)
 }
 
 test fn staged_names_that_are_not_relative_refuse_the_whole_staging() -> Bool {
-  let plan = srv4_bmc_netboot_serve_plan
-  let good_put = BmcNetbootPutText { name: "grub.cfg", text: "set timeout=1" }
-  let absolute = bmc_netboot_staging_of(plan: plan, ops: [good_put, BmcNetbootMakeDir { name: "/etc" }])
-  let empty_seg = bmc_netboot_staging_of(plan: plan, ops: [good_put, BmcNetbootMakeDir { name: "nocloud//user-data" }])
-  let dot_seg = bmc_netboot_staging_of(plan: plan, ops: [good_put, BmcNetbootMakeDir { name: "../netboot" }])
-  let dot_name = bmc_netboot_staging_of(plan: plan, ops: [good_put, BmcNetbootMakeDir { name: "." }])
+  let plan = gunbc.bmc.bmc_netboot_serve.srv4_bmc_netboot_serve_plan
+  let good_put = gunbc.bmc.bmc_netboot_serve.BmcNetbootPutText { name: "grub.cfg", text: "set timeout=1" }
+  let absolute = gunbc.bmc.bmc_netboot_serve.bmc_netboot_staging_of(plan: plan, ops: [good_put, gunbc.bmc.bmc_netboot_serve.BmcNetbootMakeDir { name: "/etc" }])
+  let empty_seg = gunbc.bmc.bmc_netboot_serve.bmc_netboot_staging_of(plan: plan, ops: [good_put, gunbc.bmc.bmc_netboot_serve.BmcNetbootMakeDir { name: "nocloud//user-data" }])
+  let dot_seg = gunbc.bmc.bmc_netboot_serve.bmc_netboot_staging_of(plan: plan, ops: [good_put, gunbc.bmc.bmc_netboot_serve.BmcNetbootMakeDir { name: "../netboot" }])
+  let dot_name = gunbc.bmc.bmc_netboot_serve.bmc_netboot_staging_of(plan: plan, ops: [good_put, gunbc.bmc.bmc_netboot_serve.BmcNetbootMakeDir { name: "." }])
   !staging_ready(staging: absolute)
     && !staging_ready(staging: empty_seg)
     && !staging_ready(staging: dot_seg)
     && !staging_ready(staging: dot_name)
-    && length(xs: staging_ops(staging: absolute)) == 0
+    && std.algebra.length(xs: staging_ops(staging: absolute)) == 0
     && string_contains(s: staging_reason(staging: absolute), pattern: "relative path under the serve root")
 }
 
 test fn the_relative_path_verdict_answers_well_formed_for_the_estates_names() -> Bool {
-  match bmc_netboot_staged_path_verdict(name: "busybox") {
-    BmcNetbootStagedPathNotRelative { name: _ } => false
-    BmcNetbootStagedPathWellFormed { name: n } => (n as String) == "busybox"
+  match gunbc.bmc.bmc_netboot_serve.bmc_netboot_staged_path_verdict(name: "busybox") {
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagedPathNotRelative { name: _ } => false
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootStagedPathWellFormed { name: n } => (n as String) == "busybox"
   }
-    && match bmc_netboot_staged_path_verdict(name: "nocloud/user-data") {
-      BmcNetbootStagedPathNotRelative { name: _ } => false
-      BmcNetbootStagedPathWellFormed { name: n } => (n as String) == "nocloud/user-data"
+    && match gunbc.bmc.bmc_netboot_serve.bmc_netboot_staged_path_verdict(name: "nocloud/user-data") {
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootStagedPathNotRelative { name: _ } => false
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootStagedPathWellFormed { name: n } => (n as String) == "nocloud/user-data"
     }
-    && match bmc_netboot_staged_path_verdict(name: "/tmp/netboot/busybox") {
-      BmcNetbootStagedPathWellFormed { name: _ } => false
-      BmcNetbootStagedPathNotRelative { name: _ } => true
+    && match gunbc.bmc.bmc_netboot_serve.bmc_netboot_staged_path_verdict(name: "/tmp/netboot/busybox") {
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootStagedPathWellFormed { name: _ } => false
+      gunbc.bmc.bmc_netboot_serve.BmcNetbootStagedPathNotRelative { name: _ } => true
     }
 }
 
 test fn put_from_uri_refuses_the_staging_before_anything_prepares() -> Bool {
-  let plan = srv4_bmc_netboot_serve_plan
-  let mixed = bmc_netboot_staging_of(plan: plan, ops: [
-    BmcNetbootMakeDir { name: "nocloud" },
-    BmcNetbootPutFromUri { name: "later.iso", source: plan.bulk_iso_url },
+  let plan = gunbc.bmc.bmc_netboot_serve.srv4_bmc_netboot_serve_plan
+  let mixed = gunbc.bmc.bmc_netboot_serve.bmc_netboot_staging_of(plan: plan, ops: [
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootMakeDir { name: "nocloud" },
+    gunbc.bmc.bmc_netboot_serve.BmcNetbootPutFromUri { name: "later.iso", source: plan.bulk_iso_url },
   ])
   !staging_ready(staging: mixed)
-    && length(xs: staging_ops(staging: mixed)) == 0
+    && std.algebra.length(xs: staging_ops(staging: mixed)) == 0
     && string_contains(s: staging_reason(staging: mixed), pattern: "no realized transport")
 }
 
 test fn staged_text_puts_derive_distinct_local_staging_paths() -> Bool {
-  let grub_local = bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/grub.cfg" as NonEmptyStr)
-  let user_local = bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/nocloud/user-data" as NonEmptyStr)
-  let meta_local = bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/nocloud/meta-data" as NonEmptyStr)
+  let grub_local = gunbc.bmc.bmc_netboot_serve.bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/grub.cfg" as std.types.NonEmptyStr)
+  let user_local = gunbc.bmc.bmc_netboot_serve.bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/nocloud/user-data" as std.types.NonEmptyStr)
+  let meta_local = gunbc.bmc.bmc_netboot_serve.bmc_netboot_local_staging_path(remote_path: "/tmp/netboot/nocloud/meta-data" as std.types.NonEmptyStr)
   (grub_local as String) == "/tmp/gunbc-bmc-grub.cfg"
     && (user_local as String) == "/tmp/gunbc-bmc-user-data"
     && (meta_local as String) == "/tmp/gunbc-bmc-meta-data"
@@ -196,6 +167,6 @@ test fn staged_text_puts_derive_distinct_local_staging_paths() -> Bool {
 
 data prepared_op_bypass_probe_source: String = "module probe.bmc_netboot_prepared_op_bypass\nimport gunbc.bmc.bmc_netboot_serve { BmcNetbootPreparedOp, BmcNetbootPreparedPutText }\n\ndata probe_bypass_prepared: BmcNetbootPreparedOp = BmcNetbootPreparedOp {\n  disposition: BmcNetbootPreparedPutText {\n    remote_path: \"/etc/somewhere-else/payload\",\n    text: \"authored outside staging\",\n  },\n}\n"
 
-test fn foreign_module_cannot_hand_author_a_prepared_op() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: prepared_op_bypass_probe_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }))
+test fn foreign_module_cannot_hand_author_a_prepared_op() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: prepared_op_bypass_probe_source, wanted_class: "SoleConstructorViolation"), holds: fn(n) { n >= 1 }))
 }

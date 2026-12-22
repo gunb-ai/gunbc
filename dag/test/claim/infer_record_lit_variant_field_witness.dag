@@ -1,13 +1,7 @@
 module test.claim.infer_record_lit_variant_field_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, cmp_eq, inline_fixture_module, row_count, rows_all, selector_classes,
-  severity_blocking, single_module_fixture, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data arm_own_field_source: String = "module rlv.own\ntype Shape = Circle { radius: Int } | Square { side: Int }\nfn f() -> Shape { Circle { radius: 1 } }\n"
 data arm_sibling_field_source: String = "module rlv.sibling\ntype Shape = Circle { radius: Int } | Square { side: Int }\nfn f() -> Shape { Circle { radius: 1, side: 2 } }\n"
@@ -20,49 +14,49 @@ data arm_all_fields_source: String = "module rlv.all\ntype Shape = Circle { radi
 data nullary_arm_bare_source: String = "module rlv.nullary_bare\ntype Trio = Red | Green | Blue\nfn f() -> Trio { Red }\n"
 data nullary_arm_with_field_source: String = "module rlv.nullary_field\ntype Trio = Red | Green | Blue\nfn f() -> Trio { Red { x: 1 } }\n"
 
-test fn w_arm_literal_own_field_observes_zero_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(arm_own_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_arm_literal_own_field_observes_zero_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_own_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_arm_literal_sibling_field_reports_one_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(arm_sibling_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
+test fn w_arm_literal_sibling_field_reports_one_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_sibling_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_arm_literal_undeclared_field_reports_one_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(arm_undeclared_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
+test fn w_arm_literal_undeclared_field_reports_one_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_undeclared_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_arm_literal_unrelated_coproduct_field_reports_one_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(arm_unrelated_coproduct_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
+test fn w_arm_literal_unrelated_coproduct_field_reports_one_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_unrelated_coproduct_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_struct_literal_undeclared_field_reports_one_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(struct_undeclared_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
+test fn w_struct_literal_undeclared_field_reports_one_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(struct_undeclared_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_struct_literal_own_field_observes_zero_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(struct_own_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_struct_literal_own_field_observes_zero_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(struct_own_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_arm_literal_omitting_required_field_reports_one_missing_field() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(arm_missing_field_source)), selector_classes(["MissingField"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
+test fn w_arm_literal_omitting_required_field_reports_one_missing_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_missing_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["MissingField"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_arm_literal_omitting_required_field_observes_zero_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(arm_missing_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_arm_literal_omitting_required_field_observes_zero_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_missing_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_arm_literal_all_fields_observes_zero_of_both() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(arm_all_fields_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(arm_all_fields_source)), selector_classes(["MissingField"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences()),
+test fn w_arm_literal_all_fields_observes_zero_of_both() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_all_fields_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arm_all_fields_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["MissingField"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test fn w_nullary_arm_tag_reference_observes_zero_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nullary_arm_bare_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn w_nullary_arm_tag_reference_observes_zero_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_arm_bare_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_nullary_arm_given_a_field_reports_one_field_not_found() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(nullary_arm_with_field_source)), selector_classes(["FieldNotFound"], severity_blocking()), cmp_eq(), 1, measure: measure_occurrences())
+test fn w_nullary_arm_given_a_field_reports_one_field_not_found() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_arm_with_field_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["FieldNotFound"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

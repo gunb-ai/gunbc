@@ -1,122 +1,93 @@
 module gunbc.runner.runner_replacement_readback
 
-import std.optional { Absent, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import product.host_identity { HostIdentity }
-import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration, github_runner_registration_is_online }
-import extdeps.github.workflow_runs {
-  WorkflowRun, WorkflowJobRun, Success, Failure, Cancelled, Neutral, Skipped,
-  TimedOut, ActionRequired, StartupFailure,
-}
-import gunbc.fleet.fleet_runner_connectivity {
-  OrganizationRunnerRosterEvidence, RosterObserved, RosterObservedPartial, RosterReadUnavailable,
-}
-import gunbc.runner.runner_slot_allocation {
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, runner_width_unresolved_cause_text,
-  gunbc_runner_committed_width,
-}
-import gunbc.runner.runner_slot_population_census { committed_unit_names_at }
-import gunbc.runner.runner_width_transition { transition_row_for_host }
 
-import gunbc.runner.runner_retirement_causes {
-  ReplacementRegistration, Registered, RegisteredOffline, NotRegistered, RegistrationUnreadable,
-  ReplacementJobStanding, JobConcluded, JobNotConcluded, JobUnreadable,
-  ReplacementPendingCause, RegistrationPending, JobPending,
-  DrainCandidateStanding, StillDesired, DeclaredRetiree, ModelDeclaredFabricMember,
-  HandStartedWorkingCapacity, DrainCandidateUnexplained,
-  RetirePendingCause, WaitingOnReplacement, ReplacementProofMissing, IncomingUnprovable,
-  RetireRefusalCause, StillDesiredUnit, HandStartedOutsideTheDerivedPopulation, DrainCandidateUnaccountedFor,
-  RetireDrainDecision, RetireDrainAuthorized, RetireDrainWithheld, RetireDrainRefused,
-  RetireUndecidedCause, NoDecisionFor, pending_cause_text,
-  ReplacementJobEvidence, FloorJobCollected, FloorJobRefused, floor_job_ran_on,
-}
 
 fn replacement_registration_of(
-  slot: NonEmptyStr,
-  roster: OrganizationRunnerRosterEvidence?,
-) -> ReplacementRegistration {
+  slot: std.types.NonEmptyStr,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence?,
+) -> gunbc.runner.runner_retirement_causes.ReplacementRegistration {
   match roster {
-    Absent => RegistrationUnreadable { slot: slot, cause: "the org runner roster was not read this run" }
-    Present { value: RosterReadUnavailable { reason: why } } =>
-      RegistrationUnreadable { slot: slot, cause: concat("the org runner roster read failed: ", why) }
-    Present { value: RosterObserved { observed_on: _, registrations: regs } } =>
+    std.optional.Absent => gunbc.runner.runner_retirement_causes.RegistrationUnreadable { slot: slot, cause: "the org runner roster was not read this run" }
+    std.optional.Present { value: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: why } } =>
+      gunbc.runner.runner_retirement_causes.RegistrationUnreadable { slot: slot, cause: concat("the org runner roster read failed: ", why) }
+    std.optional.Present { value: gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } } =>
       registration_from_entries(slot: slot, entries: regs, complete: true)
-    Present { value: RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } } =>
+    std.optional.Present { value: gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } } =>
       registration_from_entries(slot: slot, entries: regs, complete: false)
   }
 }
 
 fn registration_from_entries(
-  slot: NonEmptyStr,
-  entries: List<GitHubSelfHostedRunnerRegistration>,
+  slot: std.types.NonEmptyStr,
+  entries: std.types.List<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>,
   complete: Bool,
-) -> ReplacementRegistration {
+) -> gunbc.runner.runner_retirement_causes.ReplacementRegistration {
   let found = filter(entries, r => (r.name as String) == (slot as String))
   match first(found) {
-    Absent =>
+    std.optional.Absent =>
       if complete {
-        NotRegistered { slot: slot }
+        gunbc.runner.runner_retirement_causes.NotRegistered { slot: slot }
       } else {
-        RegistrationUnreadable {
+        gunbc.runner.runner_retirement_causes.RegistrationUnreadable {
           slot: slot,
           cause: "the org runner roster read is partial: this runner is on a page the read did not reach",
         }
       }
-    Present { value: r } =>
-      if github_runner_registration_is_online(reg: r) {
-        Registered { slot: slot }
+    std.optional.Present { value: r } =>
+      if extdeps.github.ci_runner.github_runner_registration_is_online(reg: r) {
+        gunbc.runner.runner_retirement_causes.Registered { slot: slot }
       } else {
-        RegisteredOffline { slot: slot }
+        gunbc.runner.runner_retirement_causes.RegisteredOffline { slot: slot }
       }
   }
 }
 
-fn replacement_job_standing_of(slot: NonEmptyStr, verdict: ReplacementJobEvidence?) -> ReplacementJobStanding {
+fn replacement_job_standing_of(slot: std.types.NonEmptyStr, verdict: gunbc.runner.runner_retirement_causes.ReplacementJobEvidence?) -> gunbc.runner.runner_retirement_causes.ReplacementJobStanding {
   match verdict {
-    Absent => JobUnreadable { slot: slot, cause: "no qualification run readback exists for this slot" }
-    Present { value: FloorJobCollected { collected: collected } } =>
+    std.optional.Absent => gunbc.runner.runner_retirement_causes.JobUnreadable { slot: slot, cause: "no qualification run readback exists for this slot" }
+    std.optional.Present { value: gunbc.runner.runner_retirement_causes.FloorJobCollected { collected: collected } } =>
       match collected.conclusion {
-        Success => JobConcluded { slot: slot, run: collected.run, floor_job: collected.floor_job }
-        Failure => JobNotConcluded { slot: slot, cause: "the floor job concluded Failure" }
-        Cancelled => JobNotConcluded { slot: slot, cause: "the floor job was cancelled" }
-        Neutral => JobNotConcluded { slot: slot, cause: "the floor job concluded Neutral" }
-        Skipped => JobNotConcluded { slot: slot, cause: "the floor job was skipped" }
-        TimedOut => JobNotConcluded { slot: slot, cause: "the floor job timed out" }
-        ActionRequired => JobNotConcluded { slot: slot, cause: "the floor job is waiting for action" }
-        StartupFailure => JobNotConcluded { slot: slot, cause: "the floor job failed to start" }
+        extdeps.github.workflow_runs.Success => gunbc.runner.runner_retirement_causes.JobConcluded { slot: slot, run: collected.run, floor_job: collected.floor_job }
+        extdeps.github.workflow_runs.Failure => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job concluded Failure" }
+        extdeps.github.workflow_runs.Cancelled => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job was cancelled" }
+        extdeps.github.workflow_runs.Neutral => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job concluded Neutral" }
+        extdeps.github.workflow_runs.Skipped => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job was skipped" }
+        extdeps.github.workflow_runs.TimedOut => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job timed out" }
+        extdeps.github.workflow_runs.ActionRequired => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job is waiting for action" }
+        extdeps.github.workflow_runs.StartupFailure => gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: slot, cause: "the floor job failed to start" }
       }
-    Present { value: FloorJobRefused { reason: reason } } => JobUnreadable { slot: slot, cause: reason }
+    std.optional.Present { value: gunbc.runner.runner_retirement_causes.FloorJobRefused { reason: reason } } => gunbc.runner.runner_retirement_causes.JobUnreadable { slot: slot, cause: reason }
   }
 }
 
 type ReplacementProven
-  = SlotProven { slot: NonEmptyStr, run: WorkflowRun, floor_job: WorkflowJobRun }
-  | SlotPending { slot: NonEmptyStr, cause: ReplacementPendingCause }
+  = SlotProven { slot: std.types.NonEmptyStr, run: extdeps.github.workflow_runs.WorkflowRun, floor_job: extdeps.github.workflow_runs.WorkflowJobRun }
+  | SlotPending { slot: std.types.NonEmptyStr, cause: gunbc.runner.runner_retirement_causes.ReplacementPendingCause }
 
 fn replacement_proven_of(
-  registration: ReplacementRegistration,
-  job: ReplacementJobStanding,
+  registration: gunbc.runner.runner_retirement_causes.ReplacementRegistration,
+  job: gunbc.runner.runner_retirement_causes.ReplacementJobStanding,
 ) -> ReplacementProven {
   match registration {
-    Registered { slot: slot } =>
+    gunbc.runner.runner_retirement_causes.Registered { slot: slot } =>
       match job {
-        JobConcluded { slot: _, run: run, floor_job: job } =>
+        gunbc.runner.runner_retirement_causes.JobConcluded { slot: _, run: run, floor_job: job } =>
           SlotProven { slot: slot, run: run, floor_job: job }
-        JobNotConcluded { slot: _, cause: _ } => SlotPending { slot: slot, cause: JobPending { standing: job } }
-        JobUnreadable { slot: _, cause: _ } => SlotPending { slot: slot, cause: JobPending { standing: job } }
+        gunbc.runner.runner_retirement_causes.JobNotConcluded { slot: _, cause: _ } => SlotPending { slot: slot, cause: gunbc.runner.runner_retirement_causes.JobPending { standing: job } }
+        gunbc.runner.runner_retirement_causes.JobUnreadable { slot: _, cause: _ } => SlotPending { slot: slot, cause: gunbc.runner.runner_retirement_causes.JobPending { standing: job } }
       }
-    RegisteredOffline { slot: slot } => SlotPending { slot: slot, cause: RegistrationPending { standing: registration } }
-    NotRegistered { slot: slot } => SlotPending { slot: slot, cause: RegistrationPending { standing: registration } }
-    RegistrationUnreadable { slot: slot, cause: _ } =>
-      SlotPending { slot: slot, cause: RegistrationPending { standing: registration } }
+    gunbc.runner.runner_retirement_causes.RegisteredOffline { slot: slot } => SlotPending { slot: slot, cause: gunbc.runner.runner_retirement_causes.RegistrationPending { standing: registration } }
+    gunbc.runner.runner_retirement_causes.NotRegistered { slot: slot } => SlotPending { slot: slot, cause: gunbc.runner.runner_retirement_causes.RegistrationPending { standing: registration } }
+    gunbc.runner.runner_retirement_causes.RegistrationUnreadable { slot: slot, cause: _ } =>
+      SlotPending { slot: slot, cause: gunbc.runner.runner_retirement_causes.RegistrationPending { standing: registration } }
   }
 }
 
 fn replacement_proven_of_host(
-  slots: List<NonEmptyStr>,
-  roster: OrganizationRunnerRosterEvidence?,
-  verdicts: List<ReplacementJobEvidence>,
-) -> List<ReplacementProven> {
+  slots: std.types.List<std.types.NonEmptyStr>,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence?,
+  verdicts: std.types.List<gunbc.runner.runner_retirement_causes.ReplacementJobEvidence>,
+) -> std.types.List<ReplacementProven> {
   map(
     slots,
     slot =>
@@ -127,60 +98,60 @@ fn replacement_proven_of_host(
   )
 }
 
-fn verdict_for(verdicts: List<ReplacementJobEvidence>, slot: NonEmptyStr) -> ReplacementJobEvidence? {
-  let matching = filter(verdicts, v => floor_job_ran_on(evidence: v, slot: slot))
+fn verdict_for(verdicts: std.types.List<gunbc.runner.runner_retirement_causes.ReplacementJobEvidence>, slot: std.types.NonEmptyStr) -> gunbc.runner.runner_retirement_causes.ReplacementJobEvidence? {
+  let matching = filter(verdicts, v => gunbc.runner.runner_retirement_causes.floor_job_ran_on(evidence: v, slot: slot))
   match first(matching) {
-    Present { value: v } => Present { value: v }
-    Absent => Absent
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 fn drain_candidate_standing(
-  unit: NonEmptyStr,
-  desired: List<NonEmptyStr>,
-  obligation: List<NonEmptyStr>,
-  fabric: List<NonEmptyStr>,
-  live: List<NonEmptyStr>,
-) -> DrainCandidateStanding {
+  unit: std.types.NonEmptyStr,
+  desired: std.types.List<std.types.NonEmptyStr>,
+  obligation: std.types.List<std.types.NonEmptyStr>,
+  fabric: std.types.List<std.types.NonEmptyStr>,
+  live: std.types.List<std.types.NonEmptyStr>,
+) -> gunbc.runner.runner_retirement_causes.DrainCandidateStanding {
   let is_desired = any(desired, d => (d as String) == (unit as String))
   let is_retired = any(obligation, d => (d as String) == (unit as String))
   let is_fabric = any(fabric, d => (d as String) == (unit as String))
   let is_live = any(live, d => (d as String) == (unit as String))
   if is_desired {
-    StillDesired { unit: unit }
+    gunbc.runner.runner_retirement_causes.StillDesired { unit: unit }
   } else if is_retired {
-    DeclaredRetiree { unit: unit, live_on_host: is_live }
+    gunbc.runner.runner_retirement_causes.DeclaredRetiree { unit: unit, live_on_host: is_live }
   } else if is_fabric {
-    ModelDeclaredFabricMember { unit: unit, live_on_host: is_live }
+    gunbc.runner.runner_retirement_causes.ModelDeclaredFabricMember { unit: unit, live_on_host: is_live }
   } else if is_live {
-    HandStartedWorkingCapacity { unit: unit }
+    gunbc.runner.runner_retirement_causes.HandStartedWorkingCapacity { unit: unit }
   } else {
-    DrainCandidateUnexplained { unit: unit }
+    gunbc.runner.runner_retirement_causes.DrainCandidateUnexplained { unit: unit }
   }
 }
 
 type ReplacementIncoming
-  = ReplacedBy { incoming: List<NonEmptyStr> }
+  = ReplacedBy { incoming: std.types.List<std.types.NonEmptyStr> }
   | ShrunkOnly
   | IncomingUnresolved { cause: String }
 
-fn replacement_incoming_at(host: HostIdentity, prior_width: Int, target: RunnerWidthResolution) -> ReplacementIncoming {
+fn replacement_incoming_at(host: product.host_identity.HostIdentity, prior_width: Int, target: gunbc.runner.runner_slot_allocation.RunnerWidthResolution) -> ReplacementIncoming {
   match target {
-    RunnerWidthUnresolved { cause: c } => IncomingUnresolved { cause: runner_width_unresolved_cause_text(cause: c) }
-    RunnerWidthDerived { slots: width } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } => IncomingUnresolved { cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c) }
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: width } =>
       match first(incoming_names(host: host, prior_width: prior_width, width: width)) {
-        Absent => ShrunkOnly
-        Present { value: _ } => ReplacedBy { incoming: map(incoming_names(host: host, prior_width: prior_width, width: width), t => t as NonEmptyStr) }
+        std.optional.Absent => ShrunkOnly
+        std.optional.Present { value: _ } => ReplacedBy { incoming: map(incoming_names(host: host, prior_width: prior_width, width: width), t => t as std.types.NonEmptyStr) }
       }
   }
 }
 
-fn waiting_slots(incoming: ReplacementIncoming, provisioning: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn waiting_slots(incoming: ReplacementIncoming, provisioning: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   let slots = incoming_slots(incoming: incoming)
   concat(slots, filter(provisioning, p => !any(slots, w => (w as String) == (p as String))))
 }
 
-fn incoming_slots(incoming: ReplacementIncoming) -> List<NonEmptyStr> {
+fn incoming_slots(incoming: ReplacementIncoming) -> std.types.List<std.types.NonEmptyStr> {
   match incoming {
     ReplacedBy { incoming: slots } => slots
     ShrunkOnly => []
@@ -188,54 +159,54 @@ fn incoming_slots(incoming: ReplacementIncoming) -> List<NonEmptyStr> {
   }
 }
 
-fn incoming_names(host: HostIdentity, prior_width: Int, width: Int) -> List<String> {
-  let prior = committed_unit_names_at(host: host, committed: prior_width)
-  filter(committed_unit_names_at(host: host, committed: width), t => !any(prior, p => p == t))
+fn incoming_names(host: product.host_identity.HostIdentity, prior_width: Int, width: Int) -> std.types.List<String> {
+  let prior = gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: host, committed: prior_width)
+  filter(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: host, committed: width), t => !any(prior, p => p == t))
 }
 
-fn replacement_incoming_for_host(host: HostIdentity) -> ReplacementIncoming {
-  match first(transition_row_for_host(host: host)) {
-    Absent => ShrunkOnly
-    Present { value: t } =>
-      replacement_incoming_at(host: host, prior_width: t.prior_width, target: gunbc_runner_committed_width(host: host))
+fn replacement_incoming_for_host(host: product.host_identity.HostIdentity) -> ReplacementIncoming {
+  match first(gunbc.runner.runner_width_transition.transition_row_for_host(host: host)) {
+    std.optional.Absent => ShrunkOnly
+    std.optional.Present { value: t } =>
+      replacement_incoming_at(host: host, prior_width: t.prior_width, target: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host))
   }
 }
 
 fn retire_drain_decision(
-  standing: DrainCandidateStanding,
+  standing: gunbc.runner.runner_retirement_causes.DrainCandidateStanding,
   incoming: ReplacementIncoming,
-  provisioning: List<NonEmptyStr>,
-  proven: List<ReplacementProven>,
-) -> RetireDrainDecision {
+  provisioning: std.types.List<std.types.NonEmptyStr>,
+  proven: std.types.List<ReplacementProven>,
+) -> gunbc.runner.runner_retirement_causes.RetireDrainDecision {
   match standing {
-    StillDesired { unit: unit } => RetireDrainRefused { unit: unit, cause: StillDesiredUnit { unit: unit } }
-    HandStartedWorkingCapacity { unit: unit } =>
-      RetireDrainRefused { unit: unit, cause: HandStartedOutsideTheDerivedPopulation { unit: unit } }
-    DrainCandidateUnexplained { unit: unit } =>
-      RetireDrainRefused { unit: unit, cause: DrainCandidateUnaccountedFor { unit: unit } }
-    ModelDeclaredFabricMember { unit: unit, live_on_host: _ } => RetireDrainAuthorized { unit: unit, over: [] }
-    DeclaredRetiree { unit: unit, live_on_host: _ } =>
+    gunbc.runner.runner_retirement_causes.StillDesired { unit: unit } => gunbc.runner.runner_retirement_causes.RetireDrainRefused { unit: unit, cause: gunbc.runner.runner_retirement_causes.StillDesiredUnit { unit: unit } }
+    gunbc.runner.runner_retirement_causes.HandStartedWorkingCapacity { unit: unit } =>
+      gunbc.runner.runner_retirement_causes.RetireDrainRefused { unit: unit, cause: gunbc.runner.runner_retirement_causes.HandStartedOutsideTheDerivedPopulation { unit: unit } }
+    gunbc.runner.runner_retirement_causes.DrainCandidateUnexplained { unit: unit } =>
+      gunbc.runner.runner_retirement_causes.RetireDrainRefused { unit: unit, cause: gunbc.runner.runner_retirement_causes.DrainCandidateUnaccountedFor { unit: unit } }
+    gunbc.runner.runner_retirement_causes.ModelDeclaredFabricMember { unit: unit, live_on_host: _ } => gunbc.runner.runner_retirement_causes.RetireDrainAuthorized { unit: unit, over: [] }
+    gunbc.runner.runner_retirement_causes.DeclaredRetiree { unit: unit, live_on_host: _ } =>
       match incoming {
         ShrunkOnly =>
           match first_unproven(slots: provisioning, proven: proven) {
-            Absent => RetireDrainAuthorized { unit: unit, over: [] }
-            Present { value: slot } =>
-              RetireDrainWithheld {
+            std.optional.Absent => gunbc.runner.runner_retirement_causes.RetireDrainAuthorized { unit: unit, over: [] }
+            std.optional.Present { value: slot } =>
+              gunbc.runner.runner_retirement_causes.RetireDrainWithheld {
                 unit: unit,
                 cause: awaiting(slots: provisioning, proven: proven, unit: unit, replacement: slot),
               }
           }
         IncomingUnresolved { cause: why } =>
-          RetireDrainWithheld { unit: unit, cause: IncomingUnprovable { cause: why } }
+          gunbc.runner.runner_retirement_causes.RetireDrainWithheld { unit: unit, cause: gunbc.runner.runner_retirement_causes.IncomingUnprovable { cause: why } }
         ReplacedBy { incoming: slots } =>
           match first_unproven(slots: slots, proven: proven) {
-            Present { value: slot } =>
-              RetireDrainWithheld { unit: unit, cause: awaiting(slots: slots, proven: proven, unit: unit, replacement: slot) }
-            Absent =>
+            std.optional.Present { value: slot } =>
+              gunbc.runner.runner_retirement_causes.RetireDrainWithheld { unit: unit, cause: awaiting(slots: slots, proven: proven, unit: unit, replacement: slot) }
+            std.optional.Absent =>
               match first_unproven(slots: provisioning, proven: proven) {
-                Absent => RetireDrainAuthorized { unit: unit, over: slots }
-                Present { value: slot } =>
-                  RetireDrainWithheld {
+                std.optional.Absent => gunbc.runner.runner_retirement_causes.RetireDrainAuthorized { unit: unit, over: slots }
+                std.optional.Present { value: slot } =>
+                  gunbc.runner.runner_retirement_causes.RetireDrainWithheld {
                     unit: unit,
                     cause: awaiting(slots: provisioning, proven: proven, unit: unit, replacement: slot),
                   }
@@ -245,15 +216,15 @@ fn retire_drain_decision(
   }
 }
 
-fn first_unproven(slots: List<NonEmptyStr>, proven: List<ReplacementProven>) -> NonEmptyStr? {
+fn first_unproven(slots: std.types.List<std.types.NonEmptyStr>, proven: std.types.List<ReplacementProven>) -> std.types.NonEmptyStr? {
   let unproven = filter(slots, k => !is_proven(slots_of: proven, slot: k))
   match first(unproven) {
-    Present { value: s } => Present { value: s }
-    Absent => Absent
+    std.optional.Present { value: s } => std.optional.Present { value: s }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn is_proven(slots_of: List<ReplacementProven>, slot: NonEmptyStr) -> Bool {
+fn is_proven(slots_of: std.types.List<ReplacementProven>, slot: std.types.NonEmptyStr) -> Bool {
   any(
     slots_of,
     p =>
@@ -265,11 +236,11 @@ fn is_proven(slots_of: List<ReplacementProven>, slot: NonEmptyStr) -> Bool {
 }
 
 fn awaiting(
-  slots: List<NonEmptyStr>,
-  proven: List<ReplacementProven>,
-  unit: NonEmptyStr,
-  replacement: NonEmptyStr,
-) -> RetirePendingCause {
+  slots: std.types.List<std.types.NonEmptyStr>,
+  proven: std.types.List<ReplacementProven>,
+  unit: std.types.NonEmptyStr,
+  replacement: std.types.NonEmptyStr,
+) -> gunbc.runner.runner_retirement_causes.RetirePendingCause {
   let standing =
     first(
       filter(
@@ -282,25 +253,25 @@ fn awaiting(
       ),
     )
   match standing {
-    Absent =>
-      ReplacementProofMissing { replacement: replacement, cause: "no readback was produced for this replacement slot" }
-    Present { value: SlotPending { slot: _, cause: cause } } =>
-      WaitingOnReplacement { replacement: replacement, pending: cause }
-    Present { value: SlotProven { slot: _, run: _, floor_job: _ } } =>
-      ReplacementProofMissing { replacement: replacement, cause: "the unproven filter handed back a proven replacement" }
+    std.optional.Absent =>
+      gunbc.runner.runner_retirement_causes.ReplacementProofMissing { replacement: replacement, cause: "no readback was produced for this replacement slot" }
+    std.optional.Present { value: SlotPending { slot: _, cause: cause } } =>
+      gunbc.runner.runner_retirement_causes.WaitingOnReplacement { replacement: replacement, pending: cause }
+    std.optional.Present { value: SlotProven { slot: _, run: _, floor_job: _ } } =>
+      gunbc.runner.runner_retirement_causes.ReplacementProofMissing { replacement: replacement, cause: "the unproven filter handed back a proven replacement" }
   }
 }
 
 fn retire_drain_decisions(
-  candidates: List<NonEmptyStr>,
-  desired: List<NonEmptyStr>,
-  obligation: List<NonEmptyStr>,
-  fabric: List<NonEmptyStr>,
-  live: List<NonEmptyStr>,
+  candidates: std.types.List<std.types.NonEmptyStr>,
+  desired: std.types.List<std.types.NonEmptyStr>,
+  obligation: std.types.List<std.types.NonEmptyStr>,
+  fabric: std.types.List<std.types.NonEmptyStr>,
+  live: std.types.List<std.types.NonEmptyStr>,
   incoming: ReplacementIncoming,
-  roster: OrganizationRunnerRosterEvidence?,
-  verdicts: List<ReplacementJobEvidence>,
-) -> List<RetireDrainDecision> {
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence?,
+  verdicts: std.types.List<gunbc.runner.runner_retirement_causes.ReplacementJobEvidence>,
+) -> std.types.List<gunbc.runner.runner_retirement_causes.RetireDrainDecision> {
   let provisioning = provisioning_slots(desired: desired, live: live)
   let proven = replacement_proven_of_host(
     slots: waiting_slots(incoming: incoming, provisioning: provisioning),
@@ -325,15 +296,15 @@ fn retire_drain_decisions(
   )
 }
 
-fn provisioning_slots(desired: List<NonEmptyStr>, live: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn provisioning_slots(desired: std.types.List<std.types.NonEmptyStr>, live: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   filter(desired, d => !any(live, l => (l as String) == (d as String)))
 }
 
 fn hand_retirement_notice(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   incoming: ReplacementIncoming,
-  provisioning: List<NonEmptyStr>,
-  proven: List<ReplacementProven>,
+  provisioning: std.types.List<std.types.NonEmptyStr>,
+  proven: std.types.List<ReplacementProven>,
   read_live: Bool,
 ) -> String {
   let head = concat(
@@ -359,8 +330,8 @@ fn hand_retirement_notice(
         )
       } else {
         match first_unproven(slots: waiting, proven: proven) {
-          Absent => concat(head, "no replacement is proven yet.")
-          Present { value: slot } =>
+          std.optional.Absent => concat(head, "no replacement is proven yet.")
+          std.optional.Present { value: slot } =>
             concat(
               concat(head, concat("waiting on ", (slot as String))),
               concat(
@@ -373,7 +344,7 @@ fn hand_retirement_notice(
   }
 }
 
-fn pending_reason(proven: List<ReplacementProven>, replacement: NonEmptyStr) -> String {
+fn pending_reason(proven: std.types.List<ReplacementProven>, replacement: std.types.NonEmptyStr) -> String {
   let standing =
     first(
       filter(
@@ -386,8 +357,8 @@ fn pending_reason(proven: List<ReplacementProven>, replacement: NonEmptyStr) -> 
       ),
     )
   match standing {
-    Absent => "no readback was produced for this replacement slot"
-    Present { value: SlotPending { slot: _, cause: cause } } => pending_cause_text(pending: cause)
-    Present { value: SlotProven { slot: _, run: _, floor_job: _ } } => "unproven filter handed back a proven replacement"
+    std.optional.Absent => "no readback was produced for this replacement slot"
+    std.optional.Present { value: SlotPending { slot: _, cause: cause } } => gunbc.runner.runner_retirement_causes.pending_cause_text(pending: cause)
+    std.optional.Present { value: SlotProven { slot: _, run: _, floor_job: _ } } => "unproven filter handed back a proven replacement"
   }
 }

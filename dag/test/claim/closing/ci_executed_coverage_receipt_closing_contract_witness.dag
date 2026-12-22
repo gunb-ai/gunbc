@@ -1,45 +1,24 @@
 module test.claim.closing.ci_executed_coverage_receipt_closing_contract_witness
 
-import gunbc.merge_admission {
-  CoveredGateConclusion,
-  CheckCoverage,
-  CheckCoverageAbsent, CheckCoverageRunning, CheckCoverageStopped,
-  CheckCoverageComplete,
-  CheckCoverageAdmissionVerdict,
-  CheckCoverageAdmitted,
-  CheckCoverageDeniedAbsent, CheckCoverageDeniedRunning,
-  CheckCoverageDeniedStopped, CheckCoverageDeniedStale,
-  CheckCoverageDeniedHeadMismatch, CheckCoverageDeniedRosterMismatch,
-  CheckCoverageDeniedEmptyRequiredPopulation,
-  CheckCoverageDeniedDuplicateRequiredGate,
-  CheckCoverageDeniedExecutionCardinality,
-  CheckCoverageDeniedGateFailed,
-  classify_check_coverage_admission,
-  check_coverage_admits,
-}
-import extdeps.github.checks { Success, Failure }
-import std.types { CommitSha, Bool }
-import std.content_hash { ContentHash, content_hash_of_value }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data required_head: CommitSha = "1111111111111111111111111111111111111111"
-data required_roster: ContentHash = content_hash_of_value(value: "ci-executed-coverage-required-roster")
-data gate_witnesses: ContentHash = content_hash_of_value(value: "ci-executed-coverage-gate-witnesses")
-data gate_corpus: ContentHash = content_hash_of_value(value: "ci-executed-coverage-gate-corpus")
-data required_gates: List<ContentHash> = [gate_witnesses, gate_corpus]
+data required_head: std.types.CommitSha = "1111111111111111111111111111111111111111"
+data required_roster: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "ci-executed-coverage-required-roster")
+data gate_witnesses: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "ci-executed-coverage-gate-witnesses")
+data gate_corpus: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "ci-executed-coverage-gate-corpus")
+data required_gates: List<std.content_hash.ContentHash> = [gate_witnesses, gate_corpus]
 
-fn passed(gate: ContentHash) -> CoveredGateConclusion {
-  CoveredGateConclusion { gate: gate, conclusion: Success }
+fn passed(gate: std.content_hash.ContentHash) -> gunbc.merge_admission.CoveredGateConclusion {
+  gunbc.merge_admission.CoveredGateConclusion { gate: gate, conclusion: extdeps.github.checks.Success }
 }
 
-fn failed(gate: ContentHash) -> CoveredGateConclusion {
-  CoveredGateConclusion { gate: gate, conclusion: Failure }
+fn failed(gate: std.content_hash.ContentHash) -> gunbc.merge_admission.CoveredGateConclusion {
+  gunbc.merge_admission.CoveredGateConclusion { gate: gate, conclusion: extdeps.github.checks.Failure }
 }
 
-fn verdict_for(coverage: CheckCoverage, gates: List<ContentHash>) -> CheckCoverageAdmissionVerdict {
-  classify_check_coverage_admission(
+fn verdict_for(coverage: gunbc.merge_admission.CheckCoverage, gates: List<std.content_hash.ContentHash>) -> gunbc.merge_admission.CheckCoverageAdmissionVerdict {
+  gunbc.merge_admission.classify_check_coverage_admission(
     coverage: coverage,
     required_head: required_head,
     required_roster: required_roster,
@@ -49,51 +28,51 @@ fn verdict_for(coverage: CheckCoverage, gates: List<ContentHash>) -> CheckCovera
 
 test fn a_run_whose_executed_population_is_zero_refuses_rather_than_reporting_pass_or_fail() -> Bool {
   match verdict_for(
-    coverage: CheckCoverageComplete {
+    coverage: (gunbc.merge_admission.CheckCoverageComplete {
       head: required_head,
       roster: required_roster,
       conclusions: [],
-    },
+    }),
     gates: required_gates,
   ) {
-    CheckCoverageDeniedExecutionCardinality { gate: g, observed_count: count } =>
+    gunbc.merge_admission.CheckCoverageDeniedExecutionCardinality { gate: g, observed_count: count } =>
       count == 0 && g == gate_witnesses
-    CheckCoverageAdmitted => false
-    CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
-    CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
-    CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
-    CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
-    CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedEmptyRequiredPopulation => false
-    CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
-    CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
+    gunbc.merge_admission.CheckCoverageAdmitted => false
+    gunbc.merge_admission.CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedEmptyRequiredPopulation => false
+    gunbc.merge_admission.CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
   }
     && match verdict_for(
-      coverage: CheckCoverageComplete {
+      coverage: (gunbc.merge_admission.CheckCoverageComplete {
         head: required_head,
         roster: required_roster,
         conclusions: [],
-      },
+      }),
       gates: [],
     ) {
-      CheckCoverageDeniedEmptyRequiredPopulation => true
-      CheckCoverageAdmitted => false
-      CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
-      CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
-      CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
-      CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
-      CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
-      CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
-      CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
-      CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
-      CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedEmptyRequiredPopulation => true
+      gunbc.merge_admission.CheckCoverageAdmitted => false
+      gunbc.merge_admission.CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
     }
 }
 
 test fn a_failure_ahead_of_the_corpus_is_a_different_outcome_from_a_corpus_disagreement() -> Bool {
   let stopped = verdict_for(
-    coverage: CheckCoverageStopped {
+    coverage: gunbc.merge_admission.CheckCoverageStopped {
       head: required_head,
       roster: required_roster,
       completed: [failed(gate: gate_witnesses)],
@@ -103,7 +82,7 @@ test fn a_failure_ahead_of_the_corpus_is_a_different_outcome_from_a_corpus_disag
     gates: required_gates,
   )
   let disagreed = verdict_for(
-    coverage: CheckCoverageComplete {
+    coverage: gunbc.merge_admission.CheckCoverageComplete {
       head: required_head,
       roster: required_roster,
       conclusions: [passed(gate: gate_witnesses), failed(gate: gate_corpus)],
@@ -111,7 +90,7 @@ test fn a_failure_ahead_of_the_corpus_is_a_different_outcome_from_a_corpus_disag
     gates: required_gates,
   )
   match stopped {
-    CheckCoverageDeniedStopped { completed, unexecuted, cause } =>
+    gunbc.merge_admission.CheckCoverageDeniedStopped { completed, unexecuted, cause } =>
       length(unexecuted) == 1
         && match unexecuted.first() {
           Present { value: u } => u == gate_corpus
@@ -123,32 +102,32 @@ test fn a_failure_ahead_of_the_corpus_is_a_different_outcome_from_a_corpus_disag
           Absent => false
         }
         && cause == "the build ahead of the corpus failed and stopped the run"
-    CheckCoverageAdmitted => false
-    CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
-    CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
-    CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
-    CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedEmptyRequiredPopulation => false
-    CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
-    CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
-    CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
+    gunbc.merge_admission.CheckCoverageAdmitted => false
+    gunbc.merge_admission.CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedEmptyRequiredPopulation => false
+    gunbc.merge_admission.CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
   }
     && match disagreed {
-      CheckCoverageDeniedGateFailed { gate: g } => g == gate_corpus
-      CheckCoverageAdmitted => false
-      CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
-      CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
-      CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
-      CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
-      CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
-      CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
-      CheckCoverageDeniedEmptyRequiredPopulation => false
-      CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
-      CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedGateFailed { gate: g } => g == gate_corpus
+      gunbc.merge_admission.CheckCoverageAdmitted => false
+      gunbc.merge_admission.CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedEmptyRequiredPopulation => false
+      gunbc.merge_admission.CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
+      gunbc.merge_admission.CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
     }
-    && !check_coverage_admits(
-      coverage: CheckCoverageStopped {
+    && !gunbc.merge_admission.check_coverage_admits(
+      coverage: gunbc.merge_admission.CheckCoverageStopped {
         head: required_head,
         roster: required_roster,
         completed: [failed(gate: gate_witnesses)],
@@ -163,27 +142,27 @@ test fn a_failure_ahead_of_the_corpus_is_a_different_outcome_from_a_corpus_disag
 
 test fn a_check_that_cannot_say_what_it_executed_does_not_count_as_having_executed() -> Bool {
   match verdict_for(
-    coverage: CheckCoverageAbsent {
+    coverage: (gunbc.merge_admission.CheckCoverageAbsent {
       required_head: required_head,
       required_roster: required_roster,
-    },
+    }),
     gates: required_gates,
   ) {
-    CheckCoverageDeniedAbsent { required_head: h, required_roster: r } =>
+    gunbc.merge_admission.CheckCoverageDeniedAbsent { required_head: h, required_roster: r } =>
       h == required_head && r == required_roster
-    CheckCoverageAdmitted => false
-    CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
-    CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
-    CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
-    CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedEmptyRequiredPopulation => false
-    CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
-    CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
-    CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
+    gunbc.merge_admission.CheckCoverageAdmitted => false
+    gunbc.merge_admission.CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedEmptyRequiredPopulation => false
+    gunbc.merge_admission.CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
   }
-    && !check_coverage_admits(
-      coverage: CheckCoverageRunning {
+    && !gunbc.merge_admission.check_coverage_admits(
+      coverage: gunbc.merge_admission.CheckCoverageRunning {
         head: required_head,
         roster: required_roster,
         run: "run-still-executing",
@@ -196,23 +175,23 @@ test fn a_check_that_cannot_say_what_it_executed_does_not_count_as_having_execut
 
 test fn a_run_that_executed_its_whole_population_and_found_no_disagreement_admits() -> Bool {
   match verdict_for(
-    coverage: CheckCoverageComplete {
+    coverage: (gunbc.merge_admission.CheckCoverageComplete {
       head: required_head,
       roster: required_roster,
       conclusions: [passed(gate: gate_witnesses), passed(gate: gate_corpus)],
-    },
+    }),
     gates: required_gates,
   ) {
-    CheckCoverageAdmitted => true
-    CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
-    CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
-    CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
-    CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
-    CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
-    CheckCoverageDeniedEmptyRequiredPopulation => false
-    CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
-    CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
-    CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
+    gunbc.merge_admission.CheckCoverageAdmitted => true
+    gunbc.merge_admission.CheckCoverageDeniedAbsent { required_head: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRunning { head: _, roster: _, run: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStopped { head: _, roster: _, completed: _, unexecuted: _, cause: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedStale { observed_head: _, required_head: _, observed_roster: _, required_roster: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedHeadMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedRosterMismatch { observed: _, required: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedEmptyRequiredPopulation => false
+    gunbc.merge_admission.CheckCoverageDeniedDuplicateRequiredGate { gate: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedExecutionCardinality { gate: _, observed_count: _ } => false
+    gunbc.merge_admission.CheckCoverageDeniedGateFailed { gate: _, conclusion: _ } => false
   }
 }

@@ -1,47 +1,5 @@
 module test.claim.fleet.app_control_plane_inspection_witness
 
-import std.types { Bool, Int, String, NonEmptyStr, List }
-import std.error_primitives { Never }
-import std.algebra { non_empty_to_list }
-import extdeps.uri { Uri, Http, Https, uri_wire, uri_from_wire, uri_scheme_is_http }
-import extdeps.github.app {
-  GitHubAppHookConfig,
-  GitHubAppId,
-  HookContentTypeJson,
-  HookContentTypeForm,
-  HookSecretConfigured,
-  HookSecretAbsent,
-  HookTlsVerified,
-  HookTlsVerificationDisabled,
-}
-import gunbc.auth.github_apps {
-  gunbai_ci_declared,
-  ObservedAppRegistration,
-  AppRegistrationReadback,
-}
-import std.goal_assessment {
-  ObservationAttempt, ObservationEstablished, ObservationRefused,
-  GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-  GoalInspection, GoalInspected, GoalObservationRefused,
-  inspect_goal,
-}
-import gunbc.fleet.app_control_plane_inspection {
-  HookConfigDecode, HookConfigDecoded, HookConfigDecodeRefused, decode_hook_config_json,
-  HookUrlDecode, HookUrlDecoded, HookUrlRefused, decode_hook_url,
-  RegistrationReadRefusal, RegistrationReadRefused, RegistrationUndecodable,
-  decode_registration_json, registration_attempt_of_response,
-  AppJwtReadRequest, AppRegistrationGoal, gunbai_ci_registration_goal, assess_registration,
-  RegistrationDeviation, RegistrationNamesAnotherApp, RegistrationPermissionShort, RegistrationUnknown,
-  HookDelivery, DeliveryReadRefusal, DeliveriesReadRefused, DeliveriesUndecodable, decode_deliveries_json,
-  HookObserved, AppHookGoal, gunbai_ci_hook_goal, assess_app_hook,
-  HookDeviation, HookTlsDiverges, HookContentTypeDiverges, HookSecretDiverges, HookDeliveriesRejected,
-  HookUnknown, DeliveryLogUnread, DeliveryWindowEmpty,
-  app_control_plane_receipt_text,
-  HookConfigReadRefusal, HookConfigReadRefused, HookConfigUndecodable,
-  hook_config_attempt_of_response,
-  HookStanding, HookInspectedStanding, HookConfigUnread, HookNotAttempted,
-  hook_standing_of, app_control_plane_failure,
-}
 
 data registration_gunbai_ci_json: String = "{\"id\": 2653532, \"slug\": \"gunbai-ci\", \"permissions\": {\"metadata\": \"read\", \"organization_self_hosted_runners\": \"write\"}}"
 
@@ -57,17 +15,17 @@ data registration_not_json: String = "<html>502 Bad Gateway</html>"
 
 type ReplayedResponse { success: Bool, stdout: String, stderr: String }
 
-fn replay_registration(app: NonEmptyStr, request: ReplayedResponse) -> ObservationAttempt<ObservedAppRegistration, RegistrationReadRefusal> {
-  registration_attempt_of_response(success: request.success, stdout: request.stdout, stderr: request.stderr)
+fn replay_registration(app: std.types.NonEmptyStr, request: ReplayedResponse) -> std.goal_assessment.ObservationAttempt<gunbc.auth.github_apps.ObservedAppRegistration, gunbc.fleet.app_control_plane_inspection.RegistrationReadRefusal> {
+  gunbc.fleet.app_control_plane_inspection.registration_attempt_of_response(success: request.success, stdout: request.stdout, stderr: request.stderr)
 }
 
-fn inspect_registration(response: ReplayedResponse) -> GoalInspection<NonEmptyStr, AppRegistrationGoal, ReplayedResponse, ObservedAppRegistration, GitHubAppId, RegistrationDeviation, RegistrationUnknown, RegistrationReadRefusal, Never> {
-  inspect_goal(
-    subject: gunbai_ci_declared.slug,
-    goal: gunbai_ci_registration_goal,
+fn inspect_registration(response: ReplayedResponse) -> std.goal_assessment.GoalInspection<std.types.NonEmptyStr, gunbc.fleet.app_control_plane_inspection.AppRegistrationGoal, ReplayedResponse, gunbc.auth.github_apps.ObservedAppRegistration, extdeps.github.app.GitHubAppId, gunbc.fleet.app_control_plane_inspection.RegistrationDeviation, gunbc.fleet.app_control_plane_inspection.RegistrationUnknown, gunbc.fleet.app_control_plane_inspection.RegistrationReadRefusal, std.error_primitives.Never> {
+  std.goal_assessment.inspect_goal(
+    subject: gunbc.auth.github_apps.gunbai_ci_declared.slug,
+    goal: gunbc.fleet.app_control_plane_inspection.gunbai_ci_registration_goal,
     request: response,
     observe: replay_registration,
-    assess: assess_registration,
+    assess: gunbc.fleet.app_control_plane_inspection.assess_registration,
   )
 }
 
@@ -77,18 +35,18 @@ fn answered(body: String) -> ReplayedResponse {
 
 test fn witness_intended_app_with_required_permissions_is_satisfied() -> Bool {
   match inspect_registration(response: answered(body: registration_gunbai_ci_json)) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence } } =>
-      evidence.value == gunbai_ci_declared.app_id.value
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence } } =>
+      evidence.value == gunbc.auth.github_apps.gunbai_ci_declared.app_id.value
     _ => false
   }
 }
 
 test fn witness_intended_app_short_of_runner_write_diverges_on_that_permission() -> Bool {
   match inspect_registration(response: answered(body: registration_gunbai_ci_read_only_runners_json)) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations } } =>
-      count(non_empty_to_list(xs: deviations)) == 1
-        && any(non_empty_to_list(xs: deviations), d => match d {
-          RegistrationPermissionShort { required: _, held: Present { value: _ } } => true
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations } } =>
+      count(std.algebra.non_empty_to_list(xs: deviations)) == 1
+        && any(std.algebra.non_empty_to_list(xs: deviations), d => match d {
+          gunbc.fleet.app_control_plane_inspection.RegistrationPermissionShort { required: _, held: Present { value: _ } } => true
           _ => false
         })
     _ => false
@@ -97,20 +55,20 @@ test fn witness_intended_app_short_of_runner_write_diverges_on_that_permission()
 
 test fn witness_another_app_is_observed_then_diverges_on_identity() -> Bool {
   match inspect_registration(response: answered(body: registration_other_app_json)) {
-    GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalDiverged { deviations } } =>
-      count(non_empty_to_list(xs: deviations)) == 1
-        && any(non_empty_to_list(xs: deviations), d => match d {
-          RegistrationNamesAnotherApp { observed, expected } =>
-            observed.value == 3909950 && expected.value == gunbai_ci_declared.app_id.value
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations } } =>
+      count(std.algebra.non_empty_to_list(xs: deviations)) == 1
+        && any(std.algebra.non_empty_to_list(xs: deviations), d => match d {
+          gunbc.fleet.app_control_plane_inspection.RegistrationNamesAnotherApp { observed, expected } =>
+            observed.value == 3909950 && expected.value == gunbc.auth.github_apps.gunbai_ci_declared.app_id.value
           _ => false
         })
     _ => false
   }
 }
 
-fn refused_as_undecodable(i: GoalInspection<NonEmptyStr, AppRegistrationGoal, ReplayedResponse, ObservedAppRegistration, GitHubAppId, RegistrationDeviation, RegistrationUnknown, RegistrationReadRefusal, Never>) -> Bool {
+fn refused_as_undecodable(i: std.goal_assessment.GoalInspection<std.types.NonEmptyStr, gunbc.fleet.app_control_plane_inspection.AppRegistrationGoal, ReplayedResponse, gunbc.auth.github_apps.ObservedAppRegistration, extdeps.github.app.GitHubAppId, gunbc.fleet.app_control_plane_inspection.RegistrationDeviation, gunbc.fleet.app_control_plane_inspection.RegistrationUnknown, gunbc.fleet.app_control_plane_inspection.RegistrationReadRefusal, std.error_primitives.Never>) -> Bool {
   match i {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: RegistrationUndecodable { reason: _ } } => true
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: gunbc.fleet.app_control_plane_inspection.RegistrationUndecodable { reason: _ } } => true
     _ => false
   }
 }
@@ -123,15 +81,15 @@ test fn witness_undecodable_registration_is_refused_and_never_assessed() -> Bool
 
 test fn witness_refused_request_is_refused_and_never_decoded() -> Bool {
   match inspect_registration(response: ReplayedResponse { success: false, stdout: registration_gunbai_ci_json, stderr: "gh: HTTP 401 A JSON web token could not be decoded" }) {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: RegistrationReadRefused { stderr } } =>
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: gunbc.fleet.app_control_plane_inspection.RegistrationReadRefused { stderr } } =>
       contains(stderr, "401")
     _ => false
   }
 }
 
 test fn witness_decoder_reports_whichever_app_answered() -> Bool {
-  match decode_registration_json(body: registration_other_app_json) {
-    ObservationEstablished { observed: AppRegistrationReadback { app_id, requested_permissions: _ } } => app_id.value == 3909950
+  match gunbc.fleet.app_control_plane_inspection.decode_registration_json(body: registration_other_app_json) {
+    std.goal_assessment.ObservationEstablished { observed: gunbc.auth.github_apps.AppRegistrationReadback { app_id, requested_permissions: _ } } => app_id.value == 3909950
     _ => false
   }
 }
@@ -141,19 +99,19 @@ fn hook_json(secret_member: String) -> String {
 }
 
 fn decoded_secret_is_configured(body: String) -> Bool {
-  match decode_hook_config_json(body: body) {
-    HookConfigDecoded { config } => match config.secret {
-      HookSecretConfigured => true
-      HookSecretAbsent => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_config_json(body: body) {
+    gunbc.fleet.app_control_plane_inspection.HookConfigDecoded { config } => match config.secret {
+      extdeps.github.app.HookSecretConfigured => true
+      extdeps.github.app.HookSecretAbsent => false
     }
-    HookConfigDecodeRefused { reason: _ } => false
+    gunbc.fleet.app_control_plane_inspection.HookConfigDecodeRefused { reason: _ } => false
   }
 }
 
 fn decode_refuses(body: String) -> Bool {
-  match decode_hook_config_json(body: body) {
-    HookConfigDecodeRefused { reason: _ } => true
-    HookConfigDecoded { config: _ } => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_config_json(body: body) {
+    gunbc.fleet.app_control_plane_inspection.HookConfigDecodeRefused { reason: _ } => true
+    gunbc.fleet.app_control_plane_inspection.HookConfigDecoded { config: _ } => false
   }
 }
 
@@ -162,12 +120,12 @@ test fn witness_masked_secret_is_configured() -> Bool {
 }
 
 test fn witness_absent_secret_member_is_established_absence() -> Bool {
-  match decode_hook_config_json(body: hook_json(secret_member: "")) {
-    HookConfigDecoded { config } => match config.secret {
-      HookSecretAbsent => true
-      HookSecretConfigured => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_config_json(body: hook_json(secret_member: "")) {
+    gunbc.fleet.app_control_plane_inspection.HookConfigDecoded { config } => match config.secret {
+      extdeps.github.app.HookSecretAbsent => true
+      extdeps.github.app.HookSecretConfigured => false
     }
-    HookConfigDecodeRefused { reason: _ } => false
+    gunbc.fleet.app_control_plane_inspection.HookConfigDecodeRefused { reason: _ } => false
   }
 }
 
@@ -184,28 +142,28 @@ test fn witness_duplicated_secret_member_refuses_rather_than_reads_absent() -> B
 }
 
 test fn witness_https_url_round_trips_without_doubling_the_scheme() -> Bool {
-  match decode_hook_url(raw: "https://example.invalid/hook") {
-    HookUrlDecoded { url } => uri_wire(uri: url) == "https://example.invalid/hook"
-    HookUrlRefused { reason: _ } => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: "https://example.invalid/hook") {
+    gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url } => extdeps.uri.uri_wire(uri: url) == "https://example.invalid/hook"
+    gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => false
   }
 }
 
 test fn witness_http_url_keeps_its_observed_scheme() -> Bool {
-  match decode_hook_url(raw: "http://example.invalid/hook") {
-    HookUrlDecoded { url } => uri_wire(uri: url) == "http://example.invalid/hook"
-    HookUrlRefused { reason: _ } => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: "http://example.invalid/hook") {
+    gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url } => extdeps.uri.uri_wire(uri: url) == "http://example.invalid/hook"
+    gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => false
   }
 }
 
-fn hook_url_agrees_with_uri_authority(raw: NonEmptyStr) -> Bool {
-  match uri_from_wire(url: raw as String) {
-    Absent => match decode_hook_url(raw: raw) {
-      HookUrlRefused { reason: _ } => true
-      HookUrlDecoded { url: _ } => false
+fn hook_url_agrees_with_uri_authority(raw: std.types.NonEmptyStr) -> Bool {
+  match extdeps.uri.uri_from_wire(url: raw as String) {
+    Absent => match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: raw) {
+      gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => true
+      gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url: _ } => false
     }
-    Present { value: canonical } => match decode_hook_url(raw: raw) {
-      HookUrlDecoded { url } => uri_wire(uri: url) == uri_wire(uri: canonical)
-      HookUrlRefused { reason: _ } => !uri_scheme_is_http(s: canonical.scheme)
+    Present { value: canonical } => match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: raw) {
+      gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url } => extdeps.uri.uri_wire(uri: url) == extdeps.uri.uri_wire(uri: canonical)
+      gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => !extdeps.uri.uri_scheme_is_http(s: canonical.scheme)
     }
   }
 }
@@ -219,34 +177,34 @@ test fn witness_hook_url_decode_is_not_a_second_url_authority() -> Bool {
 }
 
 test fn witness_bare_scheme_refuses() -> Bool {
-  match decode_hook_url(raw: "https://") {
-    HookUrlRefused { reason: _ } => true
-    HookUrlDecoded { url: _ } => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: "https://") {
+    gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => true
+    gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url: _ } => false
   }
 }
 
 test fn witness_relative_and_unknown_urls_refuse() -> Bool {
-  match decode_hook_url(raw: "/hook") {
-    HookUrlRefused { reason: _ } => true
-    HookUrlDecoded { url: _ } => false
-  } && match decode_hook_url(raw: "ftp://example.invalid/hook") {
-    HookUrlRefused { reason: _ } => true
-    HookUrlDecoded { url: _ } => false
+  match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: "/hook") {
+    gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => true
+    gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url: _ } => false
+  } && match gunbc.fleet.app_control_plane_inspection.decode_hook_url(raw: "ftp://example.invalid/hook") {
+    gunbc.fleet.app_control_plane_inspection.HookUrlRefused { reason: _ } => true
+    gunbc.fleet.app_control_plane_inspection.HookUrlDecoded { url: _ } => false
   }
 }
 
-data converged_config: GitHubAppHookConfig = GitHubAppHookConfig {
-  url: Uri { scheme: Https, locator: "example.invalid/hook" },
-  content_type: HookContentTypeJson,
-  secret: HookSecretConfigured,
-  tls: HookTlsVerified,
+data converged_config: extdeps.github.app.GitHubAppHookConfig = extdeps.github.app.GitHubAppHookConfig {
+  url: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "example.invalid/hook" },
+  content_type: extdeps.github.app.HookContentTypeJson,
+  secret: extdeps.github.app.HookSecretConfigured,
+  tls: extdeps.github.app.HookTlsVerified,
 }
 
-data tls_disabled_config: GitHubAppHookConfig = GitHubAppHookConfig {
-  url: Uri { scheme: Https, locator: "example.invalid/hook" },
-  content_type: HookContentTypeJson,
-  secret: HookSecretConfigured,
-  tls: HookTlsVerificationDisabled,
+data tls_disabled_config: extdeps.github.app.GitHubAppHookConfig = extdeps.github.app.GitHubAppHookConfig {
+  url: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "example.invalid/hook" },
+  content_type: extdeps.github.app.HookContentTypeJson,
+  secret: extdeps.github.app.HookSecretConfigured,
+  tls: extdeps.github.app.HookTlsVerificationDisabled,
 }
 
 data deliveries_accepted_json: String = "[{\"guid\": \"a-1\", \"event\": \"workflow_job\", \"status_code\": 200}, {\"guid\": \"a-2\", \"event\": \"workflow_job\", \"status_code\": 202}]"
@@ -257,55 +215,55 @@ data deliveries_empty_json: String = "[]"
 
 data deliveries_malformed_json: String = "[{\"guid\": \"m-1\", \"event\": \"workflow_job\"}]"
 
-fn hook_with(config: GitHubAppHookConfig, deliveries_body: String) -> HookObserved {
-  HookObserved { config: config, deliveries: decode_deliveries_json(body: deliveries_body) }
+fn hook_with(config: extdeps.github.app.GitHubAppHookConfig, deliveries_body: String) -> gunbc.fleet.app_control_plane_inspection.HookObserved {
+  gunbc.fleet.app_control_plane_inspection.HookObserved { config: config, deliveries: gunbc.fleet.app_control_plane_inspection.decode_deliveries_json(body: deliveries_body) }
 }
 
-fn assess_hook(config: GitHubAppHookConfig, deliveries_body: String) -> GoalAssessment<Int, HookDeviation, HookUnknown, Never> {
-  assess_app_hook(goal: gunbai_ci_hook_goal, observed: hook_with(config: config, deliveries_body: deliveries_body))
+fn assess_hook(config: extdeps.github.app.GitHubAppHookConfig, deliveries_body: String) -> std.goal_assessment.GoalAssessment<Int, gunbc.fleet.app_control_plane_inspection.HookDeviation, gunbc.fleet.app_control_plane_inspection.HookUnknown, std.error_primitives.Never> {
+  gunbc.fleet.app_control_plane_inspection.assess_app_hook(goal: gunbc.fleet.app_control_plane_inspection.gunbai_ci_hook_goal, observed: hook_with(config: config, deliveries_body: deliveries_body))
 }
 
 test fn witness_desired_config_with_accepted_deliveries_is_satisfied() -> Bool {
   match assess_hook(config: converged_config, deliveries_body: deliveries_accepted_json) {
-    GoalSatisfied { evidence } => evidence == 2
+    std.goal_assessment.GoalSatisfied { evidence } => evidence == 2
     _ => false
   }
 }
 
 test fn witness_disabled_tls_diverges_on_that_axis_alone() -> Bool {
   match assess_hook(config: tls_disabled_config, deliveries_body: deliveries_accepted_json) {
-    GoalDiverged { deviations } =>
-      count(non_empty_to_list(xs: deviations)) == 1
-        && any(non_empty_to_list(xs: deviations), d => match d { HookTlsDiverges { observed: _, desired: _ } => true, _ => false })
+    std.goal_assessment.GoalDiverged { deviations } =>
+      count(std.algebra.non_empty_to_list(xs: deviations)) == 1
+        && any(std.algebra.non_empty_to_list(xs: deviations), d => match d { gunbc.fleet.app_control_plane_inspection.HookTlsDiverges { observed: _, desired: _ } => true, _ => false })
     _ => false
   }
 }
 
 test fn witness_dead_endpoint_deliveries_diverge_not_healthy() -> Bool {
   match assess_hook(config: converged_config, deliveries_body: deliveries_dead_endpoint_json) {
-    GoalDiverged { deviations } => any(non_empty_to_list(xs: deviations), d => match d {
-      HookDeliveriesRejected { failing, sampled } => failing == 2 && sampled == 2
+    std.goal_assessment.GoalDiverged { deviations } => any(std.algebra.non_empty_to_list(xs: deviations), d => match d {
+      gunbc.fleet.app_control_plane_inspection.HookDeliveriesRejected { failing, sampled } => failing == 2 && sampled == 2
       _ => false
     })
     _ => false
   }
 }
 
-fn sole_unknown_is_empty_window(a: GoalAssessment<Int, HookDeviation, HookUnknown, Never>) -> Bool {
+fn sole_unknown_is_empty_window(a: std.goal_assessment.GoalAssessment<Int, gunbc.fleet.app_control_plane_inspection.HookDeviation, gunbc.fleet.app_control_plane_inspection.HookUnknown, std.error_primitives.Never>) -> Bool {
   match a {
-    GoalIndeterminate { known_deviations: _, unknowns } =>
-      count(non_empty_to_list(xs: unknowns)) == 1
-        && any(non_empty_to_list(xs: unknowns), u => match u { DeliveryWindowEmpty => true, _ => false })
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns } =>
+      count(std.algebra.non_empty_to_list(xs: unknowns)) == 1
+        && any(std.algebra.non_empty_to_list(xs: unknowns), u => match u { gunbc.fleet.app_control_plane_inspection.DeliveryWindowEmpty => true, _ => false })
     _ => false
   }
 }
 
-fn sole_unknown_is_undecodable_log(a: GoalAssessment<Int, HookDeviation, HookUnknown, Never>) -> Bool {
+fn sole_unknown_is_undecodable_log(a: std.goal_assessment.GoalAssessment<Int, gunbc.fleet.app_control_plane_inspection.HookDeviation, gunbc.fleet.app_control_plane_inspection.HookUnknown, std.error_primitives.Never>) -> Bool {
   match a {
-    GoalIndeterminate { known_deviations: _, unknowns } =>
-      count(non_empty_to_list(xs: unknowns)) == 1
-        && any(non_empty_to_list(xs: unknowns), u => match u {
-          DeliveryLogUnread { cause: DeliveriesUndecodable { reason: _ } } => true
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns } =>
+      count(std.algebra.non_empty_to_list(xs: unknowns)) == 1
+        && any(std.algebra.non_empty_to_list(xs: unknowns), u => match u {
+          gunbc.fleet.app_control_plane_inspection.DeliveryLogUnread { cause: gunbc.fleet.app_control_plane_inspection.DeliveriesUndecodable { reason: _ } } => true
           _ => false
         })
     _ => false
@@ -324,22 +282,22 @@ test fn witness_malformed_delivery_log_is_an_unread_log_not_an_empty_window() ->
 
 test fn witness_unknown_reachability_keeps_the_proved_config_drift() -> Bool {
   match assess_hook(config: tls_disabled_config, deliveries_body: deliveries_empty_json) {
-    GoalIndeterminate { known_deviations, unknowns: _ } =>
-      any(known_deviations, d => match d { HookTlsDiverges { observed: _, desired: _ } => true, _ => false })
+    std.goal_assessment.GoalIndeterminate { known_deviations, unknowns: _ } =>
+      any(known_deviations, d => match d { gunbc.fleet.app_control_plane_inspection.HookTlsDiverges { observed: _, desired: _ } => true, _ => false })
     _ => false
   }
 }
 
-data observed_registration_row: ObservedAppRegistration = AppRegistrationReadback {
-  app_id: gunbai_ci_declared.app_id,
+data observed_registration_row: gunbc.auth.github_apps.ObservedAppRegistration = gunbc.auth.github_apps.AppRegistrationReadback {
+  app_id: gunbc.auth.github_apps.gunbai_ci_declared.app_id,
   requested_permissions: [],
 }
 
-fn receipt_for(config: GitHubAppHookConfig, deliveries_body: String) -> String {
-  app_control_plane_receipt_text(
+fn receipt_for(config: extdeps.github.app.GitHubAppHookConfig, deliveries_body: String) -> String {
+  gunbc.fleet.app_control_plane_inspection.app_control_plane_receipt_text(
     registration: observed_registration_row,
-    registration_assessment: GoalSatisfied { evidence: gunbai_ci_declared.app_id },
-    hook: HookInspectedStanding {
+    registration_assessment: std.goal_assessment.GoalSatisfied { evidence: gunbc.auth.github_apps.gunbai_ci_declared.app_id },
+    hook: gunbc.fleet.app_control_plane_inspection.HookInspectedStanding {
       observed: hook_with(config: config, deliveries_body: deliveries_body),
       assessment: assess_hook(config: config, deliveries_body: deliveries_body),
     },
@@ -381,20 +339,20 @@ data hook_404_stderr: String = "curl: (22) The requested URL returned error: 404
 
 data hook_500_stderr: String = "curl: (22) The requested URL returned error: 500"
 
-fn replay_hook(app: NonEmptyStr, request: ReplayedResponse) -> ObservationAttempt<HookObserved, HookConfigReadRefusal> {
-  match hook_config_attempt_of_response(success: request.success, stdout: request.stdout, stderr: request.stderr) {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: config } => ObservationEstablished { observed: hook_with(config: config, deliveries_body: deliveries_accepted_json) }
+fn replay_hook(app: std.types.NonEmptyStr, request: ReplayedResponse) -> std.goal_assessment.ObservationAttempt<gunbc.fleet.app_control_plane_inspection.HookObserved, gunbc.fleet.app_control_plane_inspection.HookConfigReadRefusal> {
+  match gunbc.fleet.app_control_plane_inspection.hook_config_attempt_of_response(success: request.success, stdout: request.stdout, stderr: request.stderr) {
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: config } => std.goal_assessment.ObservationEstablished { observed: hook_with(config: config, deliveries_body: deliveries_accepted_json) }
   }
 }
 
-fn hook_standing_for(response: ReplayedResponse) -> HookStanding {
-  hook_standing_of(inspection: inspect_goal(
-    subject: gunbai_ci_declared.slug,
-    goal: gunbai_ci_hook_goal,
+fn hook_standing_for(response: ReplayedResponse) -> gunbc.fleet.app_control_plane_inspection.HookStanding {
+  gunbc.fleet.app_control_plane_inspection.hook_standing_of(inspection: std.goal_assessment.inspect_goal(
+    subject: gunbc.auth.github_apps.gunbai_ci_declared.slug,
+    goal: gunbc.fleet.app_control_plane_inspection.gunbai_ci_hook_goal,
     request: response,
     observe: replay_hook,
-    assess: assess_app_hook,
+    assess: gunbc.fleet.app_control_plane_inspection.assess_app_hook,
   ))
 }
 
@@ -406,20 +364,20 @@ type ControlPlaneOutcome { receipt: String, failure: String? }
 
 fn control_plane_outcome(registration_body: String, hook: ReplayedResponse) -> ControlPlaneOutcome? {
   match inspect_registration(response: answered(body: registration_body)) {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } => Absent
-    GoalInspected { subject: _, goal: _, request: _, observed, assessment } => {
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause: _ } => Absent
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed, assessment } => {
       let standing = match assessment {
-        GoalSatisfied { evidence: _ } => hook_standing_for(response: hook)
-        _ => HookNotAttempted
+        std.goal_assessment.GoalSatisfied { evidence: _ } => hook_standing_for(response: hook)
+        _ => gunbc.fleet.app_control_plane_inspection.HookNotAttempted
       }
       Present { value: ControlPlaneOutcome {
-        receipt: app_control_plane_receipt_text(
+        receipt: gunbc.fleet.app_control_plane_inspection.app_control_plane_receipt_text(
           registration: observed,
           registration_assessment: assessment,
           hook: standing,
           observed_on: "2026-10-04"
         ),
-        failure: app_control_plane_failure(registration_assessment: assessment, hook: standing),
+        failure: gunbc.fleet.app_control_plane_inspection.app_control_plane_failure(registration_assessment: assessment, hook: standing),
       } }
     }
   }
@@ -440,17 +398,17 @@ test fn witness_hook_404_still_writes_the_permission_receipt_and_fails() -> Bool
   }
 }
 
-fn is_read_refused(attempt: ObservationAttempt<GitHubAppHookConfig, HookConfigReadRefusal>) -> Bool {
+fn is_read_refused(attempt: std.goal_assessment.ObservationAttempt<extdeps.github.app.GitHubAppHookConfig, gunbc.fleet.app_control_plane_inspection.HookConfigReadRefusal>) -> Bool {
   match attempt {
-    ObservationRefused { cause: HookConfigReadRefused { stderr: _ } } => true
+    std.goal_assessment.ObservationRefused { cause: gunbc.fleet.app_control_plane_inspection.HookConfigReadRefused { stderr: _ } } => true
     _ => false
   }
 }
 
 test fn witness_every_non_success_hook_read_refuses() -> Bool {
-  is_read_refused(attempt: hook_config_attempt_of_response(success: false, stdout: "", stderr: hook_404_stderr))
-    && is_read_refused(attempt: hook_config_attempt_of_response(success: false, stdout: "", stderr: hook_500_stderr))
-    && is_read_refused(attempt: hook_config_attempt_of_response(success: false, stdout: hook_json(secret_member: ", \"secret\": \"********\""), stderr: hook_404_stderr))
+  is_read_refused(attempt: gunbc.fleet.app_control_plane_inspection.hook_config_attempt_of_response(success: false, stdout: "", stderr: hook_404_stderr))
+    && is_read_refused(attempt: gunbc.fleet.app_control_plane_inspection.hook_config_attempt_of_response(success: false, stdout: "", stderr: hook_500_stderr))
+    && is_read_refused(attempt: gunbc.fleet.app_control_plane_inspection.hook_config_attempt_of_response(success: false, stdout: hook_json(secret_member: ", \"secret\": \"********\""), stderr: hook_404_stderr))
 }
 
 test fn witness_diverged_registration_writes_a_receipt_without_attempting_the_hook() -> Bool {

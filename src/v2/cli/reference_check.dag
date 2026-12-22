@@ -1,142 +1,194 @@
 module v2.cli.reference_check
 
-import std.types { Bool, Int, List, Map, NonEmptyStr }
-import std.algebra { string_contains, Cons, Empty, FreeMonoid, empty_map, fold_list, is_empty, length, list_append, list_at_optional, list_map, list_reverse, list_snoc_item, map_insert, map_lookup, map_support_keys }
-import std.optional { Absent, Optional, Present }
-import std.integer { int_to_decimal_string }
-import std.occurrence_identity { occurrence_id_allocator_initial, OccurrenceSynthetic }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key, declaration_ref_is_type_parameter }
-import std.annotation_reference {
-  AnnotationReference,
-  AnnotationReferenceExtraction,
-  MalformedReferenceMarker,
-  annotation_reference_extraction_concat,
-  annotation_reference_extraction_empty,
-  annotation_reference_marker,
-  annotation_references_text,
-}
-import v2.cli.population_verbs { PopulationReport }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { LiveContextLoad, LiveContextRawEntry, RawEntryRetention, live_context_finish, live_context_hop_homes, live_context_hop_homes_over, live_context_load_demands, live_context_load_empty, live_context_load_modules, live_context_load_retained, live_context_roots_after, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor }
-import v2.cli.shared_input_view {
-  SharedInputView,
-  SharedInputAbsent,
-  SharedInputPresent,
-  SharedInputUndemanded,
-  shared_input_bound_keys,
-  shared_input_declare,
-  shared_input_lex,
-  shared_input_lex_of,
-  shared_input_member_cause,
-  shared_input_member_of,
-  shared_input_read,
-  shared_input_read_of,
-  shared_input_retain,
-  shared_input_retained_inputs,
-  shared_input_view_empty,
-  shared_input_walk_scan,
-}
-import v2.compiler.normalized_tree { normalized_tree_roots_to_nodes }
-import v2.compiler.name_resolve { ResolutionContext }
-import v2.compiler.module_acquisition {
-  AcquisitionEnv,
-  AcquisitionEnvReady,
-  AcquisitionEnvUnprepared,
-  BoundModulesListed,
-  BoundModulesRefused,
-  SourceRootBinding,
-  acquisition_env,
-  acquisition_witness,
-  enumerate_bound_modules,
-}
-import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest, module_file_key, source_root_set_from_ingest }
-import v2.extdeps.languages.dag { dag_language_model, dag_string_literal_decoded_text, dag_string_literal_value_optional, qualified_name_from_module_node }
-import v2.std.compilers.body_lowering { application_head_read, ApplicationHeadFound, ApplicationHeadRefused, NotApplicationHead, ArrowHead, AtomHead }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_last_segment, qualified_name_spine_shape_present, qualified_name_to_dotted_string }
-import v2.std.compilers.lexing { LexArtifact, Token, UnboundSourceAnnotation, lex_artifact_annotations, lex_artifact_semantic_tokens, token_stream_all }
-import v2.std.decl_ref_resolution {
-  DeclarationRefContested,
-  DeclarationRefDeclarationAbsent,
-  DeclarationIdentity,
-  DeclarationRefFieldAbsent,
-  DeclarationRefModuleAbsent,
-  DeclarationRefResolution,
-  DeclarationRefResolved,
-  resolve_declaration_ref,
-}
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.node { symbol_lexeme, node_subtree_nodes, node_occurrence_id_ceiling, positional_child_target_nodes, Edge, Node, Symbol, Authored }
-import v2.std.resolution_policy { ImportScoped }
-import v2.std.text { String }
 
 type ReferenceSite {
   file: String
-  site: AnnotationReference
+  site: std.annotation_reference.AnnotationReference
 }
 
 type MalformedSite {
   file: String
-  marker: MalformedReferenceMarker
+  marker: std.annotation_reference.MalformedReferenceMarker
 }
 
 type ReferenceWalk {
   members: Int
   lexed: Int
   annotations: Int
-  sites: List<ReferenceSite>
-  target_sites: List<ReferenceWalkCaller>
-  malformed: List<MalformedSite>
-  unread: List<String>
-  view: SharedInputView
+  sites: std.types.List<ReferenceSite>
+  target_sites: std.types.List<ReferenceWalkCaller>
+  malformed: std.types.List<MalformedSite>
+  unread: std.types.List<String>
+  view: v2.cli.shared_input_view.SharedInputView
 }
 
-fn reference_walk_empty(env: AcquisitionEnv) -> ReferenceWalk {
-  ReferenceWalk { members: 0, lexed: 0, annotations: 0, sites: [], target_sites: [], malformed: [], unread: [], view: shared_input_view_empty(env: env) }
+fn reference_walk_empty(env: v2.compiler.module_acquisition.AcquisitionEnv) -> ReferenceWalk {
+  ReferenceWalk { members: 0, lexed: 0, annotations: 0, sites: [], target_sites: [], malformed: [], unread: [], view: v2.cli.shared_input_view.shared_input_view_empty(env: env) }
 }
 
-fn reference_walk_declared(env: AcquisitionEnv, names: List<String>) -> ReferenceWalk {
-  reference_walk_set_view(walk: reference_walk_empty(env: env), view: shared_input_declare(view: shared_input_view_empty(env: env), names: names))
+fn reference_walk_declared(env: v2.compiler.module_acquisition.AcquisitionEnv, names: std.types.List<String>) -> ReferenceWalk {
+  reference_walk_set_view(walk: reference_walk_empty(env: env), view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: names))
 }
 
 fn reference_walk_unread(walk: ReferenceWalk, line: String) -> ReferenceWalk {
-  ReferenceWalk { members: walk.members, lexed: walk.lexed, annotations: walk.annotations, sites: walk.sites, target_sites: walk.target_sites, malformed: walk.malformed, unread: list_snoc_item(xs: walk.unread, item: line), view: walk.view }
+  ReferenceWalk { members: walk.members, lexed: walk.lexed, annotations: walk.annotations, sites: walk.sites, target_sites: walk.target_sites, malformed: walk.malformed, unread: std.algebra.list_snoc_item(xs: walk.unread, item: line), view: walk.view }
 }
 
-fn reference_walk_annotations(walk: ReferenceWalk, file: String, annotations: List<UnboundSourceAnnotation>) -> ReferenceWalk {
-  let extracted = fold_list(
+fn reference_walk_annotations(walk: ReferenceWalk, file: String, annotations: std.types.List<v2.std.compilers.lexing.UnboundSourceAnnotation>) -> ReferenceWalk {
+  let extracted = std.algebra.fold_list(
     xs: annotations,
-    empty: annotation_reference_extraction_empty(),
-    cons: fn(acc, a) { annotation_reference_extraction_concat(left: acc, right: annotation_references_text(text: a.lexeme, start: a.start)) }
+    empty: std.annotation_reference.annotation_reference_extraction_empty(),
+    cons: fn(acc, a) { std.annotation_reference.annotation_reference_extraction_concat(left: acc, right: std.annotation_reference.annotation_references_text(text: a.lexeme, start: a.start)) }
   )
   ReferenceWalk {
     members: walk.members,
     lexed: walk.lexed + 1,
-    annotations: walk.annotations + length(xs: annotations),
-    sites: fold_list(xs: extracted.references, empty: walk.sites, cons: fn(acc, r) { list_snoc_item(xs: acc, item: ReferenceSite { file: file, site: r }) }),
+    annotations: walk.annotations + std.algebra.length(xs: annotations),
+    sites: std.algebra.fold_list(xs: extracted.references, empty: walk.sites, cons: fn(acc, r) { std.algebra.list_snoc_item(xs: acc, item: ReferenceSite { file: file, site: r }) }),
     target_sites: walk.target_sites,
-    malformed: fold_list(xs: extracted.malformed, empty: walk.malformed, cons: fn(acc, m) { list_snoc_item(xs: acc, item: MalformedSite { file: file, marker: m }) }),
+    malformed: std.algebra.fold_list(xs: extracted.malformed, empty: walk.malformed, cons: fn(acc, m) { std.algebra.list_snoc_item(xs: acc, item: MalformedSite { file: file, marker: m }) }),
     unread: walk.unread,
     view: walk.view
   }
 }
 
-fn reference_walk_set_view(walk: ReferenceWalk, view: SharedInputView) -> ReferenceWalk {
+type v2.cli.shared_input_view.SharedInputRead
+  = v2.cli.shared_input_view.SharedInputPresent { member: v2.compiler.module_acquisition.AcquiredModule }
+  | v2.cli.shared_input_view.SharedInputAbsent { cause: String }
+  | v2.cli.shared_input_view.SharedInputUndemanded
+
+
+fn v2.cli.shared_input_view.shared_input_lex(view: v2.cli.shared_input_view.SharedInputView, name: String) -> v2.cli.shared_input_view.SharedInputView {
+  match std.algebra.map_lookup(m: view.lexes, key: name) {
+    std.optional.Present { value: _ } => view
+    std.optional.Absent =>
+      match std.algebra.map_lookup(m: view.reads, key: name) {
+        std.optional.Present { value: v2.cli.shared_input_view.SharedInputPresent { member: m } } =>
+          let art = v2.compiler.tokenize.tokenize_artifact_prepared(text: m.content, file: v2.std.node.symbol_intern_lexeme(lexeme: v2.compiler.source_authority.module_file_key(file: m.file)), prepared: view.env.lex)
+          v2.cli.shared_input_view.SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, lexes: std.algebra.map_insert(m: view.lexes, key: name, value: art), tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
+        _ => view
+      }
+  }
+}
+
+fn v2.cli.shared_input_view.shared_input_lex_of(view: v2.cli.shared_input_view.SharedInputView, name: String) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.compilers.lexing.LexArtifact>> {
+  std.algebra.map_lookup(m: view.lexes, key: name)
+}
+
+fn v2.cli.shared_input_view.shared_input_read_keys(view: v2.cli.shared_input_view.SharedInputView) -> std.types.List<String> {
+  std.algebra.map_support_keys(m: view.reads)
+}
+
+fn v2.cli.shared_input_view.shared_input_lex_keys(view: v2.cli.shared_input_view.SharedInputView) -> std.types.List<String> {
+  std.algebra.map_support_keys(m: view.lexes)
+}
+
+fn v2.cli.shared_input_view.shared_input_retained_sources(view: v2.cli.shared_input_view.SharedInputView) -> Int {
+  std.algebra.fold_list(xs: v2.cli.shared_input_view.shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) {
+    match v2.cli.shared_input_view.shared_input_member_of(view: view, name: name) {
+      std.optional.Present { value: _ } => acc + 1
+      std.optional.Absent => acc
+    }
+  })
+}
+
+fn v2.cli.shared_input_view.shared_input_retained_lexes(view: v2.cli.shared_input_view.SharedInputView) -> Int {
+  std.algebra.length(xs: v2.cli.shared_input_view.shared_input_lex_keys(view: view))
+}
+
+fn v2.cli.shared_input_view.shared_input_census_tags(view: v2.cli.shared_input_view.SharedInputView) -> Int {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) { acc + std.algebra.length(xs: shared_input_view_tags(view: view, name: name)) })
+}
+
+fn v2.cli.shared_input_view.shared_input_member_of(view: v2.cli.shared_input_view.SharedInputView, name: String) -> std.optional.Optional<v2.compiler.module_acquisition.AcquiredModule> {
+  match std.algebra.map_lookup(m: view.reads, key: name) {
+    std.optional.Present { value: v2.cli.shared_input_view.SharedInputPresent { member: m } } => std.optional.Present { value: m }
+    _ => std.optional.Absent
+  }
+}
+
+fn shared_input_view_tags(view: v2.cli.shared_input_view.SharedInputView, name: String) -> std.types.List<String> {
+  match std.algebra.map_lookup(m: view.tags, key: name) {
+    std.optional.Present { value: t } => t
+    std.optional.Absent => []
+  }
+}
+
+fn v2.cli.shared_input_view.shared_input_tag_is_phase(tag: String, allowed: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(xs: allowed, empty: false, cons: fn(acc, a) { if a == tag { true } else { acc } })
+}
+
+fn v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: v2.cli.shared_input_view.SharedInputView, allowed: std.types.List<String>) -> Int {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) {
+    std.algebra.fold_list(xs: shared_input_view_tags(view: view, name: name), empty: acc, cons: fn(inner, tag) {
+      if v2.cli.shared_input_view.shared_input_tag_is_phase(tag: tag, allowed: allowed) { inner + 1 } else { inner }
+    })
+  })
+}
+
+fn v2.cli.shared_input_view.shared_input_phase_tags(view: v2.cli.shared_input_view.SharedInputView, load: v2.compiler.live_resolution_context.LiveContextLoad, name: String) -> std.types.List<String> {
+  std.algebra.list_append(left: shared_input_view_tags(view: view, name: name), right: v2.compiler.live_resolution_context.live_context_load_phase_tags(load: load, module: name))
+}
+
+fn v2.cli.shared_input_view.shared_input_phase_count(view: v2.cli.shared_input_view.SharedInputView, load: v2.compiler.live_resolution_context.LiveContextLoad, name: String, phase: String) -> Int {
+  std.algebra.fold_list(xs: v2.cli.shared_input_view.shared_input_phase_tags(view: view, load: load, name: name), empty: 0, cons: fn(acc, t) { if t == phase { acc + 1 } else { acc } })
+}
+
+fn v2.cli.shared_input_view.shared_input_retained_inputs(view: v2.cli.shared_input_view.SharedInputView) -> std.types.Map<String, v2.compiler.live_resolution_context.RetainedInput> {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.lexes), empty: std.algebra.empty_map(), cons: fn(acc, name) {
+    match v2.cli.shared_input_view.shared_input_member_of(view: view, name: name) {
+      std.optional.Absent => acc
+      std.optional.Present { value: member } =>
+        let witness = v2.compiler.module_acquisition.acquisition_witness(module: member)
+        match std.algebra.map_lookup(m: view.lexes, key: name) {
+          std.optional.Present { value: v2.std.diagnostic.Accepted { value: artifact, diagnostics: ds } } =>
+            std.algebra.map_insert(m: acc, key: name, value: v2.compiler.live_resolution_context.retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: v2.std.diagnostic.Accepted { value: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), diagnostics: ds }))
+          std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: ds } } =>
+            std.algebra.map_insert(m: acc, key: name, value: v2.compiler.live_resolution_context.retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: v2.std.diagnostic.Rejected { diagnostics: ds }))
+          std.optional.Absent => acc
+        }
+    }
+  })
+}
+
+fn v2.cli.shared_input_view.shared_input_retain(view: v2.cli.shared_input_view.SharedInputView, keep: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
+  v2.cli.shared_input_view.SharedInputView {
+    env: view.env,
+    demanded: view.demanded,
+    reads: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.reads, key: k) { std.optional.Present { value: r } => std.algebra.map_insert(m: acc, key: k, value: r) std.optional.Absent => acc } }),
+    lexes: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.lexes, key: k) { std.optional.Present { value: a } => std.algebra.map_insert(m: acc, key: k, value: a) std.optional.Absent => acc } }),
+    tags: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.tags, key: k) { std.optional.Present { value: t } => std.algebra.map_insert(m: acc, key: k, value: t) std.optional.Absent => acc } }),
+  }
+}
+
+fn shared_input_bound_keys(view: v2.cli.shared_input_view.SharedInputView, loaded: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.list_append(left: std.algebra.map_support_keys(m: view.lexes), right: loaded)
+}
+
+fn v2.cli.shared_input_view.shared_input_member_cause(read: v2.cli.shared_input_view.SharedInputRead) -> String {
+  match read {
+    v2.cli.shared_input_view.SharedInputAbsent { cause: cause } => cause
+    v2.cli.shared_input_view.SharedInputUndemanded => "not named by the front-end input decider, so it was not read"
+    v2.cli.shared_input_view.SharedInputPresent { member: _ } => ""
+  }
+}
+
+fn reference_walk_set_view(walk: ReferenceWalk, view: v2.cli.shared_input_view.SharedInputView) -> ReferenceWalk {
   ReferenceWalk { members: walk.members, lexed: walk.lexed, annotations: walk.annotations, sites: walk.sites, target_sites: walk.target_sites, malformed: walk.malformed, unread: walk.unread, view: view }
 }
 
 fn reference_walk_member(walk: ReferenceWalk, name: String) -> ReferenceWalk {
-  let scan = shared_input_walk_scan(view: walk.view, name: name, constructors: run_step_target_constructor_names())
+  let scan = v2.cli.shared_input_view.shared_input_walk_scan(view: walk.view, name: name, constructors: run_step_target_constructor_names())
   let with_scan = reference_walk_set_view(walk: walk, view: scan.view)
   match scan.read {
-    SharedInputPresent { member: member } =>
+    v2.cli.shared_input_view.SharedInputPresent { member: member } =>
       if scan.candidate {
-        reference_walk_read(walk: reference_walk_counted(walk: with_scan), caller: name, file: module_file_key(file: member.file), has_marker: scan.has_marker, has_target: scan.has_target)
+        reference_walk_read(walk: reference_walk_counted(walk: with_scan), caller: name, file: v2.compiler.source_authority.module_file_key(file: member.file), has_marker: scan.has_marker, has_target: scan.has_target)
       } else {
         reference_walk_counted(walk: with_scan)
       }
-    SharedInputAbsent { cause: cause } => reference_walk_unread(walk: with_scan, line: concat(name, ": not read: ", cause))
-    SharedInputUndemanded => reference_walk_unread(walk: with_scan, line: concat(name, ": ", shared_input_member_cause(read: SharedInputUndemanded)))
+    v2.cli.shared_input_view.SharedInputAbsent { cause: cause } => reference_walk_unread(walk: with_scan, line: concat(name, ": not read: ", cause))
+    v2.cli.shared_input_view.SharedInputUndemanded => reference_walk_unread(walk: with_scan, line: concat(name, ": ", v2.cli.shared_input_view.shared_input_member_cause(read: v2.cli.shared_input_view.SharedInputUndemanded)))
   }
 }
 
@@ -148,22 +200,22 @@ fn reference_walk_read(walk: ReferenceWalk, caller: String, file: String, has_ma
   if !has_marker && !has_target {
     walk
   } else {
-      let lex_view = shared_input_lex(view: walk.view, name: caller)
+      let lex_view = v2.cli.shared_input_view.shared_input_lex(view: walk.view, name: caller)
       let with_lex = reference_walk_set_view(walk: walk, view: lex_view)
-      match shared_input_lex_of(view: lex_view, name: caller) {
-        Absent => reference_walk_unread(walk: with_lex, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
-        Present { value: Rejected { diagnostics: _ } } => reference_walk_unread(walk: with_lex, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
-        Present { value: Accepted { value: artifact, diagnostics: _ } } =>
-          let annotated = reference_walk_annotations(walk: with_lex, file: file, annotations: if has_marker { lex_artifact_annotations(artifact: artifact) } else { [] })
+      match v2.cli.shared_input_view.shared_input_lex_of(view: lex_view, name: caller) {
+        std.optional.Absent => reference_walk_unread(walk: with_lex, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
+        std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: _ } } => reference_walk_unread(walk: with_lex, line: concat(file, ": not lexed, so its annotations and run-step targets were not observed"))
+        std.optional.Present { value: v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } } =>
+          let annotated = reference_walk_annotations(walk: with_lex, file: file, annotations: if has_marker { v2.std.compilers.lexing.lex_artifact_annotations(artifact: artifact) } else { [] })
           if has_target { reference_walk_target_sites(walk: annotated, file: file, caller: caller, artifact: artifact) } else { annotated }
       }
   }
 }
 
-fn reference_walk_go(pending: List<String>, walk: ReferenceWalk) -> ReferenceWalk {
+fn reference_walk_go(pending: std.types.List<String>, walk: ReferenceWalk) -> ReferenceWalk {
   match pending {
-    Empty => walk
-    Cons { head: name, tail: rest } => reference_walk_go(pending: rest, walk: reference_walk_member(walk: walk, name: name))
+    std.algebra.Empty => walk
+    std.algebra.Cons { head: name, tail: rest } => reference_walk_go(pending: rest, walk: reference_walk_member(walk: walk, name: name))
   }
 }
 
@@ -174,7 +226,7 @@ type RunStepTargetConstructor {
   function_label: String
 }
 
-data run_step_target_constructors: List<RunStepTargetConstructor> = [
+data run_step_target_constructors: std.types.List<RunStepTargetConstructor> = [
   RunStepTargetConstructor {
     home_module: "gunbc.ci.ci_run_step_target",
     constructor_name: "gunbc_run_step_target",
@@ -183,22 +235,24 @@ data run_step_target_constructors: List<RunStepTargetConstructor> = [
   },
 ]
 
-fn run_step_target_row_named(name: String) -> Optional<RunStepTargetConstructor> {
-  fold_list(xs: run_step_target_constructors, empty: Absent, cons: fn(acc, row) {
+fn run_step_target_row_named(name: String) -> std.optional.Optional<RunStepTargetConstructor> {
+  std.algebra.fold_list(xs: run_step_target_constructors, empty: std.optional.Absent, cons: fn(acc, row) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if name == row.constructor_name { Present { value: row } } else { Absent }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if name == row.constructor_name { std.optional.Present { value: row } } else { std.optional.Absent }
     }
   })
 }
 
-fn run_step_target_constructor_names() -> List<String> {
-  list_map(xs: run_step_target_constructors, f: fn(row) { row.constructor_name })
+
+
+fn run_step_target_constructor_names() -> std.types.List<String> {
+  std.algebra.list_map(xs: run_step_target_constructors, f: fn(row) { row.constructor_name })
 }
 
-fn run_step_target_home_seeded(base: Map<String, Bool>) -> Map<String, Bool> {
-  fold_list(xs: run_step_target_constructors, empty: base, cons: fn(acc, row) {
-    map_insert(m: acc, key: row.home_module, value: true)
+fn run_step_target_home_seeded(base: std.types.Map<String, Bool>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: run_step_target_constructors, empty: base, cons: fn(acc, row) {
+    std.algebra.map_insert(m: acc, key: row.home_module, value: true)
   })
 }
 
@@ -208,7 +262,7 @@ type RunStepTargetArg
 
 type RunStepTargetCallee
   = RunStepTargetBareCallee { name: String }
-  | RunStepTargetQualifiedCallee { path: QualifiedName }
+  | RunStepTargetQualifiedCallee { path: v2.std.qualified_name.QualifiedName }
 
 type RunStepTargetSite {
   file: String
@@ -225,45 +279,45 @@ type ReferenceWalkCaller {
   file: String
 }
 
-fn reference_walk_target_sites(walk: ReferenceWalk, file: String, caller: String, artifact: LexArtifact) -> ReferenceWalk {
-  let spells = run_step_target_text_spells_constructor(tokens: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: artifact)))
+fn reference_walk_target_sites(walk: ReferenceWalk, file: String, caller: String, artifact: v2.std.compilers.lexing.LexArtifact) -> ReferenceWalk {
+  let spells = run_step_target_text_spells_constructor(tokens: v2.std.compilers.lexing.token_stream_all(stream: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact)))
   ReferenceWalk {
     members: walk.members,
     lexed: walk.lexed,
     annotations: walk.annotations,
     sites: walk.sites,
-    target_sites: if spells { list_snoc_item(xs: walk.target_sites, item: ReferenceWalkCaller { caller: caller, file: file }) } else { walk.target_sites },
+    target_sites: if spells { std.algebra.list_snoc_item(xs: walk.target_sites, item: ReferenceWalkCaller { caller: caller, file: file }) } else { walk.target_sites },
     malformed: walk.malformed,
     unread: walk.unread,
     view: walk.view
   }
 }
 
-fn run_step_target_text_spells_constructor(tokens: List<Token>) -> Bool {
-  fold_list(xs: run_step_target_constructors, empty: false, cons: fn(a, row) {
+fn run_step_target_text_spells_constructor(tokens: std.types.List<v2.std.compilers.lexing.Token>) -> Bool {
+  std.algebra.fold_list(xs: run_step_target_constructors, empty: false, cons: fn(a, row) {
     if a { true } else {
-      fold_list(xs: tokens, empty: false, cons: fn(b, tok) { if b { true } else { tok.lexeme == row.constructor_name } })
+      std.algebra.fold_list(xs: tokens, empty: false, cons: fn(b, tok) { if b { true } else { tok.lexeme == row.constructor_name } })
     }
   })
 }
 
-fn run_step_target_named_child_nodes(node: Node, label: String) -> List<Node> {
-  fold_list(xs: node.children, empty: [], cons: fn(acc, e) {
+fn run_step_target_named_child_nodes(node: v2.std.node.Node, label: String) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(xs: node.children, empty: [], cons: fn(acc, e) {
     match e.label {
-      Authored { name: n } => if symbol_lexeme(sym: n) == label { list_snoc_item(xs: acc, item: e.target) } else { acc }
+      v2.std.node.Authored { name: n } => if v2.std.node.symbol_lexeme(sym: n) == label { std.algebra.list_snoc_item(xs: acc, item: e.target) } else { acc }
       _ => acc
     }
   })
 }
 
-fn run_step_target_arg_of_label(node: Node, label: String) -> RunStepTargetArg {
+fn run_step_target_arg_of_label(node: v2.std.node.Node, label: String) -> RunStepTargetArg {
   match run_step_target_named_child_nodes(node: node, label: label) {
-    Empty => RunStepTargetNotLiteral { text: concat("<", label, " absent>") }
-    Cons { head: n, tail: t } =>
-      if is_empty(xs: t) {
-        match dag_string_literal_value_optional(node: n) {
-          Present { value: v } => RunStepTargetLiteral { value: v }
-          Absent => RunStepTargetNotLiteral { text: concat("<", label, " not a string literal>") }
+    std.algebra.Empty => RunStepTargetNotLiteral { text: concat("<", label, " absent>") }
+    std.algebra.Cons { head: n, tail: t } =>
+      if std.algebra.is_empty(xs: t) {
+        match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: n) {
+          std.optional.Present { value: v } => RunStepTargetLiteral { value: v }
+          std.optional.Absent => RunStepTargetNotLiteral { text: concat("<", label, " not a string literal>") }
         }
       } else {
         RunStepTargetNotLiteral { text: concat("<", label, " repeated>") }
@@ -271,244 +325,244 @@ fn run_step_target_arg_of_label(node: Node, label: String) -> RunStepTargetArg {
   }
 }
 
-fn run_step_target_callee_of_call(node: Node) -> Optional<RunStepTargetCallee> {
-  match application_head_read(site: node) {
-    ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
-      Present { value: RunStepTargetBareCallee { name: symbol_lexeme(sym: id) } }
-    ApplicationHeadFound { head: _, head_identity: ArrowHead, operands: _ } => Absent
-    NotApplicationHead => Absent
-    ApplicationHeadRefused { diagnostics: _ } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: node), index: 0) {
-        Absent => Absent
-        Present { value: head } =>
-          if qualified_name_spine_shape_present(root: head) {
-            match qualified_name_from_node(root: head) {
-              Accepted { value: path, diagnostics: _ } => Present { value: RunStepTargetQualifiedCallee { path: path } }
-              Rejected { diagnostics: _ } => Absent
+fn run_step_target_callee_of_call(node: v2.std.node.Node) -> std.optional.Optional<RunStepTargetCallee> {
+  match v2.std.compilers.body_lowering.application_head_read(site: node) {
+    v2.std.compilers.body_lowering.ApplicationHeadFound { head: _, head_identity: v2.std.compilers.body_lowering.AtomHead { identity: id }, operands: _ } =>
+      std.optional.Present { value: RunStepTargetBareCallee { name: v2.std.node.symbol_lexeme(sym: id) } }
+    v2.std.compilers.body_lowering.ApplicationHeadFound { head: _, head_identity: v2.std.compilers.body_lowering.ArrowHead, operands: _ } => std.optional.Absent
+    v2.std.compilers.body_lowering.NotApplicationHead => std.optional.Absent
+    v2.std.compilers.body_lowering.ApplicationHeadRefused { diagnostics: _ } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: head } =>
+          if v2.std.qualified_name.qualified_name_spine_shape_present(root: head) {
+            match v2.std.qualified_name.qualified_name_from_node(root: head) {
+              v2.std.diagnostic.Accepted { value: path, diagnostics: _ } => std.optional.Present { value: RunStepTargetQualifiedCallee { path: path } }
+              v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
             }
           } else {
-            Absent
+            std.optional.Absent
           }
       }
   }
 }
 
-fn run_step_target_callee_leaf(callee: RunStepTargetCallee) -> Optional<String> {
+fn run_step_target_callee_leaf(callee: RunStepTargetCallee) -> std.optional.Optional<String> {
   match callee {
-    RunStepTargetBareCallee { name: n } => Present { value: n }
+    RunStepTargetBareCallee { name: n } => std.optional.Present { value: n }
     RunStepTargetQualifiedCallee { path: p } =>
-      match qualified_name_last_segment(qn: p) {
-        Present { value: leaf } => Present { value: symbol_lexeme(sym: leaf) }
-        Absent => Absent
+      match v2.std.qualified_name.qualified_name_last_segment(qn: p) {
+        std.optional.Present { value: leaf } => std.optional.Present { value: v2.std.node.symbol_lexeme(sym: leaf) }
+        std.optional.Absent => std.optional.Absent
       }
   }
 }
 
-fn run_step_target_site_of_call(caller: String, file: String, node: Node) -> Optional<RunStepTargetSite> {
+fn run_step_target_site_of_call(caller: String, file: String, node: v2.std.node.Node) -> std.optional.Optional<RunStepTargetSite> {
   match run_step_target_callee_of_call(node: node) {
-    Absent => Absent
-    Present { value: callee } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: callee } =>
       match run_step_target_callee_leaf(callee: callee) {
-        Absent => Absent
-        Present { value: leaf } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: leaf } =>
           match run_step_target_row_named(name: leaf) {
-            Present { value: row } =>
-              Present {
+            std.optional.Present { value: row } =>
+              std.optional.Present {
                 value: RunStepTargetSite {
                   file: file,
                   caller: caller,
-                  start: node_occurrence_id_ceiling(node: node, floor: 0),
+                  start: v2.std.node.node_occurrence_id_ceiling(node: node, floor: 0),
                   callee: callee,
                   constructor: row,
                   module_arg: run_step_target_arg_of_label(node: node, label: row.module_label),
                   function_arg: run_step_target_arg_of_label(node: node, label: row.function_label)
                 }
               }
-            Absent => Absent
+            std.optional.Absent => std.optional.Absent
           }
       }
   }
 }
 
-fn run_step_target_sites_in_root(caller: String, file: String, root: Node) -> List<RunStepTargetSite> {
-  fold_list(xs: node_subtree_nodes(root: root), empty: [], cons: fn(acc, node) {
+fn run_step_target_sites_in_root(caller: String, file: String, root: v2.std.node.Node) -> std.types.List<RunStepTargetSite> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: root), empty: [], cons: fn(acc, node) {
     match run_step_target_site_of_call(caller: caller, file: file, node: node) {
-      Present { value: s } => list_snoc_item(xs: acc, item: s)
-      Absent => acc
+      std.optional.Present { value: s } => std.algebra.list_snoc_item(xs: acc, item: s)
+      std.optional.Absent => acc
     }
   })
 }
 
 type RunStepTargetExtraction {
-  sites: List<RunStepTargetSite>
-  lines: List<String>
+  sites: std.types.List<RunStepTargetSite>
+  lines: std.types.List<String>
 }
 
-fn run_step_target_extract_from_load(load: LiveContextLoad, callers: List<ReferenceWalkCaller>) -> RunStepTargetExtraction {
-  let by_name = fold_list(xs: normalized_tree_roots_to_nodes(load.roots), empty: empty_map(), cons: fn(acc, node) {
-    match qualified_name_from_module_node(root: node) {
-      Accepted { value: qn, diagnostics: _ } => map_insert(m: acc, key: qn, value: node)
-      Rejected { diagnostics: _ } => acc
+fn run_step_target_extract_from_load(load: v2.compiler.live_resolution_context.LiveContextLoad, callers: std.types.List<ReferenceWalkCaller>) -> RunStepTargetExtraction {
+  let by_name = std.algebra.fold_list(xs: v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(load.roots), empty: std.algebra.empty_map(), cons: fn(acc, node) {
+    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: node) {
+      v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => std.algebra.map_insert(m: acc, key: qn, value: node)
+      v2.std.diagnostic.Rejected { diagnostics: _ } => acc
     }
   })
-  fold_list(xs: callers, empty: RunStepTargetExtraction { sites: [], lines: [] }, cons: fn(acc, c) {
-    match map_lookup(m: by_name, key: qualified_name_from_dotted_string(dotted: c.caller)) {
-      Present { value: node } =>
-        RunStepTargetExtraction { sites: list_append(left: acc.sites, right: run_step_target_sites_in_root(caller: c.caller, file: c.file, root: node)), lines: acc.lines }
-      Absent =>
+  std.algebra.fold_list(xs: callers, empty: RunStepTargetExtraction { sites: [], lines: [] }, cons: fn(acc, c) {
+    match std.algebra.map_lookup(m: by_name, key: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: c.caller)) {
+      std.optional.Present { value: node } =>
+        RunStepTargetExtraction { sites: std.algebra.list_append(left: acc.sites, right: run_step_target_sites_in_root(caller: c.caller, file: c.file, root: node)), lines: acc.lines }
+      std.optional.Absent =>
         RunStepTargetExtraction {
           sites: acc.sites,
-          lines: list_snoc_item(xs: acc.lines, item: concat(c.file, " (in ", c.caller, "): RunStepTargetCallerUnread: the calling module ", c.caller, " did not normalize into the resolution roots, so its run-step target could not be checked"))
+          lines: std.algebra.list_snoc_item(xs: acc.lines, item: concat(c.file, " (in ", c.caller, "): RunStepTargetCallerUnread: the calling module ", c.caller, " did not normalize into the resolution roots, so its run-step target could not be checked"))
         }
     }
   })
 }
 
 
-fn reference_module_name(reference: DeclarationRef) -> String {
+fn reference_module_name(reference: std.decl_ref.DeclarationRef) -> String {
   reference.module_path as String
 }
 
 fn reference_site_supported(site: ReferenceSite) -> Bool {
-  !declaration_ref_is_type_parameter(ref: site.site.reference)
+  !std.decl_ref.declaration_ref_is_type_parameter(ref: site.site.reference)
 }
 
 type CitedModule
-  = CitedModuleRead { read: DagSourceReadWitness }
+  = CitedModuleRead { read: v2.compiler.source_authority.DagSourceReadWitness }
   | CitedModuleUnread { cause: String }
 
-fn cited_module(view: SharedInputView, name: String) -> CitedModule {
-  match shared_input_member_of(view: view, name: name) {
-    Present { value: member } => CitedModuleRead { read: acquisition_witness(module: member) }
-    Absent => CitedModuleUnread { cause: shared_input_member_cause(read: shared_input_read_of(view: view, name: name)) }
+fn cited_module(view: v2.cli.shared_input_view.SharedInputView, name: String) -> CitedModule {
+  match v2.cli.shared_input_view.shared_input_member_of(view: view, name: name) {
+    std.optional.Present { value: member } => CitedModuleRead { read: v2.compiler.module_acquisition.acquisition_witness(module: member) }
+    std.optional.Absent => CitedModuleUnread { cause: v2.cli.shared_input_view.shared_input_member_cause(read: v2.cli.shared_input_view.shared_input_read_of(view: view, name: name)) }
   }
 }
 
-fn cited_module_names(sites: List<ReferenceSite>) -> Map<String, Bool> {
-  fold_list(xs: sites, empty: empty_map(), cons: fn(acc, s) { map_insert(acc, reference_module_name(reference: s.site.reference), true) })
+fn cited_module_names(sites: std.types.List<ReferenceSite>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: sites, empty: std.algebra.empty_map(), cons: fn(acc, s) { std.algebra.map_insert(acc, reference_module_name(reference: s.site.reference), true) })
 }
 
-fn cited_decl_names(sites: List<ReferenceSite>) -> Map<String, Bool> {
-  fold_list(xs: sites, empty: empty_map(), cons: fn(acc, s) { map_insert(acc, s.site.reference.decl_name as String, true) })
+fn cited_decl_names(sites: std.types.List<ReferenceSite>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: sites, empty: std.algebra.empty_map(), cons: fn(acc, s) { std.algebra.map_insert(acc, s.site.reference.decl_name as String, true) })
 }
 
 type CitedTargets {
-  standing: Map<String, CitedModule>
-  readable: List<String>
-  by_name: Map<String, DagSourceReadWitness>
-  ingest: SourceRootIngest
-  view: SharedInputView
+  standing: std.types.Map<String, CitedModule>
+  readable: std.types.List<String>
+  by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>
+  ingest: v2.compiler.source_authority.SourceRootIngest
+  view: v2.cli.shared_input_view.SharedInputView
 }
 
-fn cited_targets_with_view(view: SharedInputView) -> CitedTargets {
-  CitedTargets { standing: empty_map(), readable: [], by_name: empty_map(), ingest: Empty, view: view }
+fn cited_targets_with_view(view: v2.cli.shared_input_view.SharedInputView) -> CitedTargets {
+  CitedTargets { standing: std.algebra.empty_map(), readable: [], by_name: std.algebra.empty_map(), ingest: std.algebra.Empty, view: view }
 }
 
-fn cited_targets_read(pending: List<String>, acc: CitedTargets) -> CitedTargets {
+fn cited_targets_read(pending: std.types.List<String>, acc: CitedTargets) -> CitedTargets {
   match pending {
-    Empty => acc
-    Cons { head: m, tail: rest } =>
-      match map_lookup(m: acc.standing, key: m) {
-        Present { value: _ } => cited_targets_read(pending: rest, acc: acc)
-        Absent =>
-          let declared = shared_input_declare(view: acc.view, names: [m])
-          let read_view = shared_input_read(view: declared, name: m)
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: m, tail: rest } =>
+      match std.algebra.map_lookup(m: acc.standing, key: m) {
+        std.optional.Present { value: _ } => cited_targets_read(pending: rest, acc: acc)
+        std.optional.Absent =>
+          let declared = v2.cli.shared_input_view.shared_input_declare(view: acc.view, names: [m])
+          let read_view = v2.cli.shared_input_view.shared_input_read(view: declared, name: m)
           cited_targets_read(pending: rest, acc: cited_targets_with(acc: acc, view: read_view, name: m, standing: cited_module(view: read_view, name: m)))
       }
   }
 }
 
-fn cited_targets_with(acc: CitedTargets, view: SharedInputView, name: String, standing: CitedModule) -> CitedTargets {
+fn cited_targets_with(acc: CitedTargets, view: v2.cli.shared_input_view.SharedInputView, name: String, standing: CitedModule) -> CitedTargets {
   match standing {
     CitedModuleRead { read: read } =>
       CitedTargets {
-        standing: map_insert(acc.standing, name, standing),
-        readable: list_snoc_item(xs: acc.readable, item: name),
-        by_name: map_insert(acc.by_name, name, read),
-        ingest: Cons { head: read, tail: acc.ingest },
+        standing: std.algebra.map_insert(acc.standing, name, standing),
+        readable: std.algebra.list_snoc_item(xs: acc.readable, item: name),
+        by_name: std.algebra.map_insert(acc.by_name, name, read),
+        ingest: std.algebra.Cons { head: read, tail: acc.ingest },
         view: view
       }
     CitedModuleUnread { cause: _ } =>
-      CitedTargets { standing: map_insert(acc.standing, name, standing), readable: acc.readable, by_name: acc.by_name, ingest: acc.ingest, view: view }
+      CitedTargets { standing: std.algebra.map_insert(acc.standing, name, standing), readable: acc.readable, by_name: acc.by_name, ingest: acc.ingest, view: view }
   }
 }
 
 fn site_head(site: ReferenceSite) -> String {
-  concat(site.file, "@", int_to_decimal_string(value: site.site.start), ": ", annotation_reference_marker, declaration_ref_display_key(ref: site.site.reference))
+  concat(site.file, "@", std.integer.int_to_decimal_string(value: site.site.start), ": ", std.annotation_reference.annotation_reference_marker, std.decl_ref.declaration_ref_display_key(ref: site.site.reference))
 }
 
 fn malformed_line(m: MalformedSite) -> String {
-  concat(m.file, "@", int_to_decimal_string(value: m.marker.start), ": ", m.marker.text, ": ", "malformed coordinate (module.path::decl, ::field or ::<T>)")
+  concat(m.file, "@", std.integer.int_to_decimal_string(value: m.marker.start), ": ", m.marker.text, ": ", "malformed coordinate (module.path::decl, ::field or ::<T>)")
 }
 
-fn resolution_line(site: ReferenceSite, resolution: DeclarationRefResolution) -> Optional<String> {
+fn resolution_line(site: ReferenceSite, resolution: v2.std.decl_ref_resolution.DeclarationRefResolution) -> std.optional.Optional<String> {
   match resolution {
-    DeclarationRefResolved { declaration_identity: _ } => Absent
-    DeclarationRefModuleAbsent { reference: _ } => Present { value: concat(site_head(site: site), ": cited module is not in the target universe") }
-    DeclarationRefDeclarationAbsent { reference: _ } => Present { value: concat(site_head(site: site), ": no such declaration") }
-    DeclarationRefFieldAbsent { reference: _ } => Present { value: concat(site_head(site: site), ": the declaration has no such field") }
-    DeclarationRefContested { reference: _, claimants: claimants } =>
-      Present { value: concat(site_head(site: site), ": contested between ", join(claimants, ", ")) }
+    v2.std.decl_ref_resolution.DeclarationRefResolved { declaration_identity: _ } => std.optional.Absent
+    v2.std.decl_ref_resolution.DeclarationRefModuleAbsent { reference: _ } => std.optional.Present { value: concat(site_head(site: site), ": cited module is not in the target universe") }
+    v2.std.decl_ref_resolution.DeclarationRefDeclarationAbsent { reference: _ } => std.optional.Present { value: concat(site_head(site: site), ": no such declaration") }
+    v2.std.decl_ref_resolution.DeclarationRefFieldAbsent { reference: _ } => std.optional.Present { value: concat(site_head(site: site), ": the declaration has no such field") }
+    v2.std.decl_ref_resolution.DeclarationRefContested { reference: _, claimants: claimants } =>
+      std.optional.Present { value: concat(site_head(site: site), ": contested between ", join(claimants, ", ")) }
   }
 }
 
 type ReferenceVerdicts {
   resolved: Int
   targets: Int
-  lines: List<String>
+  lines: std.types.List<String>
 }
 
 type ReferenceVerdictsOut {
   verdicts: ReferenceVerdicts
-  view: SharedInputView
-  load: LiveContextLoad
+  view: v2.cli.shared_input_view.SharedInputView
+  load: v2.compiler.live_resolution_context.LiveContextLoad
 }
 
 type ReferenceFrontEnd {
-  report: PopulationReport
-  view: SharedInputView
-  load: LiveContextLoad
+  report: v2.cli.population_verbs.PopulationReport
+  view: v2.cli.shared_input_view.SharedInputView
+  load: v2.compiler.live_resolution_context.LiveContextLoad
 }
 
-fn reference_verdicts_empty_load() -> LiveContextLoad {
-  live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries)
+fn reference_verdicts_empty_load() -> v2.compiler.live_resolution_context.LiveContextLoad {
+  v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: v2.compiler.live_resolution_context.DiscardRawEntries)
 }
 
-fn reference_verdicts_push(acc: ReferenceVerdicts, line: Optional<String>) -> ReferenceVerdicts {
+fn reference_verdicts_push(acc: ReferenceVerdicts, line: std.optional.Optional<String>) -> ReferenceVerdicts {
   match line {
-    Absent => ReferenceVerdicts { resolved: acc.resolved + 1, targets: acc.targets, lines: acc.lines }
-    Present { value: l } => ReferenceVerdicts { resolved: acc.resolved, targets: acc.targets, lines: list_snoc_item(xs: acc.lines, item: l) }
+    std.optional.Absent => ReferenceVerdicts { resolved: acc.resolved + 1, targets: acc.targets, lines: acc.lines }
+    std.optional.Present { value: l } => ReferenceVerdicts { resolved: acc.resolved, targets: acc.targets, lines: std.algebra.list_snoc_item(xs: acc.lines, item: l) }
   }
 }
 
-fn reference_site_judged(site: ReferenceSite, targets: CitedTargets, resolution: DeclarationRefResolution) -> Optional<String> {
-  match map_lookup(m: targets.standing, key: reference_module_name(reference: site.site.reference)) {
-    Present { value: CitedModuleUnread { cause: cause } } => Present { value: concat(site_head(site: site), ": cited module not read: ", cause) }
-    Present { value: CitedModuleRead { read: _ } } =>
+fn reference_site_judged(site: ReferenceSite, targets: CitedTargets, resolution: v2.std.decl_ref_resolution.DeclarationRefResolution) -> std.optional.Optional<String> {
+  match std.algebra.map_lookup(m: targets.standing, key: reference_module_name(reference: site.site.reference)) {
+    std.optional.Present { value: CitedModuleUnread { cause: cause } } => std.optional.Present { value: concat(site_head(site: site), ": cited module not read: ", cause) }
+    std.optional.Present { value: CitedModuleRead { read: _ } } =>
       match resolution {
-        DeclarationRefModuleAbsent { reference: _ } => Present { value: concat(site_head(site: site), ": cited module read but did not normalize, so its declarations were not indexed") }
+        v2.std.decl_ref_resolution.DeclarationRefModuleAbsent { reference: _ } => std.optional.Present { value: concat(site_head(site: site), ": cited module read but did not normalize, so its declarations were not indexed") }
         _ => resolution_line(site: site, resolution: resolution)
       }
-    Absent => resolution_line(site: site, resolution: resolution)
+    std.optional.Absent => resolution_line(site: site, resolution: resolution)
   }
 }
 
-fn run_step_target_cited_module_names(target_sites: List<RunStepTargetSite>) -> Map<String, Bool> {
-  fold_list(xs: target_sites, empty: run_step_target_home_seeded(base: empty_map()), cons: fn(acc, s) {
-    let with_caller = map_insert(m: acc, key: s.caller, value: true)
+fn run_step_target_cited_module_names(target_sites: std.types.List<RunStepTargetSite>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: target_sites, empty: run_step_target_home_seeded(base: std.algebra.empty_map()), cons: fn(acc, s) {
+    let with_caller = std.algebra.map_insert(m: acc, key: s.caller, value: true)
     match s.module_arg {
-      RunStepTargetLiteral { value: v } => map_insert(m: with_caller, key: v, value: true)
+      RunStepTargetLiteral { value: v } => std.algebra.map_insert(m: with_caller, key: v, value: true)
       RunStepTargetNotLiteral { text: _ } => with_caller
     }
   })
 }
 
-fn run_step_target_decl_names(target_sites: List<RunStepTargetSite>) -> List<String> {
-  let with_constructor: List<String> =
-    fold_list(xs: run_step_target_constructors, empty: [], cons: fn(a, row) { list_snoc_item(xs: a, item: row.constructor_name) })
-  fold_list(xs: target_sites, empty: with_constructor, cons: fn(acc, s) {
+fn run_step_target_decl_names(target_sites: std.types.List<RunStepTargetSite>) -> std.types.List<String> {
+  let with_constructor: std.types.List<String> =
+    std.algebra.fold_list(xs: run_step_target_constructors, empty: [], cons: fn(a, row) { std.algebra.list_snoc_item(xs: a, item: row.constructor_name) })
+  std.algebra.fold_list(xs: target_sites, empty: with_constructor, cons: fn(acc, s) {
     match s.function_arg {
-      RunStepTargetLiteral { value: v } => list_snoc_item(xs: acc, item: v)
+      RunStepTargetLiteral { value: v } => std.algebra.list_snoc_item(xs: acc, item: v)
       RunStepTargetNotLiteral { text: _ } => acc
     }
   })
@@ -523,23 +577,23 @@ fn run_step_target_arg_text(arg: RunStepTargetArg) -> String {
 
 fn run_step_target_site_head(site: RunStepTargetSite) -> String {
   concat(
-    site.file, "@", int_to_decimal_string(value: site.start), ": ",
+    site.file, "@", std.integer.int_to_decimal_string(value: site.start), ": ",
     site.constructor.constructor_name, "(",
     site.constructor.module_label, ": ", run_step_target_arg_text(arg: site.module_arg), ", ",
     site.constructor.function_label, ": ", run_step_target_arg_text(arg: site.function_arg), ")"
   )
 }
 
-fn run_step_target_site_line(site: RunStepTargetSite, callees: Map<String, RunStepTargetCalleeVerdict>, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
-  match map_lookup(m: callees, key: run_step_target_callee_key(site: site)) {
-    Absent =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetCalleeUnconfirmed: the callee verdict was never derived for this site, so its run-step target entry could not be confirmed -- this is NOT evidence the call is not the constructor, so it refuses rather than skips") }
-    Present { value: verdict } =>
+fn run_step_target_site_line(site: RunStepTargetSite, callees: std.types.Map<String, RunStepTargetCalleeVerdict>, scans: std.types.Map<String, RunStepTargetEntryScan>) -> std.optional.Optional<String> {
+  match std.algebra.map_lookup(m: callees, key: run_step_target_callee_key(site: site)) {
+    std.optional.Absent =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetCalleeUnconfirmed: the callee verdict was never derived for this site, so its run-step target entry could not be confirmed -- this is NOT evidence the call is not the constructor, so it refuses rather than skips") }
+    std.optional.Present { value: verdict } =>
       match verdict {
         RunStepTargetIsConstructor => run_step_target_entry_line(site: site, scans: scans)
-        RunStepTargetNotConstructor => Absent
+        RunStepTargetNotConstructor => std.optional.Absent
         RunStepTargetCalleeUnconfirmed { reason: reason } =>
-          Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetCalleeUnconfirmed: ", reason) }
+          std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetCalleeUnconfirmed: ", reason) }
       }
   }
 }
@@ -549,12 +603,12 @@ type RunStepTargetCalleeVerdict
   | RunStepTargetNotConstructor
   | RunStepTargetCalleeUnconfirmed { reason: String }
 
-fn run_step_target_callee_verdict(caller: String, callee: RunStepTargetCallee, constructor: RunStepTargetConstructor, context: ResolutionContext) -> RunStepTargetCalleeVerdict {
-  match resolve_declaration_ref(ref: decl_ref(module_path: constructor.home_module, decl_name: constructor.constructor_name), context: context) {
-    DeclarationRefResolved { declaration_identity: canon } =>
+fn run_step_target_callee_verdict(caller: String, callee: RunStepTargetCallee, constructor: RunStepTargetConstructor, context: v2.compiler.name_resolve.ResolutionContext) -> RunStepTargetCalleeVerdict {
+  match v2.std.decl_ref_resolution.resolve_declaration_ref(ref: std.decl_ref.decl_ref(module_path: constructor.home_module, decl_name: constructor.constructor_name), context: context) {
+    v2.std.decl_ref_resolution.DeclarationRefResolved { declaration_identity: canon } =>
       match callee {
         RunStepTargetQualifiedCallee { path: p } =>
-          if qualified_name_to_dotted_string(qn: p) == canon.qualified_name {
+          if v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == canon.qualified_name {
             RunStepTargetIsConstructor
           } else {
             RunStepTargetNotConstructor
@@ -566,21 +620,21 @@ fn run_step_target_callee_verdict(caller: String, callee: RunStepTargetCallee, c
   }
 }
 
-fn run_step_target_bare_callee_verdict(caller: String, constructor: RunStepTargetConstructor, canon: DeclarationIdentity, context: ResolutionContext) -> RunStepTargetCalleeVerdict {
-  match resolve_declaration_ref(ref: decl_ref(module_path: caller, decl_name: constructor.constructor_name), context: context) {
-    DeclarationRefResolved { declaration_identity: site_id } =>
+fn run_step_target_bare_callee_verdict(caller: String, constructor: RunStepTargetConstructor, canon: v2.std.decl_ref_resolution.DeclarationIdentity, context: v2.compiler.name_resolve.ResolutionContext) -> RunStepTargetCalleeVerdict {
+  match v2.std.decl_ref_resolution.resolve_declaration_ref(ref: std.decl_ref.decl_ref(module_path: caller, decl_name: constructor.constructor_name), context: context) {
+    v2.std.decl_ref_resolution.DeclarationRefResolved { declaration_identity: site_id } =>
       if site_id == canon {
         RunStepTargetIsConstructor
       } else {
         RunStepTargetNotConstructor
       }
-    DeclarationRefContested { reference: _, claimants: _ } =>
+    v2.std.decl_ref_resolution.DeclarationRefContested { reference: _, claimants: _ } =>
       RunStepTargetCalleeUnconfirmed { reason: "the callee name is contested in its caller module, so its identity could not be confirmed against the constructor" }
-    DeclarationRefModuleAbsent { reference: _ } =>
+    v2.std.decl_ref_resolution.DeclarationRefModuleAbsent { reference: _ } =>
       RunStepTargetCalleeUnconfirmed { reason: concat("the caller module ", caller, " is absent from the resolution context, so its run-step target entry could not be confirmed -- this is NOT evidence the call is not the constructor, so it refuses rather than skips") }
-    DeclarationRefDeclarationAbsent { reference: _ } =>
+    v2.std.decl_ref_resolution.DeclarationRefDeclarationAbsent { reference: _ } =>
       RunStepTargetCalleeUnconfirmed { reason: concat("the caller module ", caller, " declares no ", constructor.constructor_name, " to confirm the call against, so its run-step target entry could not be confirmed") }
-    DeclarationRefFieldAbsent { reference: _ } =>
+    v2.std.decl_ref_resolution.DeclarationRefFieldAbsent { reference: _ } =>
       RunStepTargetCalleeUnconfirmed { reason: concat("the run-step target reference in ", caller, " resolved to no field, so its entry could not be confirmed against the constructor") }
   }
 }
@@ -591,27 +645,27 @@ fn run_step_target_callee_key(site: RunStepTargetSite) -> String {
     concat(site.constructor.constructor_name,
       match site.callee {
         RunStepTargetBareCallee { name: _ } => " bare"
-        RunStepTargetQualifiedCallee { path: p } => concat(" ", qualified_name_to_dotted_string(qn: p))
+        RunStepTargetQualifiedCallee { path: p } => concat(" ", v2.std.qualified_name.qualified_name_to_dotted_string(qn: p))
       }
     )
   )
 }
 
-fn run_step_target_callee_cache_empty() -> Map<String, RunStepTargetCalleeVerdict> {
-  empty_map()
+fn run_step_target_callee_cache_empty() -> std.types.Map<String, RunStepTargetCalleeVerdict> {
+  std.algebra.empty_map()
 }
 
-fn run_step_target_callee_cache(sites: List<RunStepTargetSite>, context: ResolutionContext, acc: Map<String, RunStepTargetCalleeVerdict>) -> Map<String, RunStepTargetCalleeVerdict> {
+fn run_step_target_callee_cache(sites: std.types.List<RunStepTargetSite>, context: v2.compiler.name_resolve.ResolutionContext, acc: std.types.Map<String, RunStepTargetCalleeVerdict>) -> std.types.Map<String, RunStepTargetCalleeVerdict> {
   match sites {
-    Empty => acc
-    Cons { head: s, tail: rest } =>
-      match map_lookup(m: acc, key: run_step_target_callee_key(site: s)) {
-        Present { value: _ } => run_step_target_callee_cache(sites: rest, context: context, acc: acc)
-        Absent =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: s, tail: rest } =>
+      match std.algebra.map_lookup(m: acc, key: run_step_target_callee_key(site: s)) {
+        std.optional.Present { value: _ } => run_step_target_callee_cache(sites: rest, context: context, acc: acc)
+        std.optional.Absent =>
           run_step_target_callee_cache(
             sites: rest,
             context: context,
-            acc: map_insert(m: acc, key: run_step_target_callee_key(site: s), value: run_step_target_callee_verdict(caller: s.caller, callee: s.callee, constructor: s.constructor, context: context))
+            acc: std.algebra.map_insert(m: acc, key: run_step_target_callee_key(site: s), value: run_step_target_callee_verdict(caller: s.caller, callee: s.callee, constructor: s.constructor, context: context))
           )
       }
   }
@@ -623,172 +677,172 @@ type RunStepTargetEntryScan
   | EntryScanUnlexable
   | EntryScanUnparseable
   | EntryScanUnretained
-  | EntryScanScanned { declares: Map<String, Bool> }
+  | EntryScanScanned { declares: std.types.Map<String, Bool> }
 
-fn run_step_target_scan_cache_empty() -> Map<String, RunStepTargetEntryScan> {
-  empty_map()
+fn run_step_target_scan_cache_empty() -> std.types.Map<String, RunStepTargetEntryScan> {
+  std.algebra.empty_map()
 }
 
-fn run_step_target_entry_scan_of(standing: Map<String, CitedModule>, raw: Map<String, LiveContextRawEntry>, module_name: String) -> RunStepTargetEntryScan {
-  match map_lookup(m: standing, key: module_name) {
-    Absent => EntryScanAbsent
-    Present { value: CitedModuleUnread { cause: cause } } => EntryScanUnread { cause: cause }
-    Present { value: CitedModuleRead { read: _ } } =>
-      match map_lookup(m: raw, key: module_name) {
-        Absent => EntryScanUnretained
-        Present { value: RawEntryUnlexable } => EntryScanUnlexable
-        Present { value: RawEntryUnparseable } => EntryScanUnparseable
-        Present { value: RawEntryDeclared { names: names } } => EntryScanScanned { declares: names }
+fn run_step_target_entry_scan_of(standing: std.types.Map<String, CitedModule>, raw: std.types.Map<String, v2.compiler.live_resolution_context.LiveContextRawEntry>, module_name: String) -> RunStepTargetEntryScan {
+  match std.algebra.map_lookup(m: standing, key: module_name) {
+    std.optional.Absent => EntryScanAbsent
+    std.optional.Present { value: CitedModuleUnread { cause: cause } } => EntryScanUnread { cause: cause }
+    std.optional.Present { value: CitedModuleRead { read: _ } } =>
+      match std.algebra.map_lookup(m: raw, key: module_name) {
+        std.optional.Absent => EntryScanUnretained
+        std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryUnlexable } => EntryScanUnlexable
+        std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryUnparseable } => EntryScanUnparseable
+        std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryDeclared { names: names } } => EntryScanScanned { declares: names }
       }
   }
 }
 
 
-fn run_step_target_demanded_entry_module(site: RunStepTargetSite, callees: Map<String, RunStepTargetCalleeVerdict>) -> Optional<String> {
-  match map_lookup(m: callees, key: run_step_target_callee_key(site: site)) {
-    Present { value: RunStepTargetIsConstructor } =>
+fn run_step_target_demanded_entry_module(site: RunStepTargetSite, callees: std.types.Map<String, RunStepTargetCalleeVerdict>) -> std.optional.Optional<String> {
+  match std.algebra.map_lookup(m: callees, key: run_step_target_callee_key(site: site)) {
+    std.optional.Present { value: RunStepTargetIsConstructor } =>
       match site.module_arg {
-        RunStepTargetLiteral { value: v } => Present { value: v }
-        RunStepTargetNotLiteral { text: _ } => Absent
+        RunStepTargetLiteral { value: v } => std.optional.Present { value: v }
+        RunStepTargetNotLiteral { text: _ } => std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn run_step_target_demand_set_empty() -> Map<String, Bool> {
-  empty_map()
+fn run_step_target_demand_set_empty() -> std.types.Map<String, Bool> {
+  std.algebra.empty_map()
 }
 
-fn run_step_target_demanded_entry_modules(sites: List<RunStepTargetSite>, callees: Map<String, RunStepTargetCalleeVerdict>, acc: Map<String, Bool>) -> Map<String, Bool> {
+fn run_step_target_demanded_entry_modules(sites: std.types.List<RunStepTargetSite>, callees: std.types.Map<String, RunStepTargetCalleeVerdict>, acc: std.types.Map<String, Bool>) -> std.types.Map<String, Bool> {
   match sites {
-    Empty => acc
-    Cons { head: s, tail: rest } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: s, tail: rest } =>
       match run_step_target_demanded_entry_module(site: s, callees: callees) {
-        Absent => run_step_target_demanded_entry_modules(sites: rest, callees: callees, acc: acc)
-        Present { value: module_name } => run_step_target_demanded_entry_modules(sites: rest, callees: callees, acc: map_insert(m: acc, key: module_name, value: true))
+        std.optional.Absent => run_step_target_demanded_entry_modules(sites: rest, callees: callees, acc: acc)
+        std.optional.Present { value: module_name } => run_step_target_demanded_entry_modules(sites: rest, callees: callees, acc: std.algebra.map_insert(m: acc, key: module_name, value: true))
       }
   }
 }
 
-fn run_step_target_entry_scans(demanded: List<String>, standing: Map<String, CitedModule>, raw: Map<String, LiveContextRawEntry>, acc: Map<String, RunStepTargetEntryScan>) -> Map<String, RunStepTargetEntryScan> {
+fn run_step_target_entry_scans(demanded: std.types.List<String>, standing: std.types.Map<String, CitedModule>, raw: std.types.Map<String, v2.compiler.live_resolution_context.LiveContextRawEntry>, acc: std.types.Map<String, RunStepTargetEntryScan>) -> std.types.Map<String, RunStepTargetEntryScan> {
   match demanded {
-    Empty => acc
-    Cons { head: module_name, tail: rest } =>
-      run_step_target_entry_scans(demanded: rest, standing: standing, raw: raw, acc: map_insert(m: acc, key: module_name, value: run_step_target_entry_scan_of(standing: standing, raw: raw, module_name: module_name)))
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: module_name, tail: rest } =>
+      run_step_target_entry_scans(demanded: rest, standing: standing, raw: raw, acc: std.algebra.map_insert(m: acc, key: module_name, value: run_step_target_entry_scan_of(standing: standing, raw: raw, module_name: module_name)))
   }
 }
 
-fn run_step_target_entry_line(site: RunStepTargetSite, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
+fn run_step_target_entry_line(site: RunStepTargetSite, scans: std.types.Map<String, RunStepTargetEntryScan>) -> std.optional.Optional<String> {
   match site.module_arg {
     RunStepTargetNotLiteral { text: mt } =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetArgumentNotLiteral: the ", site.constructor.module_label, ": argument is not a string literal (", mt, "), so its entry cannot be checked") }
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetArgumentNotLiteral: the ", site.constructor.module_label, ": argument is not a string literal (", mt, "), so its entry cannot be checked") }
     RunStepTargetLiteral { value: module_name } => match site.function_arg {
       RunStepTargetNotLiteral { text: ft } =>
-        Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetArgumentNotLiteral: the ", site.constructor.function_label, ": argument is not a string literal (", ft, "), so its entry cannot be checked") }
+        std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetArgumentNotLiteral: the ", site.constructor.function_label, ": argument is not a string literal (", ft, "), so its entry cannot be checked") }
       RunStepTargetLiteral { value: function_name } =>
         run_step_target_existence_refusal(site: site, module_name: module_name, function_name: function_name, scans: scans)
     }
   }
 }
 
-fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: String, function_name: String, scans: Map<String, RunStepTargetEntryScan>) -> Optional<String> {
-  match map_lookup(m: scans, key: module_name) {
-    Absent =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, ", so it was never a run-time entry") }
-    Present { value: EntryScanAbsent } =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, ", so it was never a run-time entry") }
-    Present { value: EntryScanUnread { cause: cause } } =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, " (", cause, "), so it was never a run-time entry") }
-    Present { value: EntryScanUnlexable } =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleUnreadable: the target module ", module_name, " was read but its source did not tokenize, so its ", site.constructor.function_label, " could not be verified") }
-    Present { value: EntryScanUnparseable } =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleUnreadable: the target module ", module_name, " was read but its source did not parse, so its ", site.constructor.function_label, " could not be verified") }
-    Present { value: EntryScanUnretained } =>
-      Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetEntryUnretained: the target module ", module_name, " was read, but the load that read it kept no declaration projection for it, so its ", site.constructor.function_label, " could not be confirmed -- this is NOT evidence the entry is absent, so it refuses rather than skips") }
-    Present { value: EntryScanScanned { declares: declares } } =>
-      match map_lookup(m: declares, key: function_name) {
-        Present { value: _ } => Absent
-        Absent =>
-          Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetDeclarationAbsent: the target module ", module_name, " declares no ", site.constructor.function_label, " named ", function_name) }
+fn run_step_target_existence_refusal(site: RunStepTargetSite, module_name: String, function_name: String, scans: std.types.Map<String, RunStepTargetEntryScan>) -> std.optional.Optional<String> {
+  match std.algebra.map_lookup(m: scans, key: module_name) {
+    std.optional.Absent =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, ", so it was never a run-time entry") }
+    std.optional.Present { value: EntryScanAbsent } =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, ", so it was never a run-time entry") }
+    std.optional.Present { value: EntryScanUnread { cause: cause } } =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleAbsent: no registered storage root contains ", module_name, " (", cause, "), so it was never a run-time entry") }
+    std.optional.Present { value: EntryScanUnlexable } =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleUnreadable: the target module ", module_name, " was read but its source did not tokenize, so its ", site.constructor.function_label, " could not be verified") }
+    std.optional.Present { value: EntryScanUnparseable } =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetModuleUnreadable: the target module ", module_name, " was read but its source did not parse, so its ", site.constructor.function_label, " could not be verified") }
+    std.optional.Present { value: EntryScanUnretained } =>
+      std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetEntryUnretained: the target module ", module_name, " was read, but the load that read it kept no declaration projection for it, so its ", site.constructor.function_label, " could not be confirmed -- this is NOT evidence the entry is absent, so it refuses rather than skips") }
+    std.optional.Present { value: EntryScanScanned { declares: declares } } =>
+      match std.algebra.map_lookup(m: declares, key: function_name) {
+        std.optional.Present { value: _ } => std.optional.Absent
+        std.optional.Absent =>
+          std.optional.Present { value: concat(run_step_target_site_head(site: site), ": RunStepTargetDeclarationAbsent: the target module ", module_name, " declares no ", site.constructor.function_label, " named ", function_name) }
       }
   }
 }
 
-fn supported_sites(sites: List<ReferenceSite>) -> List<ReferenceSite> {
-  let kept: List<ReferenceSite> = []
-  fold_list(xs: sites, empty: kept, cons: fn(acc, s) { if reference_site_supported(site: s) { list_snoc_item(xs: acc, item: s) } else { acc } })
+fn supported_sites(sites: std.types.List<ReferenceSite>) -> std.types.List<ReferenceSite> {
+  let kept: std.types.List<ReferenceSite> = []
+  std.algebra.fold_list(xs: sites, empty: kept, cons: fn(acc, s) { if reference_site_supported(site: s) { std.algebra.list_snoc_item(xs: acc, item: s) } else { acc } })
 }
 
-fn run_step_target_entry_retention(target_callers: List<ReferenceWalkCaller>, first_batch: List<String>) -> RawEntryRetention {
-  if is_empty(xs: target_callers) {
-    DiscardRawEntries
+fn run_step_target_entry_retention(target_callers: std.types.List<ReferenceWalkCaller>, first_batch: std.types.List<String>) -> v2.compiler.live_resolution_context.RawEntryRetention {
+  if std.algebra.is_empty(xs: target_callers) {
+    v2.compiler.live_resolution_context.DiscardRawEntries
   } else {
-    RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch), retained: empty_map(), phase_census: empty_map() }
+    v2.compiler.live_resolution_context.RetainRawEntriesFor { demanded: run_step_target_name_set(names: first_batch), retained: std.algebra.empty_map(), phase_census: std.algebra.empty_map() }
   }
 }
 
-fn run_step_target_name_set(names: List<String>) -> Map<String, Bool> {
-  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+fn run_step_target_name_set(names: std.types.List<String>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
 }
 
-fn run_step_target_verdicts(context: ResolutionContext, raw: Map<String, LiveContextRawEntry>, standing: Map<String, CitedModule>, pending: List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
+fn run_step_target_verdicts(context: v2.compiler.name_resolve.ResolutionContext, raw: std.types.Map<String, v2.compiler.live_resolution_context.LiveContextRawEntry>, standing: std.types.Map<String, CitedModule>, pending: std.types.List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
   let callees = run_step_target_callee_cache(sites: pending, context: context, acc: run_step_target_callee_cache_empty())
   let demanded = run_step_target_demanded_entry_modules(sites: pending, callees: callees, acc: run_step_target_demand_set_empty())
-  let scans = run_step_target_entry_scans(demanded: map_support_keys(m: demanded), standing: standing, raw: raw, acc: run_step_target_scan_cache_empty())
+  let scans = run_step_target_entry_scans(demanded: std.algebra.map_support_keys(m: demanded), standing: standing, raw: raw, acc: run_step_target_scan_cache_empty())
   run_step_target_verdicts_go(callees: callees, scans: scans, pending: pending, acc: acc)
 }
 
-fn run_step_target_verdicts_go(callees: Map<String, RunStepTargetCalleeVerdict>, scans: Map<String, RunStepTargetEntryScan>, pending: List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
+fn run_step_target_verdicts_go(callees: std.types.Map<String, RunStepTargetCalleeVerdict>, scans: std.types.Map<String, RunStepTargetEntryScan>, pending: std.types.List<RunStepTargetSite>, acc: ReferenceVerdicts) -> ReferenceVerdicts {
   match pending {
-    Empty => acc
-    Cons { head: s, tail: rest } => run_step_target_verdicts_go(callees: callees, scans: scans, pending: rest, acc: reference_verdicts_push(acc: acc, line: run_step_target_site_line(site: s, callees: callees, scans: scans)))
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: s, tail: rest } => run_step_target_verdicts_go(callees: callees, scans: scans, pending: rest, acc: reference_verdicts_push(acc: acc, line: run_step_target_site_line(site: s, callees: callees, scans: scans)))
   }
 }
 
-fn reference_verdicts_view(env: AcquisitionEnv, view: SharedInputView, sites: List<ReferenceSite>, target_callers: List<ReferenceWalkCaller>) -> ReferenceVerdictsOut {
-  let unsupported = fold_list(xs: sites, empty: ReferenceVerdicts { resolved: 0, targets: 0, lines: [] }, cons: fn(acc, s) {
+fn reference_verdicts_view(env: v2.compiler.module_acquisition.AcquisitionEnv, view: v2.cli.shared_input_view.SharedInputView, sites: std.types.List<ReferenceSite>, target_callers: std.types.List<ReferenceWalkCaller>) -> ReferenceVerdictsOut {
+  let unsupported = std.algebra.fold_list(xs: sites, empty: ReferenceVerdicts { resolved: 0, targets: 0, lines: [] }, cons: fn(acc, s) {
     if reference_site_supported(site: s) { acc } else {
-      ReferenceVerdicts { resolved: acc.resolved, targets: acc.targets, lines: list_snoc_item(xs: acc.lines, item: concat(site_head(site: s), ": UnsupportedTarget: type-parameter references are not resolved by this version")) }
+      ReferenceVerdicts { resolved: acc.resolved, targets: acc.targets, lines: std.algebra.list_snoc_item(xs: acc.lines, item: concat(site_head(site: s), ": UnsupportedTarget: type-parameter references are not resolved by this version")) }
     }
   })
   let supported = supported_sites(sites: sites)
-  let caller_set = fold_list(xs: target_callers, empty: cited_module_names(sites: supported), cons: fn(acc, c) { map_insert(m: acc, key: c.caller, value: true) })
-  let module_set = if is_empty(xs: target_callers) { caller_set } else { run_step_target_home_seeded(base: caller_set) }
-  let pending = map_support_keys(m: module_set)
-  if is_empty(xs: pending) {
-    ReferenceVerdictsOut { verdicts: unsupported, view: shared_input_retain(view: view, keep: map_support_keys(m: view.lexes)), load: reference_verdicts_empty_load() }
+  let caller_set = std.algebra.fold_list(xs: target_callers, empty: cited_module_names(sites: supported), cons: fn(acc, c) { std.algebra.map_insert(m: acc, key: c.caller, value: true) })
+  let module_set = if std.algebra.is_empty(xs: target_callers) { caller_set } else { run_step_target_home_seeded(base: caller_set) }
+  let pending = std.algebra.map_support_keys(m: module_set)
+  if std.algebra.is_empty(xs: pending) {
+    ReferenceVerdictsOut { verdicts: unsupported, view: v2.cli.shared_input_view.shared_input_retain(view: view, keep: std.algebra.map_support_keys(m: view.lexes)), load: reference_verdicts_empty_load() }
   } else {
     let targets = cited_targets_read(pending: pending, acc: cited_targets_with_view(view: view))
-    match program_assembly_ingest_scope_outcome(ingest: targets.ingest) {
-      Rejected { diagnostics: _ } =>
-        ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) }), view: shared_input_retain(view: targets.view, keep: map_support_keys(m: targets.view.lexes)), load: reference_verdicts_empty_load() }
-      Accepted { value: scope, diagnostics: _ } => {
-        let lm = dag_language_model()
+    match v2.compiler.program_assembly.program_assembly_ingest_scope_outcome(ingest: targets.ingest) {
+      v2.std.diagnostic.Rejected { diagnostics: _ } =>
+        ReferenceVerdictsOut { verdicts: std.algebra.fold_list(xs: supported, empty: std.algebra.fold_list(xs: target_callers, empty: unsupported, cons: fn(acc, c) { reference_verdicts_push(acc: acc, line: std.optional.Present { value: concat(c.file, ": RunStepTargetUnread: the cited modules' ingest scope could not be formed, so its run-step target was not checked") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: std.optional.Present { value: concat(site_head(site: s), ": the cited modules' ingest scope could not be formed") }) }), view: v2.cli.shared_input_view.shared_input_retain(view: targets.view, keep: std.algebra.map_support_keys(m: targets.view.lexes)), load: reference_verdicts_empty_load() }
+      v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } => {
+        let lm = v2.extdeps.languages.dag.dag_language_model()
         let seed_retention = run_step_target_entry_retention(target_callers: target_callers, first_batch: targets.readable)
-        let seed_load = live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: seed_retention)
-        let shared_load = live_context_load_retained(load: seed_load, retained: shared_input_retained_inputs(view: targets.view))
-        let named = live_context_load_modules(load: shared_load, by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
-        let named_root_count = length(xs: named.roots)
+        let seed_load = v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: seed_retention)
+        let shared_load = v2.compiler.live_resolution_context.live_context_load_retained(load: seed_load, retained: v2.cli.shared_input_view.shared_input_retained_inputs(view: targets.view))
+        let named = v2.compiler.live_resolution_context.live_context_load_modules(load: shared_load, by_name: targets.by_name, modules: targets.readable, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
+        let named_root_count = std.algebra.length(xs: named.roots)
         let extracted = run_step_target_extract_from_load(load: named, callers: target_callers)
         let target_sites = extracted.sites
-        let target_seed = ReferenceVerdicts { resolved: unsupported.resolved, targets: length(xs: target_sites), lines: list_append(left: unsupported.lines, right: extracted.lines) }
-        let names = fold_list(xs: run_step_target_decl_names(target_sites: target_sites), empty: cited_decl_names(sites: supported), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+        let target_seed = ReferenceVerdicts { resolved: unsupported.resolved, targets: std.algebra.length(xs: target_sites), lines: std.algebra.list_append(left: unsupported.lines, right: extracted.lines) }
+        let names = std.algebra.fold_list(xs: run_step_target_decl_names(target_sites: target_sites), empty: cited_decl_names(sites: supported), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
         let demanded_targets = run_step_target_cited_module_names(target_sites: target_sites)
-        let extra = list_append(left: live_context_hop_homes(load: named, names: names), right: map_support_keys(m: demanded_targets))
-        let named_demanding = live_context_load_demands(load: named, demanded: demanded_targets)
+        let extra = std.algebra.list_append(left: v2.compiler.live_resolution_context.live_context_hop_homes(load: named, names: names), right: std.algebra.map_support_keys(m: demanded_targets))
+        let named_demanding = v2.compiler.live_resolution_context.live_context_load_demands(load: named, demanded: demanded_targets)
         let with_homes = cited_targets_read(pending: extra, acc: targets)
-        let loaded = live_context_load_modules(load: named_demanding, by_name: with_homes.by_name, modules: extra, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
-        let extra_homes = live_context_hop_homes_over(roots: live_context_roots_after(load: loaded, already: named_root_count), names: names)
+        let loaded = v2.compiler.live_resolution_context.live_context_load_modules(load: named_demanding, by_name: with_homes.by_name, modules: extra, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
+        let extra_homes = v2.compiler.live_resolution_context.live_context_hop_homes_over(roots: v2.compiler.live_resolution_context.live_context_roots_after(load: loaded, already: named_root_count), names: names)
         let with_target_homes = cited_targets_read(pending: extra_homes, acc: with_homes)
-        let loaded_final = live_context_load_modules(load: loaded, by_name: with_target_homes.by_name, modules: extra_homes, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
-        let live = live_context_finish(load: loaded_final, lm: lm, active_roots: source_root_set_from_ingest(ingest: with_target_homes.ingest), policy: ImportScoped)
+        let loaded_final = v2.compiler.live_resolution_context.live_context_load_modules(load: loaded, by_name: with_target_homes.by_name, modules: extra_homes, lex: env.lex, prepared: env.grammar, ingest_scope: scope)
+        let live = v2.compiler.live_resolution_context.live_context_finish(load: loaded_final, lm: lm, active_roots: v2.compiler.source_authority.source_root_set_from_ingest(ingest: with_target_homes.ingest), policy: v2.std.resolution_policy.ImportScoped)
         match live.context {
-          Rejected { diagnostics: _ } =>
-            ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) }), view: shared_input_retain(view: with_target_homes.view, keep: shared_input_bound_keys(view: with_target_homes.view, loaded: map_support_keys(m: with_target_homes.by_name))), load: loaded_final }
-          Accepted { value: context, diagnostics: _ } =>
-            ReferenceVerdictsOut { verdicts: fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
-              reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: resolve_declaration_ref(ref: s.site.reference, context: context)))
-            }), view: shared_input_retain(view: with_target_homes.view, keep: shared_input_bound_keys(view: with_target_homes.view, loaded: map_support_keys(m: with_target_homes.by_name))), load: loaded_final }
+          v2.std.diagnostic.Rejected { diagnostics: _ } =>
+            ReferenceVerdictsOut { verdicts: std.algebra.fold_list(xs: supported, empty: std.algebra.fold_list(xs: target_sites, empty: target_seed, cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: std.optional.Present { value: concat(run_step_target_site_head(site: s), ": the cited modules did not form a resolution context") }) }), cons: fn(acc, s) { reference_verdicts_push(acc: acc, line: std.optional.Present { value: concat(site_head(site: s), ": the cited modules did not form a resolution context") }) }), view: v2.cli.shared_input_view.shared_input_retain(view: with_target_homes.view, keep: shared_input_bound_keys(view: with_target_homes.view, loaded: std.algebra.map_support_keys(m: with_target_homes.by_name))), load: loaded_final }
+          v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+            ReferenceVerdictsOut { verdicts: std.algebra.fold_list(xs: supported, empty: run_step_target_verdicts(context: context, raw: loaded_final.raw_entries, standing: with_target_homes.standing, pending: target_sites, acc: target_seed), cons: fn(acc, s) {
+              reference_verdicts_push(acc: acc, line: reference_site_judged(site: s, targets: targets, resolution: v2.std.decl_ref_resolution.resolve_declaration_ref(ref: s.site.reference, context: context)))
+            }), view: v2.cli.shared_input_view.shared_input_retain(view: with_target_homes.view, keep: shared_input_bound_keys(view: with_target_homes.view, loaded: std.algebra.map_support_keys(m: with_target_homes.by_name))), load: loaded_final }
         }
       }
     }
@@ -798,78 +852,78 @@ fn reference_verdicts_view(env: AcquisitionEnv, view: SharedInputView, sites: Li
 data reference_check_holds_head: String = "references resolve:"
 data reference_check_refused_head: String = "references refused:"
 
-fn reference_report(walk: ReferenceWalk, verdicts: ReferenceVerdicts) -> PopulationReport {
-  let lines = concat(walk.unread, concat(list_map(xs: walk.malformed, f: fn(m) { malformed_line(m: m) }), verdicts.lines))
+fn reference_report(walk: ReferenceWalk, verdicts: ReferenceVerdicts) -> v2.cli.population_verbs.PopulationReport {
+  let lines = concat(walk.unread, concat(std.algebra.list_map(xs: walk.malformed, f: fn(m) { malformed_line(m: m) }), verdicts.lines))
   let counts = concat(
-    int_to_decimal_string(value: walk.members), " module(s), ",
-    int_to_decimal_string(value: walk.lexed), " spelling the marker, ",
-    int_to_decimal_string(value: walk.annotations), " annotation(s) in those, ",
-    int_to_decimal_string(value: length(xs: walk.sites)), " marked reference(s), ",
-    int_to_decimal_string(value: verdicts.resolved), " resolved, ",
-    int_to_decimal_string(value: verdicts.targets), " run-step target(s)"
+    std.integer.int_to_decimal_string(value: walk.members), " module(s), ",
+    std.integer.int_to_decimal_string(value: walk.lexed), " spelling the marker, ",
+    std.integer.int_to_decimal_string(value: walk.annotations), " annotation(s) in those, ",
+    std.integer.int_to_decimal_string(value: std.algebra.length(xs: walk.sites)), " marked reference(s), ",
+    std.integer.int_to_decimal_string(value: verdicts.resolved), " resolved, ",
+    std.integer.int_to_decimal_string(value: verdicts.targets), " run-step target(s)"
   )
-  if is_empty(xs: lines) {
-    PopulationReport { text: concat(reference_check_holds_head, " ", counts), held: true, detail: "" }
+  if std.algebra.is_empty(xs: lines) {
+    v2.cli.population_verbs.PopulationReport { text: concat(reference_check_holds_head, " ", counts), held: true, detail: "" }
   } else {
-    PopulationReport {
-      text: join(Cons { head: concat(reference_check_refused_head, " ", counts), tail: lines }, "\n"),
+    v2.cli.population_verbs.PopulationReport {
+      text: join(std.algebra.Cons { head: concat(reference_check_refused_head, " ", counts), tail: lines }, "\n"),
       held: false,
-      detail: concat(int_to_decimal_string(value: length(xs: lines)), " marked reference(s) or population member(s) did not resolve or could not be judged")
+      detail: concat(std.integer.int_to_decimal_string(value: std.algebra.length(xs: lines)), " marked reference(s) or population member(s) did not resolve or could not be judged")
     }
   }
 }
 
-fn reference_verdicts(env: AcquisitionEnv, view: SharedInputView, sites: List<ReferenceSite>, target_callers: List<ReferenceWalkCaller>) -> ReferenceVerdicts {
+fn reference_verdicts(env: v2.compiler.module_acquisition.AcquisitionEnv, view: v2.cli.shared_input_view.SharedInputView, sites: std.types.List<ReferenceSite>, target_callers: std.types.List<ReferenceWalkCaller>) -> ReferenceVerdicts {
   reference_verdicts_view(env: env, view: view, sites: sites, target_callers: target_callers).verdicts
 }
 
-fn reference_walk_state(env: AcquisitionEnv) -> Optional<ReferenceWalk> {
-  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-    BoundModulesRefused { subject: _ } => Absent
-    BoundModulesListed { modules: modules } =>
-      if is_empty(xs: modules) {
-        Absent
+fn reference_walk_state(env: v2.compiler.module_acquisition.AcquisitionEnv) -> std.optional.Optional<ReferenceWalk> {
+  match v2.compiler.module_acquisition.enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.BoundModulesListed { modules: modules } =>
+      if std.algebra.is_empty(xs: modules) {
+        std.optional.Absent
       } else {
-        Present { value: reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules)) }
+        std.optional.Present { value: reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules)) }
       }
   }
 }
 
-fn reference_run(env: AcquisitionEnv, modules: List<String>) -> ReferenceFrontEnd {
+fn reference_run(env: v2.compiler.module_acquisition.AcquisitionEnv, modules: std.types.List<String>) -> ReferenceFrontEnd {
   let walked = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
   let out = reference_verdicts_view(env: env, view: walked.view, sites: walked.sites, target_callers: walked.target_sites)
   ReferenceFrontEnd { report: reference_report(walk: walked, verdicts: out.verdicts), view: out.view, load: out.load }
 }
 
-fn check_references_front_end(env: AcquisitionEnv) -> Optional<ReferenceFrontEnd> {
-  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-    BoundModulesRefused { subject: _ } => Absent
-    BoundModulesListed { modules: modules } =>
-      if is_empty(xs: modules) {
-        Absent
+fn check_references_front_end(env: v2.compiler.module_acquisition.AcquisitionEnv) -> std.optional.Optional<ReferenceFrontEnd> {
+  match v2.compiler.module_acquisition.enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.BoundModulesListed { modules: modules } =>
+      if std.algebra.is_empty(xs: modules) {
+        std.optional.Absent
       } else {
-        Present { value: reference_run(env: env, modules: modules) }
+        std.optional.Present { value: reference_run(env: env, modules: modules) }
       }
   }
 }
 
-fn check_references_prepared(env: AcquisitionEnv) -> PopulationReport {
-  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-    BoundModulesRefused { subject: subject, cause: cause } =>
-      PopulationReport { text: concat(subject, ": ", cause), held: false, detail: concat("could not enumerate the modules of ", subject) }
-    BoundModulesListed { modules: modules } =>
-      if is_empty(xs: modules) {
-        PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
+fn check_references_prepared(env: v2.compiler.module_acquisition.AcquisitionEnv) -> v2.cli.population_verbs.PopulationReport {
+  match v2.compiler.module_acquisition.enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: subject, cause: cause } =>
+      v2.cli.population_verbs.PopulationReport { text: concat(subject, ": ", cause), held: false, detail: concat("could not enumerate the modules of ", subject) }
+    v2.compiler.module_acquisition.BoundModulesListed { modules: modules } =>
+      if std.algebra.is_empty(xs: modules) {
+        v2.cli.population_verbs.PopulationReport { text: "", held: false, detail: "the bound trees hold no module; a check over nothing is not a check of zero" }
       } else {
         reference_run(env: env, modules: modules).report
       }
   }
 }
 
-fn check_references(bindings: List<SourceRootBinding>) -> PopulationReport {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
-    AcquisitionEnvUnprepared { diagnostics: _ } =>
-      PopulationReport { text: "", held: false, detail: "the dag grammar did not prepare; no annotation was observed" }
-    AcquisitionEnvReady { env: env } => check_references_prepared(env: env)
+fn check_references(bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>) -> v2.cli.population_verbs.PopulationReport {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } =>
+      v2.cli.population_verbs.PopulationReport { text: "", held: false, detail: "the dag grammar did not prepare; no annotation was observed" }
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => check_references_prepared(env: env)
   }
 }

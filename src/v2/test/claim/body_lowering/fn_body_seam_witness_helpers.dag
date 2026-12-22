@@ -1,101 +1,61 @@
 module v2.test.claim.body_lowering.fn_body_seam_witness_helpers
 
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text  }
-import v2.compiler.body_lowering_fold {
-  BodyLowered,
-  BodyWrapperRetained,
-  BodyLoweringLowered,
-  BodyLoweringRejected,
-  BodyLoweringWrapperRetained,
-  body_lower_fn_body_shell,
-  body_lower_outcome_frontier_disposition
-}
-import v2.compiler.ingested_fixture_arrows {
-  ingested_add_module_source,
-  ingested_find_arrow_in_module
-}
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_language_model
-}
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_present
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  Node,
-  Transform,
-  TypeNode,
-  node_synthetic
-}
-import v2.std.node_query { find_arrow_body_child }
-import v2.test.claim.parse.parse_binding_fidelity_support {
-  pbf_parse_preserves_param_x_binding,
-  pbf_parse_preserves_param_y_binding
-}
 
-fn fn_body_seam_parsed_add_module() -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(
-    text: ingested_add_module_source,
+fn fn_body_seam_parsed_add_module() -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(
+    text: v2.compiler.ingested_fixture_arrows.ingested_add_module_source,
     file: ^fn_body_seam_add_probe_file,
     rules: lm.lex
   ) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } => Present { value: artifact.tree }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.Present { value: artifact.tree }
       }
   }
 }
 
-fn fn_body_seam_find_production_under_children(root: Node, emitted: Symbol) -> Optional<Node> {
-  fold(root.children, init: Absent, f: fn(acc, e) {
+fn fn_body_seam_find_production_under_children(root: v2.std.node.Node, emitted: Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => fn_body_seam_find_production(root: e.target, emitted: emitted)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => fn_body_seam_find_production(root: e.target, emitted: emitted)
     }
   })
 }
 
-fn fn_body_seam_find_production(root: Node, emitted: Symbol) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: root) {
-    Present { value: id } =>
+fn fn_body_seam_find_production(root: v2.std.node.Node, emitted: Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: id } =>
       if id == emitted {
-        optional_present(value: root)
+        std.optional.optional_present(value: root)
       } else {
         fn_body_seam_find_production_under_children(root: root, emitted: emitted)
       }
-    Absent =>
+    std.optional.Absent =>
       fn_body_seam_find_production_under_children(root: root, emitted: emitted)
   }
 }
 
-fn fn_body_seam_add_fn_body_shell() -> Optional<Node> {
+fn fn_body_seam_add_fn_body_shell() -> std.optional.Optional<v2.std.node.Node> {
   match fn_body_seam_parsed_add_module() {
-    Absent => Absent
-    Present { value: tree } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: tree } =>
       fn_body_seam_find_production(root: tree, emitted: ^dag_surface_fn_body)
   }
 }
 
-fn fn_body_seam_tree_has_transform(root: Node) -> Bool {
+fn fn_body_seam_tree_has_transform(root: v2.std.node.Node) -> Bool {
   match root.kind {
-    ComputationNode { behavior: Transform } => true
-    ComputationNode { behavior: _ } => fn_body_seam_tree_has_transform_children(root: root)
-    TypeNode { connective: _ } => fn_body_seam_tree_has_transform_children(root: root)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => true
+    v2.std.node.ComputationNode { behavior: _ } => fn_body_seam_tree_has_transform_children(root: root)
+    v2.std.node.TypeNode { connective: _ } => fn_body_seam_tree_has_transform_children(root: root)
   }
 }
 
-fn fn_body_seam_tree_has_transform_children(root: Node) -> Bool {
+fn fn_body_seam_tree_has_transform_children(root: v2.std.node.Node) -> Bool {
   fold(root.children, init: false, f: fn(found, e) {
     if found {
       true
@@ -107,60 +67,60 @@ fn fn_body_seam_tree_has_transform_children(root: Node) -> Bool {
 
 fn wave1_gate1_a1_fn_body_seam_shell_lowers_identity_holds() -> Bool {
   match fn_body_seam_add_fn_body_shell() {
-    Absent => false
-    Present { value: shell } =>
-      match body_lower_fn_body_shell(shell: shell) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: BodyLowered { node: lowered }, diagnostics: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: shell } =>
+      match v2.compiler.body_lowering_fold.body_lower_fn_body_shell(shell: shell) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyLowered { node: lowered }, diagnostics: _ } =>
           fn_body_seam_tree_has_transform(root: lowered)
-        Accepted { value: BodyWrapperRetained { retention: _ }, diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyWrapperRetained { retention: _ }, diagnostics: _ } => false
       }
   }
 }
 
 fn wave1_gate1_a1_fn_body_seam_fn_decl_binding_ordering_holds() -> Bool {
-  pbf_parse_preserves_param_x_binding()
-    && pbf_parse_preserves_param_y_binding()
+  v2.test.claim.parse.parse_binding_fidelity_support.pbf_parse_preserves_param_x_binding()
+    && v2.test.claim.parse.parse_binding_fidelity_support.pbf_parse_preserves_param_y_binding()
 }
 
 fn wave1_gate1_a1_fn_body_seam_red_invalid_shell_wrapper_retained_holds() -> Bool {
-  let shell = node_synthetic(
-    kind: TypeNode { connective: Atom { identity: ^wave1_gate1_a1_fn_body_seam_invalid_shell } },
+  let shell = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wave1_gate1_a1_fn_body_seam_invalid_shell } },
     children: []
   )
-  match body_lower_outcome_frontier_disposition(o: body_lower_fn_body_shell(shell: shell)) {
-    BodyLoweringWrapperRetained { retention: _ } => true
-    BodyLoweringLowered => false
-    BodyLoweringRejected { diagnostics: _ } => false
+  match v2.compiler.body_lowering_fold.body_lower_outcome_frontier_disposition(o: v2.compiler.body_lowering_fold.body_lower_fn_body_shell(shell: shell)) {
+    v2.compiler.body_lowering_fold.BodyLoweringWrapperRetained { retention: _ } => true
+    v2.compiler.body_lowering_fold.BodyLoweringLowered => false
+    v2.compiler.body_lowering_fold.BodyLoweringRejected { diagnostics: _ } => false
   }
 }
 
 fn wave1_gate1_a1_fn_body_seam_red_premature_fn_decl_shell_is_not_normalize_authority_holds() -> Bool {
   match fn_body_seam_add_fn_body_shell() {
-    Absent => false
-    Present { value: fn_decl_body_shell } =>
-      match body_lower_fn_body_shell(shell: fn_decl_body_shell) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: fn_decl_body_shell } =>
+      match v2.compiler.body_lowering_fold.body_lower_fn_body_shell(shell: fn_decl_body_shell) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
 fn wave1_gate1_a1_fn_body_seam_normalize_still_yields_arrow_transform_holds() -> Bool {
-  match conserved_normalize_of_text(path: "fn_body_seam_add_probe_file", text: ingested_add_module_source) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match ingested_find_arrow_in_module(root: tree.root) {
-        Absent => false
-        Present { value: arrow } =>
-          match find_arrow_body_child(root: arrow) {
-            Accepted { value: body, diagnostics: _ } =>
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "fn_body_seam_add_probe_file", text: v2.compiler.ingested_fixture_arrows.ingested_add_module_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.ingested_fixture_arrows.ingested_find_arrow_in_module(root: tree.root) {
+        std.optional.Absent => false
+        std.optional.Present { value: arrow } =>
+          match v2.std.node_query.find_arrow_body_child(root: arrow) {
+            v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
               match body.kind {
-                ComputationNode { behavior: Transform } => true
-                TypeNode { connective: _ } => false
-                ComputationNode { behavior: _ } => false
+                v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => true
+                v2.std.node.TypeNode { connective: _ } => false
+                v2.std.node.ComputationNode { behavior: _ } => false
               }
-            Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
       }
   }

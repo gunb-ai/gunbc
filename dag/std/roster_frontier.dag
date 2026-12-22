@@ -1,73 +1,40 @@
 module std.roster_frontier
 
-import std.keyed_row { KeyedRow }
-import std.decl_ref {
-  DeclarationRef,
-  DeclField,
-  WholeDeclaration,
-  NamedField,
-  decl_ref,
-  decl_field_ref,
-  declaration_ref_display_key,
-  declaration_ref_eq,
-  declaration_ref_in_list,
-}
-import std.dissolution {
-  DissolutionCondition,
-  BoundDissolution,
-  UnboundDissolution,
-  DeclarationAppears,
-  dissolution_trigger_ref,
-  DissolutionUnbound,
-  DissolutionPending,
-  DissolutionFired,
-  dissolution_status,
-  bound_dissolution,
-  unbound_dissolution,
-}
-import std.keyed_roster {
-  KeyedRosterBuild,
-  KeyedRosterBuilt,
-  KeyedRosterBuildDuplicateKey,
-  keyed_roster_build,
-}
-import std.types { NonEmptyStr, String, List }
-import std.algebra { collection_map_shape, list_flat_map }
 
 type FrontierSubject
   = PathSubject { path: String }
-  | DeclSubject { ref: DeclarationRef }
+  | DeclSubject { ref: std.decl_ref.DeclarationRef }
 
 type FrontierRow {
   subject: FrontierSubject
-  reason: NonEmptyStr
-  dissolution: DissolutionCondition
+  reason: std.types.NonEmptyStr
+  dissolution: std.dissolution.DissolutionCondition
 }
 
-fn frontier_row_path(path: String, reason: String, dissolution: DissolutionCondition) -> FrontierRow {
+fn frontier_row_path(path: String, reason: String, dissolution: std.dissolution.DissolutionCondition) -> FrontierRow {
   FrontierRow {
     subject: PathSubject { path: path },
-    reason: reason as NonEmptyStr,
+    reason: reason as std.types.NonEmptyStr,
     dissolution: dissolution,
   }
 }
 
-fn frontier_row_decl(ref: DeclarationRef, reason: String, dissolution: DissolutionCondition) -> FrontierRow {
+fn frontier_row_decl(ref: std.decl_ref.DeclarationRef, reason: String, dissolution: std.dissolution.DissolutionCondition) -> FrontierRow {
   FrontierRow {
     subject: DeclSubject { ref: ref },
-    reason: reason as NonEmptyStr,
+    reason: reason as std.types.NonEmptyStr,
     dissolution: dissolution,
   }
 }
 
 fn frontier_rows_for_decls(
   module_path: String,
-  decl_names: List<NonEmptyStr>,
+  decl_names: std.types.List<std.types.NonEmptyStr>,
   reason: String,
-  dissolution: DissolutionCondition,
-) -> List<FrontierRow> {
+  dissolution: std.dissolution.DissolutionCondition,
+) -> std.types.List<FrontierRow> {
   map(decl_names, n => frontier_row_decl(
-    ref: decl_ref(module_path: module_path, decl_name: n as String),
+    ref: std.decl_ref.decl_ref(module_path: module_path, decl_name: n as String),
     reason: reason,
     dissolution: dissolution,
   ))
@@ -76,10 +43,10 @@ fn frontier_rows_for_decls(
 fn frontier_row_well_formed(row: FrontierRow) -> Bool {
   !(row.reason as String == "")
     && match row.dissolution {
-      BoundDissolution { trigger: t } =>
-        !(dissolution_trigger_ref(trigger: t).module_path == "")
-          && !(dissolution_trigger_ref(trigger: t).decl_name == "")
-      UnboundDissolution { description: d } => !(d as String == "")
+      std.dissolution.BoundDissolution { trigger: t } =>
+        !(std.dissolution.dissolution_trigger_ref(trigger: t).module_path == "")
+          && !(std.dissolution.dissolution_trigger_ref(trigger: t).decl_name == "")
+      std.dissolution.UnboundDissolution { description: d } => !(d as String == "")
     }
     && match row.subject {
       PathSubject { path: p } => !(p == "")
@@ -87,7 +54,7 @@ fn frontier_row_well_formed(row: FrontierRow) -> Bool {
     }
 }
 
-fn frontier_rows_well_formed(rows: List<FrontierRow>) -> Bool {
+fn frontier_rows_well_formed(rows: std.types.List<FrontierRow>) -> Bool {
   fold(rows, init: true, f: fn(acc, row) { acc && frontier_row_well_formed(row: row) })
 }
 
@@ -98,31 +65,31 @@ fn frontier_subject_eq(a: FrontierSubject, b: FrontierSubject) -> Bool {
 fn frontier_subject_key(subject: FrontierSubject) -> String {
   match subject {
     PathSubject { path: p } => p
-    DeclSubject { ref: r } => declaration_ref_display_key(ref: r)
+    DeclSubject { ref: r } => std.decl_ref.declaration_ref_display_key(ref: r)
   }
 }
 
-fn frontier_rows_to_keyed_rows(rows: List<FrontierRow>) -> List<KeyedRow<FrontierSubject, FrontierRow>> {
-  map(rows, row => KeyedRow { row_key: row.subject, value: row })
+fn frontier_rows_to_keyed_rows(rows: std.types.List<FrontierRow>) -> std.types.List<std.keyed_row.KeyedRow<FrontierSubject, FrontierRow>> {
+  map(rows, row => std.keyed_row.KeyedRow { row_key: row.subject, value: row })
 }
 
-fn frontier_rows_keyed_roster_build(rows: List<FrontierRow>) -> KeyedRosterBuild<FrontierSubject, FrontierRow> {
-  keyed_roster_build(
+fn frontier_rows_keyed_roster_build(rows: std.types.List<FrontierRow>) -> std.keyed_roster.KeyedRosterBuild<FrontierSubject, FrontierRow> {
+  std.keyed_roster.keyed_roster_build(
     incomings: frontier_rows_to_keyed_rows(rows: rows),
     key_eq: frontier_subject_eq,
   )
 }
 
-fn frontier_path_subjects(rows: List<FrontierRow>) -> List<String> {
+fn frontier_path_subjects(rows: std.types.List<FrontierRow>) -> std.types.List<String> {
   map(rows, row => frontier_subject_key(subject: row.subject))
 }
 
-fn frontier_units(rows: List<FrontierRow>) -> List<String> {
+fn frontier_units(rows: std.types.List<FrontierRow>) -> std.types.List<String> {
   frontier_path_subjects(rows: rows)
 }
 
-fn concat_frontier_row_groups(groups: List<List<FrontierRow>>) -> List<FrontierRow> {
-  list_flat_map(xs: groups, f: group => group)
+fn concat_frontier_row_groups(groups: std.types.List<std.types.List<FrontierRow>>) -> std.types.List<FrontierRow> {
+  std.algebra.list_flat_map(xs: groups, f: group => group)
 }
 
 type FrontierExpiryReport {
@@ -132,27 +99,27 @@ type FrontierExpiryReport {
 }
 
 fn fold_frontier_expiry(
-  rows: List<FrontierRow>,
-  present_decls: List<DeclarationRef>,
+  rows: std.types.List<FrontierRow>,
+  present_decls: std.types.List<std.decl_ref.DeclarationRef>,
 ) -> FrontierExpiryReport {
   fold(
     rows,
     init: FrontierExpiryReport { unbound_count: 0, pending_count: 0, fired_still_present_count: 0 },
     f: fn(acc, row) {
-      match dissolution_status(condition: row.dissolution, present_decls: present_decls) {
-        DissolutionUnbound =>
+      match std.dissolution.dissolution_status(condition: row.dissolution, present_decls: present_decls) {
+        std.dissolution.DissolutionUnbound =>
           FrontierExpiryReport {
             unbound_count: acc.unbound_count + 1,
             pending_count: acc.pending_count,
             fired_still_present_count: acc.fired_still_present_count,
           }
-        DissolutionPending =>
+        std.dissolution.DissolutionPending =>
           FrontierExpiryReport {
             unbound_count: acc.unbound_count,
             pending_count: acc.pending_count + 1,
             fired_still_present_count: acc.fired_still_present_count,
           }
-        DissolutionFired =>
+        std.dissolution.DissolutionFired =>
           FrontierExpiryReport {
             unbound_count: acc.unbound_count,
             pending_count: acc.pending_count,

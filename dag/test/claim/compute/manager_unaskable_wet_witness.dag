@@ -1,64 +1,52 @@
 module test.claim.compute.manager_unaskable_wet_witness
 
-import extdeps.shell
-import std.types { Bool, NonEmptyStr, String }
-import gunbc.compute.attempt_lifecycle { UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended }
-import gunbc.compute.work_provider_local {
-  UnitTermination, UnitAttemptCompleted, UnitAbsentAuthoritatively, UnitPopulated, UnitTerminationUnavailable,
-  observe_unit_termination, observe_unit_lifecycle, unit_termination_frees_capacity,
-  SeatStopRecordNone, 
-  UnitPropertyReading, unit_property_from_shell,
-  AttemptCompletion, AttemptWaitRecorded,
-}
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
-import gunbc.systemd_unit_names { compute_unit_name }
 
 data unaskable_identity: String = "ffffffffffffffff"
 
 fn manager_present() -> Bool {
-  shell.PosixCommandV.Check(command: "systemctl" as NonEmptyStr).exists
+  extdeps.shell.shell.PosixCommandV.Check(command: "systemctl" as std.types.NonEmptyStr).exists
 }
 
-fn termination_unavailable(t: UnitTermination) -> Bool {
+fn termination_unavailable(t: gunbc.compute.work_provider_local.UnitTermination) -> Bool {
   match t {
-    UnitTerminationUnavailable { detail: d } => string_contains(s: d, pattern: "could not be queried")
-    UnitAttemptCompleted { detail: _ } => false
-    UnitAbsentAuthoritatively { detail: _ } => false
-    UnitPopulated { detail: _ } => false
+    gunbc.compute.work_provider_local.UnitTerminationUnavailable { detail: d } => string_contains(s: d, pattern: "could not be queried")
+    gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: _ } => false
+    gunbc.compute.work_provider_local.UnitAbsentAuthoritatively { detail: _ } => false
+    gunbc.compute.work_provider_local.UnitPopulated { detail: _ } => false
   }
 }
 
-fn unit_populated(t: UnitTermination) -> Bool {
+fn unit_populated(t: gunbc.compute.work_provider_local.UnitTermination) -> Bool {
   match t {
-    UnitPopulated { detail: _ } => true
-    UnitAttemptCompleted { detail: _ } => false
-    UnitAbsentAuthoritatively { detail: _ } => false
-    UnitTerminationUnavailable { detail: _ } => false
+    gunbc.compute.work_provider_local.UnitPopulated { detail: _ } => true
+    gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: _ } => false
+    gunbc.compute.work_provider_local.UnitAbsentAuthoritatively { detail: _ } => false
+    gunbc.compute.work_provider_local.UnitTerminationUnavailable { detail: _ } => false
   }
 }
 
-fn lifecycle_unknown(u: UnitLifecycle) -> Bool {
+fn lifecycle_unknown(u: gunbc.compute.attempt_lifecycle.UnitLifecycle) -> Bool {
   match u {
-    UnitLifecycleUnknown { detail: d } => string_contains(s: d, pattern: "could not be queried")
-    UnitTerminatedSuccess { detail: _ } => false
-    UnitTerminatedFailure { detail: _ } => false
-    UnitTerminatedCauseUnknown { detail: _ } => false
-    UnitStillRunning { detail: _ } => false
+    gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: d } => string_contains(s: d, pattern: "could not be queried")
+    gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: _ } => false
+    gunbc.compute.attempt_lifecycle.UnitTerminatedFailure { detail: _ } => false
+    gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: _ } => false
+    gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: _ } => false
   }
 }
 
 test fn a_host_without_a_user_manager_reaches_the_unavailable_arm_instead_of_aborting() -> Bool {
   let present = manager_present()
-  let no_record = SeatStopRecordNone
-  let termination = observe_unit_termination(identity_hex: unaskable_identity, attempt: AttemptWaitRecorded { completed: false }, stop_record: no_record)
-  let lifecycle = observe_unit_lifecycle(unit: compute_unit_name(identity_hex: unaskable_identity), stop_record: no_record)
+  let no_record = gunbc.compute.work_provider_local.SeatStopRecordNone
+  let termination = gunbc.compute.work_provider_local.observe_unit_termination(identity_hex: unaskable_identity, attempt: gunbc.compute.work_provider_local.AttemptWaitRecorded { completed: false }, stop_record: no_record)
+  let lifecycle = gunbc.compute.work_provider_local.observe_unit_lifecycle(unit: gunbc.systemd_unit_names.compute_unit_name(identity_hex: unaskable_identity), stop_record: no_record)
   if present {
-    unit_termination_frees_capacity(t: termination) == unit_lifecycle_ended(u: lifecycle)
+    gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: termination) == gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: lifecycle)
       && !unit_populated(t: termination)
   } else {
     termination_unavailable(t: termination)
-      && !unit_termination_frees_capacity(t: termination)
+      && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: termination)
       && lifecycle_unknown(u: lifecycle)
-      && !unit_lifecycle_ended(u: lifecycle)
+      && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: lifecycle)
   }
 }

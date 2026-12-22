@@ -1,100 +1,48 @@
 module v2.test.claim.derived_roster
 
-import std.types { Bool, List, Map }
-import std.algebra { empty_map, fold_list, length, list_find_first, list_map, map_insert, collection_concat_shape, collection_join_shape }
-import std.optional { Absent, Present }
-import v2.compiler.module_acquisition {
-  AcquiredDerivedRoster,
-  AcquiredFromFile,
-  AcquiredModule,
-  Acquisition,
-  AcquisitionComplete,
-  AcquisitionDerivedRosterRefused,
-  AcquisitionNotVerified,
-  AcquisitionRefused,
-  AcquisitionVerified,
-  BoundModulesListed,
-  BoundModulesRefused,
-  DerivedRosterDerivationRefused,
-  DerivedRosterDerived,
-  DerivedRosterAbsent,
-  DerivedRosterMisplacedRow,
-  DerivedRosterOccupied,
-  DerivedRosterSiblingMisfiled,
-  HeldSourceAbsent,
-  HeldSourcePresent,
-  HeldSourceRead,
-  HeldSourceRefused,
-  PopulationMemberRead,
-  PopulationMemberRefused,
-  SourceRootBinding,
-  acquire_closure_of,
-  acquire_verified,
-  acquisition_read_source,
-  derived_roster_derive,
-  enumerate_bound_modules,
-  population_member
-}
-import v2.compiler.source_authority {
-  DerivedRosterRowMisplaced,
-  DerivedRosterSelected,
-  DerivedRosterSibling,
-  ModuleFileRef,
-  SourceStorageLayout,
-  StorageDerivedRoster,
-  StorageNamespaceRoot,
-  derived_roster_declaration,
-  source_storage_layout,
-  derived_roster_module,
-  derived_roster_select,
-  derived_roster_text
-}
-import v2.std.cross_tree.import_model { DagTree, V2Tree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fx_ledger() -> StorageDerivedRoster {
-  StorageDerivedRoster { row_namespace: "v2.fx.ledger", row_type: "FxRow" }
+fn fx_ledger() -> v2.compiler.source_authority.StorageDerivedRoster {
+  v2.compiler.source_authority.StorageDerivedRoster { row_namespace: "v2.fx.ledger", row_type: "FxRow" }
 }
 
-fn fx_layout(rosters: List<StorageDerivedRoster>) -> SourceStorageLayout {
-  source_storage_layout(
-    namespace_roots: [StorageNamespaceRoot { namespace: "v2", tree: V2Tree {}, elides_namespace: true }],
-    default_tree: DagTree {},
+fn fx_layout(rosters: std.types.List<v2.compiler.source_authority.StorageDerivedRoster>) -> v2.compiler.source_authority.SourceStorageLayout {
+  v2.compiler.source_authority.source_storage_layout(
+    namespace_roots: [v2.compiler.source_authority.StorageNamespaceRoot { namespace: "v2", tree: v2.std.cross_tree.import_model.V2Tree {}, elides_namespace: true }],
+    default_tree: v2.std.cross_tree.import_model.DagTree {},
     namespace_rows: ["std", "v2.fx", "v2.fx.ledger", "v2.fx.occupied", "v2.fx.misplaced"],
     derived_rosters: rosters
   )
 }
 
-fn fx_all_ledgers() -> List<StorageDerivedRoster> {
+fn fx_all_ledgers() -> std.types.List<v2.compiler.source_authority.StorageDerivedRoster> {
   [
     fx_ledger(),
-    StorageDerivedRoster { row_namespace: "v2.fx.occupied", row_type: "FxRow" },
-    StorageDerivedRoster { row_namespace: "v2.fx.misplaced", row_type: "FxRow" }
+    v2.compiler.source_authority.StorageDerivedRoster { row_namespace: "v2.fx.occupied", row_type: "FxRow" },
+    v2.compiler.source_authority.StorageDerivedRoster { row_namespace: "v2.fx.misplaced", row_type: "FxRow" }
   ]
 }
 
-fn fx_bindings() -> List<SourceRootBinding> {
+fn fx_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: "fixtures/derived_roster/v2" },
-    SourceRootBinding { tree: DagTree, host_directory: "dag" }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: "fixtures/derived_roster/v2" },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: "dag" }
   ]
 }
 
 fn fx_ledger_expected_text() -> String {
-  "module v2.fx.ledger.roster\n\nimport std.types { List }\nimport v2.fx.ledger { FxRow }\nimport v2.fx.ledger.alpha { alpha }\nimport v2.fx.ledger.beta { beta }\n\ndata ledger_roster: List<FxRow> = [\n  alpha,\n  beta,\n]\n"
+  "module v2.fx.ledger.roster\n\ndata ledger_roster: std.types.List<v2.fx.ledger.FxRow> = [\n  v2.fx.ledger.alpha.alpha,\n  v2.fx.ledger.beta.beta,\n]\n"
 }
 
-fn member_named(modules: List<AcquiredModule>, name: String) -> List<AcquiredModule> {
+fn member_named(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, name: String) -> std.types.List<v2.compiler.module_acquisition.AcquiredModule> {
   filter(modules, m => m.name == name)
 }
 
-fn derived_inputs_text(member: AcquiredModule) -> String {
+fn derived_inputs_text(member: v2.compiler.module_acquisition.AcquiredModule) -> String {
   match member.origin {
-    AcquiredFromFile => "from-file"
-    AcquiredDerivedRoster { inputs: inputs, siblings: _ } => join(inputs, ",")
+    v2.compiler.module_acquisition.AcquiredFromFile => "from-file"
+    v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: inputs, siblings: _ } => join(inputs, ",")
   }
 }
 
@@ -103,109 +51,109 @@ fn fx_inputs_expected() -> String {
 }
 
 test fn the_roster_module_and_declaration_are_derived_from_the_row_namespace() -> Bool {
-  let rung_drop = StorageDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop" }
-  let failure_mode = StorageDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode" }
-  derived_roster_module(roster: rung_drop) == "gunbc.rung_drop.roster"
-    && derived_roster_declaration(roster: rung_drop) == "rung_drop_roster"
-    && derived_roster_module(roster: failure_mode) == "gunbc.recurring_failure_mode.roster"
-    && derived_roster_declaration(roster: failure_mode) == "recurring_failure_mode_roster"
+  let rung_drop = v2.compiler.source_authority.StorageDerivedRoster { row_namespace: "gunbc.rung_drop", row_type: "RungDrop" }
+  let failure_mode = v2.compiler.source_authority.StorageDerivedRoster { row_namespace: "gunbc.recurring_failure_mode", row_type: "RecurringFailureMode" }
+  v2.compiler.source_authority.derived_roster_module(roster: rung_drop) == "gunbc.rung_drop.roster"
+    && v2.compiler.source_authority.derived_roster_declaration(roster: rung_drop) == "rung_drop_roster"
+    && v2.compiler.source_authority.derived_roster_module(roster: failure_mode) == "gunbc.recurring_failure_mode.roster"
+    && v2.compiler.source_authority.derived_roster_declaration(roster: failure_mode) == "recurring_failure_mode_roster"
 }
 
 test fn the_roster_text_is_the_seeds_rendering() -> Bool {
-  derived_roster_text(roster: fx_ledger(), members: ["alpha", "beta"]) == fx_ledger_expected_text()
+  v2.compiler.source_authority.derived_roster_text(roster: fx_ledger(), members: ["alpha", "beta"]) == fx_ledger_expected_text()
 }
 
 test fn membership_is_selected_by_declared_type_and_ordered_by_stem() -> Bool {
-  match derived_roster_select(
+  match v2.compiler.source_authority.derived_roster_select(
     roster: fx_ledger(),
     siblings: [
-      DerivedRosterSibling { stem: "beta", content: "module v2.fx.ledger.beta\n\ndata beta: FxRow = FxRow { weight: 2 }\n" },
-      DerivedRosterSibling { stem: "helper", content: "module v2.fx.ledger.helper\n\nfn ledger_rows() -> List<FxRow> {\n  ledger_roster\n}\n" },
-      DerivedRosterSibling { stem: "alpha", content: "module v2.fx.ledger.alpha\n\ndata alpha  :  FxRow = FxRow { weight: 1 }\n" }
+      (v2.compiler.source_authority.DerivedRosterSibling { stem: "beta", content: "module v2.fx.ledger.beta\n\ndata beta: FxRow = FxRow { weight: 2 }\n" }),
+      (v2.compiler.source_authority.DerivedRosterSibling { stem: "helper", content: "module v2.fx.ledger.helper\n\nfn ledger_rows() -> List<FxRow> {\n  ledger_roster\n}\n" }),
+      (v2.compiler.source_authority.DerivedRosterSibling { stem: "alpha", content: "module v2.fx.ledger.alpha\n\ndata alpha  :  FxRow = FxRow { weight: 1 }\n" })
     ]
   ) {
-    DerivedRosterSelected { members: members } => join(members, ",") == "alpha,beta"
-    DerivedRosterRowMisplaced { stem: _, declared: _ } => false
+    v2.compiler.source_authority.DerivedRosterSelected { members: members } => join(members, ",") == "alpha,beta"
+    v2.compiler.source_authority.DerivedRosterRowMisplaced { stem: _, declared: _ } => false
   }
 }
 
 test fn a_declaration_of_another_type_is_not_a_row() -> Bool {
-  match derived_roster_select(
+  match v2.compiler.source_authority.derived_roster_select(
     roster: fx_ledger(),
-    siblings: [DerivedRosterSibling { stem: "many", content: "data many: List<FxRow> = []\ndata other: FxRowish = FxRowish {}\n" }]
+    siblings: [(v2.compiler.source_authority.DerivedRosterSibling { stem: "many", content: "data many: List<FxRow> = []\ndata other: FxRowish = FxRowish {}\n" })]
   ) {
-    DerivedRosterSelected { members: members } => length(xs: members) == 0
-    DerivedRosterRowMisplaced { stem: _, declared: _ } => false
+    v2.compiler.source_authority.DerivedRosterSelected { members: members } => std.algebra.length(xs: members) == 0
+    v2.compiler.source_authority.DerivedRosterRowMisplaced { stem: _, declared: _ } => false
   }
 }
 
 test fn a_row_under_another_name_than_its_stem_refuses() -> Bool {
-  match derived_roster_select(
+  match v2.compiler.source_authority.derived_roster_select(
     roster: fx_ledger(),
-    siblings: [DerivedRosterSibling { stem: "delta", content: "data not_delta: FxRow = FxRow { weight: 4 }\n" }]
+    siblings: [(v2.compiler.source_authority.DerivedRosterSibling { stem: "delta", content: "data not_delta: FxRow = FxRow { weight: 4 }\n" })]
   ) {
-    DerivedRosterRowMisplaced { stem: stem, declared: declared } => stem == "delta" && declared == "not_delta"
-    DerivedRosterSelected { members: _ } => false
+    v2.compiler.source_authority.DerivedRosterRowMisplaced { stem: stem, declared: declared } => stem == "delta" && declared == "not_delta"
+    v2.compiler.source_authority.DerivedRosterSelected { members: _ } => false
   }
 }
 
 test fn without_the_policy_row_the_roster_is_an_unknown_module() -> Bool {
-  match acquire_verified(layout: fx_layout(rosters: []), bindings: fx_bindings(), entries: ["v2.fx.consumer"]) {
-    AcquisitionNotVerified { reason: _, cause: cause, carried: _ } => cause.contains(substring: "v2.fx.ledger.roster")
-    AcquisitionVerified { modules: _, reads: _, absent_probes: _ } => false
+  match v2.compiler.module_acquisition.acquire_verified(layout: fx_layout(rosters: []), bindings: fx_bindings(), entries: ["v2.fx.consumer"]) {
+    v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: cause, carried: _ } => cause.contains(substring: "v2.fx.ledger.roster")
+    v2.compiler.module_acquisition.AcquisitionVerified { modules: _, reads: _, absent_probes: _ } => false
   }
 }
 
 test fn a_compile_that_imports_the_roster_acquires_it_exactly() -> Bool {
-  match acquire_verified(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_bindings(), entries: ["v2.fx.consumer"]) {
-    AcquisitionNotVerified { reason: _, cause: _, carried: _ } => false
-    AcquisitionVerified { modules: modules, reads: reads, absent_probes: _ } =>
-      match list_find_first(xs: modules, predicate: fn(m) { m.name == "v2.fx.ledger.roster" }) {
-        Absent => false
-        Present { value: roster } =>
+  match v2.compiler.module_acquisition.acquire_verified(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_bindings(), entries: ["v2.fx.consumer"]) {
+    v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: _, carried: _ } => false
+    v2.compiler.module_acquisition.AcquisitionVerified { modules: modules, reads: reads, absent_probes: _ } =>
+      match std.algebra.list_find_first(xs: modules, predicate: fn(m) { m.name == "v2.fx.ledger.roster" }) {
+        std.optional.Absent => false
+        std.optional.Present { value: roster } =>
           roster.content == fx_ledger_expected_text()
             && derived_inputs_text(member: roster) == fx_inputs_expected()
-            && length(xs: filter(reads, key => key == "v2:fx/ledger/roster.dag")) == 0
-            && length(xs: member_named(modules: modules, name: "v2.fx.ledger.alpha")) == 1
-            && length(xs: member_named(modules: modules, name: "v2.fx.ledger.helper")) == 1
+            && std.algebra.length(xs: filter(reads, key => key == "v2:fx/ledger/roster.dag")) == 0
+            && std.algebra.length(xs: member_named(modules: modules, name: "v2.fx.ledger.alpha")) == 1
+            && std.algebra.length(xs: member_named(modules: modules, name: "v2.fx.ledger.helper")) == 1
       }
   }
 }
 
 test fn a_sibling_already_acquired_is_not_read_again() -> Bool {
-  match acquire_verified(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_bindings(), entries: ["v2.fx.ledger.helper"]) {
-    AcquisitionNotVerified { reason: _, cause: _, carried: _ } => false
-    AcquisitionVerified { modules: modules, reads: reads, absent_probes: _ } =>
-      length(xs: filter(reads, key => key == "v2:fx/ledger/helper.dag")) == 1
-        && length(xs: member_named(modules: modules, name: "v2.fx.ledger.roster")) == 1
+  match v2.compiler.module_acquisition.acquire_verified(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_bindings(), entries: ["v2.fx.ledger.helper"]) {
+    v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: _, carried: _ } => false
+    v2.compiler.module_acquisition.AcquisitionVerified { modules: modules, reads: reads, absent_probes: _ } =>
+      std.algebra.length(xs: filter(reads, key => key == "v2:fx/ledger/helper.dag")) == 1
+        && std.algebra.length(xs: member_named(modules: modules, name: "v2.fx.ledger.roster")) == 1
   }
 }
 
-fn fx_ledger_file(stem: String) -> ModuleFileRef {
-  ModuleFileRef { tree: V2Tree {}, relative_path: concat("fx/ledger/", stem, ".dag") }
+fn fx_ledger_file(stem: String) -> v2.compiler.source_authority.ModuleFileRef {
+  v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: concat("fx/ledger/", stem, ".dag") }
 }
 
-fn fx_held(sibling: String, read_of: String) -> Map<String, HeldSourceRead> {
-  match acquisition_read_source(host_directory: "fixtures/derived_roster/v2", file: fx_ledger_file(stem: read_of)) {
-    HeldSourcePresent { read: read } => map_insert(m: empty_map(), key: concat("v2:fx/ledger/", sibling, ".dag"), value: read)
-    HeldSourceAbsent { file: _ } => empty_map()
-    HeldSourceRefused { file: _, cause: _ } => empty_map()
+fn fx_held(sibling: String, read_of: String) -> std.types.Map<String, v2.compiler.module_acquisition.HeldSourceRead> {
+  match v2.compiler.module_acquisition.acquisition_read_source(host_directory: "fixtures/derived_roster/v2", file: fx_ledger_file(stem: read_of)) {
+    v2.compiler.module_acquisition.HeldSourcePresent { read: read } => std.algebra.map_insert(m: std.algebra.empty_map(), key: concat("v2:fx/ledger/", sibling, ".dag"), value: read)
+    v2.compiler.module_acquisition.HeldSourceAbsent { file: _ } => std.algebra.empty_map()
+    v2.compiler.module_acquisition.HeldSourceRefused { file: _, cause: _ } => std.algebra.empty_map()
   }
 }
 
-fn fx_derive(held: Map<String, HeldSourceRead>) -> String {
-  match derived_roster_derive(roster: fx_ledger(), file: fx_ledger_file(stem: "roster"), host_directory: "fixtures/derived_roster/v2", held: held) {
-    DerivedRosterAbsent => "absent"
-    DerivedRosterDerivationRefused { refusal: refusal } =>
+fn fx_derive(held: std.types.Map<String, v2.compiler.module_acquisition.HeldSourceRead>) -> String {
+  match v2.compiler.module_acquisition.derived_roster_derive(roster: fx_ledger(), file: fx_ledger_file(stem: "roster"), host_directory: "fixtures/derived_roster/v2", held: held) {
+    v2.compiler.module_acquisition.DerivedRosterAbsent => "absent"
+    v2.compiler.module_acquisition.DerivedRosterDerivationRefused { refusal: refusal } =>
       match refusal {
-        DerivedRosterSiblingMisfiled { file: file, held: other } => concat("misfiled:", file.relative_path, "<-", other.relative_path)
+        v2.compiler.module_acquisition.DerivedRosterSiblingMisfiled { file: file, held: other } => concat("misfiled:", file.relative_path, "<-", other.relative_path)
         _ => "refused-other"
       }
-    DerivedRosterDerived { content: content, inputs: _, members: _, siblings: siblings } =>
+    v2.compiler.module_acquisition.DerivedRosterDerived { content: content, inputs: _, members: _, siblings: siblings } =>
       concat(
         if content == fx_ledger_expected_text() { "derived" } else { "derived-other-text" },
         ":fresh=",
-        join(list_map(xs: filter(siblings, s => s.fresh), f: fn(s) { s.read.file.relative_path }), ",")
+        join(std.algebra.list_map(xs: filter(siblings, s => s.fresh), f: fn(s) { s.read.file.relative_path }), ",")
       )
   }
 }
@@ -216,18 +164,18 @@ test fn a_read_filed_under_another_siblings_key_refuses_the_roster() -> Bool {
 
 test fn a_read_filed_under_its_own_key_is_taken_and_the_roster_is_unchanged() -> Bool {
   fx_derive(held: fx_held(sibling: "beta", read_of: "beta")) == "derived:fresh=fx/ledger/alpha.dag,fx/ledger/helper.dag"
-    && fx_derive(held: empty_map()) == "derived:fresh=fx/ledger/alpha.dag,fx/ledger/beta.dag,fx/ledger/helper.dag"
+    && fx_derive(held: std.algebra.empty_map()) == "derived:fresh=fx/ledger/alpha.dag,fx/ledger/beta.dag,fx/ledger/helper.dag"
 }
 
-fn refusal_of(acquisition: Acquisition) -> String {
+fn refusal_of(acquisition: v2.compiler.module_acquisition.Acquisition) -> String {
   match acquisition {
-    AcquisitionComplete { entries: _, modules: _, reads: _, absent_probes: _ } => "complete"
-    AcquisitionRefused { refusal: refusal, reads: _ } =>
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: _, reads: _, absent_probes: _ } => "complete"
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: refusal, reads: _ } =>
       match refusal {
-        AcquisitionDerivedRosterRefused { module: module, refusal: derived } =>
+        v2.compiler.module_acquisition.AcquisitionDerivedRosterRefused { module: module, refusal: derived } =>
           match derived {
-            DerivedRosterOccupied { file: file } => concat("occupied:", module, "@", file.relative_path)
-            DerivedRosterMisplacedRow { stem: stem, declared: declared } => concat("misplaced:", module, ":", stem, "/", declared)
+            v2.compiler.module_acquisition.DerivedRosterOccupied { file: file } => concat("occupied:", module, "@", file.relative_path)
+            v2.compiler.module_acquisition.DerivedRosterMisplacedRow { stem: stem, declared: declared } => concat("misplaced:", module, ":", stem, "/", declared)
             _ => "derived-other"
           }
         _ => "other"
@@ -236,35 +184,35 @@ fn refusal_of(acquisition: Acquisition) -> String {
 }
 
 test fn a_file_at_the_rosters_storage_path_refuses() -> Bool {
-  refusal_of(acquisition: acquire_closure_of(layout: fx_layout(rosters: fx_all_ledgers()), bindings: fx_bindings(), entries: ["v2.fx.occupied.roster"]))
+  refusal_of(acquisition: v2.compiler.module_acquisition.acquire_closure_of(layout: fx_layout(rosters: fx_all_ledgers()), bindings: fx_bindings(), entries: ["v2.fx.occupied.roster"]))
     == "occupied:v2.fx.occupied.roster@fx/occupied/roster.dag"
 }
 
 test fn a_misplaced_row_refuses_the_roster_that_would_omit_it() -> Bool {
-  refusal_of(acquisition: acquire_closure_of(layout: fx_layout(rosters: fx_all_ledgers()), bindings: fx_bindings(), entries: ["v2.fx.misplaced.roster"]))
+  refusal_of(acquisition: v2.compiler.module_acquisition.acquire_closure_of(layout: fx_layout(rosters: fx_all_ledgers()), bindings: fx_bindings(), entries: ["v2.fx.misplaced.roster"]))
     == "misplaced:v2.fx.misplaced.roster:delta/not_delta"
 }
 
-fn fx_v2_only() -> List<SourceRootBinding> {
-  [SourceRootBinding { tree: V2Tree, host_directory: "fixtures/derived_roster/v2" }]
+fn fx_v2_only() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: "fixtures/derived_roster/v2" }]
 }
 
 test fn the_population_holds_the_roster_its_rows_are_in() -> Bool {
-  match enumerate_bound_modules(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_v2_only()) {
-    BoundModulesRefused { subject: _, cause: _ } => false
-    BoundModulesListed { modules: modules } =>
-      length(xs: filter(modules, m => m == "v2.fx.ledger.roster")) == 1
-        && match population_member(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_v2_only(), name: "v2.fx.ledger.roster") {
-          PopulationMemberRefused { cause: _ } => false
-          PopulationMemberRead { member: member } =>
+  match v2.compiler.module_acquisition.enumerate_bound_modules(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_v2_only()) {
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: _, cause: _ } => false
+    v2.compiler.module_acquisition.BoundModulesListed { modules: modules } =>
+      std.algebra.length(xs: filter(modules, m => m == "v2.fx.ledger.roster")) == 1
+        && match v2.compiler.module_acquisition.population_member(layout: fx_layout(rosters: [fx_ledger()]), bindings: fx_v2_only(), name: "v2.fx.ledger.roster") {
+          v2.compiler.module_acquisition.PopulationMemberRefused { cause: _ } => false
+          v2.compiler.module_acquisition.PopulationMemberRead { member: member } =>
             member.content == fx_ledger_expected_text() && derived_inputs_text(member: member) == fx_inputs_expected()
         }
   }
 }
 
 test fn a_population_with_a_file_at_a_rosters_path_refuses() -> Bool {
-  match enumerate_bound_modules(layout: fx_layout(rosters: fx_all_ledgers()), bindings: fx_v2_only()) {
-    BoundModulesRefused { subject: subject, cause: _ } => subject == "v2.fx.occupied.roster"
-    BoundModulesListed { modules: _ } => false
+  match v2.compiler.module_acquisition.enumerate_bound_modules(layout: fx_layout(rosters: fx_all_ledgers()), bindings: fx_v2_only()) {
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: subject, cause: _ } => subject == "v2.fx.occupied.roster"
+    v2.compiler.module_acquisition.BoundModulesListed { modules: _ } => false
   }
 }

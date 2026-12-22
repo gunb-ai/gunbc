@@ -1,73 +1,53 @@
 module test.claim.fleet.fleet_identity_demand_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, String }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { outcome_accepted_value, outcome_accepted_values }
-import std.algebra { string_contains }
-import extdeps.github.expressions { ingest_expression, serialize_expression, evaluate_expression, gha_value_is_truthy, github_path_key, GithubPathValue, GithubPathUnmodeled, GithubPathResolution, ExpressionValue, ExpressionEvaluationRefused }
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_job, fleet_converge_fleet_identity_auth_condition, fleet_converge_fleet_identity_reader_candidates,
-  fleet_identity_readers, fleet_identity_mint_condition, fleet_identity_reader_mint_condition, step_reads_fleet_identity,
-  fleet_identity_unreadable_text,
-  fleet_converge_mode_step_if, fleet_converge_fleet_ssh_key_step_if,
-  FleetConvergeWorkflowMode, HostMemoryObserve, MicrovmSlotReserve, MicrovmSlotStart,
-  MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, WorkspaceTranscriptRateObserve,
-  FabricWriterIdentityObserve, BootMediumReaderProbe, WorkspaceAllocationPlan, WorkspaceImageBuild,
-  RevisionJobImageBuild, FullHostPlan, OrgActionsObserve, R2MintPreflight, MtCollins1FanObserve,
-  fleet_converge_workflow_mode_wire,
-}
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import extdeps.languages.yaml.types { kv, yaml_string }
-import gunbc.action_use_admission { upload_artifact_action }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn step_id_of(s: Step) -> String {
+fn step_id_of(s: extdeps.github.actions.Step) -> String {
   match s {
-    RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  Absent => "" }
-    UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn step_if_of(s: Step) -> String {
+fn step_if_of(s: extdeps.github.actions.Step) -> String {
   match s {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } => match c { Present { value: v } => v  Absent => "" }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } => match c { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } => match c { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } => match c { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn run_step(run: String, condition: String) -> Step {
-  RunStep { name: Present { value: "fixture" }, id: none, run: run, shell: none, env: none, working_directory: none, if_condition: Present { value: condition }, continue_on_error: none, timeout_minutes: none }
+fn run_step(run: String, condition: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep { name: std.optional.Present { value: "fixture" }, id: none, run: run, shell: none, env: none, working_directory: none, if_condition: std.optional.Present { value: condition }, continue_on_error: none, timeout_minutes: none }
 }
 
-fn uses_step_with(value: String, condition: String) -> Step {
-  UsesStep { name: Present { value: "fixture" }, id: none, uses: upload_artifact_action, with: Present { value: [kv(key: "token", value: yaml_string(s: value))] }, env: none, if_condition: Present { value: condition }, continue_on_error: none, timeout_minutes: none }
+fn uses_step_with(value: String, condition: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep { name: std.optional.Present { value: "fixture" }, id: none, uses: gunbc.action_use_admission.upload_artifact_action, with: std.optional.Present { value: [extdeps.languages.yaml.types.kv(key: "token", value: extdeps.languages.yaml.types.yaml_string(s: value))] }, env: none, if_condition: std.optional.Present { value: condition }, continue_on_error: none, timeout_minutes: none }
 }
 
 data compound_condition: String = "github.event.inputs.mode == 'plan' && github.ref == 'refs/heads/main'"
 
 fn reparsed(c: String) -> String {
-  match ingest_expression(src: c) {
-    Present { value: e } => serialize_expression(expression: e)
-    Absent => "UNPARSED"
+  match extdeps.github.expressions.ingest_expression(src: c) {
+    std.optional.Present { value: e } => extdeps.github.expressions.serialize_expression(expression: e)
+    std.optional.Absent => "UNPARSED"
   }
 }
 
 fn reads(text: String) -> Bool {
-  step_reads_fleet_identity(step: run_step(run: text, condition: compound_condition))
+  gunbc.fleet.fleet_converge_workflow.step_reads_fleet_identity(step: run_step(run: text, condition: compound_condition))
 }
 
 test fn a_reader_in_run_or_with_under_a_compound_condition_widens_the_mint() -> Bool {
   let in_run = run_step(run: "curl -H \"Authorization: Bearer ${{ steps.wif_auth.outputs.access_token }}\" https://example.invalid", condition: compound_condition)
-  let in_with = uses_step_with(value: "${{ steps['wif_auth'].outputs.access_token }}", condition: fleet_converge_mode_step_if(mode: OrgActionsObserve))
-  let other = run_step(run: "echo ${{ steps.wif_auth_hetzner_cloud_control.outputs.access_token }}", condition: fleet_converge_mode_step_if(mode: HostMemoryObserve))
-  step_reads_fleet_identity(step: in_run)
-    && step_reads_fleet_identity(step: in_with)
-    && !step_reads_fleet_identity(step: other)
-    && fleet_identity_reader_mint_condition(step: in_run) == reparsed(c: compound_condition)
-    && fleet_identity_mint_condition(readers: fleet_identity_readers(candidates: [in_run, other, in_with]))
-      == concat(concat(concat("(", reparsed(c: compound_condition)), ") || ("), concat(reparsed(c: fleet_converge_mode_step_if(mode: OrgActionsObserve)), ")"))
+  let in_with = uses_step_with(value: "${{ steps['wif_auth'].outputs.access_token }}", condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.OrgActionsObserve))
+  let other = run_step(run: "echo ${{ steps.wif_auth_hetzner_cloud_control.outputs.access_token }}", condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.HostMemoryObserve))
+  gunbc.fleet.fleet_converge_workflow.step_reads_fleet_identity(step: in_run)
+    && gunbc.fleet.fleet_converge_workflow.step_reads_fleet_identity(step: in_with)
+    && !gunbc.fleet.fleet_converge_workflow.step_reads_fleet_identity(step: other)
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: in_run) == reparsed(c: compound_condition)
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_mint_condition(readers: gunbc.fleet.fleet_converge_workflow.fleet_identity_readers(candidates: [in_run, other, in_with]))
+      == concat(concat(concat("(", reparsed(c: compound_condition)), ") || ("), concat(reparsed(c: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.OrgActionsObserve)), ")"))
 }
 
 test fn every_spelling_of_a_read_of_the_identity_outputs_is_a_reader() -> Bool {
@@ -89,14 +69,14 @@ test fn near_misses_are_not_readers() -> Bool {
 
 test fn unreadable_step_text_refuses_and_the_real_job_has_none() -> Bool {
   let broken = run_step(run: "echo ${{ steps.wif_auth.outputs.access_token", condition: compound_condition)
-  match fleet_identity_unreadable_text(candidates: [broken]) {
-    Present { value: _ } => true
-    Absent => false
-  } && match outcome_accepted_values(fleet_converge_fleet_identity_reader_candidates()) {
-    Absent => false
-    Present { value: cands } => match fleet_identity_unreadable_text(candidates: cands) {
-      Present { value: _ } => false
-      Absent => true
+  match gunbc.fleet.fleet_converge_workflow.fleet_identity_unreadable_text(candidates: [broken]) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  } && match v2.std.diagnostic.outcome_accepted_values(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_identity_reader_candidates()) {
+    std.optional.Absent => false
+    std.optional.Present { value: cands } => match gunbc.fleet.fleet_converge_workflow.fleet_identity_unreadable_text(candidates: cands) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     }
   }
 }
@@ -104,33 +84,33 @@ test fn unreadable_step_text_refuses_and_the_real_job_has_none() -> Bool {
 test fn an_undecidable_conjunct_is_dropped_and_an_undecidable_whole_mints() -> Bool {
   let token = "echo ${{ steps.wif_auth.outputs.access_token }}"
   let plan = reparsed(c: "github.event.inputs.mode == 'plan'")
-  fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "steps.release_bins.outcome == 'success'")) == "true"
-    && fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "always()")) == "true"
-    && fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "steps.prior.outcome == 'success' || github.event.inputs.mode == 'plan'")) == "true"
-    && fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "!(steps.prior.outcome == 'success' && github.event.inputs.mode == 'plan')")) == "true"
-    && fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "failure() && github.event.inputs.mode == 'plan'")) == plan
-    && fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "!cancelled() && github.event.inputs.mode == 'plan'")) == plan
-    && fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "github.event.inputs.mode == 'plan' && steps.prior.outcome != 'failure'")) == plan
-    && fleet_identity_mint_condition(readers: []) == "false"
+  gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "steps.release_bins.outcome == 'success'")) == "true"
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "always()")) == "true"
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "steps.prior.outcome == 'success' || github.event.inputs.mode == 'plan'")) == "true"
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "!(steps.prior.outcome == 'success' && github.event.inputs.mode == 'plan')")) == "true"
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "failure() && github.event.inputs.mode == 'plan'")) == plan
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "!cancelled() && github.event.inputs.mode == 'plan'")) == plan
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: run_step(run: token, condition: "github.event.inputs.mode == 'plan' && steps.prior.outcome != 'failure'")) == plan
+    && gunbc.fleet.fleet_converge_workflow.fleet_identity_mint_condition(readers: []) == "false"
 }
 
 test fn the_emitted_auth_step_is_the_reader_derivation() -> Bool {
-  match outcome_accepted_value(fleet_converge_job()) {
-    Absent => false
-    Present { value: jj } => match outcome_accepted_values(fleet_converge_fleet_identity_reader_candidates()) {
-      Absent => false
-      Present { value: cands } => match outcome_accepted_value(fleet_converge_fleet_identity_auth_condition()) {
-        Absent => false
-        Present { value: authcond } => {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: jj } => match v2.std.diagnostic.outcome_accepted_values(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_identity_reader_candidates()) {
+      std.optional.Absent => false
+      std.optional.Present { value: cands } => match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_identity_auth_condition()) {
+        std.optional.Absent => false
+        std.optional.Present { value: authcond } => {
           let auth = filter(jj.steps, s => step_id_of(s: s) == "wif_auth")
-          let readers = fleet_identity_readers(candidates: cands)
+          let readers = gunbc.fleet.fleet_converge_workflow.fleet_identity_readers(candidates: cands)
           auth.length() == 1
             && readers.length() > 0
             && match auth.first() {
-              Present { value: s } => step_if_of(s: s) == authcond
-              Absent => false
+              std.optional.Present { value: s } => step_if_of(s: s) == authcond
+              std.optional.Absent => false
             }
-            && all(readers, r => string_contains(s: authcond, pattern: concat(concat("(", fleet_identity_reader_mint_condition(step: r)), ")")))
+            && all(readers, r => std.algebra.string_contains(s: authcond, pattern: concat(concat("(", gunbc.fleet.fleet_converge_workflow.fleet_identity_reader_mint_condition(step: r)), ")")))
         }
       }
     }
@@ -138,34 +118,34 @@ test fn the_emitted_auth_step_is_the_reader_derivation() -> Bool {
 }
 
 test fn the_fleet_key_and_own_step_readers_keep_the_mint() -> Bool {
-  match outcome_accepted_value(fleet_converge_fleet_identity_auth_condition()) {
-    Absent => false
-    Present { value: auth } => string_contains(s: auth, pattern: concat(concat("(", fleet_converge_fleet_ssh_key_step_if), ")"))
-    && string_contains(s: auth, pattern: fleet_converge_mode_step_if(mode: FullHostPlan))
-    && string_contains(s: auth, pattern: fleet_converge_mode_step_if(mode: OrgActionsObserve))
-    && string_contains(s: auth, pattern: fleet_converge_mode_step_if(mode: R2MintPreflight))
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_identity_auth_condition()) {
+    std.optional.Absent => false
+    std.optional.Present { value: auth } => std.algebra.string_contains(s: auth, pattern: concat(concat("(", gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_ssh_key_step_if), ")"))
+    && std.algebra.string_contains(s: auth, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan))
+    && std.algebra.string_contains(s: auth, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.OrgActionsObserve))
+    && std.algebra.string_contains(s: auth, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.R2MintPreflight))
   }
 }
 
-data no_reader_modes: List<FleetConvergeWorkflowMode> = [
-  MicrovmSlotReserve, MicrovmSlotStart, MtCollins1CensusQemuHostObserve,
-  MtCollins1CensusQemuToolchainConverge, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve,
-  BootMediumReaderProbe, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild,
+data no_reader_modes: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeWorkflowMode> = [
+  gunbc.fleet.fleet_converge_workflow.MicrovmSlotReserve, gunbc.fleet.fleet_converge_workflow.MicrovmSlotStart, gunbc.fleet.fleet_converge_workflow.MtCollins1CensusQemuHostObserve,
+  gunbc.fleet.fleet_converge_workflow.MtCollins1CensusQemuToolchainConverge, gunbc.fleet.fleet_converge_workflow.WorkspaceTranscriptRateObserve, gunbc.fleet.fleet_converge_workflow.FabricWriterIdentityObserve,
+  gunbc.fleet.fleet_converge_workflow.BootMediumReaderProbe, gunbc.fleet.fleet_converge_workflow.WorkspaceAllocationPlan, gunbc.fleet.fleet_converge_workflow.WorkspaceImageBuild, gunbc.fleet.fleet_converge_workflow.RevisionJobImageBuild,
 ]
 
-fn mode_only_path(mode: String, path: List<String>) -> GithubPathResolution {
-  if github_path_key(path: path) == "event.inputs.mode" { GithubPathValue { value: mode } } else { GithubPathUnmodeled }
+fn mode_only_path(mode: String, path: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution {
+  if extdeps.github.expressions.github_path_key(path: path) == "event.inputs.mode" { extdeps.github.expressions.GithubPathValue { value: mode } } else { extdeps.github.expressions.GithubPathUnmodeled }
 }
 
 type MintReading = Mints | DoesNotMint | MintUnreadable
 
-fn auth_mints_for(mode: FleetConvergeWorkflowMode, auth: String) -> MintReading {
-  match ingest_expression(src: auth) {
-    Absent => MintUnreadable
-    Present { value: e } =>
-      match evaluate_expression(expression: e, github_path: fn(path) { mode_only_path(mode: fleet_converge_workflow_mode_wire(mode: mode), path: path) }) {
-        ExpressionEvaluationRefused { cause: _ } => MintUnreadable
-        ExpressionValue { value: v } => if gha_value_is_truthy(s: v) { Mints } else { DoesNotMint }
+fn auth_mints_for(mode: gunbc.fleet.fleet_converge_workflow.FleetConvergeWorkflowMode, auth: String) -> MintReading {
+  match extdeps.github.expressions.ingest_expression(src: auth) {
+    std.optional.Absent => MintUnreadable
+    std.optional.Present { value: e } =>
+      match extdeps.github.expressions.evaluate_expression(expression: e, github_path: fn(path) { mode_only_path(mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: mode), path: path) }) {
+        extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => MintUnreadable
+        extdeps.github.expressions.ExpressionValue { value: v } => if extdeps.github.expressions.gha_value_is_truthy(s: v) { Mints } else { DoesNotMint }
       }
   }
 }
@@ -174,12 +154,12 @@ fn mints(r: MintReading) -> Bool { match r { Mints => true  DoesNotMint => false
 fn does_not_mint(r: MintReading) -> Bool { match r { Mints => false  DoesNotMint => true  MintUnreadable => false } }
 
 test fn modes_with_no_reader_do_not_reach_the_mint() -> Bool {
-  match outcome_accepted_value(fleet_converge_fleet_identity_auth_condition()) {
-    Absent => false
-    Present { value: authcond } => all(no_reader_modes, m => does_not_mint(r: auth_mints_for(mode: m, auth: authcond)))
-    && mints(r: auth_mints_for(mode: HostMemoryObserve, auth: authcond))
-    && mints(r: auth_mints_for(mode: FullHostPlan, auth: authcond))
-    && mints(r: auth_mints_for(mode: OrgActionsObserve, auth: authcond))
-    && mints(r: auth_mints_for(mode: MtCollins1FanObserve, auth: authcond))
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_identity_auth_condition()) {
+    std.optional.Absent => false
+    std.optional.Present { value: authcond } => all(no_reader_modes, m => does_not_mint(r: auth_mints_for(mode: m, auth: authcond)))
+    && mints(r: auth_mints_for(mode: gunbc.fleet.fleet_converge_workflow.HostMemoryObserve, auth: authcond))
+    && mints(r: auth_mints_for(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan, auth: authcond))
+    && mints(r: auth_mints_for(mode: gunbc.fleet.fleet_converge_workflow.OrgActionsObserve, auth: authcond))
+    && mints(r: auth_mints_for(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1FanObserve, auth: authcond))
   }
 }

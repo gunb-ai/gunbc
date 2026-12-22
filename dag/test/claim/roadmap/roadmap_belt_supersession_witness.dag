@@ -1,162 +1,134 @@
 module test.claim.roadmap.roadmap_belt_supersession_witness
 
-import std.types { Bool, String, List, Int }
-import std.minted_identity { minted_id_ordinal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  record_legacy_intakes, LegacyIntakesRecorded, LegacyIntakesNothingUnrecorded, LegacyIntakesRefused,
-  RepositoryCommit, commit_at_reference,
-  SupersessionRefusal, SupersessionNotAnIntegration, SupersessionStaleIntegrationIsARoot, SupersessionNotStale,
-  SupersessionAlreadySuperseded, SupersessionSourceNotFresh, SupersessionSourceNotACapture, SupersessionWorkMismatch, SupersessionMergeBaseRefused,
-}
-import gunbc.scm.squash_merge { SquashMergeBaseRefused, SquashMergeConflicted, SquashMergeRootMissing, SquashMergeRootIsAuthoredSource, SquashMergeRootIsSemanticNode, SquashMergeResultLocatorCollision, SquashMergeAllocatorInvalid, SquashMergeSourceUnrecoverable, squash_merge, SquashMerged, squash_merge_superseding, SupersedingSquashMerged, SupersedingSquashRefused }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_line_standing, LineClean, IntegratesStale, LineStandingUnderivable,
-  belt_legacy_intake_plan, LegacyIntakePlanned, LegacyIntakePlanRefused, BeltLegacyCaptureBase,
-  BaseShaObserved, BaseShaUnobserved,
-  belt_publish_base, PublishBaseDerived, PublishBaseUnderivable,
-}
-import gunbc.roadmap.roadmap_fanin {
-  fanin_correct_integration, FaninCorrected, FaninSupersessionRefused,
-  FaninIntegrated, FaninAlreadyIntegrated, FaninConflicted, FaninRefused,
-}
-import gunbc.scm.object_store { find_corpus_manifest_record, CorpusManifestFound, CorpusManifestAbsent, CorpusManifestIsAuthoredSource, CorpusManifestIsSemanticNode, scm_object_identity, authored_source_object }
-import gunbc.scm.object_table_json { object_id_key }
-import test.fixture.legacy_intake_scene {
-  legacy_unconverted, legacy_converted, legacy_observed, legacy_corrective_scene, legacy_ref,
-  legacy_r0_hex, legacy_r1_hex,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn standing_text(repository: RepositoryEnvelope, head: Int) -> String {
-  match belt_line_standing(commits: repository.commits, head: legacy_ref(ordinal: head)) {
-    LineClean => "clean"
-    LineStandingUnderivable { detail: _ } => "underivable"
-    IntegratesStale { integration, source, captured_against, repository_base } =>
+fn standing_text(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, head: Int) -> String {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_line_standing(commits: repository.commits, head: test.fixture.legacy_intake_scene.legacy_ref(ordinal: head)) {
+    gunbc.roadmap.roadmap_belt_actuate.LineClean => "clean"
+    gunbc.roadmap.roadmap_belt_actuate.LineStandingUnderivable { detail: _ } => "underivable"
+    gunbc.roadmap.roadmap_belt_actuate.IntegratesStale { integration, source, captured_against, repository_base } =>
       join(["integrates_stale ", to_string(integration), " ", to_string(source), " ", captured_against, " ", repository_base], "")
   }
 }
 
 test fn the_conversion_types_the_stale_line_in_place() -> Bool {
-  let before = match legacy_unconverted() {
+  let before = match test.fixture.legacy_intake_scene.legacy_unconverted() {
     Absent => false
     Present { value: legacy } => standing_text(repository: legacy, head: 2) == "underivable"
   }
-  let after = match legacy_converted(observed: legacy_observed(c1: legacy_r1_hex, c3: legacy_r1_hex)) {
+  let after = match test.fixture.legacy_intake_scene.legacy_converted(observed: test.fixture.legacy_intake_scene.legacy_observed(c1: test.fixture.legacy_intake_scene.legacy_r1_hex, c3: test.fixture.legacy_intake_scene.legacy_r1_hex)) {
     Absent => false
     Present { value: converted } =>
-      standing_text(repository: converted, head: 2) == join(["integrates_stale 2 1 ", legacy_r1_hex, " ", legacy_r0_hex], "")
+      standing_text(repository: converted, head: 2) == join(["integrates_stale 2 1 ", test.fixture.legacy_intake_scene.legacy_r1_hex, " ", test.fixture.legacy_intake_scene.legacy_r0_hex], "")
   }
   before && after
 }
 
 test fn a_candidate_captured_on_its_lines_base_converts_clean() -> Bool {
-  match legacy_converted(observed: legacy_observed(c1: legacy_r0_hex, c3: legacy_r0_hex)) {
+  match test.fixture.legacy_intake_scene.legacy_converted(observed: test.fixture.legacy_intake_scene.legacy_observed(c1: test.fixture.legacy_intake_scene.legacy_r0_hex, c3: test.fixture.legacy_intake_scene.legacy_r0_hex)) {
     Absent => false
     Present { value: converted } => standing_text(repository: converted, head: 2) == "clean"
   }
 }
 
 test fn the_conversion_refuses_unread_evidence_and_is_idempotent() -> Bool {
-  let refused = match legacy_unconverted() {
+  let refused = match test.fixture.legacy_intake_scene.legacy_unconverted() {
     Absent => false
     Present { value: legacy } =>
-      match belt_legacy_intake_plan(commits: legacy.commits, observed: [
-        BeltLegacyCaptureBase { commit: 1, base: BaseShaObserved { base_sha: legacy_r1_hex } },
-        BeltLegacyCaptureBase { commit: 3, base: BaseShaUnobserved { reason: "spawn origin unreadable" } },
+      match gunbc.roadmap.roadmap_belt_actuate.belt_legacy_intake_plan(commits: legacy.commits, observed: [
+        (gunbc.roadmap.roadmap_belt_actuate.BeltLegacyCaptureBase { commit: 1, base: (gunbc.roadmap.roadmap_belt_actuate.BaseShaObserved { base_sha: test.fixture.legacy_intake_scene.legacy_r1_hex }) }),
+        (gunbc.roadmap.roadmap_belt_actuate.BeltLegacyCaptureBase { commit: 3, base: (gunbc.roadmap.roadmap_belt_actuate.BaseShaUnobserved { reason: "spawn origin unreadable" }) }),
       ]) {
-        LegacyIntakePlanRefused { detail: _ } => true
-        LegacyIntakePlanned { records: _ } => false
+        gunbc.roadmap.roadmap_belt_actuate.LegacyIntakePlanRefused { detail: _ } => true
+        gunbc.roadmap.roadmap_belt_actuate.LegacyIntakePlanned { records: _ } => false
       }
   }
-  let idempotent = match legacy_converted(observed: legacy_observed(c1: legacy_r1_hex, c3: legacy_r1_hex)) {
+  let idempotent = match test.fixture.legacy_intake_scene.legacy_converted(observed: test.fixture.legacy_intake_scene.legacy_observed(c1: test.fixture.legacy_intake_scene.legacy_r1_hex, c3: test.fixture.legacy_intake_scene.legacy_r1_hex)) {
     Absent => false
     Present { value: converted } =>
-      match record_legacy_intakes(repository: converted, records: []) {
-        LegacyIntakesNothingUnrecorded => true
-        LegacyIntakesRecorded { repository: _ } => false
-        LegacyIntakesRefused { cause: _ } => false
+      match gunbc.scm.repository_envelope.record_legacy_intakes(repository: converted, records: []) {
+        gunbc.scm.repository_envelope.LegacyIntakesNothingUnrecorded => true
+        gunbc.scm.repository_envelope.LegacyIntakesRecorded { repository: _ } => false
+        gunbc.scm.repository_envelope.LegacyIntakesRefused { cause: _ } => false
       }
   }
   refused && idempotent
 }
 
-fn corrected_paths(repository: RepositoryEnvelope, head: RepositoryCommitRef) -> List<String> {
-  match commit_at_reference(commits: repository.commits, reference: head) {
+fn corrected_paths(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, head: gunbc.scm.ancestry.RepositoryCommitRef) -> std.types.List<String> {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: head) {
     Absent => []
     Present { value: c } =>
-      match find_corpus_manifest_record(store: repository.store, identity: c.root.locator) {
-        CorpusManifestFound(record) => sort_by(map(record.entries, e => join([e.path as String, "=", object_id_key(identity: e.source.locator)], "")), r => r)
-        CorpusManifestAbsent { identity: _ } => []
-        CorpusManifestIsAuthoredSource { identity: _ } => []
-        CorpusManifestIsSemanticNode { identity: _ } => []
+      match gunbc.scm.object_store.find_corpus_manifest_record(store: repository.store, identity: c.root.locator) {
+        gunbc.scm.object_store.CorpusManifestFound(record) => sort_by(map(record.entries, e => join([e.path as String, "=", gunbc.scm.object_table_json.object_id_key(identity: e.source.locator)], "")), r => r)
+        gunbc.scm.object_store.CorpusManifestAbsent { identity: _ } => []
+        gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: _ } => []
+        gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: _ } => []
       }
   }
 }
 
 fn expected_entry(path: String, text: String) -> String {
-  join([path, "=", object_id_key(identity: scm_object_identity(object: authored_source_object(text: text)))], "")
+  join([path, "=", gunbc.scm.object_table_json.object_id_key(identity: gunbc.scm.object_store.scm_object_identity(object: gunbc.scm.object_store.authored_source_object(text: text)))], "")
 }
 
 test fn a_superseded_stale_line_is_clean_on_the_corrected_tree() -> Bool {
-  match legacy_corrective_scene() {
+  match test.fixture.legacy_intake_scene.legacy_corrective_scene() {
     Absent => false
     Present { value: scene } =>
       standing_text(repository: scene, head: 2) != "clean"
-        && match squash_merge_superseding(repository: scene, supersedes: legacy_ref(ordinal: 2), source: legacy_ref(ordinal: 5), message: "correct 2") {
-          SupersedingSquashRefused { cause: _ } => false
-          SupersedingSquashMerged(outcome) =>
+        && match gunbc.scm.squash_merge.squash_merge_superseding(repository: scene, supersedes: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 2), source: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 5), message: "correct 2") {
+          gunbc.scm.squash_merge.SupersedingSquashRefused { cause: _ } => false
+          gunbc.scm.squash_merge.SupersedingSquashMerged(outcome) =>
             match outcome {
-              SquashMerged { repository: corrected, reference: head } =>
+              gunbc.scm.squash_merge.SquashMerged { repository: corrected, reference: head } =>
                 corrected_paths(repository: corrected, head: head) == sort_by([
                   expected_entry(path: "src/a.dag", text: "A at R0"),
                   expected_entry(path: "src/other.dag", text: "O as worker 1 left it"),
                   expected_entry(path: "src/up.dag", text: "U at R1"),
                 ], r => r)
-                  && match belt_line_standing(commits: corrected.commits, head: head) {
-                    LineClean =>
-                      match belt_publish_base(commits: corrected.commits, head: head) {
-                        PublishBaseDerived { base } => repository_commit_ref_eq(left: base.commit.reference, right: legacy_ref(ordinal: 4)) && base.sha == legacy_r1_hex
-                        PublishBaseUnderivable { detail: _ } => false
+                  && match gunbc.roadmap.roadmap_belt_actuate.belt_line_standing(commits: corrected.commits, head: head) {
+                    gunbc.roadmap.roadmap_belt_actuate.LineClean =>
+                      match gunbc.roadmap.roadmap_belt_actuate.belt_publish_base(commits: corrected.commits, head: head) {
+                        gunbc.roadmap.roadmap_belt_actuate.PublishBaseDerived { base } => gunbc.scm.ancestry.repository_commit_ref_eq(left: base.commit.reference, right: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 4)) && base.sha == test.fixture.legacy_intake_scene.legacy_r1_hex
+                        gunbc.roadmap.roadmap_belt_actuate.PublishBaseUnderivable { detail: _ } => false
                       }
-                    IntegratesStale { integration: _, source: _, captured_against: _, repository_base: _ } => false
-                    LineStandingUnderivable { detail: _ } => false
+                    gunbc.roadmap.roadmap_belt_actuate.IntegratesStale { integration: _, source: _, captured_against: _, repository_base: _ } => false
+                    gunbc.roadmap.roadmap_belt_actuate.LineStandingUnderivable { detail: _ } => false
                   }
-              SquashMergeBaseRefused { refusal: _ } => false
-              SquashMergeConflicted { conflicts: _ } => false
-              SquashMergeRootMissing { side: _, root: _ } => false
-              SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-              SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-              SquashMergeResultLocatorCollision { identity: _ } => false
-              SquashMergeAllocatorInvalid => false
-              SquashMergeSourceUnrecoverable { cause: _ } => false
+              gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+              gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+              gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+              gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+              gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+              gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+              gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
+              gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
             }
         }
   }
 }
 
-fn supersession_refusal(scene: RepositoryEnvelope, source: Int, supersedes: Int) -> String {
-  match squash_merge_superseding(repository: scene, supersedes: legacy_ref(ordinal: supersedes), source: legacy_ref(ordinal: source), message: "correct") {
-    SupersedingSquashMerged(_) => "merged"
-    SupersedingSquashRefused { cause } =>
+fn supersession_refusal(scene: gunbc.scm.repository_envelope.RepositoryEnvelope, source: Int, supersedes: Int) -> String {
+  match gunbc.scm.squash_merge.squash_merge_superseding(repository: scene, supersedes: test.fixture.legacy_intake_scene.legacy_ref(ordinal: supersedes), source: test.fixture.legacy_intake_scene.legacy_ref(ordinal: source), message: "correct") {
+    gunbc.scm.squash_merge.SupersedingSquashMerged(_) => "merged"
+    gunbc.scm.squash_merge.SupersedingSquashRefused { cause } =>
       match cause {
-        SupersessionNotAnIntegration { named: _ } => "not_an_integration"
-        SupersessionStaleIntegrationIsARoot { named: _ } => "root"
-        SupersessionNotStale { named: _ } => "not_stale"
-        SupersessionAlreadySuperseded { named: _, by: _ } => "already_superseded"
-        SupersessionSourceNotFresh { source: _ } => "source_not_fresh"
-        SupersessionSourceNotACapture { source: _ } => "not_a_capture"
-        SupersessionWorkMismatch { stale: _, source: _ } => "work_mismatch"
-        SupersessionMergeBaseRefused { refusal: _ } => "merge_base"
+        gunbc.scm.repository_envelope.SupersessionNotAnIntegration { named: _ } => "not_an_integration"
+        gunbc.scm.repository_envelope.SupersessionStaleIntegrationIsARoot { named: _ } => "root"
+        gunbc.scm.repository_envelope.SupersessionNotStale { named: _ } => "not_stale"
+        gunbc.scm.repository_envelope.SupersessionAlreadySuperseded { named: _, by: _ } => "already_superseded"
+        gunbc.scm.repository_envelope.SupersessionSourceNotFresh { source: _ } => "source_not_fresh"
+        gunbc.scm.repository_envelope.SupersessionSourceNotACapture { source: _ } => "not_a_capture"
+        gunbc.scm.repository_envelope.SupersessionWorkMismatch { stale: _, source: _ } => "work_mismatch"
+        gunbc.scm.repository_envelope.SupersessionMergeBaseRefused { refusal: _ } => "merge_base"
       }
   }
 }
 
 test fn an_unrelated_fresh_source_cannot_supersede_the_stale_integration() -> Bool {
-  match legacy_corrective_scene() {
+  match test.fixture.legacy_intake_scene.legacy_corrective_scene() {
     Absent => false
     Present { value: scene } =>
       supersession_refusal(scene: scene, source: 6, supersedes: 2) == "work_mismatch"
@@ -166,42 +138,42 @@ test fn an_unrelated_fresh_source_cannot_supersede_the_stale_integration() -> Bo
 }
 
 test fn a_supersession_from_a_stale_source_refuses() -> Bool {
-  match legacy_corrective_scene() {
+  match test.fixture.legacy_intake_scene.legacy_corrective_scene() {
     Absent => false
     Present { value: scene } => supersession_refusal(scene: scene, source: 3, supersedes: 2) == "source_not_fresh"
   }
 }
 
 test fn a_supersession_of_a_fresh_or_already_superseded_integration_refuses() -> Bool {
-  match legacy_corrective_scene() {
+  match test.fixture.legacy_intake_scene.legacy_corrective_scene() {
     Absent => false
     Present { value: scene } => {
-      let not_stale = match squash_merge(repository: scene, target: legacy_ref(ordinal: 2), source: legacy_ref(ordinal: 6), message: "plain") {
-        SquashMerged { repository: plain, reference: head } =>
+      let not_stale = match gunbc.scm.squash_merge.squash_merge(repository: scene, target: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 2), source: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 6), message: "plain") {
+        gunbc.scm.squash_merge.SquashMerged { repository: plain, reference: head } =>
           supersession_refusal(scene: plain, source: 5, supersedes: minted_ordinal_of(r: head)) == "not_stale"
-        SquashMergeBaseRefused { refusal: _ } => false
-        SquashMergeConflicted { conflicts: _ } => false
-        SquashMergeRootMissing { side: _, root: _ } => false
-        SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-        SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-        SquashMergeResultLocatorCollision { identity: _ } => false
-        SquashMergeAllocatorInvalid => false
-        SquashMergeSourceUnrecoverable { cause: _ } => false
+        gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+        gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+        gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
+        gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
       }
-      let twice = match squash_merge_superseding(repository: scene, supersedes: legacy_ref(ordinal: 2), source: legacy_ref(ordinal: 5), message: "correct 2") {
-        SupersedingSquashRefused { cause: _ } => false
-        SupersedingSquashMerged(outcome) =>
+      let twice = match gunbc.scm.squash_merge.squash_merge_superseding(repository: scene, supersedes: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 2), source: test.fixture.legacy_intake_scene.legacy_ref(ordinal: 5), message: "correct 2") {
+        gunbc.scm.squash_merge.SupersedingSquashRefused { cause: _ } => false
+        gunbc.scm.squash_merge.SupersedingSquashMerged(outcome) =>
           match outcome {
-            SquashMerged { repository: corrected, reference: _ } =>
+            gunbc.scm.squash_merge.SquashMerged { repository: corrected, reference: _ } =>
               supersession_refusal(scene: corrected, source: 5, supersedes: 2) == "already_superseded"
-            SquashMergeBaseRefused { refusal: _ } => false
-            SquashMergeConflicted { conflicts: _ } => false
-            SquashMergeRootMissing { side: _, root: _ } => false
-            SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
-            SquashMergeRootIsSemanticNode { side: _, root: _ } => false
-            SquashMergeResultLocatorCollision { identity: _ } => false
-            SquashMergeAllocatorInvalid => false
-            SquashMergeSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => false
+            gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => false
+            gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => false
+            gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => false
+            gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => false
           }
       }
       not_stale && twice
@@ -209,47 +181,47 @@ test fn a_supersession_of_a_fresh_or_already_superseded_integration_refuses() ->
   }
 }
 
-fn minted_ordinal_of(r: RepositoryCommitRef) -> Int {
-  minted_id_ordinal(id: r.identity)
+fn minted_ordinal_of(r: gunbc.scm.ancestry.RepositoryCommitRef) -> Int {
+  std.minted_identity.minted_id_ordinal(id: r.identity)
 }
 
-fn fanin_route(scene: RepositoryEnvelope, source: Int, supersedes: Int) -> String {
-  match fanin_correct_integration(
+fn fanin_route(scene: gunbc.scm.repository_envelope.RepositoryEnvelope, source: Int, supersedes: Int) -> String {
+  match gunbc.roadmap.roadmap_fanin.fanin_correct_integration(
     repository: scene,
-    supersedes: legacy_ref(ordinal: supersedes),
-    candidate: legacy_ref(ordinal: source),
+    supersedes: test.fixture.legacy_intake_scene.legacy_ref(ordinal: supersedes),
+    candidate: test.fixture.legacy_intake_scene.legacy_ref(ordinal: source),
     message: "correct",
   ) {
-    FaninSupersessionRefused { cause } =>
+    gunbc.roadmap.roadmap_fanin.FaninSupersessionRefused { cause } =>
       match cause {
-        SupersessionNotAnIntegration { named: _ } => "not_an_integration"
-        SupersessionStaleIntegrationIsARoot { named: _ } => "root"
-        SupersessionNotStale { named: _ } => "not_stale"
-        SupersessionAlreadySuperseded { named: _, by: _ } => "already_superseded"
-        SupersessionSourceNotFresh { source: _ } => "source_not_fresh"
-        SupersessionSourceNotACapture { source: _ } => "not_a_capture"
-        SupersessionWorkMismatch { stale: _, source: _ } => "work_mismatch"
-        SupersessionMergeBaseRefused { refusal: _ } => "merge_base"
+        gunbc.scm.repository_envelope.SupersessionNotAnIntegration { named: _ } => "not_an_integration"
+        gunbc.scm.repository_envelope.SupersessionStaleIntegrationIsARoot { named: _ } => "root"
+        gunbc.scm.repository_envelope.SupersessionNotStale { named: _ } => "not_stale"
+        gunbc.scm.repository_envelope.SupersessionAlreadySuperseded { named: _, by: _ } => "already_superseded"
+        gunbc.scm.repository_envelope.SupersessionSourceNotFresh { source: _ } => "source_not_fresh"
+        gunbc.scm.repository_envelope.SupersessionSourceNotACapture { source: _ } => "not_a_capture"
+        gunbc.scm.repository_envelope.SupersessionWorkMismatch { stale: _, source: _ } => "work_mismatch"
+        gunbc.scm.repository_envelope.SupersessionMergeBaseRefused { refusal: _ } => "merge_base"
       }
-    FaninCorrected(outcome) =>
+    gunbc.roadmap.roadmap_fanin.FaninCorrected(outcome) =>
       match outcome {
-        FaninIntegrated { repository: _, head: _ } => "corrected"
-        FaninAlreadyIntegrated { head: _ } => "already"
-        FaninConflicted { conflicts: _ } => "conflicted"
-        FaninRefused { detail: _ } => "refused"
+        gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: _, head: _ } => "corrected"
+        gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => "already"
+        gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => "conflicted"
+        gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => "refused"
       }
   }
 }
 
 test fn a_recapture_of_the_stale_attempts_work_is_admitted_as_the_corrective_source() -> Bool {
-  match legacy_corrective_scene() {
+  match test.fixture.legacy_intake_scene.legacy_corrective_scene() {
     Absent => false
     Present { value: scene } => fanin_route(scene: scene, source: 5, supersedes: 2) == "corrected"
   }
 }
 
 test fn a_recapture_of_a_different_attempt_is_refused_as_work_mismatch() -> Bool {
-  match legacy_corrective_scene() {
+  match test.fixture.legacy_intake_scene.legacy_corrective_scene() {
     Absent => false
     Present { value: scene } => fanin_route(scene: scene, source: 6, supersedes: 2) == "work_mismatch"
   }

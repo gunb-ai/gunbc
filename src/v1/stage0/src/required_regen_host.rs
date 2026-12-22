@@ -32,8 +32,7 @@ use std::time::Instant;
 
 use super::workspace_root;
 use crate::gunbc_stage0_stage0_emitted_population_manifest::{
-    emitted_population_manifest_basename, emitted_population_manifest_line_prefix,
-    emitted_population_manifest_line_separator,
+    emitted_population_manifest_basename, emitted_population_paths_from_manifest,
 };
 use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection};
 use crate::v1_compiler_compile::{
@@ -176,11 +175,6 @@ fn compile_stage0(
     selection: &Rc<RustModuleRenderSelection>,
     packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<(HashMap<String, String>, MissingMirrorAuthority), String> {
-    // This is the one emission whose population IS the stage0 seed, so the host shell's module
-    // roster is read from its lib.rs and the package graph from the emitted tree's own partition.
-    let declared_shell_modules = super::emitted_closure_compile_host::closure_modules(
-        &workspace_root().join("src/v1/stage0/src/lib.rs"),
-    )?;
     // RESOLVED ONCE, AND THE ONLY READER OF THE PARTITION IN THIS ROUND. The same resolved packages
     // that admit the emission are the authority for which module owns which mirror name; the module
     // names are read off them here so no later stage resolves the corpus again to ask. An empty
@@ -194,23 +188,18 @@ fn compile_stage0(
     } else {
         MissingMirrorAuthority::DeclaredPartitionModules { names }
     };
-    let emitted = compile_stage0_admitted(
-        sources,
-        selection,
-        Rc::new(declared_shell_modules.into_iter().collect()),
-        Rc::clone(packages),
-    )?;
+    let emitted = compile_stage0_admitted(sources, selection, Rc::clone(packages))?;
     Ok((emitted, authority))
 }
 
-/// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. `compile_stage0` supplies
-/// the seed tree's host shell and partition; a witness over a fixture population supplies the rows
-/// that population is built under, rather than being judged against the seed's (gunbc.design_argument::single_authority, a
-/// witness supplies its inputs). The admission itself is not relaxed for either.
+/// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. The caller supplies the
+/// partition rows the population is built under; which of the round's emitted modules the host
+/// executable shell compiles is answered by `gunbc.stage0.stage0_host_shell_modules` over the
+/// population the emitter produced and those rows, so no caller hands over a module roster of its
+/// own (gunbc.design_argument::single_authority). The admission itself is not relaxed for anyone.
 fn compile_stage0_admitted(
     sources: &[(String, String)],
     selection: &Rc<RustModuleRenderSelection>,
-    host_shell_modules: Rc<im::Vector<String>>,
     packages: Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
 ) -> Result<HashMap<String, String>, String> {
     let source_files: Vec<Rc<SourceFile>> = sources
@@ -242,10 +231,37 @@ fn compile_stage0_admitted(
     // `gunbc.stage0.stage0_emitted_edge_admission` maps both ends through the supplied partition rows
     // and package graph; a module in neither the rows nor the shell refuses as not covered rather
     // than passing.
+    // THE POPULATION THE ADMISSION ANSWERS FROM is what the emit DECLARED, not what it rendered:
+    // `emitted_population_paths_from_manifest` over this round's population manifest, the same
+    // authority `generated_basenames_from_emit` reads on the committed side. The rendered keys would
+    // be the same set only while the selection is whole; under `RenderSelectedMirrors` the keys ARE
+    // the selection, and an edge whose module was simply not selected would read as uncovered -- the
+    // population would be scoped by an unrelated choice, which is the widening this round's own
+    // comment on `generated_basenames_from_emit` refuses. Module names are the declared basenames
+    // without the `.rs` the emitter writes, which is how
+    // `gunbc.stage0.stage0_crate_partition_generated` spells the modules a partition row claims.
+    let manifest_key = format!("src/{}", emitted_population_manifest_basename());
+    let manifest = result
+        .files
+        .iter()
+        .find(|file| file.path == manifest_key)
+        .map(|file| file.content.clone())
+        .ok_or_else(|| {
+            format!(
+                "refusal: {manifest_key} is absent from this emission, so the emitted population the \
+                 emitted-edge admission must answer from does not exist"
+            )
+        })?;
+    let emitted_population: Rc<im::Vector<String>> = Rc::new(
+        emitted_population_paths_from_manifest(manifest)
+            .iter()
+            .map(|path| emit_path_basename(path).trim_end_matches(".rs").to_string())
+            .collect::<im::Vector<String>>(),
+    );
     let admission =
         crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_emitted_edge_admission(
             result.emitted_edges.clone(),
-            host_shell_modules,
+            emitted_population,
             packages,
         );
     if let crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesAdmitted {
@@ -459,7 +475,10 @@ fn is_compared_generated_basename(basename: &str) -> bool {
 /// produced, derived from PATHS rather than from rendered content, so it is total under every
 /// selection and identical to the rendered set when there is none. Reading it here is the
 /// structural inverse of that write, taking both literals from the one authority the writer reads
-/// (`gunbc.stage0.stage0_emitted_population_manifest`); the same inverse is spelled in the model at
+/// (`gunbc.stage0.stage0_emitted_population_manifest`), and now its fold as well: the split on the
+/// separator and the strip of the line prefix are `emitted_population_paths_from_manifest`, not
+/// hand-written here, so a grammar change moves the writer and both readers together or neither
+/// does; the same inverse is spelled in the model at
 /// `gunbc.stage0.stage0_rust_host_observation` `emitted_population_paths_from_manifest`, over the
 /// committed artifact rather than an in-memory emission, and in `cssl_seed_linked_closure_assembly`
 /// `declared_emitted_paths`, over a file on disk. Neither is reachable from here: the first is not
@@ -476,15 +495,9 @@ fn generated_basenames_from_emit(emitted: &HashMap<String, String>) -> Result<Ve
             "refusal: emit declared no population -- {manifest_key} is absent from the emitted              files, so the roster the population identity join needs does not exist"
         )
     })?;
-    let prefix = emitted_population_manifest_line_prefix();
-    let separator = emitted_population_manifest_line_separator();
+    let declared = emitted_population_paths_from_manifest(manifest.clone());
     let mut names: BTreeSet<String> = BTreeSet::new();
-    let mut declared = 0usize;
-    for line in manifest.split(separator.as_str()) {
-        let Some(path) = line.strip_prefix(prefix.as_str()) else {
-            continue;
-        };
-        declared += 1;
+    for path in declared.iter() {
         // Basename, not the declared path: `committed_generated_basenames` keys on
         // `file_name()`, and declared paths carry a `src/` prefix. Comparing the two
         // key spaces made every file mismatch in both directions.
@@ -492,7 +505,7 @@ fn generated_basenames_from_emit(emitted: &HashMap<String, String>) -> Result<Ve
             names.insert(emit_path_basename(path).to_string());
         }
     }
-    if declared == 0 {
+    if declared.is_empty() {
         return Err(format!(
             "refusal: {manifest_key} carries no declared path line -- the emitted population              cannot be read from it"
         ));
@@ -1247,15 +1260,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_reference_emitter_acquires_its_seed_and_imported_provider() {
+    fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
         let root =
             workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
         let seed = root.join("src/v1/fixture.dag");
         let provider = root.join("dag/provider/used.dag");
         fs::create_dir_all(seed.parent().unwrap()).unwrap();
         fs::create_dir_all(provider.parent().unwrap()).unwrap();
-        let seed_text =
-            "module probe.fixture\nimport provider.used { answer }\n\ndata result: Int = answer\n";
+        let seed_text = r#"module v1.compiler.seed_host_policy
+import provider.used { answer }
+
+data seed_rust_module_inputs: List<String> = ["provider.host"]
+data result: Int = answer
+"#;
+        let host = root.join("dag/provider/host.dag");
+        let host_text = "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n";
+        let leaf = root.join("dag/provider/leaf.dag");
+        let leaf_text = "module provider.leaf\ndata base: Int = 42\n";
+        fs::write(&host, host_text).unwrap();
+        fs::write(&leaf, leaf_text).unwrap();
         let provider_text = "module provider.used\n\ndata answer: Int = 41\n";
         fs::write(&seed, seed_text).unwrap();
         fs::write(&provider, provider_text).unwrap();
@@ -1268,10 +1291,22 @@ mod tests {
         let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
         let sources = super::super::regen_input_sources(&root);
         let builds = super::super::entry_resolve::whole_pool_index_builds_on_this_thread() - before;
+        fs::write(
+            &seed,
+            seed_text.replace("provider.host", "provider.missing"),
+        )
+        .unwrap();
+        let missing = super::super::regen_input_sources(&root);
+        fs::write(&seed, seed_text.replace(r#"["provider.host"]"#, "[]")).unwrap();
+        let empty = super::super::regen_input_sources(&root);
         fs::remove_dir_all(root).unwrap();
+        assert!(missing.unwrap_err().contains("provider.missing"));
+        assert!(empty.unwrap_err().contains("seed_rust_module_inputs"));
         assert_eq!(
             sources.unwrap(),
             [
+                (super::super::repo_rel(&host), host_text.to_owned()),
+                (super::super::repo_rel(&leaf), leaf_text.to_owned()),
                 (super::super::repo_rel(&provider), provider_text.to_owned()),
                 (super::super::repo_rel(&seed), seed_text.to_owned()),
             ]

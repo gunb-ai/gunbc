@@ -1,49 +1,43 @@
 module v2.test.claim.body_lowering.juxtaposed_bare_value
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
-import v2.compiler.reference_conservation { ReferenceConservationSubject }
-import v2.compiler.reference_conservation_admission { conserved_normalize, conservation_subject_of_text }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected }
-import v2.std.node { symbol_lexeme }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data juxtaposed_lists_source: String = "module m.t\nfn juxtaposed_lists() -> List<Int> {\n  [1, 2, 3]\n  [4, 5]\n}\n"
 
 data juxtaposed_names_source: String = "module m.t\nfn juxtaposed_names(a: Int) -> Int {\n  a\n  a\n}\n"
 
-fn juxtaposed_lists_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "juxtaposed_bare_value_subject", text: juxtaposed_lists_source)
+fn juxtaposed_lists_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "juxtaposed_bare_value_subject", text: juxtaposed_lists_source)
 }
 
-fn juxtaposed_names_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "juxtaposed_bare_value_subject", text: juxtaposed_names_source)
+fn juxtaposed_names_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "juxtaposed_bare_value_subject", text: juxtaposed_names_source)
 }
 
 test fn juxtaposed_bracketed_literals_refuse_the_non_final_bare_value_holds() -> Bool {
-  match conserved_normalize(subject: juxtaposed_lists_subject()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ds } =>
-      symbol_lexeme(sym: ds.head.reason) == "body_lowering_reason_statement_precedes_without_binding"
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: juxtaposed_lists_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.node.symbol_lexeme(sym: ds.head.reason) == "body_lowering_reason_statement_precedes_without_binding"
   }
 }
 
 test fn juxtaposed_bare_value_refusal_is_located_at_a_node_holds() -> Bool {
-  match conserved_normalize(subject: juxtaposed_lists_subject()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ds } =>
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: juxtaposed_lists_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       match ds.head.at {
-        NodeLocus { anchor: _ } => true
+        v2.std.diagnostic.NodeLocus { anchor: _ } => true
         _ => false
       }
   }
 }
 
 test fn juxtaposed_bare_names_refuse_under_the_same_cause_holds() -> Bool {
-  match conserved_normalize(subject: juxtaposed_names_subject()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ds } =>
-      symbol_lexeme(sym: ds.head.reason) == "body_lowering_reason_statement_precedes_without_binding"
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: juxtaposed_names_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.node.symbol_lexeme(sym: ds.head.reason) == "body_lowering_reason_statement_precedes_without_binding"
   }
 }

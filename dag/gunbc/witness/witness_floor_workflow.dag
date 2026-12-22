@@ -1,155 +1,30 @@
 module gunbc.witness.witness_floor_workflow
-import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused, AbsenceExpected }
-import std.optional { Absent, Optional, Present }
 
 
 
-import std.measure { Minute, minute, minute_count }
-import gunbc.required_ci_contract_epoch {
-  required_ci_contract_epoch_env_key,
-  required_ci_contract_epoch_is_derived,
-  required_ci_contract_epoch_yaml_value,
-  required_ci_context_name,
-}
-import extdeps.languages.yaml.types { yaml_string, yaml_int, yaml_bool, kv, YamlKeyValue }
-import gunbc.roadmap.roadmap_execution_contract {
-  CargoCapability, RustcCapability, RustfmtCapability, RustupCapability,
-}
-import gunbc.ci.ci_release_bins { ci_floor_invoked_bins }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_build_all_bins_command, repo_self_build_partition_crates_command, repo_self_clippy_command, repo_self_build_env_preamble }
-import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
-import gunbc.workflow_capability_closure {
-  CapabilityAnnotatedStep,
-  StepCapabilityRole,
-  capability_neutral,
-  provides_only,
-  consumes_only,
-  workflow_job_capability_closure,
-  capability_closure_is_closed,
-}
-import std.algebra { Cons, list_append, FreeSemigroup, fold_list, list_map, non_empty_to_list, list_head, skip }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, yaml_emit_refusal_text }
-import extdeps.languages.yaml.gha_workflow { project_workflow_to_yaml }
-import v2.workflow.ci_workflow_run_emit { ci_toolchain_homes_isolated_or_refuse_command }
-import v2.workflow.ci_heal_revalidation_preflight_emit { ci_heal_revalidation_preflight_script }
-import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
-import gunbc.toolchain_home_standing {
-  admit_workflow_toolchain_homes,
-  WorkflowToolchainHomesAdmitted,
-  WorkflowToolchainHomeRefused,
-  toolchain_home_refusal_reason,
-}
-import gunbc.toolchain_workflow_steps {
-  toolchain_home_isolation_step,
-  toolchain_pin_rustup_default_step,
-}
-import gunbc.compile_permit_scope {
-  FleetCompileCancellationStanding,
-  FleetCancellationSafe,
-  FleetCancellationNotSafe,
-  fleet_compile_cancellation_standing
-}
-import extdeps.github.actions {
-  Workflow, Job, Step, RunStep, UsesStep, 
-  WorkflowTrigger, Push, PullRequest, WorkflowDispatch,
-  PullRequestActivity, Opened, Synchronize, Reopened,
-  DispatchInput, InputString,
-  WorkflowPermissions, PermRead,
-  ConcurrencySpec, ConcurrencyMappingQueueNotMax, ConcurrencyMappingQueueMax,
-  CancelInProgressSpec, CancelInProgressBool, CancelInProgressExpression,
-  CancelInProgressWhenQueueMax, QueueMaxCancelInProgressFalse, QueueMaxCancelInProgressExpression,
-  RunnerSpec, 
-  github_event_name_pull_request,
-  github_event_name_merge_group,
-  github_event_name_workflow_dispatch
-}
-import gunbc.action_use_admission {
-  admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason,
-  checkout_action, setup_rust_action, upload_artifact_action,
-  admit_workflow_action_uses, WorkflowActionUsesAdmitted, WorkflowActionUsesRefused, workflow_action_uses_refusal_reason,
-}
-import gunbc.ci.ci_runner_target { gunbc_ci_selected_runner_spec }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.merge_admission_produce { ci_repo_root_shell }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.gunbc_cli_command { gunbc_stage0_command }
-import extdeps.exec.command { ArgvCommand, shell_command_render }
-import gunbc.required_lanes_gate { required_lanes_gate_stmts, required_lanes_gate_unrenderable_stmts }
-import gunbc.witness.witness_floor_lanes {
-  floor_lane_job_id,
-  build_lane_job_id,
-  required_lanes_roster,
-  WitnessFloorLane,
-  WitnessFloorBuildLane,
-  WitnessFloorFloorLane,
-  witness_floor_lane_roster,
-}
-import gunbc.ci.ci_failure_class {
-  wrap_command_with_floor_attempt_receipt,
-  wrap_command_is_renderable,
-  floor_attempt_receipt_finalize_script,
-  floor_attempt_receipt_finalize_is_renderable,
-  floor_attempt_receipt_filename,
-  floor_attempt_command_log_filename,
-  floor_attempt_receipt_output_name,
-  floor_attempt_receipt_step_id,
-}
-import extdeps.github.expressions {
-  ContextAccess,
-  Github,
-  Inputs,
-  Needs,
-  Steps,
-  interpolate,
-  Expression,
-  FunctionCall,
-  Format,
-  StringLiteral,
-  LogicalOr,
-  LogicalAnd,
-  Equals,
-  NotEquals,
-  evaluate_expression,
-  github_path_key,
-  GithubPathValue,
-  GithubPathUnmodeled,
-  GithubPathResolution,
-  ExpressionValue,
-  ExpressionEvaluationRefused,
-  ExpressionEvaluation,
-  ExpressionEvaluationRefusal
-}
-import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_program }
-import v2.workflow.required_ci_measurement_shell {
-  required_ci_measurement_finalize_stmts,
-  required_ci_measurement_adjudicate_stmts,
-  required_ci_measurement_build_outcome_var
-}
-import v2.std.diagnostic { Outcome, Accepted, Rejected, outcome_accepted_value, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, NonEmptyDiagnostics, diagnostics_reason_lexemes, bind_outcome, outcome_accepted }
-import std.types { Bool, List, String, Int, NonEmptyStr }
 
-data witness_floor_workflow_job_id: String = required_ci_context_name as String
+data witness_floor_workflow_job_id: String = gunbc.required_ci_contract_epoch.required_ci_context_name as String
 
 data witness_floor_workflow_name: String = "witnesses"
 
-fn github_event_name_equals(event: String) -> Expression {
-  Equals {
-    left: ContextAccess { context: Github, path: ["event_name"] },
-    right: StringLiteral { value: event }
+fn github_event_name_equals(event: String) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.Equals {
+    left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] },
+    right: extdeps.github.expressions.StringLiteral { value: event }
   }
 }
 
-fn gha_format_prefix(prefix: String, arg: Expression) -> Expression {
-  FunctionCall {
-    function: Format,
-    args: [StringLiteral { value: concat(prefix, "{0}") }, arg]
+fn gha_format_prefix(prefix: String, arg: extdeps.github.expressions.Expression) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.FunctionCall {
+    function: extdeps.github.expressions.Format,
+    args: [extdeps.github.expressions.StringLiteral { value: concat(prefix, "{0}") }, arg]
   }
 }
 
-fn github_sha_expr() -> Expression { ContextAccess { context: Github, path: ["sha"] } }
-fn github_run_id_expr() -> Expression { ContextAccess { context: Github, path: ["run_id"] } }
-fn github_pr_number_expr() -> Expression { ContextAccess { context: Github, path: ["event", "pull_request", "number"] } }
-fn github_dispatch_input_expr(name: String) -> Expression { ContextAccess { context: Github, path: ["event", "inputs", name] } }
+fn github_sha_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] } }
+fn github_run_id_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["run_id"] } }
+fn github_pr_number_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "number"] } }
+fn github_dispatch_input_expr(name: String) -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "inputs", name] } }
 
 type WitnessFloorGroupBranch
   = ShaAfterEvent { event: String, prefix: String }
@@ -157,54 +32,54 @@ type WitnessFloorGroupBranch
   | PrNumberAfterEvent { event: String, prefix: String }
   | RunIdFallback { prefix: String }
 
-fn nonempty_input_after_event_expr(event: String, input: String, prefix: String) -> Expression {
-  LogicalAnd {
+fn nonempty_input_after_event_expr(event: String, input: String, prefix: String) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
     left: github_event_name_equals(event: event),
-    right: LogicalAnd {
-      left: NotEquals { left: github_dispatch_input_expr(name: input), right: StringLiteral { value: "" } },
+    right: extdeps.github.expressions.LogicalAnd {
+      left: extdeps.github.expressions.NotEquals { left: github_dispatch_input_expr(name: input), right: extdeps.github.expressions.StringLiteral { value: "" } },
       right: gha_format_prefix(prefix: prefix, arg: github_dispatch_input_expr(name: input))
     }
   }
 }
 
-fn group_branch_expr(branch: WitnessFloorGroupBranch) -> Expression {
+fn group_branch_expr(branch: WitnessFloorGroupBranch) -> extdeps.github.expressions.Expression {
   match branch {
     ShaAfterEvent { event: e, prefix: p } =>
-      LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_sha_expr()) }
+      extdeps.github.expressions.LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_sha_expr()) }
     NonemptyInputAfterEvent { event: e, input: i, prefix: p } =>
       nonempty_input_after_event_expr(event: e, input: i, prefix: p)
     PrNumberAfterEvent { event: e, prefix: p } =>
-      LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_pr_number_expr()) }
+      extdeps.github.expressions.LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_pr_number_expr()) }
     RunIdFallback { prefix: p } =>
       gha_format_prefix(prefix: p, arg: github_run_id_expr())
   }
 }
 
-fn witness_floor_group_expression() -> Expression {
-  match list_head(xs: witness_floor_group_branches()) {
-    Absent => gha_format_prefix(prefix: "run-", arg: github_run_id_expr())
-    Present { value: first } =>
-      fold_list(
-        xs: skip(xs: witness_floor_group_branches(), n: 1),
+fn witness_floor_group_expression() -> extdeps.github.expressions.Expression {
+  match std.algebra.list_head(xs: witness_floor_group_branches()) {
+    std.optional.Absent => gha_format_prefix(prefix: "run-", arg: github_run_id_expr())
+    std.optional.Present { value: first } =>
+      std.algebra.fold_list(
+        xs: std.algebra.skip(xs: witness_floor_group_branches(), n: 1),
         empty: group_branch_expr(branch: first),
-        cons: fn(acc, b) { LogicalOr { left: acc, right: group_branch_expr(branch: b) } }
+        cons: fn(acc, b) { extdeps.github.expressions.LogicalOr { left: acc, right: group_branch_expr(branch: b) } }
       )
   }
 }
 
 fn witness_floor_concurrency_group() -> String {
-  concat("witness-floor-", interpolate(expression: witness_floor_group_expression()))
+  concat("witness-floor-", extdeps.github.expressions.interpolate(expression: witness_floor_group_expression()))
 }
 
-fn witness_floor_group_branches() -> List<WitnessFloorGroupBranch> {
+fn witness_floor_group_branches() -> std.types.List<WitnessFloorGroupBranch> {
   [
-    ShaAfterEvent { event: github_event_name_merge_group, prefix: "mg-" },
+    ShaAfterEvent { event: extdeps.github.actions.github_event_name_merge_group, prefix: "mg-" },
     NonemptyInputAfterEvent {
-      event: github_event_name_workflow_dispatch,
+      event: extdeps.github.actions.github_event_name_workflow_dispatch,
       input: ci_heal_expected_healed_sha_input_name,
       prefix: "heal-"
     },
-    PrNumberAfterEvent { event: github_event_name_pull_request, prefix: "pr-" },
+    PrNumberAfterEvent { event: extdeps.github.actions.github_event_name_pull_request, prefix: "pr-" },
     RunIdFallback { prefix: "run-" }
   ]
 }
@@ -220,11 +95,11 @@ type WitnessFloorGroupFixture {
   run_id: String
   pull_request_number: String
   github_ref: String
-  dispatch_inputs: List<DispatchInputBinding>
+  dispatch_inputs: std.types.List<DispatchInputBinding>
 }
 
-fn dispatch_input_value(bindings: List<DispatchInputBinding>, name: String) -> String {
-  fold_list(
+fn dispatch_input_value(bindings: std.types.List<DispatchInputBinding>, name: String) -> String {
+  std.algebra.fold_list(
     xs: bindings,
     empty: "",
     cons: fn(acc, b) {
@@ -241,32 +116,32 @@ fn dispatch_input_value(bindings: List<DispatchInputBinding>, name: String) -> S
   )
 }
 
-fn fixture_github_path(fx: WitnessFloorGroupFixture, path: List<String>) -> GithubPathResolution {
-  let key = github_path_key(path: path)
+fn fixture_github_path(fx: WitnessFloorGroupFixture, path: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution {
+  let key = extdeps.github.expressions.github_path_key(path: path)
   if key == "event_name" {
-    GithubPathValue { value: fx.event }
+    extdeps.github.expressions.GithubPathValue { value: fx.event }
   } else {
     if key == "sha" {
-      GithubPathValue { value: fx.sha }
+      extdeps.github.expressions.GithubPathValue { value: fx.sha }
     } else {
       if key == "ref" {
-        GithubPathValue { value: fx.github_ref }
+        extdeps.github.expressions.GithubPathValue { value: fx.github_ref }
       } else {
         if key == "run_id" {
-          GithubPathValue { value: fx.run_id }
+          extdeps.github.expressions.GithubPathValue { value: fx.run_id }
         } else {
           if key == "event.pull_request.number" {
-            GithubPathValue { value: fx.pull_request_number }
+            extdeps.github.expressions.GithubPathValue { value: fx.pull_request_number }
           } else {
             if starts_with(s: key, prefix: "event.inputs.") {
-              GithubPathValue {
+              extdeps.github.expressions.GithubPathValue {
                 value: dispatch_input_value(
                   bindings: fx.dispatch_inputs,
                   name: substring(s: key, start: string_length(s: "event.inputs."), end: string_length(s: key))
                 )
               }
             } else {
-              GithubPathUnmodeled
+              extdeps.github.expressions.GithubPathUnmodeled
             }
           }
         }
@@ -275,18 +150,18 @@ fn fixture_github_path(fx: WitnessFloorGroupFixture, path: List<String>) -> Gith
   }
 }
 
-fn evaluate_against_group_fixture(expression: Expression, fx: WitnessFloorGroupFixture) -> ExpressionEvaluation {
-  evaluate_expression(expression: expression, github_path: fn(path) { fixture_github_path(fx: fx, path: path) })
+fn evaluate_against_group_fixture(expression: extdeps.github.expressions.Expression, fx: WitnessFloorGroupFixture) -> extdeps.github.expressions.ExpressionEvaluation {
+  extdeps.github.expressions.evaluate_expression(expression: expression, github_path: fn(path) { fixture_github_path(fx: fx, path: path) })
 }
 
 type WitnessFloorGroupResolution
   = WitnessFloorGroupResolved { group: String }
-  | WitnessFloorGroupRefused { cause: ExpressionEvaluationRefusal }
+  | WitnessFloorGroupRefused { cause: extdeps.github.expressions.ExpressionEvaluationRefusal }
 
 fn resolve_witness_floor_concurrency_group(fx: WitnessFloorGroupFixture) -> WitnessFloorGroupResolution {
   match evaluate_against_group_fixture(expression: witness_floor_group_expression(), fx: fx) {
-    ExpressionValue { value: suffix } => WitnessFloorGroupResolved { group: concat("witness-floor-", suffix) }
-    ExpressionEvaluationRefused { cause: c } => WitnessFloorGroupRefused { cause: c }
+    extdeps.github.expressions.ExpressionValue { value: suffix } => WitnessFloorGroupResolved { group: concat("witness-floor-", suffix) }
+    extdeps.github.expressions.ExpressionEvaluationRefused { cause: c } => WitnessFloorGroupRefused { cause: c }
   }
 }
 
@@ -304,84 +179,84 @@ type WitnessFloorConcurrencyPolicy {
 }
 
 fn running_supersession_for_fleet_standing(
-  standing: FleetCompileCancellationStanding,
+  standing: gunbc.compile_permit_scope.FleetCompileCancellationStanding,
 ) -> RunningSupersessionPolicy {
   match standing {
-    FleetCancellationNotSafe { unsafe_hosts: _, unobserved_hosts: _ } => NeverSupersedeRunning
-    FleetCancellationSafe { hosts: _ } =>
-      SupersedeRunningForEvent { event: github_event_name_pull_request }
+    gunbc.compile_permit_scope.FleetCancellationNotSafe { unsafe_hosts: _, unobserved_hosts: _ } => NeverSupersedeRunning
+    gunbc.compile_permit_scope.FleetCancellationSafe { hosts: _ } =>
+      SupersedeRunningForEvent { event: extdeps.github.actions.github_event_name_pull_request }
   }
 }
 
 data witness_floor_concurrency_policy: WitnessFloorConcurrencyPolicy = WitnessFloorConcurrencyPolicy {
   pending: ReplaceExistingPending,
-  running: running_supersession_for_fleet_standing(standing: fleet_compile_cancellation_standing)
+  running: running_supersession_for_fleet_standing(standing: gunbc.compile_permit_scope.fleet_compile_cancellation_standing)
 }
 
 data witness_floor_running_supersession_policy: RunningSupersessionPolicy = witness_floor_concurrency_policy.running
 
 data witness_floor_pending_replacement_policy: PendingReplacementPolicy = witness_floor_concurrency_policy.pending
 
-fn cancel_in_progress_of_policy(policy: RunningSupersessionPolicy) -> CancelInProgressSpec {
+fn cancel_in_progress_of_policy(policy: RunningSupersessionPolicy) -> extdeps.github.actions.CancelInProgressSpec {
   match policy {
-    NeverSupersedeRunning => CancelInProgressBool { value: false }
+    NeverSupersedeRunning => extdeps.github.actions.CancelInProgressBool { value: false }
     SupersedeRunningForEvent { event: e } =>
-      CancelInProgressExpression { expression: interpolate(expression: github_event_name_equals(event: e)) }
+      extdeps.github.actions.CancelInProgressExpression { expression: extdeps.github.expressions.interpolate(expression: github_event_name_equals(event: e)) }
   }
 }
 
 
-fn queue_max_cancel_of_policy(policy: RunningSupersessionPolicy) -> CancelInProgressWhenQueueMax {
+fn queue_max_cancel_of_policy(policy: RunningSupersessionPolicy) -> extdeps.github.actions.CancelInProgressWhenQueueMax {
   match policy {
-    NeverSupersedeRunning => QueueMaxCancelInProgressFalse
+    NeverSupersedeRunning => extdeps.github.actions.QueueMaxCancelInProgressFalse
     SupersedeRunningForEvent { event: e } =>
-      QueueMaxCancelInProgressExpression { expression: interpolate(expression: github_event_name_equals(event: e)) }
+      extdeps.github.actions.QueueMaxCancelInProgressExpression { expression: extdeps.github.expressions.interpolate(expression: github_event_name_equals(event: e)) }
   }
 }
 
-fn concurrency_of_policy(policy: WitnessFloorConcurrencyPolicy, group: String) -> ConcurrencySpec {
+fn concurrency_of_policy(policy: WitnessFloorConcurrencyPolicy, group: String) -> extdeps.github.actions.ConcurrencySpec {
   let pending = policy.pending
   match pending {
-    ReplaceExistingPending => ConcurrencyMappingQueueNotMax {
+    ReplaceExistingPending => extdeps.github.actions.ConcurrencyMappingQueueNotMax {
       group: group,
-      cancel_in_progress: Present { value: cancel_in_progress_of_policy(policy: policy.running) },
+      cancel_in_progress: std.optional.Present { value: cancel_in_progress_of_policy(policy: policy.running) },
       explicit_single: none
     }
-    RetainPendingQueue => ConcurrencyMappingQueueMax {
+    RetainPendingQueue => extdeps.github.actions.ConcurrencyMappingQueueMax {
       group: group,
-      cancel_in_progress: Present { value: queue_max_cancel_of_policy(policy: policy.running) }
+      cancel_in_progress: std.optional.Present { value: queue_max_cancel_of_policy(policy: policy.running) }
     }
   }
 }
 
-data witness_floor_required_bins: List<String> = ci_floor_invoked_bins
+data witness_floor_required_bins: std.types.List<String> = gunbc.ci.ci_release_bins.ci_floor_invoked_bins
 
 data ci_heal_expected_healed_sha_input_name: String = "expected_healed_sha"
 
-data ci_heal_expected_healed_sha_input: DispatchInput = DispatchInput {
+data ci_heal_expected_healed_sha_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
   name: ci_heal_expected_healed_sha_input_name,
-  description: Present {
+  description: std.optional.Present {
     value: "Immutable healed commit required by an auto-heal revalidation run"
   },
   required: false,
   default: none,
-  type: InputString
+  type: extdeps.github.actions.InputString
 }
 
-data ci_heal_checkout_ref: Expression = LogicalOr {
-  left: ContextAccess { context: Inputs, path: ["expected_healed_sha"] },
-  right: ContextAccess { context: Github, path: ["sha"] },
+data ci_heal_checkout_ref: extdeps.github.expressions.Expression = extdeps.github.expressions.LogicalOr {
+  left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: ["expected_healed_sha"] },
+  right: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] },
 }
 
-fn witness_floor_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout" },
+fn witness_floor_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout" },
     id: none,
-    uses: checkout_action,
-    with: Present {
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "fetch-depth", value: yaml_int(n: 0)),
-        checkout_ref_entry(ref_expression: ci_heal_checkout_ref)
+        extdeps.languages.yaml.types.kv(key: "fetch-depth", value: extdeps.languages.yaml.types.yaml_int(n: 0)),
+        gunbc.action_use_admission.checkout_ref_entry(ref_expression: ci_heal_checkout_ref)
       ]
     },
     env: none,
@@ -391,16 +266,16 @@ fn witness_floor_checkout_step() -> Step {
   }
 }
 
-fn witness_floor_toolchain_step() -> Step {
-  UsesStep {
-    name: Present { value: "Install Rust toolchain" },
+fn witness_floor_toolchain_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Install Rust toolchain" },
     id: none,
-    uses: setup_rust_action,
-    with: Present {
+    uses: gunbc.action_use_admission.setup_rust_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "components", value: yaml_string(s: "rustfmt")),
-        kv(key: "cache", value: yaml_bool(b: false)),
-        kv(key: "rustflags", value: yaml_string(s: repo_self_warning_denial_rustflags())),
+        extdeps.languages.yaml.types.kv(key: "components", value: extdeps.languages.yaml.types.yaml_string(s: "rustfmt")),
+        extdeps.languages.yaml.types.kv(key: "cache", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
+        extdeps.languages.yaml.types.kv(key: "rustflags", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.repo.repo_self_warning_policy.repo_self_warning_denial_rustflags())),
       ]
     },
     env: none,
@@ -411,12 +286,12 @@ fn witness_floor_toolchain_step() -> Step {
 }
 
 fn witness_floor_build_script() -> String {
-  repo_self_build_command(bins: witness_floor_required_bins)
+  gunbc.repo.repo_self_build.repo_self_build_command(bins: witness_floor_required_bins)
 }
 
 fn build_lane_build_script() -> String {
   join(
-    [repo_self_build_all_bins_command(), repo_self_build_partition_crates_command()],
+    [gunbc.repo.repo_self_build.repo_self_build_all_bins_command(), gunbc.repo.repo_self_build.repo_self_build_partition_crates_command()],
     "\n"
   )
 }
@@ -425,11 +300,11 @@ data witness_floor_build_step_name: String = "Build the witness fold"
 
 data witness_floor_build_step_id: String = "build_witness_fold"
 
-fn witness_floor_build_step_with_id(step_name: String, build_script: String, step_id: String) -> Step {
-  RunStep {
-    name: Present { value: step_name },
-    id: Present { value: step_id },
-    run: join([repo_self_build_env_preamble(), wrap_command_with_floor_attempt_receipt(command: build_script), ""], "\n"),
+fn witness_floor_build_step_with_id(step_name: String, build_script: String, step_id: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: step_name },
+    id: std.optional.Present { value: step_id },
+    run: join([gunbc.repo.repo_self_build.repo_self_build_env_preamble(), gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: build_script), ""], "\n"),
     shell: none,
     env: none,
     working_directory: none,
@@ -439,7 +314,7 @@ fn witness_floor_build_step_with_id(step_name: String, build_script: String, ste
   }
 }
 
-fn witness_floor_build_step(step_name: String, build_script: String) -> Step {
+fn witness_floor_build_step(step_name: String, build_script: String) -> extdeps.github.actions.Step {
   witness_floor_build_step_with_id(
     step_name: step_name,
     build_script: build_script,
@@ -447,14 +322,14 @@ fn witness_floor_build_step(step_name: String, build_script: String) -> Step {
   )
 }
 
-fn withdrawn_lane_receipt_command(cause: String) -> ArgvCommand {
-  gunbc_stage0_command(operation: "measurement-unreached-receipt", operands: [required_ci_measurement_receipt_path, cause])
+fn withdrawn_lane_receipt_command(cause: String) -> extdeps.exec.command.ArgvCommand {
+  gunbc.gunbc_cli_command.gunbc_stage0_command(operation: "measurement-unreached-receipt", operands: [required_ci_measurement_receipt_path, cause])
 }
 
-fn withdrawn_lane_run_script(commands: List<ArgvCommand>) -> String {
+fn withdrawn_lane_run_script(commands: std.types.List<extdeps.exec.command.ArgvCommand>) -> String {
   concat(
-    concat("ROOT=", concat(ci_repo_root_shell(), "\n")),
-    concat("cd \"$ROOT\"\n", join(map(commands, command => shell_command_render(command: command)), "\n")),
+    concat("ROOT=", concat(gunbc.merge_admission_produce.ci_repo_root_shell(), "\n")),
+    concat("cd \"$ROOT\"\n", join(map(commands, command => extdeps.exec.command.shell_command_render(command: command)), "\n")),
   )
 }
 
@@ -465,7 +340,7 @@ fn witness_floor_run_script() -> String {
 fn build_lane_run_script() -> String {
   withdrawn_lane_run_script(commands: [
     withdrawn_lane_receipt_command(cause: "v1 build lane withdrawn"),
-    gunbc_stage0_command(operation: "adjudicate-measurement-receipt", operands: [required_ci_measurement_receipt_path]),
+    gunbc.gunbc_cli_command.gunbc_stage0_command(operation: "adjudicate-measurement-receipt", operands: [required_ci_measurement_receipt_path]),
   ])
 }
 
@@ -481,11 +356,11 @@ fn witness_floor_precondition() -> String {
   concat(witness_step_status_guard(), "steps.build_witness_fold.outcome == 'success'")
 }
 
-data toolchain_filesystem_probe_dissolution_condition: DissolutionCondition = unbound_dissolution(description: "dissolve-on: toolchain_filesystem_probe -- delete the start/end runner-filesystem instrument when BOTH (1) every required public job selects a per-attempt microVM via gunbc.ci.ci_runner_target selected_ci_runner_target / gunbc_ci_selected_runner_spec and every required private job selects one via strategy.private_witness_workflow witnesses_job() SelfHosted custom labels, not the empty-custom shared-FS fleet slot, AND (2) this row is eligible to bind because that selection makes the shared-filesystem eviction class impossible. Identifying a deleter on the shared slot is not a substitute for (1). Isolation does not dissolve typed BMC/host/JIT vs code classification.")
+data toolchain_filesystem_probe_dissolution_condition: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: toolchain_filesystem_probe -- delete the start/end runner-filesystem instrument when BOTH (1) every required public job selects a per-attempt microVM via gunbc.ci.ci_runner_target selected_ci_runner_target / gunbc_ci_selected_runner_spec and every required private job selects one via strategy.private_witness_workflow witnesses_job() SelfHosted custom labels, not the empty-custom shared-FS fleet slot, AND (2) this row is eligible to bind because that selection makes the shared-filesystem eviction class impossible. Identifying a deleter on the shared slot is not a substitute for (1). Isolation does not dissolve typed BMC/host/JIT vs code classification.")
 
 fn witness_toolchain_filesystem_probe_script(phase: String) -> String {
   concat(
-    concat("# ", concat(dissolution_description(condition: toolchain_filesystem_probe_dissolution_condition), "\n")),
+    concat("# ", concat(std.dissolution.dissolution_description(condition: toolchain_filesystem_probe_dissolution_condition), "\n")),
     concat(
       concat("GUNBC_TOOLCHAIN_FS_PREFIX='GUNBC_TOOLCHAIN_FS phase=", concat(phase, "'\n")),
       concat(
@@ -511,15 +386,15 @@ fn witness_toolchain_filesystem_probe_script(phase: String) -> String {
   )
 }
 
-fn witness_toolchain_filesystem_probe_step(phase: String, condition: String) -> Step {
-  RunStep {
-    name: Present { value: concat("Record runner filesystem at job ", phase) },
+fn witness_toolchain_filesystem_probe_step(phase: String, condition: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: concat("Record runner filesystem at job ", phase) },
     id: none,
     run: witness_toolchain_filesystem_probe_script(phase: phase),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: condition },
+    if_condition: std.optional.Present { value: condition },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -529,78 +404,78 @@ fn floor_attempt_receipt_artifact_name() -> String {
   concat(
     "gunbc-floor-outcome-",
     concat(
-      interpolate(expression: ContextAccess { context: Github, path: ["run_id"] }),
+      extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["run_id"] }),
       concat(
         "-",
         concat(
-          interpolate(expression: ContextAccess { context: Github, path: ["run_attempt"] }),
-          concat("-", interpolate(expression: ContextAccess { context: Github, path: ["job"] }))
+          extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["run_attempt"] }),
+          concat("-", extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["job"] }))
         )
       )
     )
   )
 }
 
-fn floor_attempt_receipt_finalize_step() -> Step {
-  RunStep {
-    name: Present { value: "Publish the floor attempt receipt" },
-    id: Present { value: floor_attempt_receipt_step_id },
-    run: concat(floor_attempt_receipt_finalize_script(), "\n"),
+fn floor_attempt_receipt_finalize_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Publish the floor attempt receipt" },
+    id: std.optional.Present { value: gunbc.ci.ci_failure_class.floor_attempt_receipt_step_id },
+    run: concat(gunbc.ci.ci_failure_class.floor_attempt_receipt_finalize_script(), "\n"),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: "always()" },
+    if_condition: std.optional.Present { value: "always()" },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn floor_attempt_receipt_upload_step() -> Step {
-  UsesStep {
-    name: Present { value: "Upload the floor attempt receipt and command log" },
+fn floor_attempt_receipt_upload_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Upload the floor attempt receipt and command log" },
     id: none,
-    uses: upload_artifact_action,
-    with: Present {
-      value: workflow_artifact_upload_with(
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present {
+      value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: floor_attempt_receipt_artifact_name(),
-        path: join([floor_attempt_receipt_filename, floor_attempt_command_log_filename], "\n"),
-        retention_days: Present { value: 14 },
+        path: join([gunbc.ci.ci_failure_class.floor_attempt_receipt_filename, gunbc.ci.ci_failure_class.floor_attempt_command_log_filename], "\n"),
+        retention_days: std.optional.Present { value: 14 },
         compression_level: none,
-        absence: AbsenceExpected { reason: "this is the required gate's own workflow (witnesses.yml, job v2-bootstrap): whether a missing floor attempt receipt should fail the required job is that gate's decision, not this policy change's, so its behaviour is kept as it was." as NonEmptyStr },
+        absence: gunbc.ci.workflow_artifact_upload.AbsenceExpected { reason: "this is the required gate's own workflow (witnesses.yml, job v2-bootstrap): whether a missing floor attempt receipt should fail the required job is that gate's decision, not this policy change's, so its behaviour is kept as it was." as std.types.NonEmptyStr },
       )
     },
     env: none,
-    if_condition: Present { value: "always()" },
+    if_condition: std.optional.Present { value: "always()" },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn floor_attempt_receipt_bound_steps() -> List<WitnessFloorBoundStep> {
+fn floor_attempt_receipt_bound_steps() -> std.types.List<WitnessFloorBoundStep> {
   [
     WitnessFloorBoundStep {
       step: floor_attempt_receipt_finalize_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Publish the floor attempt receipt",
     },
     WitnessFloorBoundStep {
       step: floor_attempt_receipt_upload_step(),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Upload the floor attempt receipt",
     },
   ]
 }
 
-fn floor_lane_job_outputs() -> List<YamlKeyValue>? {
-  Present {
+fn floor_lane_job_outputs() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue>? {
+  std.optional.Present {
     value: [
-      kv(
-        key: floor_attempt_receipt_output_name,
-        value: yaml_string(
-          s: interpolate(
-            expression: ContextAccess {
-              context: Steps,
-              path: [floor_attempt_receipt_step_id, "outputs", floor_attempt_receipt_output_name]
+      extdeps.languages.yaml.types.kv(
+        key: gunbc.ci.ci_failure_class.floor_attempt_receipt_output_name,
+        value: extdeps.languages.yaml.types.yaml_string(
+          s: extdeps.github.expressions.interpolate(
+            expression: extdeps.github.expressions.ContextAccess {
+              context: extdeps.github.expressions.Steps,
+              path: [gunbc.ci.ci_failure_class.floor_attempt_receipt_step_id, "outputs", gunbc.ci.ci_failure_class.floor_attempt_receipt_output_name]
             }
           )
         )
@@ -608,23 +483,23 @@ fn floor_lane_job_outputs() -> List<YamlKeyValue>? {
     ]
   }
 }
-fn witness_toolchain_filesystem_start_probe_step() -> Step {
+fn witness_toolchain_filesystem_start_probe_step() -> extdeps.github.actions.Step {
   witness_toolchain_filesystem_probe_step(phase: "start", condition: "always()")
 }
 
-fn witness_toolchain_filesystem_end_probe_step() -> Step {
+fn witness_toolchain_filesystem_end_probe_step() -> extdeps.github.actions.Step {
   witness_toolchain_filesystem_probe_step(phase: "end", condition: "always()")
 }
 
-fn witness_toolchain_homes_isolated_guard_step() -> Step {
-  witness_toolchain_homes_isolated_guard_step_under(condition: Present { value: "!cancelled()" })
+fn witness_toolchain_homes_isolated_guard_step() -> extdeps.github.actions.Step {
+  witness_toolchain_homes_isolated_guard_step_under(condition: std.optional.Present { value: "!cancelled()" })
 }
 
-fn witness_toolchain_homes_isolated_guard_step_under(condition: String?) -> Step {
-  RunStep {
-    name: Present { value: "Require isolated toolchain homes" },
+fn witness_toolchain_homes_isolated_guard_step_under(condition: String?) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Require isolated toolchain homes" },
     id: none,
-    run: concat(ci_toolchain_homes_isolated_or_refuse_command, "\n"),
+    run: concat(v2.workflow.ci_workflow_run_emit.ci_toolchain_homes_isolated_or_refuse_command, "\n"),
     shell: none,
     env: none,
     working_directory: none,
@@ -634,30 +509,30 @@ fn witness_toolchain_homes_isolated_guard_step_under(condition: String?) -> Step
   }
 }
 
-fn build_lane_run_step() -> Step {
-  RunStep {
-    name: Present { value: "Report the withdrawn v1 build lane" },
+fn build_lane_run_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Report the withdrawn v1 build lane" },
     id: none,
-    run: concat(wrap_command_with_floor_attempt_receipt(command: build_lane_run_script()), "\n"),
+    run: concat(gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: build_lane_run_script()), "\n"),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: witness_floor_precondition() },
+    if_condition: std.optional.Present { value: witness_floor_precondition() },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn witness_floor_run_step() -> Step {
-  RunStep {
-    name: Present { value: "Record the withdrawn v1 witness measurement" },
-    id: Present { value: "required_ci_measure" },
-    run: concat(wrap_command_with_floor_attempt_receipt(command: witness_floor_run_script()), "\n"),
+fn witness_floor_run_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Record the withdrawn v1 witness measurement" },
+    id: std.optional.Present { value: "required_ci_measure" },
+    run: concat(gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: witness_floor_run_script()), "\n"),
     shell: none,
     env: none,
     working_directory: none,
-    if_condition: Present { value: witness_floor_precondition() },
-    continue_on_error: Present { value: true },
+    if_condition: std.optional.Present { value: witness_floor_precondition() },
+    continue_on_error: std.optional.Present { value: true },
     timeout_minutes: none
   }
 }
@@ -666,74 +541,74 @@ data required_ci_measurement_receipt_path: String = "required_ci_measurement_rec
 data required_ci_measurement_receipt_artifact_name: String = "required-ci-measurement-receipt"
 data required_ci_measurement_build_outcome_expression: String = "${{ steps.build_witness_fold.outcome }}"
 
-fn required_ci_measurement_build_outcome_env() -> List<YamlKeyValue> {
-  [kv(
-    key: required_ci_measurement_build_outcome_var,
-    value: yaml_string(s: required_ci_measurement_build_outcome_expression)
+fn required_ci_measurement_build_outcome_env() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [extdeps.languages.yaml.types.kv(
+    key: v2.workflow.required_ci_measurement_shell.required_ci_measurement_build_outcome_var,
+    value: extdeps.languages.yaml.types.yaml_string(s: required_ci_measurement_build_outcome_expression)
   )]
 }
 
 fn required_ci_measurement_finalize_script_outcome() -> String? {
-  match bash_fold_serialize_program(
-    stmts: required_ci_measurement_finalize_stmts(receipt_path: required_ci_measurement_receipt_path),
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(
+    stmts: v2.workflow.required_ci_measurement_shell.required_ci_measurement_finalize_stmts(receipt_path: required_ci_measurement_receipt_path),
     set_e: false
   ) {
-    Accepted { value: script, diagnostics: _ } => Present { value: script }
-    Rejected { diagnostics: _ } => none
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => std.optional.Present { value: script }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => none
   }
 }
 
 fn required_ci_measurement_finalize_script() -> String {
   match required_ci_measurement_finalize_script_outcome() {
-    Present { value: script } => script
-    Absent => ""
+    std.optional.Present { value: script } => script
+    std.optional.Absent => ""
   }
 }
 
 fn required_ci_measurement_adjudicate_script_outcome() -> String? {
-  match bash_fold_serialize_program(
-    stmts: required_ci_measurement_adjudicate_stmts(receipt_path: required_ci_measurement_receipt_path),
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(
+    stmts: v2.workflow.required_ci_measurement_shell.required_ci_measurement_adjudicate_stmts(receipt_path: required_ci_measurement_receipt_path),
     set_e: false
   ) {
-    Accepted { value: script, diagnostics: _ } => Present { value: script }
-    Rejected { diagnostics: _ } => none
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => std.optional.Present { value: script }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => none
   }
 }
 
 fn required_ci_measurement_adjudicate_script() -> String {
   match required_ci_measurement_adjudicate_script_outcome() {
-    Present { value: script } => script
-    Absent => ""
+    std.optional.Present { value: script } => script
+    std.optional.Absent => ""
   }
 }
 
 fn required_ci_measurement_scripts_are_renderable() -> Bool {
   match required_ci_measurement_finalize_script_outcome() {
-    Present { value: _ } => match required_ci_measurement_adjudicate_script_outcome() {
-      Present { value: _ } => true
-      Absent => false
+    std.optional.Present { value: _ } => match required_ci_measurement_adjudicate_script_outcome() {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn required_ci_measurement_finalize_step() -> Step {
-  RunStep {
-    name: Present { value: "D0-MEASURE: seal an unreached receipt when the instrument did not return" },
+fn required_ci_measurement_finalize_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "D0-MEASURE: seal an unreached receipt when the instrument did not return" },
     id: none,
-    run: concat(wrap_command_with_floor_attempt_receipt(command: required_ci_measurement_finalize_script()), "\n"), shell: none,
-    env: Present { value: required_ci_measurement_build_outcome_env() }, working_directory: none,
-    if_condition: Present { value: "always() && !cancelled()" }, continue_on_error: none, timeout_minutes: none
+    run: concat(gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: required_ci_measurement_finalize_script()), "\n"), shell: none,
+    env: std.optional.Present { value: required_ci_measurement_build_outcome_env() }, working_directory: none,
+    if_condition: std.optional.Present { value: "always() && !cancelled()" }, continue_on_error: none, timeout_minutes: none
   }
 }
 
-fn required_ci_measurement_adjudicate_step() -> Step {
-  RunStep {
-    name: Present { value: "D0-ADJUDICATE: consume the published measurement receipt" },
+fn required_ci_measurement_adjudicate_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "D0-ADJUDICATE: consume the published measurement receipt" },
     id: none,
-    run: concat(wrap_command_with_floor_attempt_receipt(command: required_ci_measurement_adjudicate_script()), "\n"),
-    shell: none, env: Present { value: required_ci_measurement_build_outcome_env() }, working_directory: none,
-    if_condition: Present { value: "always() && !cancelled()" }, continue_on_error: none, timeout_minutes: none
+    run: concat(gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: required_ci_measurement_adjudicate_script()), "\n"),
+    shell: none, env: std.optional.Present { value: required_ci_measurement_build_outcome_env() }, working_directory: none,
+    if_condition: std.optional.Present { value: "always() && !cancelled()" }, continue_on_error: none, timeout_minutes: none
   }
 }
 
@@ -742,8 +617,8 @@ fn required_ci_measurement_publish_condition() -> String {
 }
 
 type WitnessFloorBoundStep {
-  step: Step
-  role: StepCapabilityRole
+  step: extdeps.github.actions.Step
+  role: gunbc.workflow_capability_closure.StepCapabilityRole
   step_name: String
 }
 
@@ -771,22 +646,22 @@ data required_floor_cross_claim_demand_path: String = "required_floor_cross_clai
 
 data required_floor_cross_claim_demand_artifact_name: String = "required-floor-cross-claim-demand"
 
-fn witness_floor_tsv_upload_step(step_name: String, artifact_name: String, path: String, condition: String) -> Step {
-  UsesStep {
-    name: Present { value: step_name },
+fn witness_floor_tsv_upload_step(step_name: String, artifact_name: String, path: String, condition: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: step_name },
     id: none,
-    uses: upload_artifact_action,
-    with: Present {
-      value: workflow_artifact_upload_with(
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present {
+      value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: artifact_name,
         path: path,
-        retention_days: Present { value: 14 },
+        retention_days: std.optional.Present { value: 14 },
         compression_level: none,
-        absence: AbsenceRefused,
+        absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
       )
     },
     env: none,
-    if_condition: Present { value: condition },
+    if_condition: std.optional.Present { value: condition },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -794,11 +669,11 @@ fn witness_floor_tsv_upload_step(step_name: String, artifact_name: String, path:
 
 data heal_revalidation_preflight_step_name: String = "Refuse a heal revalidation whose run subject or checkout does not name the expected healed SHA"
 
-fn heal_revalidation_preflight_step() -> Step {
-  RunStep {
-    name: Present { value: heal_revalidation_preflight_step_name },
+fn heal_revalidation_preflight_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: heal_revalidation_preflight_step_name },
     id: none,
-    run: ci_heal_revalidation_preflight_script(),
+    run: v2.workflow.ci_heal_revalidation_preflight_emit.ci_heal_revalidation_preflight_script(),
     shell: none,
     env: none,
     working_directory: none,
@@ -811,50 +686,50 @@ fn heal_revalidation_preflight_step() -> Step {
 fn heal_revalidation_preflight_bound_step() -> WitnessFloorBoundStep {
   WitnessFloorBoundStep {
     step: heal_revalidation_preflight_step(),
-    role: capability_neutral,
+    role: gunbc.workflow_capability_closure.capability_neutral,
     step_name: heal_revalidation_preflight_step_name,
   }
 }
 
-fn prepared_bound_steps(build_script: String) -> Outcome<List<WitnessFloorBoundStep>> {
-  bind_outcome(
-    o: toolchain_home_isolation_step(),
+fn prepared_bound_steps(build_script: String) -> v2.std.diagnostic.Outcome<std.types.List<WitnessFloorBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.toolchain_workflow_steps.toolchain_home_isolation_step(),
     f: fn(isolate_step) {
-      bind_outcome(
-        o: toolchain_pin_rustup_default_step(),
+      v2.std.diagnostic.bind_outcome(
+        o: gunbc.toolchain_workflow_steps.toolchain_pin_rustup_default_step(),
         f: fn(pin_step) {
-          outcome_accepted(value: [
+          v2.std.diagnostic.outcome_accepted(value: [
             WitnessFloorBoundStep {
               step: witness_toolchain_filesystem_start_probe_step(),
-              role: capability_neutral,
+              role: gunbc.workflow_capability_closure.capability_neutral,
               step_name: "Record runner filesystem at job start",
             },
             WitnessFloorBoundStep {
               step: witness_floor_checkout_step(),
-              role: capability_neutral,
+              role: gunbc.workflow_capability_closure.capability_neutral,
               step_name: "Checkout",
             },
             heal_revalidation_preflight_bound_step(),
             WitnessFloorBoundStep {
               step: isolate_step,
-              role: capability_neutral,
+              role: gunbc.workflow_capability_closure.capability_neutral,
               step_name: "Isolate toolchain homes",
             },
             WitnessFloorBoundStep {
               step: witness_floor_toolchain_step(),
-              role: provides_only(capabilities: [
-                CargoCapability, RustcCapability, RustfmtCapability, RustupCapability,
+              role: gunbc.workflow_capability_closure.provides_only(capabilities: [
+                gunbc.roadmap.roadmap_execution_contract.CargoCapability, gunbc.roadmap.roadmap_execution_contract.RustcCapability, gunbc.roadmap.roadmap_execution_contract.RustfmtCapability, gunbc.roadmap.roadmap_execution_contract.RustupCapability,
               ]),
               step_name: "Install Rust toolchain",
             },
             WitnessFloorBoundStep {
               step: pin_step,
-              role: consumes_only(capabilities: [RustupCapability, CargoCapability]),
+              role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustupCapability, gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
               step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
             },
             WitnessFloorBoundStep {
               step: witness_floor_build_step(step_name: witness_floor_build_step_name, build_script: build_script),
-              role: consumes_only(capabilities: [CargoCapability]),
+              role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
               step_name: witness_floor_build_step_name,
             },
           ])
@@ -872,7 +747,7 @@ fn required_floor_claim_cost_upload_bound_step() -> WitnessFloorBoundStep {
       path: required_floor_claim_cost_path,
       condition: witness_floor_precondition()
     ),
-    role: capability_neutral,
+    role: gunbc.workflow_capability_closure.capability_neutral,
     step_name: "Upload the floor's per-claim cost receipt",
   }
 }
@@ -885,15 +760,15 @@ fn required_floor_disposition_upload_bound_step() -> WitnessFloorBoundStep {
       path: required_floor_disposition_path,
       condition: witness_floor_precondition()
     ),
-    role: capability_neutral,
+    role: gunbc.workflow_capability_closure.capability_neutral,
     step_name: "Upload the floor's admission roster",
   }
 }
 
-fn required_ci_measurement_bound_steps() -> List<WitnessFloorBoundStep> {
+fn required_ci_measurement_bound_steps() -> std.types.List<WitnessFloorBoundStep> {
   [
     WitnessFloorBoundStep {
-      step: required_ci_measurement_finalize_step(), role: capability_neutral,
+      step: required_ci_measurement_finalize_step(), role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "D0-MEASURE: seal an unreached receipt when the instrument did not return",
     },
     WitnessFloorBoundStep {
@@ -903,31 +778,31 @@ fn required_ci_measurement_bound_steps() -> List<WitnessFloorBoundStep> {
         path: required_ci_measurement_receipt_path,
         condition: required_ci_measurement_publish_condition()
       ),
-      role: capability_neutral,
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "D0-PUBLISH: upload the required CI measurement receipt",
     },
     WitnessFloorBoundStep {
-      step: required_ci_measurement_adjudicate_step(), role: capability_neutral,
+      step: required_ci_measurement_adjudicate_step(), role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "D0-ADJUDICATE: consume the published measurement receipt",
     },
   ]
 }
 
-fn witness_floor_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
-  bind_outcome(
+fn witness_floor_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<WitnessFloorBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
     o: prepared_bound_steps(build_script: witness_floor_build_script()),
     f: fn(prepared) {
-      outcome_accepted(value: append(
+      v2.std.diagnostic.outcome_accepted(value: append(
         prepared,
         items: concat([
       WitnessFloorBoundStep {
         step: witness_toolchain_homes_isolated_guard_step(),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Require isolated toolchain homes",
       },
       WitnessFloorBoundStep {
         step: witness_floor_run_step(),
-        role: consumes_only(capabilities: [RustfmtCapability]),
+        role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustfmtCapability]),
         step_name: "All witnesses (one prepared subject, one fold)",
       },
     ], concat(required_ci_measurement_bound_steps(), concat([
@@ -939,7 +814,7 @@ fn witness_floor_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
           path: expected_red_roster_join_path,
           condition: witness_floor_precondition()
         ),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Upload the expected-red roster join",
       },
       WitnessFloorBoundStep {
@@ -949,7 +824,7 @@ fn witness_floor_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
           path: long_home_storage_agreement_path,
           condition: witness_floor_precondition()
         ),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Upload the long-home storage agreement",
       },
       required_floor_claim_cost_upload_bound_step(),
@@ -960,13 +835,13 @@ fn witness_floor_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
           path: required_floor_cross_claim_demand_path,
           condition: witness_floor_precondition()
         ),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Upload the floor's cross-claim demand census",
       },
     ], concat(floor_attempt_receipt_bound_steps(), [
       WitnessFloorBoundStep {
         step: witness_toolchain_filesystem_end_probe_step(),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Record runner filesystem at job end",
       },
     ])))),
@@ -975,32 +850,32 @@ fn witness_floor_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
   )
 }
 
-fn build_lane_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
-  bind_outcome(
+fn build_lane_bound_steps() -> v2.std.diagnostic.Outcome<std.types.List<WitnessFloorBoundStep>> {
+  v2.std.diagnostic.bind_outcome(
     o: prepared_bound_steps(build_script: build_lane_build_script()),
     f: fn(prepared) {
-      outcome_accepted(value: append(
+      v2.std.diagnostic.outcome_accepted(value: append(
         prepared,
         items: concat([
       WitnessFloorBoundStep {
         step: witness_toolchain_homes_isolated_guard_step(),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Require isolated toolchain homes",
       },
       WitnessFloorBoundStep {
         step: build_lane_run_step(),
-        role: consumes_only(capabilities: [RustfmtCapability]),
+        role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustfmtCapability]),
         step_name: "Report the withdrawn v1 build lane",
       },
       WitnessFloorBoundStep {
         step: rust_clippy_all_targets_step(),
-        role: consumes_only(capabilities: [CargoCapability]),
+        role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
         step_name: "clippy, all targets",
       },
     ], concat(floor_attempt_receipt_bound_steps(), [
       WitnessFloorBoundStep {
         step: witness_toolchain_filesystem_end_probe_step(),
-        role: capability_neutral,
+        role: gunbc.workflow_capability_closure.capability_neutral,
         step_name: "Record runner filesystem at job end",
       },
     ])),
@@ -1009,67 +884,67 @@ fn build_lane_bound_steps() -> Outcome<List<WitnessFloorBoundStep>> {
   )
 }
 
-fn build_lane_steps() -> Outcome<List<Step>> {
-  bind_outcome(
+fn build_lane_steps() -> v2.std.diagnostic.Outcome<std.types.List<extdeps.github.actions.Step>> {
+  v2.std.diagnostic.bind_outcome(
     o: build_lane_bound_steps(),
-    f: fn(bs) { outcome_accepted(value: list_map(xs: bs, f: fn(b) { b.step })) }
+    f: fn(bs) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_map(xs: bs, f: fn(b) { b.step })) }
   )
 }
 
-fn build_lane_step_annotations(bs: List<WitnessFloorBoundStep>) -> List<CapabilityAnnotatedStep> {
-  list_map(
+fn build_lane_step_annotations(bs: std.types.List<WitnessFloorBoundStep>) -> std.types.List<gunbc.workflow_capability_closure.CapabilityAnnotatedStep> {
+  std.algebra.list_map(
     xs: bs,
-    f: fn(b) { CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
+    f: fn(b) { gunbc.workflow_capability_closure.CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
   )
 }
 
 fn build_lane_capability_closure_holds() -> Bool {
   match build_lane_bound_steps() {
-    Accepted { value: bs, diagnostics: _ } =>
-      capability_closure_is_closed(v: workflow_job_capability_closure(steps: build_lane_step_annotations(bs: bs)))
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: bs, diagnostics: _ } =>
+      gunbc.workflow_capability_closure.capability_closure_is_closed(v: gunbc.workflow_capability_closure.workflow_job_capability_closure(steps: build_lane_step_annotations(bs: bs)))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn witness_floor_steps() -> Outcome<List<Step>> {
-  bind_outcome(
+fn witness_floor_steps() -> v2.std.diagnostic.Outcome<std.types.List<extdeps.github.actions.Step>> {
+  v2.std.diagnostic.bind_outcome(
     o: witness_floor_bound_steps(),
-    f: fn(bs) { outcome_accepted(value: list_map(xs: bs, f: fn(b) { b.step })) }
+    f: fn(bs) { v2.std.diagnostic.outcome_accepted(value: std.algebra.list_map(xs: bs, f: fn(b) { b.step })) }
   )
 }
 
-fn witness_floor_step_annotations(bs: List<WitnessFloorBoundStep>) -> List<CapabilityAnnotatedStep> {
-  list_map(
+fn witness_floor_step_annotations(bs: std.types.List<WitnessFloorBoundStep>) -> std.types.List<gunbc.workflow_capability_closure.CapabilityAnnotatedStep> {
+  std.algebra.list_map(
     xs: bs,
-    f: fn(b) { CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
+    f: fn(b) { gunbc.workflow_capability_closure.CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
   )
 }
 
 fn witness_floor_capability_closure_holds() -> Bool {
   match witness_floor_bound_steps() {
-    Accepted { value: bs, diagnostics: _ } =>
-      capability_closure_is_closed(v: workflow_job_capability_closure(steps: witness_floor_step_annotations(bs: bs)))
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: bs, diagnostics: _ } =>
+      gunbc.workflow_capability_closure.capability_closure_is_closed(v: gunbc.workflow_capability_closure.workflow_job_capability_closure(steps: witness_floor_step_annotations(bs: bs)))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn witness_floor_lane_needs() -> List<String> { [] }
+fn witness_floor_lane_needs() -> std.types.List<String> { [] }
 
-fn witness_floor_job() -> Outcome<Job> {
-  bind_outcome(
+fn witness_floor_job() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
     o: witness_floor_steps(),
     f: fn(steps) {
-      outcome_accepted(value: Job {
-        id: floor_lane_job_id,
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
+        id: gunbc.witness.witness_floor_lanes.floor_lane_job_id,
         name: none,
-        runner: gunbc_ci_selected_runner_spec(),
+        runner: gunbc.ci.ci_runner_target.gunbc_ci_selected_runner_spec(),
         environment: none,
         steps: steps,
         needs: witness_floor_lane_needs(),
         env: none,
         outputs: floor_lane_job_outputs(),
         if_condition: none,
-        timeout_minutes: minute_count(witness_floor_lane_timeout),
+        timeout_minutes: std.measure.minute_count(witness_floor_lane_timeout),
         continue_on_error: none,
         concurrency: none,
         permissions: none
@@ -1078,17 +953,17 @@ fn witness_floor_job() -> Outcome<Job> {
   )
 }
 
-data witness_floor_lane_timeout: Minute = minute(count: 180)
+data witness_floor_lane_timeout: std.measure.Minute = std.measure.minute(count: 180)
 
-data rust_clippy_all_targets_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: rust_clippy_all_targets_step -- hand-shell `run:` carrier for the one cargo clippy invocation gunbc.repo.repo_self_build repo_self_clippy_command names; the argv is modeled, the step body is a foreign-executor shell line. DISSOLVES WHEN the orchestration-to-shell bash emission (v2.workflow.ci_workflow_run_emit ci_workflow_run_emit_pipeline) renders a modeled cargo Pipeline step for this command, the same capability ci_pin_rustup_default_script waits on -- at which point this data row and the concat below delete together.")
+data rust_clippy_all_targets_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: rust_clippy_all_targets_step -- hand-shell `run:` carrier for the one cargo clippy invocation gunbc.repo.repo_self_build repo_self_clippy_command names; the argv is modeled, the step body is a foreign-executor shell line. DISSOLVES WHEN the orchestration-to-shell bash emission (v2.workflow.ci_workflow_run_emit ci_workflow_run_emit_pipeline) renders a modeled cargo Pipeline step for this command, the same capability ci_pin_rustup_default_script waits on -- at which point this data row and the concat below delete together.")
 
-fn rust_clippy_all_targets_step() -> Step {
-  RunStep {
-    name: Present { value: "clippy, all targets" },
-    id: Present { value: "rust_clippy_all_targets" },
+fn rust_clippy_all_targets_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "clippy, all targets" },
+    id: std.optional.Present { value: "rust_clippy_all_targets" },
     run: concat(
-      concat("# ", concat(dissolution_description(condition: rust_clippy_all_targets_shell_emit_dissolution_trigger), "\n")),
-      concat(wrap_command_with_floor_attempt_receipt(command: repo_self_clippy_command()), "\n")
+      concat("# ", concat(std.dissolution.dissolution_description(condition: rust_clippy_all_targets_shell_emit_dissolution_trigger), "\n")),
+      concat(gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: gunbc.repo.repo_self_build.repo_self_clippy_command()), "\n")
     ),
     shell: none,
     env: none,
@@ -1100,16 +975,16 @@ fn rust_clippy_all_targets_step() -> Step {
 }
 
 
-fn build_lane_needs() -> List<String> { [] }
+fn build_lane_needs() -> std.types.List<String> { [] }
 
-fn build_lane_job() -> Outcome<Job> {
-  bind_outcome(
+fn build_lane_job() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
     o: build_lane_steps(),
     f: fn(steps) {
-      outcome_accepted(value: Job {
-        id: build_lane_job_id,
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
+        id: gunbc.witness.witness_floor_lanes.build_lane_job_id,
         name: none,
-        runner: gunbc_ci_selected_runner_spec(),
+        runner: gunbc.ci.ci_runner_target.gunbc_ci_selected_runner_spec(),
         environment: none,
         steps: steps,
         needs: build_lane_needs(),
@@ -1129,34 +1004,34 @@ fn required_lanes_aggregate_job_condition() -> String {
   "always()"
 }
 fn required_lane_result_expression(job_id: String) -> String {
-  interpolate(expression: ContextAccess { context: Needs, path: [job_id, "result"] })
+  extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Needs, path: [job_id, "result"] })
 }
 
 fn required_lane_class_expression(job_id: String) -> String {
-  interpolate(
-    expression: ContextAccess {
-      context: Needs,
-      path: [job_id, "outputs", floor_attempt_receipt_output_name]
+  extdeps.github.expressions.interpolate(
+    expression: extdeps.github.expressions.ContextAccess {
+      context: extdeps.github.expressions.Needs,
+      path: [job_id, "outputs", gunbc.ci.ci_failure_class.floor_attempt_receipt_output_name]
     }
   )
 }
 
 fn required_lanes_pull_request_expression() -> String {
-  interpolate(expression: ContextAccess { context: Github, path: ["event", "pull_request", "number"] })
+  extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "number"] })
 }
 
 fn required_lanes_measured_head_expression() -> String {
-  interpolate(
-    expression: ContextAccess { context: Github, path: ["event", "pull_request", "head", "sha"] }
+  extdeps.github.expressions.interpolate(
+    expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "head", "sha"] }
   )
 }
 
 fn required_lanes_event_name_expression() -> String {
-  interpolate(expression: ContextAccess { context: Github, path: ["event_name"] })
+  extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event_name"] })
 }
 
 fn required_lanes_run_id_expression() -> String {
-  interpolate(expression: ContextAccess { context: Github, path: ["run_id"] })
+  extdeps.github.expressions.interpolate(expression: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["run_id"] })
 }
 
 data required_lanes_gate_pull_request_var: String = "PULL_REQUEST"
@@ -1169,9 +1044,9 @@ data required_lanes_gate_mechanism_var: String = "MECHANISM"
 data required_lanes_gate_attribution_var: String = "ATTRIBUTION"
 
 fn required_lanes_aggregate_script_outcome() -> String? {
-  match bash_fold_serialize_program(
-    stmts: required_lanes_gate_stmts(
-      lanes: required_lanes_roster(),
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(
+    stmts: gunbc.required_lanes_gate.required_lanes_gate_stmts(
+      lanes: gunbc.witness.witness_floor_lanes.required_lanes_roster(),
       pull_request_var: required_lanes_gate_pull_request_var,
       event_name_var: required_lanes_gate_event_name_var,
       measured_head_var: required_lanes_gate_measured_head_var,
@@ -1183,81 +1058,81 @@ fn required_lanes_aggregate_script_outcome() -> String? {
     ),
     set_e: false
   ) {
-    Accepted { value: script, diagnostics: _ } => Present { value: script }
-    Rejected { diagnostics: _ } => match bash_fold_serialize_program(
-      stmts: required_lanes_gate_unrenderable_stmts(),
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => std.optional.Present { value: script }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(
+      stmts: gunbc.required_lanes_gate.required_lanes_gate_unrenderable_stmts(),
       set_e: false
     ) {
-      Accepted { value: refusal, diagnostics: _ } => Present { value: refusal }
-      Rejected { diagnostics: _ } => none
+      v2.std.diagnostic.Accepted { value: refusal, diagnostics: _ } => std.optional.Present { value: refusal }
+      v2.std.diagnostic.Rejected { diagnostics: _ } => none
     }
   }
 }
 
 fn required_lanes_gate_is_renderable() -> Bool {
   match required_lanes_aggregate_script_outcome() {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn required_lanes_aggregate_script() -> String {
   match required_lanes_aggregate_script_outcome() {
-    Present { value: script } => script
-    Absent => ""
+    std.optional.Present { value: script } => script
+    std.optional.Absent => ""
   }
 }
 
-fn required_lanes_aggregate_step_env() -> List<YamlKeyValue> {
-  list_append(
-    left: list_map(xs: non_empty_to_list(xs: required_lanes_roster()), f: fn(lane) {
-      kv(
+fn required_lanes_aggregate_step_env() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  std.algebra.list_append(
+    left: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.required_lanes_roster()), f: fn(lane) {
+      extdeps.languages.yaml.types.kv(
         key: lane.var_name,
-        value: yaml_string(s: required_lane_result_expression(job_id: lane.job_id))
+        value: extdeps.languages.yaml.types.yaml_string(s: required_lane_result_expression(job_id: lane.job_id))
       )
     }),
-    right: list_append(
-      left: list_map(xs: non_empty_to_list(xs: required_lanes_roster()), f: fn(lane) {
-        kv(
+    right: std.algebra.list_append(
+      left: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.required_lanes_roster()), f: fn(lane) {
+        extdeps.languages.yaml.types.kv(
           key: lane.class_var_name,
-          value: yaml_string(s: required_lane_class_expression(job_id: lane.job_id))
+          value: extdeps.languages.yaml.types.yaml_string(s: required_lane_class_expression(job_id: lane.job_id))
         )
       }),
       right: [
-    kv(key: required_lanes_gate_pull_request_var, value: yaml_string(s: required_lanes_pull_request_expression())),
-    kv(key: required_lanes_gate_event_name_var, value: yaml_string(s: required_lanes_event_name_expression())),
-    kv(key: required_lanes_gate_measured_head_var, value: yaml_string(s: required_lanes_measured_head_expression())),
-    kv(key: required_lanes_gate_run_id_var, value: yaml_string(s: required_lanes_run_id_expression()))
+    extdeps.languages.yaml.types.kv(key: required_lanes_gate_pull_request_var, value: extdeps.languages.yaml.types.yaml_string(s: required_lanes_pull_request_expression())),
+    extdeps.languages.yaml.types.kv(key: required_lanes_gate_event_name_var, value: extdeps.languages.yaml.types.yaml_string(s: required_lanes_event_name_expression())),
+    extdeps.languages.yaml.types.kv(key: required_lanes_gate_measured_head_var, value: extdeps.languages.yaml.types.yaml_string(s: required_lanes_measured_head_expression())),
+    extdeps.languages.yaml.types.kv(key: required_lanes_gate_run_id_var, value: extdeps.languages.yaml.types.yaml_string(s: required_lanes_run_id_expression()))
     ]
     )
   )
 }
 
-fn required_lanes_aggregate_step() -> Step {
-  RunStep {
-    name: Present { value: "Every required lane must have succeeded" },
+fn required_lanes_aggregate_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Every required lane must have succeeded" },
     id: none,
     run: required_lanes_aggregate_script(),
     shell: none,
-    env: Present { value: required_lanes_aggregate_step_env() },
+    env: std.optional.Present { value: required_lanes_aggregate_step_env() },
     working_directory: none,
-    if_condition: Present { value: "always()" },
+    if_condition: std.optional.Present { value: "always()" },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn required_lanes_aggregate_job() -> Job {
-  Job {
+fn required_lanes_aggregate_job() -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: witness_floor_workflow_job_id,
     name: none,
-    runner: gunbc_ci_selected_runner_spec(),
+    runner: gunbc.ci.ci_runner_target.gunbc_ci_selected_runner_spec(),
     environment: none,
     steps: [required_lanes_aggregate_step()],
-    needs: list_map(xs: non_empty_to_list(xs: required_lanes_roster()), f: fn(lane) { lane.job_id }),
+    needs: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.required_lanes_roster()), f: fn(lane) { lane.job_id }),
     env: none,
     outputs: none,
-    if_condition: Present { value: required_lanes_aggregate_job_condition() },
+    if_condition: std.optional.Present { value: required_lanes_aggregate_job_condition() },
     timeout_minutes: 5,
     continue_on_error: none,
     concurrency: none,
@@ -1265,69 +1140,69 @@ fn required_lanes_aggregate_job() -> Job {
   }
 }
 
-data witness_floor_pull_request_activity_types: List<PullRequestActivity> = [
-  Opened,
-  Synchronize,
-  Reopened,
+data witness_floor_pull_request_activity_types: std.types.List<extdeps.github.actions.PullRequestActivity> = [
+  extdeps.github.actions.Opened,
+  extdeps.github.actions.Synchronize,
+  extdeps.github.actions.Reopened,
 ]
 
-fn witness_floor_triggers() -> List<WorkflowTrigger> {
+fn witness_floor_triggers() -> std.types.List<extdeps.github.actions.WorkflowTrigger> {
   [
-    WorkflowDispatch { inputs: [ci_heal_expected_healed_sha_input] },
+    extdeps.github.actions.WorkflowDispatch { inputs: [ci_heal_expected_healed_sha_input] },
     MergeGroup,
-    Push { branches: [gunbc_default_branch_name], paths: [] },
-    PullRequest {
-      branches: [gunbc_default_branch_name],
+    extdeps.github.actions.Push { branches: [gunbc.repo.repo_identity.gunbc_default_branch_name], paths: [] },
+    extdeps.github.actions.PullRequest {
+      branches: [gunbc.repo.repo_identity.gunbc_default_branch_name],
       types: witness_floor_pull_request_activity_types,
       paths: []
     }
   ]
 }
 
-fn witness_floor_lane_job(lane: WitnessFloorLane) -> Outcome<Job> {
+fn witness_floor_lane_job(lane: gunbc.witness.witness_floor_lanes.WitnessFloorLane) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
   match lane {
-    WitnessFloorBuildLane => build_lane_job()
-    WitnessFloorFloorLane => witness_floor_job()
+    gunbc.witness.witness_floor_lanes.WitnessFloorBuildLane => build_lane_job()
+    gunbc.witness.witness_floor_lanes.WitnessFloorFloorLane => witness_floor_job()
   }
 }
 
-fn witness_floor_lane_jobs() -> Outcome<List<Job>> {
-  sequence_outcome(
-    xs: list_map(xs: non_empty_to_list(xs: witness_floor_lane_roster()), f: fn(lane) {
+fn witness_floor_lane_jobs() -> v2.std.diagnostic.Outcome<std.types.List<extdeps.github.actions.Job>> {
+  v2.std.diagnostic.sequence_outcome(
+    xs: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: gunbc.witness.witness_floor_lanes.witness_floor_lane_roster()), f: fn(lane) {
       witness_floor_lane_job(lane: lane)
     }),
-    policy: StageDiagnosticPolicy { accumulation: ShortCircuit }
+    policy: v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }
   )
 }
 
-fn witness_floor_workflow_of() -> Outcome<Workflow> {
-  bind_outcome(
+fn witness_floor_workflow_of() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> {
+  v2.std.diagnostic.bind_outcome(
     o: witness_floor_lane_jobs(),
     f: fn(lane_jobs) {
-      outcome_accepted(value: Workflow {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Workflow {
   name: witness_floor_workflow_name,
   run_name: none,
   on: witness_floor_triggers(),
-  concurrency: Present {
+  concurrency: std.optional.Present {
     value: concurrency_of_policy(
       policy: witness_floor_concurrency_policy,
       group: witness_floor_concurrency_group())
   },
-  env: Present {
+  env: std.optional.Present {
     value: [
-      kv(key: "CARGO_TERM_COLOR", value: yaml_string(s: "always")),
-      kv(key: malloc_arena_max_env_key, value: yaml_string(s: malloc_arena_max_value)),
-      kv(key: "GUNBC_EXPECTED_RED_ROSTER_JOIN", value: yaml_string(s: expected_red_roster_join_path)),
-      kv(key: "GUNBC_REQUIRED_FLOOR_DISPOSITION", value: yaml_string(s: required_floor_disposition_path)),
-      kv(key: "GUNBC_LONG_HOME_STORAGE_AGREEMENT", value: yaml_string(s: long_home_storage_agreement_path)),
-      kv(key: "GUNBC_REQUIRED_FLOOR_CLAIM_COST", value: yaml_string(s: required_floor_claim_cost_path)),
-      kv(key: "GUNBC_REQUIRED_FLOOR_CROSS_CLAIM_DEMAND", value: yaml_string(s: required_floor_cross_claim_demand_path)),
-      kv(key: (required_ci_contract_epoch_env_key as String), value: yaml_string(s: required_ci_contract_epoch_yaml_value()))
+      extdeps.languages.yaml.types.kv(key: "CARGO_TERM_COLOR", value: extdeps.languages.yaml.types.yaml_string(s: "always")),
+      extdeps.languages.yaml.types.kv(key: malloc_arena_max_env_key, value: extdeps.languages.yaml.types.yaml_string(s: malloc_arena_max_value)),
+      extdeps.languages.yaml.types.kv(key: "GUNBC_EXPECTED_RED_ROSTER_JOIN", value: extdeps.languages.yaml.types.yaml_string(s: expected_red_roster_join_path)),
+      extdeps.languages.yaml.types.kv(key: "GUNBC_REQUIRED_FLOOR_DISPOSITION", value: extdeps.languages.yaml.types.yaml_string(s: required_floor_disposition_path)),
+      extdeps.languages.yaml.types.kv(key: "GUNBC_LONG_HOME_STORAGE_AGREEMENT", value: extdeps.languages.yaml.types.yaml_string(s: long_home_storage_agreement_path)),
+      extdeps.languages.yaml.types.kv(key: "GUNBC_REQUIRED_FLOOR_CLAIM_COST", value: extdeps.languages.yaml.types.yaml_string(s: required_floor_claim_cost_path)),
+      extdeps.languages.yaml.types.kv(key: "GUNBC_REQUIRED_FLOOR_CROSS_CLAIM_DEMAND", value: extdeps.languages.yaml.types.yaml_string(s: required_floor_cross_claim_demand_path)),
+      extdeps.languages.yaml.types.kv(key: (gunbc.required_ci_contract_epoch.required_ci_contract_epoch_env_key as String), value: extdeps.languages.yaml.types.yaml_string(s: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value()))
     ]
   },
-  permissions: Present {
-    value: WorkflowPermissions {
-      contents: Present { value: PermRead },
+  permissions: std.optional.Present {
+    value: extdeps.github.actions.WorkflowPermissions {
+      contents: std.optional.Present { value: extdeps.github.actions.PermRead },
       pull_requests: none,
       issues: none,
       actions: none,
@@ -1335,13 +1210,13 @@ fn witness_floor_workflow_of() -> Outcome<Workflow> {
       pages: none
     }
   },
-  jobs: list_append(left: lane_jobs, right: [required_lanes_aggregate_job()])
+  jobs: std.algebra.list_append(left: lane_jobs, right: [required_lanes_aggregate_job()])
 })
     }
   )
 }
 
-data witness_floor_workflow: Outcome<Workflow> = witness_floor_workflow_of()
+data witness_floor_workflow: v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> = witness_floor_workflow_of()
 
 type WitnessFloorGenerationOutcome
   = WitnessFloorGenerated { content: String }
@@ -1350,42 +1225,42 @@ type WitnessFloorGenerationOutcome
 data witness_floor_capability_closure_refusal_reason: String = "REFUSED gunbc.witness.witness_floor_workflow: a lane's capability closure does not hold, or the required-lanes gate is not renderable. No workflow yaml was emitted. Fix the step roles in the lane's annotations, or the order of the steps themselves."
 
 fn floor_attempt_production_wraps_are_renderable() -> Bool {
-  wrap_command_is_renderable(command: witness_floor_build_script())
-    && wrap_command_is_renderable(command: build_lane_build_script())
+  gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: witness_floor_build_script())
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: build_lane_build_script())
    
-    && wrap_command_is_renderable(command: witness_floor_run_script())
-    && wrap_command_is_renderable(command: build_lane_run_script())
-    && wrap_command_is_renderable(command: repo_self_clippy_command())
-    && wrap_command_is_renderable(command: required_ci_measurement_finalize_script())
-    && wrap_command_is_renderable(command: required_ci_measurement_adjudicate_script())
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: witness_floor_run_script())
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: build_lane_run_script())
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: gunbc.repo.repo_self_build.repo_self_clippy_command())
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: required_ci_measurement_finalize_script())
+    && gunbc.ci.ci_failure_class.wrap_command_is_renderable(command: required_ci_measurement_adjudicate_script())
 }
 
 fn expected_witness_floor_yml() -> WitnessFloorGenerationOutcome {
   match witness_floor_workflow {
-    Rejected { diagnostics: d } => WitnessFloorGenerationRefused {
-      reason: join(["REFUSED gunbc.witness.witness_floor_workflow: an orchestration step refused to render, so no workflow yaml was emitted. Diagnostic: ", diagnostics_reason_lexemes(diagnostics: d)], "")
+    v2.std.diagnostic.Rejected { diagnostics: d } => WitnessFloorGenerationRefused {
+      reason: join(["REFUSED gunbc.witness.witness_floor_workflow: an orchestration step refused to render, so no workflow yaml was emitted. Diagnostic: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)], "")
     }
-    Accepted { value: workflow, diagnostics: _ } => expected_witness_floor_yml_of(workflow: workflow)
+    v2.std.diagnostic.Accepted { value: workflow, diagnostics: _ } => expected_witness_floor_yml_of(workflow: workflow)
   }
 }
 
-fn expected_witness_floor_yml_of(workflow: Workflow) -> WitnessFloorGenerationOutcome {
-  match admit_workflow_action_uses(workflow: workflow) {
-    WorkflowActionUsesRefused { refusals: rs } =>
-      WitnessFloorGenerationRefused { reason: workflow_action_uses_refusal_reason(workflow_module: "gunbc.witness.witness_floor_workflow", refusals: rs) }
-    WorkflowActionUsesAdmitted =>
-      match admit_workflow_checkout_refs(workflow: workflow, declared: [ci_heal_checkout_ref]) {
-    WorkflowCheckoutRefsRefused { refusals: crs } =>
-      WitnessFloorGenerationRefused { reason: workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.witness.witness_floor_workflow", refusals: crs) }
-    WorkflowCheckoutRefsAdmitted =>
-      match admit_workflow_toolchain_homes(workflow: workflow) {
-        WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
-          WitnessFloorGenerationRefused { reason: toolchain_home_refusal_reason(job_id: j, refusal: r) }
-        WorkflowToolchainHomesAdmitted =>
-          if witness_floor_capability_closure_holds() && build_lane_capability_closure_holds() && required_lanes_gate_is_renderable() && required_ci_measurement_scripts_are_renderable() && floor_attempt_production_wraps_are_renderable() && floor_attempt_receipt_finalize_is_renderable() && required_ci_contract_epoch_is_derived() {
-            match emit_yaml(v: project_workflow_to_yaml(workflow: workflow)) {
-          EmittedYaml { text: t } => WitnessFloorGenerated { content: t }
-          YamlEmitRefused { path: p, reason: r } => WitnessFloorGenerationRefused { reason: yaml_emit_refusal_text(module_path: "gunbc.witness.witness_floor_workflow", path: p, reason: r) }
+fn expected_witness_floor_yml_of(workflow: extdeps.github.actions.Workflow) -> WitnessFloorGenerationOutcome {
+  match gunbc.action_use_admission.admit_workflow_action_uses(workflow: workflow) {
+    gunbc.action_use_admission.WorkflowActionUsesRefused { refusals: rs } =>
+      WitnessFloorGenerationRefused { reason: gunbc.action_use_admission.workflow_action_uses_refusal_reason(workflow_module: "gunbc.witness.witness_floor_workflow", refusals: rs) }
+    gunbc.action_use_admission.WorkflowActionUsesAdmitted =>
+      match gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: workflow, declared: [ci_heal_checkout_ref]) {
+    gunbc.action_use_admission.WorkflowCheckoutRefsRefused { refusals: crs } =>
+      WitnessFloorGenerationRefused { reason: gunbc.action_use_admission.workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.witness.witness_floor_workflow", refusals: crs) }
+    gunbc.action_use_admission.WorkflowCheckoutRefsAdmitted =>
+      match gunbc.toolchain_home_standing.admit_workflow_toolchain_homes(workflow: workflow) {
+        gunbc.toolchain_home_standing.WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
+          WitnessFloorGenerationRefused { reason: gunbc.toolchain_home_standing.toolchain_home_refusal_reason(job_id: j, refusal: r) }
+        gunbc.toolchain_home_standing.WorkflowToolchainHomesAdmitted =>
+          if witness_floor_capability_closure_holds() && build_lane_capability_closure_holds() && required_lanes_gate_is_renderable() && required_ci_measurement_scripts_are_renderable() && floor_attempt_production_wraps_are_renderable() && gunbc.ci.ci_failure_class.floor_attempt_receipt_finalize_is_renderable() && gunbc.required_ci_contract_epoch.required_ci_contract_epoch_is_derived() {
+            match extdeps.languages.yaml.emit.emit_yaml(v: extdeps.languages.yaml.gha_workflow.project_workflow_to_yaml(workflow: workflow)) {
+          extdeps.languages.yaml.emit.EmittedYaml { text: t } => WitnessFloorGenerated { content: t }
+          extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => WitnessFloorGenerationRefused { reason: extdeps.languages.yaml.emit.yaml_emit_refusal_text(module_path: "gunbc.witness.witness_floor_workflow", path: p, reason: r) }
         }
           } else {
             WitnessFloorGenerationRefused { reason: witness_floor_capability_closure_refusal_reason }

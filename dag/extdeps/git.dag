@@ -1,24 +1,12 @@
 module extdeps.git
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command, shell_quote, env_prefixed_command }
-import std.measure { Percent, percent }
-import std.types { Bool, CommitSha, Email, FilePath, GitRef, Int, List, NonEmptyStr, Seconds, Timestamp, Unit }
-import std.env_binding { EnvBinding, EnvSet }
-import extdeps.tools.env { env_bindings_argv }
-import std.algebra { length, skip, take_prefix, trim }
-import std.filesystem { path_basename }
-import std.resources { Network }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data git_config_global_env_binding: EnvBinding = EnvSet { name: "GIT_CONFIG_GLOBAL", value: "/dev/null" }
-data git_config_nosystem_env_binding: EnvBinding = EnvSet { name: "GIT_CONFIG_NOSYSTEM", value: "1" }
-data git_terminal_prompt_disabled_env_binding: EnvBinding = EnvSet { name: "GIT_TERMINAL_PROMPT", value: "0" }
+data git_config_global_env_binding: std.env_binding.EnvBinding = std.env_binding.EnvSet { name: "GIT_CONFIG_GLOBAL", value: "/dev/null" }
+data git_config_nosystem_env_binding: std.env_binding.EnvBinding = std.env_binding.EnvSet { name: "GIT_CONFIG_NOSYSTEM", value: "1" }
+data git_terminal_prompt_disabled_env_binding: std.env_binding.EnvBinding = std.env_binding.EnvSet { name: "GIT_TERMINAL_PROMPT", value: "0" }
 
-fn git_home_env_binding(home: FilePath) -> EnvBinding {
-  EnvSet { name: "HOME", value: home as String }
+fn git_home_env_binding(home: std.types.FilePath) -> std.env_binding.EnvBinding {
+  std.env_binding.EnvSet { name: "HOME", value: home as String }
 }
 
 data git_core_shared_repository_config_key: String = "core.sharedRepository"
@@ -29,45 +17,45 @@ data git_disabled_config_value: String = "0"
 data git_disabled_maintenance_config_value: String = "false"
 data git_maintenance_auto_config_key: String = "maintenance.auto"
 
-fn git_untrusted_config_env_bindings() -> List<EnvBinding> {
+fn git_untrusted_config_env_bindings() -> std.types.List<std.env_binding.EnvBinding> {
   [git_config_global_env_binding, git_config_nosystem_env_binding]
 }
 
-fn git_shared_repository_group_config_tail(repo: FilePath) -> List<String> {
+fn git_shared_repository_group_config_tail(repo: std.types.FilePath) -> std.types.List<String> {
   ["-C", repo as String, "config", "--local", "--replace-all",
    git_core_shared_repository_config_key, git_core_shared_repository_group_value]
 }
 
-fn git_gc_auto_disabled_config_tail(repo: FilePath) -> List<String> {
+fn git_gc_auto_disabled_config_tail(repo: std.types.FilePath) -> std.types.List<String> {
   ["-C", repo as String, "config", "--local", "--replace-all",
    git_gc_auto_config_key, git_disabled_config_value]
 }
 
-fn git_maintenance_auto_disabled_config_tail(repo: FilePath) -> List<String> {
+fn git_maintenance_auto_disabled_config_tail(repo: std.types.FilePath) -> std.types.List<String> {
   ["-C", repo as String, "config", "--local", "--replace-all",
    git_maintenance_auto_config_key, git_disabled_maintenance_config_value]
 }
 
-fn git_shared_repository_group_config_command(repo: FilePath) -> ArgvCommand {
-  env_prefixed_command(
+fn git_shared_repository_group_config_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: git_untrusted_config_env_bindings(),
-    command: argv_command(program: git_program(), arguments: git_shared_repository_group_config_tail(repo: repo)),
+    command: extdeps.exec.command.argv_command(program: git_program(), arguments: git_shared_repository_group_config_tail(repo: repo)),
   )
 }
 
-fn git_gc_auto_disabled_config_command(repo: FilePath) -> ArgvCommand {
-  env_prefixed_command(
+fn git_gc_auto_disabled_config_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: git_untrusted_config_env_bindings(),
-    command: argv_command(program: git_program(), arguments: git_gc_auto_disabled_config_tail(repo: repo)),
+    command: extdeps.exec.command.argv_command(program: git_program(), arguments: git_gc_auto_disabled_config_tail(repo: repo)),
   )
 }
 
 type GitLocalConfigExpectation {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   expected: String
 }
 
-data git_shared_repository_posture_readbacks: List<GitLocalConfigExpectation> = [
+data git_shared_repository_posture_readbacks: std.types.List<GitLocalConfigExpectation> = [
   GitLocalConfigExpectation {
     key: git_core_shared_repository_config_key,
     expected: git_core_shared_repository_group_value,
@@ -80,30 +68,30 @@ data git_shared_repository_posture_readbacks: List<GitLocalConfigExpectation> = 
     key: git_maintenance_auto_config_key,
     expected: git_disabled_maintenance_config_value,
   },
-] as List<GitLocalConfigExpectation>
+] as std.types.List<GitLocalConfigExpectation>
 
-fn git_maintenance_auto_disabled_config_command(repo: FilePath) -> ArgvCommand {
-  env_prefixed_command(
+fn git_maintenance_auto_disabled_config_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: git_untrusted_config_env_bindings(),
-    command: argv_command(program: git_program(), arguments: git_maintenance_auto_disabled_config_tail(repo: repo)),
+    command: extdeps.exec.command.argv_command(program: git_program(), arguments: git_maintenance_auto_disabled_config_tail(repo: repo)),
   )
 }
 
-fn git_repack_quiet_command(repo: FilePath) -> ArgvCommand {
-  env_prefixed_command(
+fn git_repack_quiet_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: git_maintenance_env_bindings(home: repo),
-    command: argv_command(program: git_program(), arguments: ["-C", repo as String, "gc", "--quiet"]),
+    command: extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repo as String, "gc", "--quiet"]),
   )
 }
 
-fn git_pack_refs_all_command(repo: FilePath) -> ArgvCommand {
-  env_prefixed_command(
+fn git_pack_refs_all_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: git_maintenance_env_bindings(home: repo),
-    command: argv_command(program: git_program(), arguments: ["-C", repo as String, "pack-refs", "--all"]),
+    command: extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repo as String, "pack-refs", "--all"]),
   )
 }
 
-fn git_maintenance_env_bindings(home: FilePath) -> List<EnvBinding> {
+fn git_maintenance_env_bindings(home: std.types.FilePath) -> std.types.List<std.env_binding.EnvBinding> {
   git_isolated_home_env_bindings(home: home)
 }
 
@@ -111,85 +99,85 @@ data git_worktree_commondir_relative: String = "../.."
 data git_dir_flag_prefix: String = "--git-dir="
 data git_work_tree_flag_prefix: String = "--work-tree="
 
-fn git_untrusted_config_env_words() -> List<String> {
-  env_bindings_argv(bindings: git_untrusted_config_env_bindings())
+fn git_untrusted_config_env_words() -> std.types.List<String> {
+  extdeps.tools.env.env_bindings_argv(bindings: git_untrusted_config_env_bindings())
 }
 
-fn git_isolated_home_netrc_path(home: FilePath) -> FilePath {
-  concat(home as String, "/.netrc") as FilePath
+fn git_isolated_home_netrc_path(home: std.types.FilePath) -> std.types.FilePath {
+  concat(home as String, "/.netrc") as std.types.FilePath
 }
 
-fn git_isolated_home_env_argv(home: FilePath) -> List<String> {
+fn git_isolated_home_env_argv(home: std.types.FilePath) -> std.types.List<String> {
   concat(
     ["env"],
-    env_bindings_argv(bindings: git_isolated_home_env_bindings(home: home)),
+    extdeps.tools.env.env_bindings_argv(bindings: git_isolated_home_env_bindings(home: home)),
   )
 }
 
-fn git_isolated_home_env_bindings(home: FilePath) -> List<EnvBinding> {
+fn git_isolated_home_env_bindings(home: std.types.FilePath) -> std.types.List<std.env_binding.EnvBinding> {
   concat(
     [git_home_env_binding(home: home)],
     concat(git_untrusted_config_env_bindings(), [git_terminal_prompt_disabled_env_binding]),
   )
 }
 
-fn git_push_ref_in_repo_argv(repo: FilePath, remote: String, refspec: String, home: FilePath) -> List<String> {
+fn git_push_ref_in_repo_argv(repo: std.types.FilePath, remote: String, refspec: String, home: std.types.FilePath) -> std.types.List<String> {
   concat(
     git_isolated_home_env_argv(home: home),
     git_argv_of_args(args: ["-C", repo as String, "push", "--quiet", remote, refspec]),
   )
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.git",
       decl_name: "git.Core",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data git_diff_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_diff_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-diff"
   }
 }
 
-data git_rev_list_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_rev_list_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-rev-list"
   }
 }
 
-data git_merge_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_merge_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-merge"
   }
 }
 
-data git_checkout_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_checkout_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-checkout"
   }
 }
 
-data git_pathspec_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_pathspec_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/gitglossary"
   }
 }
@@ -202,8 +190,8 @@ type ObjectType = BlobObj | TreeObj | CommitObj | TagObj
 
 type GitAuthor {
   name: String
-  email: Email
-  timestamp: Timestamp
+  email: std.types.Email
+  timestamp: std.types.Timestamp
 }
 
 type GitBranch {
@@ -214,16 +202,16 @@ type GitBranch {
 
 type GitRemote {
   name: String
-  url: NonEmptyStr
+  url: std.types.NonEmptyStr
   fetch_refspec: String
 }
 
 type GitWorktreeHead
   = WorktreeOnBranch { branch: GitBranch }
-  | WorktreeDetached { sha: CommitSha }
+  | WorktreeDetached { sha: std.types.CommitSha }
 
 type GitWorktree {
-  path: FilePath
+  path: std.types.FilePath
   head: GitWorktreeHead
   is_main: Bool
   locked: Bool
@@ -244,35 +232,35 @@ type DiffHunk {
   file_path: String
   old_start: Int
   new_start: Int
-  lines: List<DiffLine>
+  lines: std.types.List<DiffLine>
 }
 
 type GitDiffChangeStatus
   = DiffAddedStatus
-  | DiffCopiedStatus { similarity: Percent }
+  | DiffCopiedStatus { similarity: std.measure.Percent }
   | DiffDeletedStatus
   | DiffModifiedStatus
   | DiffPairingBrokenStatus
-  | DiffRenamedStatus { similarity: Percent }
+  | DiffRenamedStatus { similarity: std.measure.Percent }
   | DiffTypeChangedStatus
   | DiffUnmergedStatus
   | DiffUnknownGitStatus { raw: String }
 
 type GitDiffStatusEntry {
   status: GitDiffChangeStatus
-  path: FilePath
-  old_path: FilePath?
+  path: std.types.FilePath
+  old_path: std.types.FilePath?
 }
 
 type GitDiffNameStatusParsePending
   = AwaitingStatusToken
   | AwaitingSinglePath { status: GitDiffChangeStatus }
   | AwaitingOldPath { status: GitDiffChangeStatus }
-  | AwaitingNewPath { status: GitDiffChangeStatus, old_path: FilePath }
+  | AwaitingNewPath { status: GitDiffChangeStatus, old_path: std.types.FilePath }
 
 type GitDiffNameStatusParseState {
   pending: GitDiffNameStatusParsePending
-  entries: List<GitDiffStatusEntry>
+  entries: std.types.List<GitDiffStatusEntry>
 }
 
 data git_diff_name_status_field_separator: String = "\u{0}"
@@ -288,13 +276,13 @@ fn git_diff_change_status_from_token(token: String) -> GitDiffChangeStatus {
   else if letter == "B" { DiffPairingBrokenStatus }
   else if letter == "R" {
     match parse_int(s: rest) {
-      Present { value: score } => DiffRenamedStatus { similarity: percent(score) }
+      Present { value: score } => DiffRenamedStatus { similarity: std.measure.percent(score) }
       Absent => DiffUnknownGitStatus { raw: token }
     }
   }
   else if letter == "C" {
     match parse_int(s: rest) {
-      Present { value: score } => DiffCopiedStatus { similarity: percent(score) }
+      Present { value: score } => DiffCopiedStatus { similarity: std.measure.percent(score) }
       Absent => DiffUnknownGitStatus { raw: token }
     }
   }
@@ -335,8 +323,8 @@ fn git_diff_name_status_advance(state: GitDiffNameStatusParseState, token: Strin
 }
 
 type GitDiffNameStatusParseOutcome
-  = GitDiffNameStatusComplete { entries: List<GitDiffStatusEntry> }
-  | GitDiffNameStatusTruncated { pending: GitDiffNameStatusParsePending, entries: List<GitDiffStatusEntry> }
+  = GitDiffNameStatusComplete { entries: std.types.List<GitDiffStatusEntry> }
+  | GitDiffNameStatusTruncated { pending: GitDiffNameStatusParsePending, entries: std.types.List<GitDiffStatusEntry> }
 
 fn git_diff_name_status_parse_state(raw: String) -> GitDiffNameStatusParseState {
   let tokens = split(s: raw, delimiter: git_diff_name_status_field_separator)
@@ -357,22 +345,22 @@ fn git_diff_name_status_parse(raw: String) -> GitDiffNameStatusParseOutcome {
   }
 }
 
-fn git_diff_status_entry_touched_paths(entry: GitDiffStatusEntry) -> List<FilePath> {
+fn git_diff_status_entry_touched_paths(entry: GitDiffStatusEntry) -> std.types.List<std.types.FilePath> {
   match entry.old_path {
     Present { value: old } => [entry.path, old]
     Absent => [entry.path]
   }
 }
 
-fn git_diff_status_touched_paths_step(acc: List<FilePath>, entry: GitDiffStatusEntry) -> List<FilePath> {
+fn git_diff_status_touched_paths_step(acc: std.types.List<std.types.FilePath>, entry: GitDiffStatusEntry) -> std.types.List<std.types.FilePath> {
   append(acc, items: git_diff_status_entry_touched_paths(entry: entry))
 }
 
-fn git_diff_status_entries_touched_paths(entries: List<GitDiffStatusEntry>) -> List<FilePath> {
+fn git_diff_status_entries_touched_paths(entries: std.types.List<GitDiffStatusEntry>) -> std.types.List<std.types.FilePath> {
   fold(entries, init: [], f: git_diff_status_touched_paths_step)
 }
 
-fn git_diff_status_entry_departed_path(entry: GitDiffStatusEntry) -> FilePath? {
+fn git_diff_status_entry_departed_path(entry: GitDiffStatusEntry) -> std.types.FilePath? {
   match entry.status {
     DiffDeletedStatus => Present { value: entry.path }
     DiffRenamedStatus { similarity: _ } => entry.old_path
@@ -386,18 +374,18 @@ fn git_diff_status_entry_departed_path(entry: GitDiffStatusEntry) -> FilePath? {
   }
 }
 
-fn git_diff_status_departed_paths_step(acc: List<FilePath>, entry: GitDiffStatusEntry) -> List<FilePath> {
+fn git_diff_status_departed_paths_step(acc: std.types.List<std.types.FilePath>, entry: GitDiffStatusEntry) -> std.types.List<std.types.FilePath> {
   match git_diff_status_entry_departed_path(entry: entry) {
     Present { value: path } => append(acc, items: [path])
     Absent => acc
   }
 }
 
-fn git_diff_status_entries_departed_paths(entries: List<GitDiffStatusEntry>) -> List<FilePath> {
+fn git_diff_status_entries_departed_paths(entries: std.types.List<GitDiffStatusEntry>) -> std.types.List<std.types.FilePath> {
   fold(entries, init: [], f: git_diff_status_departed_paths_step)
 }
 
-fn git_diff_status_entries_any_unknown(entries: List<GitDiffStatusEntry>) -> Bool {
+fn git_diff_status_entries_any_unknown(entries: std.types.List<GitDiffStatusEntry>) -> Bool {
   let unknown_tag = discriminant(v: DiffUnknownGitStatus { raw: "" })
   fold(entries, init: false, f: fn(acc, entry) {
     acc || (discriminant(v: entry.status) == unknown_tag)
@@ -406,77 +394,77 @@ fn git_diff_status_entries_any_unknown(entries: List<GitDiffStatusEntry>) -> Boo
 
 data default_remote: String = "origin"
 
-data default_branch_names: List<String> = ["main", "master"]
+data default_branch_names: std.types.List<String> = ["main", "master"]
 
 type GitDiffRange
   = TwoDot
   | ThreeDot
 
-fn git_diff_range_argv(base: GitRef, head: GitRef, range: GitDiffRange) -> List<String> {
+fn git_diff_range_argv(base: std.types.GitRef, head: std.types.GitRef, range: GitDiffRange) -> std.types.List<String> {
   match range {
     TwoDot => [base as String, head as String]
     ThreeDot => [concat(concat(base as String, "..."), head as String)]
   }
 }
 
-data git_ls_remote_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_ls_remote_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-ls-remote"
   }
 }
 
-data git_for_each_ref_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_for_each_ref_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-for-each-ref"
   }
 }
 
-data git_update_ref_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_update_ref_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-update-ref"
   }
 }
 
-data git_reflog_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_reflog_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-reflog"
   }
 }
 
-data git_ls_files_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_ls_files_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-ls-files"
   }
 }
 
-data git_reset_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_reset_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-reset"
   }
 }
 
-data git_worktree_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_worktree_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-worktree"
   }
 }
 
 type AdvertisedRef {
-  object_id: CommitSha
+  object_id: std.types.CommitSha
   ref_name: String
 }
 
 data ls_remote_reports_termination_not_success_note: String = "IT REPORTS THE EXIT CODE AND NOT A SUCCESS BOOL, WHICH IS A NARROWING FROM ITS FIRST CUT. That cut declared `success: Bool from \"exit_success\"` beside `exit_code`, and the two are not independent: the seed derives exit_success as exactly `exit_code == 0` (v1_interpreter.rs, the shell dispatch output-source match), so the pair carried one fact twice.\\n\\nCARRYING IT TWICE WAS NOT MERELY REDUNDANT, IT MADE A CONTRADICTION WRITABLE. A caller of the deciding function could pass success true beside a nonzero exit code, and the function branched on success - so a failed advertisement read as a successful one and the branch reported unpublished rather than unreadable. That is the ignorance-as-answer conflation this operation exists to prevent, reachable through the operation own output shape. Dropping the Bool makes the contradictory pair unrepresentable rather than merely unlikely, which is why this is construction and not a check.\\n\\nWHICH LAYER OWNS SUCCESS, since something still has to answer it: the caller EXPECTATION does. Process termination, operation observation, caller expectation and log disposition are four facts, and a probe may legitimately use a nonzero exit as an ANSWER rather than a verdict - so an operation that pre-judges its own exit code as success has decided something only its caller can. See gunbc.plans.transport_argv_anemia_dissolution, which measures 148 sibling operations in dag/extdeps still carrying the Bool while 51 preserve the integer. This operation is the first consumer of that correction, not a local exception."
 
 type AdvertisedRefScan
-  = AdvertisedRefsRead { refs: List<AdvertisedRef> }
+  = AdvertisedRefsRead { refs: std.types.List<AdvertisedRef> }
   | AdvertisedRefLineUnparsed { line: String, index: Int }
 
 data advertised_ref_heads_prefix: String = "refs/heads/"
@@ -522,7 +510,7 @@ fn parse_advertised_ref_line(line: String) -> AdvertisedRef? {
     } else {
       Present {
         value: AdvertisedRef {
-          object_id: fields.object_id as CommitSha,
+          object_id: fields.object_id as std.types.CommitSha,
           ref_name: fields.ref_name,
         },
       }
@@ -531,7 +519,7 @@ fn parse_advertised_ref_line(line: String) -> AdvertisedRef? {
 }
 
 type AdvertisedRefFold {
-  refs: List<AdvertisedRef>
+  refs: std.types.List<AdvertisedRef>
   index: Int
   failed_line: String
   failed_index: Int
@@ -569,7 +557,7 @@ fn advertised_ref_step(acc: AdvertisedRefFold, line: String) -> AdvertisedRefFol
   }
 }
 
-fn scan_advertised_refs(lines: List<String>) -> AdvertisedRefScan {
+fn scan_advertised_refs(lines: std.types.List<String>) -> AdvertisedRefScan {
   let folded = fold(
     lines,
     init: AdvertisedRefFold {
@@ -596,7 +584,7 @@ type GitRemoteRefParts {
   ref_name: String
 }
 
-fn git_remote_ref_parts(ref: GitRef) -> GitRemoteRefParts? {
+fn git_remote_ref_parts(ref: std.types.GitRef) -> GitRemoteRefParts? {
   let parts = split(s: ref as String, delimiter: "/")
   match parts.first() {
     Present { value: remote } =>
@@ -610,15 +598,15 @@ fn git_remote_ref_parts(ref: GitRef) -> GitRemoteRefParts? {
   }
 }
 
-fn git_remote_ref(parts: GitRemoteRefParts) -> GitRef {
-  concat(concat(parts.remote, "/"), parts.ref_name) as GitRef
+fn git_remote_ref(parts: GitRemoteRefParts) -> std.types.GitRef {
+  concat(concat(parts.remote, "/"), parts.ref_name) as std.types.GitRef
 }
 
-fn git_shell_join_argv(argv: List<String>) -> String {
+fn git_shell_join_argv(argv: std.types.List<String>) -> String {
   fold(argv, init: "", f: (acc, token) => if acc == "" { token } else { concat(concat(acc, " "), token) })
 }
 
-fn shape_git_toplevel_argv() -> List<String> {
+fn shape_git_toplevel_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["rev-parse", "--show-toplevel"])
 }
 
@@ -632,7 +620,7 @@ fn git_toplevel_shell_subexpr() -> String {
   concat("$(", concat(git_shell_join_argv(argv: shape_git_toplevel_argv()), ")"))
 }
 
-fn shape_git_fetch_no_tags_argv(remote: String, ref_name: String) -> List<String> {
+fn shape_git_fetch_no_tags_argv(remote: String, ref_name: String) -> std.types.List<String> {
   git_argv_of_args(args: ["fetch", "--no-tags", remote, ref_name])
 }
 
@@ -645,7 +633,7 @@ fn git_fetch_no_tags_shell(remote: String, ref_name: String, ignore_failure: Boo
   }
 }
 
-fn shape_git_fetch_prune_argv(remote: String) -> List<String> {
+fn shape_git_fetch_prune_argv(remote: String) -> std.types.List<String> {
   git_argv_of_args(args: ["fetch", "--prune", remote])
 }
 
@@ -653,19 +641,19 @@ fn git_fetch_prune_shell(remote: String) -> String {
   git_shell_join_argv(argv: shape_git_fetch_prune_argv(remote: remote))
 }
 
-fn shape_git_show_tree_argv(ref: GitRef) -> List<String> {
+fn shape_git_show_tree_argv(ref: std.types.GitRef) -> std.types.List<String> {
   git_argv_of_args(args: ["show", "-s", "--format=%T", ref as String])
 }
 
-fn shape_git_head_commit_short_argv() -> List<String> {
+fn shape_git_head_commit_short_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["rev-parse", "--short", "HEAD"])
 }
 
-fn shape_git_current_branch_argv() -> List<String> {
+fn shape_git_current_branch_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["rev-parse", "--abbrev-ref", "HEAD"])
 }
 
-fn shape_git_branch_show_current_argv() -> List<String> {
+fn shape_git_branch_show_current_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["branch", "--show-current"])
 }
 
@@ -677,170 +665,170 @@ fn git_pathspec_literal(path: String) -> String {
   concat(":(literal)", path)
 }
 
-fn git_argv_of_args(args: List<String>) -> List<String> {
+fn git_argv_of_args(args: std.types.List<String>) -> std.types.List<String> {
   concat([git_program_word], args)
 }
 
-fn shape_git_diff_unmerged_args() -> List<String> {
+fn shape_git_diff_unmerged_args() -> std.types.List<String> {
   ["diff", "--name-only", "--diff-filter=U"]
 }
 
-fn shape_git_diff_unmerged_nul_argv() -> List<String> {
+fn shape_git_diff_unmerged_nul_argv() -> std.types.List<String> {
   git_argv_of_args(args: concat(shape_git_diff_unmerged_args(), ["-z"]))
 }
 
-fn shape_git_diff_unmerged_pathspec_args(pathspec_words: List<String>) -> List<String> {
+fn shape_git_diff_unmerged_pathspec_args(pathspec_words: std.types.List<String>) -> std.types.List<String> {
   concat(concat(shape_git_diff_unmerged_args(), ["--", "."]), pathspec_words)
 }
 
-fn shape_git_rev_list_ahead_path_limited_args(target: String, path: String) -> List<String> {
+fn shape_git_rev_list_ahead_path_limited_args(target: String, path: String) -> std.types.List<String> {
   ["rev-list", concat("HEAD..", target), "--", path]
 }
 
-fn shape_git_merge_no_edit_args(ref: String) -> List<String> {
+fn shape_git_merge_no_edit_args(ref: String) -> std.types.List<String> {
   ["merge", "--no-edit", ref]
 }
 
-fn shape_git_merge_no_edit_argv(ref: String) -> List<String> {
+fn shape_git_merge_no_edit_argv(ref: String) -> std.types.List<String> {
   git_argv_of_args(args: shape_git_merge_no_edit_args(ref: ref))
 }
 
-fn shape_git_merge_abort_args() -> List<String> {
+fn shape_git_merge_abort_args() -> std.types.List<String> {
   ["merge", "--abort"]
 }
 
-fn shape_git_merge_abort_argv() -> List<String> {
+fn shape_git_merge_abort_argv() -> std.types.List<String> {
   git_argv_of_args(args: shape_git_merge_abort_args())
 }
 
-fn shape_git_checkout_ours_argv() -> List<String> {
+fn shape_git_checkout_ours_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["checkout", "--ours", "--"])
 }
 
-fn shape_git_add_argv() -> List<String> {
+fn shape_git_add_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["add"])
 }
 
 data git_program_word: String = "git"
 
-data git_program_name: NonEmptyStr = git_program_word as NonEmptyStr
+data git_program_name: std.types.NonEmptyStr = git_program_word as std.types.NonEmptyStr
 
-fn git_program() -> ProgramIdentity = uncataloged_program(invocation: git_program_word as NonEmptyStr)
+fn git_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: git_program_word as std.types.NonEmptyStr)
 
 fn is_git_program(invocation: String) -> Bool {
-  path_basename(path: invocation) == path_basename(path: git_program_word)
+  std.filesystem.path_basename(path: invocation) == std.filesystem.path_basename(path: git_program_word)
 }
 
-fn shape_git_commit_no_verify_no_edit_argv() -> List<String> {
+fn shape_git_commit_no_verify_no_edit_argv() -> std.types.List<String> {
   git_argv_of_args(args: ["commit", "--no-verify", "--no-edit"])
 }
 
-fn shape_git_config_argv(key: String, value: String) -> List<String> {
+fn shape_git_config_argv(key: String, value: String) -> std.types.List<String> {
   git_argv_of_args(args: ["config", key, value])
 }
 
-fn git_config_local_set_args(key: String, value: String) -> List<String> {
+fn git_config_local_set_args(key: String, value: String) -> std.types.List<String> {
   ["config", "--local", key, value]
 }
 
-fn shape_git_config_local_argv(key: String, value: String) -> List<String> {
+fn shape_git_config_local_argv(key: String, value: String) -> std.types.List<String> {
   append([git_program().invocation as String], items: git_config_local_set_args(key: key, value: value))
 }
 
-fn git_config_local_set_command(key: String, value: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_config_local_set_args(key: key, value: value))
+fn git_config_local_set_command(key: String, value: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_config_local_set_args(key: key, value: value))
 }
 
-fn git_clone_shallow_args(repository: String, destination: String) -> List<String> {
+fn git_clone_shallow_args(repository: String, destination: String) -> std.types.List<String> {
   ["clone", "--depth", "1", repository, destination]
 }
 
-fn git_clone_shallow_command(repository: String, destination: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_clone_shallow_args(repository: repository, destination: destination))
+fn git_clone_shallow_command(repository: String, destination: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_clone_shallow_args(repository: repository, destination: destination))
 }
 
-fn git_fetch_shallow_revision_args(repository_dir: String, remote: String, revision: String) -> List<String> {
+fn git_fetch_shallow_revision_args(repository_dir: String, remote: String, revision: String) -> std.types.List<String> {
   ["-C", repository_dir, "fetch", "--depth", "1", remote, revision]
 }
 
-fn git_fetch_shallow_revision_command(repository_dir: String, remote: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_fetch_shallow_revision_args(repository_dir: repository_dir, remote: remote, revision: revision))
+fn git_fetch_shallow_revision_command(repository_dir: String, remote: String, revision: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_fetch_shallow_revision_args(repository_dir: repository_dir, remote: remote, revision: revision))
 }
 
-fn git_checkout_revision_args(repository_dir: String, revision: String) -> List<String> {
+fn git_checkout_revision_args(repository_dir: String, revision: String) -> std.types.List<String> {
   ["-C", repository_dir, "checkout", "--detach", revision]
 }
 
-fn git_checkout_revision_command(repository_dir: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_checkout_revision_args(repository_dir: repository_dir, revision: revision))
+fn git_checkout_revision_command(repository_dir: String, revision: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_checkout_revision_args(repository_dir: repository_dir, revision: revision))
 }
 
-fn git_hash_object_command(repository_dir: String, path: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "hash-object", path])
+fn git_hash_object_command(repository_dir: String, path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "hash-object", path])
 }
 
-fn git_rev_parse_tree_args(repository_dir: String, revision: String) -> List<String> {
+fn git_rev_parse_tree_args(repository_dir: String, revision: String) -> std.types.List<String> {
   ["-C", repository_dir, "rev-parse", "--verify", join([revision, "^", "{", "tree", "}"], "")]
 }
 
-fn git_rev_parse_tree_command(repository_dir: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_rev_parse_tree_args(repository_dir: repository_dir, revision: revision))
+fn git_rev_parse_tree_command(repository_dir: String, revision: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_rev_parse_tree_args(repository_dir: repository_dir, revision: revision))
 }
 
-fn git_archive_tar_command(repository_dir: String, revision: String, output: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "archive", "--format=tar", "-o", output, revision])
+fn git_archive_tar_command(repository_dir: String, revision: String, output: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "archive", "--format=tar", "-o", output, revision])
 }
 
-fn git_show_file_command(repository_dir: String, revision: String, path: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "show", concat(concat(revision, ":"), path)])
+fn git_show_file_command(repository_dir: String, revision: String, path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "show", concat(concat(revision, ":"), path)])
 }
 
-fn git_init_quiet_command(repository_dir: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "init", "-q"])
+fn git_init_quiet_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "init", "-q"])
 }
 
-fn git_add_all_force_command(repository_dir: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "add", "-A", "-f"])
+fn git_add_all_force_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "add", "-A", "-f"])
 }
 
-fn git_commit_snapshot_command(repository_dir: String, identity_name: String, identity_email: String, message: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: [
+fn git_commit_snapshot_command(repository_dir: String, identity_name: String, identity_email: String, message: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: [
     "-C", repository_dir,
     "-c", concat("user.name=", identity_name), "-c", concat("user.email=", identity_email),
     "commit", "-q", "--allow-empty", "--no-verify", "-m", message,
   ])
 }
 
-fn git_diff_tree_equal_command(repository_dir: String, tree: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "diff-tree", "--quiet", tree, revision])
+fn git_diff_tree_equal_command(repository_dir: String, tree: String, revision: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "diff-tree", "--quiet", tree, revision])
 }
 
-fn git_rev_parse_head_args(repository_dir: String) -> List<String> {
+fn git_rev_parse_head_args(repository_dir: String) -> std.types.List<String> {
   ["-C", repository_dir, "rev-parse", "--verify", "HEAD"]
 }
 
-fn git_rev_parse_head_command(repository_dir: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_rev_parse_head_args(repository_dir: repository_dir))
+fn git_rev_parse_head_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_rev_parse_head_args(repository_dir: repository_dir))
 }
 
-fn git_ls_files_args(repository_dir: String, pathspec: String) -> List<String> {
+fn git_ls_files_args(repository_dir: String, pathspec: String) -> std.types.List<String> {
   ["-C", repository_dir, "ls-files", "--", pathspec]
 }
 
-fn git_ls_tree_recursive_z_args(tree_ish: NonEmptyStr) -> List<String> {
+fn git_ls_tree_recursive_z_args(tree_ish: std.types.NonEmptyStr) -> std.types.List<String> {
   ["ls-tree", "-r", "-z", tree_ish as String]
 }
 
-fn git_ls_files_command(repository_dir: String, pathspec: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_ls_files_args(repository_dir: repository_dir, pathspec: pathspec))
+fn git_ls_files_command(repository_dir: String, pathspec: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_ls_files_args(repository_dir: repository_dir, pathspec: pathspec))
 }
 
-fn git_grep_files_with_matches_args(repository_dir: String, pattern: String, pathspec: String) -> List<String> {
+fn git_grep_files_with_matches_args(repository_dir: String, pattern: String, pathspec: String) -> std.types.List<String> {
   ["-C", repository_dir, "grep", "-E", "-l", pattern, "--", pathspec]
 }
 
-fn git_grep_files_with_matches_command(repository_dir: String, pattern: String, pathspec: String) -> ArgvCommand {
-  argv_command(
+fn git_grep_files_with_matches_command(repository_dir: String, pattern: String, pathspec: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: git_program(),
     arguments: git_grep_files_with_matches_args(
       repository_dir: repository_dir,
@@ -854,92 +842,92 @@ fn shape_git_grep_files_with_matches_args(
   repository_dir: String,
   pattern: String,
   pathspec: String
-) -> List<String> {
+) -> std.types.List<String> {
   concat(["git"], git_grep_files_with_matches_args(repository_dir: repository_dir, pattern: pattern, pathspec: pathspec))
 }
 
-fn shape_git_ls_files_args(repository_dir: String, pathspec: String) -> List<String> {
+fn shape_git_ls_files_args(repository_dir: String, pathspec: String) -> std.types.List<String> {
   ["git", "-C", repository_dir, "ls-files", "--", pathspec]
 }
 
-fn git_status_porcelain_args(repository_dir: String) -> List<String> {
+fn git_status_porcelain_args(repository_dir: String) -> std.types.List<String> {
   ["-C", repository_dir, "status", "--porcelain", "--ignored", "--untracked-files=all"]
 }
 
-fn git_status_porcelain_unignored_args(repository_dir: String) -> List<String> {
+fn git_status_porcelain_unignored_args(repository_dir: String) -> std.types.List<String> {
   ["-C", repository_dir, "status", "--porcelain", "--untracked-files=normal"]
 }
 
-fn git_status_porcelain_command(repository_dir: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_status_porcelain_args(repository_dir: repository_dir))
+fn git_status_porcelain_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_status_porcelain_args(repository_dir: repository_dir))
 }
 
-fn git_apply_check_args(repository_dir: String, patch_path: String) -> List<String> {
+fn git_apply_check_args(repository_dir: String, patch_path: String) -> std.types.List<String> {
   ["-C", repository_dir, "apply", "--check", "--", patch_path]
 }
 
-fn git_apply_check_command(repository_dir: String, patch_path: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_apply_check_args(repository_dir: repository_dir, patch_path: patch_path))
+fn git_apply_check_command(repository_dir: String, patch_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_apply_check_args(repository_dir: repository_dir, patch_path: patch_path))
 }
 
-fn git_apply_reverse_check_args(repository_dir: String, patch_path: String) -> List<String> {
+fn git_apply_reverse_check_args(repository_dir: String, patch_path: String) -> std.types.List<String> {
   ["-C", repository_dir, "apply", "--reverse", "--check", "--", patch_path]
 }
 
-fn git_apply_reverse_check_command(repository_dir: String, patch_path: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_apply_reverse_check_args(repository_dir: repository_dir, patch_path: patch_path))
+fn git_apply_reverse_check_command(repository_dir: String, patch_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_apply_reverse_check_args(repository_dir: repository_dir, patch_path: patch_path))
 }
 
-fn git_apply_args(repository_dir: String, patch_path: String) -> List<String> {
+fn git_apply_args(repository_dir: String, patch_path: String) -> std.types.List<String> {
   ["-C", repository_dir, "apply", "--index", "--", patch_path]
 }
 
-fn git_apply_command(repository_dir: String, patch_path: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_apply_args(repository_dir: repository_dir, patch_path: patch_path))
+fn git_apply_command(repository_dir: String, patch_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_apply_args(repository_dir: repository_dir, patch_path: patch_path))
 }
 
-fn git_reset_hard_args(repository_dir: String, revision: String) -> List<String> {
+fn git_reset_hard_args(repository_dir: String, revision: String) -> std.types.List<String> {
   ["-C", repository_dir, "reset", "--hard", revision]
 }
 
-fn git_reset_hard_command(repository_dir: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_reset_hard_args(repository_dir: repository_dir, revision: revision))
+fn git_reset_hard_command(repository_dir: String, revision: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_reset_hard_args(repository_dir: repository_dir, revision: revision))
 }
 
-fn git_worktree_add_detached_command(repository_dir: String, path: String, revision: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "add", "--detach", path, revision])
+fn git_worktree_add_detached_command(repository_dir: String, path: String, revision: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "add", "--detach", path, revision])
 }
 
-fn git_worktree_move_into_workdir_args(repository: String, source: String) -> List<String> {
+fn git_worktree_move_into_workdir_args(repository: String, source: String) -> std.types.List<String> {
   ["--git-dir", concat(repository, "/.git"), "worktree", "move", "--", source, "."]
 }
 
-fn git_worktree_remove_force_command(repository_dir: String, path: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "remove", "--force", path])
+fn git_worktree_remove_force_command(repository_dir: String, path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "remove", "--force", path])
 }
 
-fn git_worktree_prune_command(repository_dir: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "prune"])
+fn git_worktree_prune_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "prune"])
 }
 
-fn git_diff_binary_head_args(repository_dir: String) -> List<String> {
+fn git_diff_binary_head_args(repository_dir: String) -> std.types.List<String> {
   ["-C", repository_dir, "diff", "--binary", "HEAD"]
 }
 
-fn git_diff_binary_head_command(repository_dir: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_diff_binary_head_args(repository_dir: repository_dir))
+fn git_diff_binary_head_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_diff_binary_head_args(repository_dir: repository_dir))
 }
 
-fn shape_git_config_get_argv(key: String) -> List<String> {
+fn shape_git_config_get_argv(key: String) -> std.types.List<String> {
   git_argv_of_args(args: ["config", "--get", key])
 }
 
-fn shape_git_config_local_get_argv(key: String) -> List<String> {
+fn shape_git_config_local_get_argv(key: String) -> std.types.List<String> {
   git_argv_of_args(args: ["config", "--local", "--get", key])
 }
 
 type SafeDirectoryGrant {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
 }
 
 data git_safe_directory_key: String = "safe.directory"
@@ -956,13 +944,13 @@ data git_no_lazy_fetch_environment: String = "GIT_NO_LAZY_FETCH"
 
 data git_no_lazy_fetch_internally_set_value: String = "1"
 
-fn git_safe_directory_override_args(grant: SafeDirectoryGrant) -> List<String> {
+fn git_safe_directory_override_args(grant: SafeDirectoryGrant) -> std.types.List<String> {
   ["-c", join([git_safe_directory_key, "=", grant.path as String], "")]
 }
 
 type GitEnvironmentSetting {
-  name: NonEmptyStr
-  value: NonEmptyStr
+  name: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 data git_config_count_env_name: String = "GIT_CONFIG_COUNT"
@@ -971,50 +959,50 @@ data git_config_key_env_prefix: String = "GIT_CONFIG_KEY_"
 
 data git_config_value_env_prefix: String = "GIT_CONFIG_VALUE_"
 
-fn git_safe_directory_environment(grant: SafeDirectoryGrant) -> List<GitEnvironmentSetting> {
+fn git_safe_directory_environment(grant: SafeDirectoryGrant) -> std.types.List<GitEnvironmentSetting> {
   [
-    GitEnvironmentSetting { name: git_config_count_env_name as NonEmptyStr, value: "1" as NonEmptyStr },
-    GitEnvironmentSetting { name: concat(git_config_key_env_prefix, "0") as NonEmptyStr, value: git_safe_directory_key as NonEmptyStr },
-    GitEnvironmentSetting { name: concat(git_config_value_env_prefix, "0") as NonEmptyStr, value: grant.path },
+    GitEnvironmentSetting { name: git_config_count_env_name as std.types.NonEmptyStr, value: "1" as std.types.NonEmptyStr },
+    GitEnvironmentSetting { name: concat(git_config_key_env_prefix, "0") as std.types.NonEmptyStr, value: git_safe_directory_key as std.types.NonEmptyStr },
+    GitEnvironmentSetting { name: concat(git_config_value_env_prefix, "0") as std.types.NonEmptyStr, value: grant.path },
   ]
 }
 
-fn git_in_trusted_repository_args(repo: NonEmptyStr) -> List<String> {
+fn git_in_trusted_repository_args(repo: std.types.NonEmptyStr) -> std.types.List<String> {
   append(git_safe_directory_override_args(grant: SafeDirectoryGrant { path: repo }), items: ["-C", repo as String])
 }
 
-fn git_in_trusted_repository_argv(repo: NonEmptyStr, verbs: List<String>) -> List<String> {
+fn git_in_trusted_repository_argv(repo: std.types.NonEmptyStr, verbs: std.types.List<String>) -> std.types.List<String> {
   git_argv_of_args(args: concat(git_in_trusted_repository_args(repo: repo), items: verbs))
 }
 
-fn git_in_trusted_repository_head_revision_command(repo: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["rev-parse", "HEAD"]))
+fn git_in_trusted_repository_head_revision_command(repo: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["rev-parse", "HEAD"]))
 }
 
 data git_in_trusted_repository_root_tree_ref: String = "HEAD:"
 
-fn git_in_trusted_repository_head_root_tree_command(repo: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["rev-parse", git_in_trusted_repository_root_tree_ref]))
+fn git_in_trusted_repository_head_root_tree_command(repo: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["rev-parse", git_in_trusted_repository_root_tree_ref]))
 }
 
-fn git_temporary_index_env_binding(index_path: String) -> EnvBinding {
-  EnvSet { name: "GIT_INDEX_FILE", value: index_path }
+fn git_temporary_index_env_binding(index_path: String) -> std.env_binding.EnvBinding {
+  std.env_binding.EnvSet { name: "GIT_INDEX_FILE", value: index_path }
 }
 
-fn git_in_trusted_repository_read_tree_command(repo: NonEmptyStr, index_path: String, revision_hex: String) -> ArgvCommand {
-  env_prefixed_command(
+fn git_in_trusted_repository_read_tree_command(repo: std.types.NonEmptyStr, index_path: String, revision_hex: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: [git_temporary_index_env_binding(index_path: index_path)],
-    command: argv_command(
+    command: extdeps.exec.command.argv_command(
       program: git_program(),
       arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["read-tree", "--no-sparse-checkout", revision_hex]),
     ),
   )
 }
 
-fn git_in_trusted_repository_status_command(repo: NonEmptyStr, index_path: String) -> ArgvCommand {
-  env_prefixed_command(
+fn git_in_trusted_repository_status_command(repo: std.types.NonEmptyStr, index_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: [git_temporary_index_env_binding(index_path: index_path)],
-    command: argv_command(
+    command: extdeps.exec.command.argv_command(
       program: git_program(),
       arguments: concat(
         git_in_trusted_repository_args(repo: repo),
@@ -1024,10 +1012,10 @@ fn git_in_trusted_repository_status_command(repo: NonEmptyStr, index_path: Strin
   )
 }
 
-fn git_in_trusted_repository_ls_files_ignored_command(repo: NonEmptyStr, index_path: String) -> ArgvCommand {
-  env_prefixed_command(
+fn git_in_trusted_repository_ls_files_ignored_command(repo: std.types.NonEmptyStr, index_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
     bindings: [git_temporary_index_env_binding(index_path: index_path)],
-    command: argv_command(
+    command: extdeps.exec.command.argv_command(
       program: git_program(),
       arguments: concat(
         git_in_trusted_repository_args(repo: repo),
@@ -1037,21 +1025,21 @@ fn git_in_trusted_repository_ls_files_ignored_command(repo: NonEmptyStr, index_p
   )
 }
 
-fn git_absolute_git_dir_premise_args(repo: NonEmptyStr) -> List<String> {
+fn git_absolute_git_dir_premise_args(repo: std.types.NonEmptyStr) -> std.types.List<String> {
   concat(
     git_safe_directory_override_args(grant: SafeDirectoryGrant { path: repo }),
     items: ["--git-dir", join([repo as String, "/.git"], ""), "rev-parse", "--absolute-git-dir"],
   )
 }
 
-fn git_absolute_git_dir_premise_argv(repo: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: git_absolute_git_dir_premise_args(repo: repo))
+fn git_absolute_git_dir_premise_argv(repo: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: git_absolute_git_dir_premise_args(repo: repo))
 }
 
 data git_non_bare_git_dir_name: String = ".git"
 
-fn git_non_bare_git_dir(worktree: NonEmptyStr) -> NonEmptyStr {
-  join([worktree as String, "/", git_non_bare_git_dir_name], "") as NonEmptyStr
+fn git_non_bare_git_dir(worktree: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([worktree as String, "/", git_non_bare_git_dir_name], "") as std.types.NonEmptyStr
 }
 
 data git_dir_file_prefix: String = "gitdir:"
@@ -1060,11 +1048,11 @@ fn git_dir_path_from_gitfile(contents: String) -> String? {
   match first(split(s: contents, delimiter: "\n")) {
     Absent => none
     Present { value: raw } =>
-      let line = trim(s: raw)
+      let line = std.algebra.trim(s: raw)
       if !starts_with(s: line, prefix: git_dir_file_prefix) {
         none
       } else {
-        let rest = trim(s: substring(s: line, start: string_length(s: git_dir_file_prefix), end: string_length(s: line)))
+        let rest = std.algebra.trim(s: substring(s: line, start: string_length(s: git_dir_file_prefix), end: string_length(s: line)))
         if rest == "" {
           none
         } else {
@@ -1074,120 +1062,120 @@ fn git_dir_path_from_gitfile(contents: String) -> String? {
   }
 }
 
-fn resolve_git_dir_pointer(worktree: FilePath, pointer: String) -> NonEmptyStr {
+fn resolve_git_dir_pointer(worktree: std.types.FilePath, pointer: String) -> std.types.NonEmptyStr {
   if starts_with(s: pointer, prefix: "/") {
-    pointer as NonEmptyStr
+    pointer as std.types.NonEmptyStr
   } else {
-    join([worktree as String, "/", pointer], "") as NonEmptyStr
+    join([worktree as String, "/", pointer], "") as std.types.NonEmptyStr
   }
 }
 
-fn git_local_fetch_source_grant(source: NonEmptyStr) -> SafeDirectoryGrant {
+fn git_local_fetch_source_grant(source: std.types.NonEmptyStr) -> SafeDirectoryGrant {
   SafeDirectoryGrant { path: git_non_bare_git_dir(worktree: source) }
 }
 
-fn git_dir_fetch_source_grant(git_dir: NonEmptyStr) -> SafeDirectoryGrant {
+fn git_dir_fetch_source_grant(git_dir: std.types.NonEmptyStr) -> SafeDirectoryGrant {
   SafeDirectoryGrant { path: git_dir }
 }
 
 fn git_local_fetch_upload_pack_command(grant: SafeDirectoryGrant) -> String {
-  join(git_argv_of_args(args: ["-c", shell_quote(arg: join([git_safe_directory_key, "=", grant.path as String], "")), "upload-pack"]), " ")
+  join(git_argv_of_args(args: ["-c", extdeps.exec.command.shell_quote(arg: join([git_safe_directory_key, "=", grant.path as String], "")), "upload-pack"]), " ")
 }
 
-fn shape_git_config_local_in_repo_args(repo: FilePath, key: String, value: String) -> List<String> {
+fn shape_git_config_local_in_repo_args(repo: std.types.FilePath, key: String, value: String) -> std.types.List<String> {
   ["-C", repo as String, "config", "--local", key, value]
 }
 
-fn shape_git_config_local_in_repo_argv(repo: FilePath, key: String, value: String) -> List<String> {
+fn shape_git_config_local_in_repo_argv(repo: std.types.FilePath, key: String, value: String) -> std.types.List<String> {
   git_argv_of_args(args: shape_git_config_local_in_repo_args(repo: repo, key: key, value: value))
 }
 
-fn git_local_config_get_command(repo: FilePath, key: String) -> ArgvCommand {
-  argv_command(
+fn git_local_config_get_command(repo: std.types.FilePath, key: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: git_program(),
     arguments: git_config_local_get_words(repo: repo, key: key)
   )
 }
 
-fn git_branch_command(repository_dir: String, branch: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "branch", branch as String])
+fn git_branch_command(repository_dir: String, branch: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "branch", branch as String])
 }
 
-fn git_show_ref_verify_quiet_command(repository_dir: String, target: String) -> ArgvCommand {
-  argv_command(program: git_program(), arguments: ["-C", repository_dir, "show-ref", "--verify", "--quiet", target])
+fn git_show_ref_verify_quiet_command(repository_dir: String, target: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "show-ref", "--verify", "--quiet", target])
 }
 
-data git_config_local_get_option_words: List<String> = ["config", "--local", "--get"]
+data git_config_local_get_option_words: std.types.List<String> = ["config", "--local", "--get"]
 
-fn git_config_local_get_words(repo: FilePath, key: String) -> List<String> {
+fn git_config_local_get_words(repo: std.types.FilePath, key: String) -> std.types.List<String> {
   concat(concat(["-C", repo as String], git_config_local_get_option_words), [key])
 }
 
-fn shape_git_config_local_get_in_repo_argv(repo: FilePath, key: String) -> List<String> {
+fn shape_git_config_local_get_in_repo_argv(repo: std.types.FilePath, key: String) -> std.types.List<String> {
   concat([git_program_word], git_config_local_get_words(repo: repo, key: key))
 }
 
-fn shape_git_rev_parse_head_args() -> List<String> {
+fn shape_git_rev_parse_head_args() -> std.types.List<String> {
   ["rev-parse", "HEAD"]
 }
 
-fn shape_git_worktree_remove_argv(path: FilePath) -> List<String> {
+fn shape_git_worktree_remove_argv(path: std.types.FilePath) -> std.types.List<String> {
   ["worktree", "remove", path as String]
 }
 
-fn shape_git_worktree_remove_force_argv(path: FilePath) -> List<String> {
+fn shape_git_worktree_remove_force_argv(path: std.types.FilePath) -> std.types.List<String> {
   ["worktree", "remove", "--force", path as String]
 }
 
-fn shape_git_branch_remote_contains_head_args() -> List<String> {
+fn shape_git_branch_remote_contains_head_args() -> std.types.List<String> {
   ["branch", "-r", "--contains", "HEAD"]
 }
 
-fn shape_git_merge_base_args(left: String, right: String) -> List<String> {
+fn shape_git_merge_base_args(left: String, right: String) -> std.types.List<String> {
   ["merge-base", left, right]
 }
 
-fn shape_git_diff_name_only_range_args(base: String, head: String) -> List<String> {
+fn shape_git_diff_name_only_range_args(base: String, head: String) -> std.types.List<String> {
   ["diff", "--name-only", base, head]
 }
 
-fn shape_git_ls_tree_path_args(revision: String, path: String) -> List<String> {
+fn shape_git_ls_tree_path_args(revision: String, path: String) -> std.types.List<String> {
   ["ls-tree", "--", revision, path]
 }
 
-fn shape_git_rev_parse_tree_of_head_args() -> List<String> {
+fn shape_git_rev_parse_tree_of_head_args() -> std.types.List<String> {
   ["rev-parse", "HEAD^\{tree\}"]
 }
 
-fn shape_git_status_porcelain_clean_check_args() -> List<String> {
+fn shape_git_status_porcelain_clean_check_args() -> std.types.List<String> {
   ["status", "--porcelain"]
 }
 
-fn shape_git_ls_tree_recursive_names_of_tree_args(tree_oid: String) -> List<String> {
+fn shape_git_ls_tree_recursive_names_of_tree_args(tree_oid: String) -> std.types.List<String> {
   ["ls-tree", "-r", "--name-only", "--", tree_oid]
 }
 
-fn shape_git_diff_name_only_no_renames_range_args(base: String, head: String) -> List<String> {
+fn shape_git_diff_name_only_no_renames_range_args(base: String, head: String) -> std.types.List<String> {
   ["diff", "--name-only", "--no-renames", base, head]
 }
 
-fn shape_git_show_file_at_ref_args(ref: String, path: String) -> List<String> {
+fn shape_git_show_file_at_ref_args(ref: String, path: String) -> std.types.List<String> {
   ["show", concat(concat(ref, ":"), path)]
 }
 
-fn shape_git_status_porcelain_nul_args() -> List<String> {
+fn shape_git_status_porcelain_nul_args() -> std.types.List<String> {
   ["status", "--porcelain", "-z"]
 }
 
-fn shape_git_add_all_args() -> List<String> {
+fn shape_git_add_all_args() -> std.types.List<String> {
   ["add", "-A"]
 }
 
-fn shape_git_commit_message_args(message: String) -> List<String> {
+fn shape_git_commit_message_args(message: String) -> std.types.List<String> {
   ["commit", "-q", "-m", message]
 }
 
-fn git_command_config_inert_args() -> List<String> {
+fn git_command_config_inert_args() -> std.types.List<String> {
   [
     "-c", "core.hooksPath=/dev/null",
     "-c", "core.fsmonitor=false",
@@ -1201,24 +1189,24 @@ data git_attribute_selected_program_key_pattern: String = "^(merge\\..*\\.driver
 data git_attribute_selected_program_refusal_command: String = "false"
 data git_filter_key_prefix: String = "filter."
 
-fn shape_git_config_attribute_selected_program_names_args() -> List<String> {
+fn shape_git_config_attribute_selected_program_names_args() -> std.types.List<String> {
   ["config", "--name-only", "--get-regexp", git_attribute_selected_program_key_pattern]
 }
 
-fn git_config_name_only_listing_keys(stdout: String) -> List<String> {
-  filter(split(s: trim(s: stdout), delimiter: "\n"), k => trim(s: k) != "")
+fn git_config_name_only_listing_keys(stdout: String) -> std.types.List<String> {
+  filter(split(s: std.algebra.trim(s: stdout), delimiter: "\n"), k => std.algebra.trim(s: k) != "")
 }
 
 type GitAttributeSelectedProgramBinding
-  = GitAttributeSelectedProgramsRefused { config_args: List<String> }
+  = GitAttributeSelectedProgramsRefused { config_args: std.types.List<String> }
   | GitAttributeSelectedProgramUnbindable { key: String, reason: String }
 
 fn git_filter_required_key(key: String) -> String {
   let parts = split(s: key, delimiter: ".")
-  concat(join(take_prefix(xs: parts, n: length(xs: parts) - 1), "."), ".required")
+  concat(join(std.algebra.take_prefix(xs: parts, n: std.algebra.length(xs: parts) - 1), "."), ".required")
 }
 
-fn git_attribute_selected_program_refusal_args(keys: List<String>) -> GitAttributeSelectedProgramBinding {
+fn git_attribute_selected_program_refusal_args(keys: std.types.List<String>) -> GitAttributeSelectedProgramBinding {
   fold(keys, init: GitAttributeSelectedProgramsRefused { config_args: [] }, f: (acc, key) => match acc {
     GitAttributeSelectedProgramUnbindable { key: k, reason: r } => GitAttributeSelectedProgramUnbindable { key: k, reason: r }
     GitAttributeSelectedProgramsRefused { config_args } =>
@@ -1263,7 +1251,7 @@ service git.Core {
   operation RemoteBranches {
     requires none
     input {}
-    output { branches: List<String> from "stdout_lines" }
+    output { branches: std.types.List<String> from "stdout_lines" }
     readonly
     transport shell { argv: ["git", "branch", "-r", "--format=%(refname:short)"] }
     exit {
@@ -1276,7 +1264,7 @@ service git.Core {
     requires opaque
     input { remote: String }
     output {
-      advertised: List<String> from "stdout_lines"
+      advertised: std.types.List<String> from "stdout_lines"
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
@@ -1330,7 +1318,7 @@ service git.Core {
 
   operation WorktreeAddInRepo {
     requires opaque
-    input { repo: FilePath, path: FilePath, start_point: String }
+    input { repo: std.types.FilePath, path: std.types.FilePath, start_point: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -1354,7 +1342,7 @@ service git.Core {
 
   operation CommitTreeInRepo {
     requires opaque
-    input { repository_path: String, commit: GitRef }
+    input { repository_path: String, commit: std.types.GitRef }
     output {
       tree: String from "stdout"
       exit_code: Int from "exit_code"
@@ -1366,7 +1354,7 @@ service git.Core {
 
   operation TrackedWorktreeDiffFromInRepo {
     requires opaque
-    input { repository_path: String, treeish: GitRef }
+    input { repository_path: String, treeish: std.types.GitRef }
     output {
       paths_nul: String from "stdout"
       exit_code: Int from "exit_code"
@@ -1380,7 +1368,7 @@ service git.Core {
     requires opaque
     input { repository_path: String, pattern: String, pathspec: String }
     output {
-      lines: List<String> from "stdout_lines"
+      lines: std.types.List<String> from "stdout_lines"
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
@@ -1391,7 +1379,7 @@ service git.Core {
   operation LsFiles {
     requires opaque
     input {}
-    output { files: List<FilePath> from "stdout_lines" }
+    output { files: std.types.List<std.types.FilePath> from "stdout_lines" }
     readonly
     transport shell { argv: ["git", "ls-files"] }
     exit {
@@ -1402,7 +1390,7 @@ service git.Core {
 
   operation Diff {
     requires opaque
-    input { base: GitRef, head: GitRef = "HEAD" }
+    input { base: std.types.GitRef, head: std.types.GitRef = "HEAD" }
     output { diff: String from "stdout" }
     readonly
     transport shell { argv: ["git", "diff", "{base}", "{head}"] }
@@ -1414,9 +1402,9 @@ service git.Core {
 
   operation DiffNameOnly {
     requires opaque
-    input { base: GitRef, head: GitRef = "HEAD" }
+    input { base: std.types.GitRef, head: std.types.GitRef = "HEAD" }
     output {
-      paths: List<FilePath> from "stdout_lines"
+      paths: std.types.List<std.types.FilePath> from "stdout_lines"
       success: Bool from "exit_success"
     }
     readonly
@@ -1429,9 +1417,9 @@ service git.Core {
 
   operation DiffNameOnlyNoRenames {
     requires opaque
-    input { base: GitRef, head: GitRef = "HEAD" }
+    input { base: std.types.GitRef, head: std.types.GitRef = "HEAD" }
     output {
-      paths: List<FilePath> from "stdout_lines"
+      paths: std.types.List<std.types.FilePath> from "stdout_lines"
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
@@ -1445,9 +1433,9 @@ service git.Core {
 
   operation DiffNameOnlyMerge {
     requires opaque
-    input { base: GitRef, head: GitRef = "HEAD" }
+    input { base: std.types.GitRef, head: std.types.GitRef = "HEAD" }
     output {
-      paths: List<FilePath> from "stdout_lines"
+      paths: std.types.List<std.types.FilePath> from "stdout_lines"
       success: Bool from "exit_success"
     }
     readonly
@@ -1460,7 +1448,7 @@ service git.Core {
 
   operation DiffUnified0 {
     requires opaque
-    input { base: GitRef, head: GitRef = "HEAD", range: GitDiffRange }
+    input { base: std.types.GitRef, head: std.types.GitRef = "HEAD", range: GitDiffRange }
     output {
       diff: String from "stdout"
       success: Bool from "exit_success"
@@ -1475,7 +1463,7 @@ service git.Core {
 
   operation DiffNameStatus {
     requires opaque
-    input { base: GitRef, head: GitRef = "HEAD", range: GitDiffRange }
+    input { base: std.types.GitRef, head: std.types.GitRef = "HEAD", range: GitDiffRange }
     output {
       raw: String from "stdout"
       success: Bool from "exit_success"
@@ -1491,7 +1479,7 @@ service git.Core {
   operation RevList {
     requires opaque
     input { since: String }
-    output { commits: List<CommitSha> from "stdout_lines" }
+    output { commits: std.types.List<std.types.CommitSha> from "stdout_lines" }
     readonly
     transport shell { argv: ["git", "rev-list", "{since}..HEAD"] }
     exit {
@@ -1501,9 +1489,9 @@ service git.Core {
   }
 
   operation LogPathCommits {
-    requires Network
-    input { path: FilePath }
-    output { commits: List<CommitSha> from "stdout_lines" }
+    requires std.resources.Network
+    input { path: std.types.FilePath }
+    output { commits: std.types.List<std.types.CommitSha> from "stdout_lines" }
     readonly
     transport shell { argv: ["git", "log", "--format=%H", "--", "{path}"] }
     exit {
@@ -1515,7 +1503,7 @@ service git.Core {
   operation RevListBefore {
     requires none
     input { before: String }
-    output { base_ref: CommitSha from "stdout" }
+    output { base_ref: std.types.CommitSha from "stdout" }
     readonly
     transport shell { argv: ["git", "rev-list", "-1", "--before={before}", "HEAD"] }
     exit {
@@ -1526,7 +1514,7 @@ service git.Core {
 
   operation Show {
     requires opaque
-    input { ref: GitRef, path: FilePath }
+    input { ref: std.types.GitRef, path: std.types.FilePath }
     output {
       content: String from "stdout"
       success: Bool from "exit_success"
@@ -1542,7 +1530,7 @@ service git.Core {
 
   operation RestoreBlobTo {
     requires opaque
-    input { ref: GitRef, path: FilePath, work_tree: FilePath }
+    input { ref: std.types.GitRef, path: std.types.FilePath, work_tree: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -1556,7 +1544,7 @@ service git.Core {
 
   operation FetchNoTags {
     requires opaque
-    input { remote: String, ref: String, stall_deadline_seconds: Seconds }
+    input { remote: String, ref: String, stall_deadline_seconds: std.types.Seconds }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -1632,7 +1620,7 @@ service git.Core {
 
   operation ConfigLocalGetInRepo {
     requires none
-    input { repo: FilePath, key: String }
+    input { repo: std.types.FilePath, key: String }
     output {
       success: Bool from "exit_success"
       value: String from "stdout"
@@ -1649,7 +1637,7 @@ service git.Core {
 
   operation ConfigLocalSetInRepo {
     requires none
-    input { repo: FilePath, key: String, value: String }
+    input { repo: std.types.FilePath, key: String, value: String }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -1663,7 +1651,7 @@ service git.Core {
 
   operation InitInRepo {
     requires none
-    input { repo: FilePath }
+    input { repo: std.types.FilePath }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -1677,7 +1665,7 @@ service git.Core {
 
   operation AddAllInRepo {
     requires opaque
-    input { repo: FilePath }
+    input { repo: std.types.FilePath }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -1687,7 +1675,7 @@ service git.Core {
 
   operation CommitInRepo {
     requires opaque
-    input { repo: FilePath, message: String }
+    input { repo: std.types.FilePath, message: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -1697,7 +1685,7 @@ service git.Core {
 
   operation CheckoutNewBranchInRepo {
     requires opaque
-    input { repo: FilePath, branch: String }
+    input { repo: std.types.FilePath, branch: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -1707,7 +1695,7 @@ service git.Core {
 
   operation CheckoutNewBranchAtInRepo {
     requires opaque
-    input { repo: FilePath, branch: String, start_point: GitRef }
+    input { repo: std.types.FilePath, branch: String, start_point: std.types.GitRef }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -1717,7 +1705,7 @@ service git.Core {
 
   operation CheckoutBranchInRepo {
     requires opaque
-    input { repo: FilePath, branch: String }
+    input { repo: std.types.FilePath, branch: String }
     output {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -1727,7 +1715,7 @@ service git.Core {
 
   operation MergeNoEditInRepo {
     requires opaque
-    input { repo: FilePath, branch: String }
+    input { repo: std.types.FilePath, branch: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1738,9 +1726,9 @@ service git.Core {
 
   operation LsFilesUnmergedInRepo {
     requires opaque
-    input { repo: FilePath, path: String }
+    input { repo: std.types.FilePath, path: String }
     output {
-      entries: List<String> from "stdout_lines"
+      entries: std.types.List<String> from "stdout_lines"
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
@@ -1750,7 +1738,7 @@ service git.Core {
 
   operation LsFilesStageZPathspecInRepo {
     requires opaque
-    input { repo: FilePath, pathspec: String }
+    input { repo: std.types.FilePath, pathspec: String }
     output {
       raw: String from "stdout"
       success: Bool from "exit_success"
@@ -1766,7 +1754,7 @@ service git.Core {
 
   operation LsFilesStageZInRepo {
     requires opaque
-    input { repo: FilePath }
+    input { repo: std.types.FilePath }
     output {
       raw: String from "stdout"
       success: Bool from "exit_success"
@@ -1781,7 +1769,7 @@ service git.Core {
 
   operation LsRemoteRefInRepo {
     requires opaque
-    input { repo: FilePath, remote: String, ref_name: String }
+    input { repo: std.types.FilePath, remote: String, ref_name: String }
     output {
       advertised: String from "stdout"
       exit_code: Int from "exit_code"
@@ -1793,7 +1781,7 @@ service git.Core {
 
   operation RevParseInRepo {
     requires opaque
-    input { repo: FilePath, target: GitRef }
+    input { repo: std.types.FilePath, target: std.types.GitRef }
     output {
       revision: String from "stdout"
       exit_code: Int from "exit_code"
@@ -1805,7 +1793,7 @@ service git.Core {
 
   operation FetchForcedRefInRepo {
     requires opaque
-    input { repo: FilePath, remote: String, refspec: String }
+    input { repo: std.types.FilePath, remote: String, refspec: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1816,7 +1804,7 @@ service git.Core {
 
   operation FetchForcedRefInRepoTrustingSource {
     requires opaque
-    input { repo: FilePath, remote: String, refspec: String, upload_pack: String }
+    input { repo: std.types.FilePath, remote: String, refspec: String, upload_pack: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1827,7 +1815,7 @@ service git.Core {
 
   operation PushForcedRefInRepo {
     requires opaque
-    input { repo: FilePath, remote: String, refspec: String }
+    input { repo: std.types.FilePath, remote: String, refspec: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1838,7 +1826,7 @@ service git.Core {
 
   operation PushRefInRepo {
     requires opaque
-    input { repo: FilePath, remote: String, refspec: String, home: FilePath }
+    input { repo: std.types.FilePath, remote: String, refspec: String, home: std.types.FilePath }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1848,7 +1836,7 @@ service git.Core {
   }
   operation PushRefWithLeaseInRepo {
     requires opaque
-    input { repo: FilePath, remote: String, refspec: String, lease: String }
+    input { repo: std.types.FilePath, remote: String, refspec: String, lease: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1859,7 +1847,7 @@ service git.Core {
 
   operation CatFileBlobInRepo {
     requires opaque
-    input { repo: FilePath, oid: String }
+    input { repo: std.types.FilePath, oid: String }
     output {
       content: String from "stdout"
       success: Bool from "exit_success"
@@ -1874,7 +1862,7 @@ service git.Core {
 
   operation UpdateRefCompareAndSwapInRepo {
     requires opaque
-    input { repo: FilePath, ref: String, new_value: String, expected_old: String }
+    input { repo: std.types.FilePath, ref: String, new_value: String, expected_old: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1887,7 +1875,7 @@ service git.Core {
 
   operation ReflogInRepo {
     requires opaque
-    input { repo: FilePath, ref: String }
+    input { repo: std.types.FilePath, ref: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1901,7 +1889,7 @@ service git.Core {
 
   operation ListUntrackedInRepo {
     requires opaque
-    input { repo: FilePath }
+    input { repo: std.types.FilePath }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1915,7 +1903,7 @@ service git.Core {
 
   operation ResetHardInRepo {
     requires opaque
-    input { repo: FilePath, target: String }
+    input { repo: std.types.FilePath, target: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -1925,78 +1913,78 @@ service git.Core {
   }
 }
 
-fn shape_git_worktree_add_argv(path: FilePath, branch: NonEmptyStr, remote_ref: GitRef) -> List<String> {
+fn shape_git_worktree_add_argv(path: std.types.FilePath, branch: std.types.NonEmptyStr, remote_ref: std.types.GitRef) -> std.types.List<String> {
   ["worktree", "add", path as String, "-b", branch as String, remote_ref as String]
 }
 
-fn shape_git_worktree_add_branch_argv(path: FilePath, branch: NonEmptyStr) -> List<String> {
+fn shape_git_worktree_add_branch_argv(path: std.types.FilePath, branch: std.types.NonEmptyStr) -> std.types.List<String> {
   ["worktree", "add", path as String, branch as String]
 }
 
-fn shape_git_checkout_orphan_args(branch: NonEmptyStr) -> List<String> {
+fn shape_git_checkout_orphan_args(branch: std.types.NonEmptyStr) -> std.types.List<String> {
   ["checkout", "-q", "--orphan", branch as String]
 }
 
-fn shape_git_commit_allow_empty_args(message: String) -> List<String> {
+fn shape_git_commit_allow_empty_args(message: String) -> std.types.List<String> {
   ["commit", "-q", "--allow-empty", "-m", message]
 }
 
-fn shape_git_commit_allow_empty_in_repo_args(message: String, repo: FilePath) -> List<String> {
+fn shape_git_commit_allow_empty_in_repo_args(message: String, repo: std.types.FilePath) -> std.types.List<String> {
   concat(["-C", repo as String], shape_git_commit_allow_empty_args(message: message))
 }
 
-fn shape_git_add_path_args(path: String) -> List<String> {
+fn shape_git_add_path_args(path: String) -> std.types.List<String> {
   ["add", "--", path]
 }
 
-fn shape_git_ls_remote_heads_args(remote: String, branch: NonEmptyStr) -> List<String> {
+fn shape_git_ls_remote_heads_args(remote: String, branch: std.types.NonEmptyStr) -> std.types.List<String> {
   ["ls-remote", "--heads", remote, branch as String]
 }
 
-fn shape_git_worktree_add_detached_argv(path: FilePath, commit: GitRef) -> List<String> {
+fn shape_git_worktree_add_detached_argv(path: std.types.FilePath, commit: std.types.GitRef) -> std.types.List<String> {
   ["worktree", "add", "--detach", path as String, commit as String]
 }
 
 fn shape_git_bundle_create_argv(
-  repo: FilePath,
-  bundle: FilePath,
-  source_ref: GitRef,
-) -> List<String> {
+  repo: std.types.FilePath,
+  bundle: std.types.FilePath,
+  source_ref: std.types.GitRef,
+) -> std.types.List<String> {
   ["-C", repo as String, "bundle", "create", bundle as String, source_ref as String]
 }
 
-fn shape_git_bundle_verify_argv(bundle: FilePath) -> List<String> {
+fn shape_git_bundle_verify_argv(bundle: std.types.FilePath) -> std.types.List<String> {
   ["bundle", "verify", bundle as String]
 }
 
-fn shape_git_is_shallow_repository_argv(repo: FilePath) -> List<String> {
+fn shape_git_is_shallow_repository_argv(repo: std.types.FilePath) -> std.types.List<String> {
   ["-C", repo as String, "rev-parse", "--is-shallow-repository"]
 }
 
 fn shape_git_remote_get_url_argv(
-  repo: FilePath,
-  remote: NonEmptyStr,
-) -> List<String> {
+  repo: std.types.FilePath,
+  remote: std.types.NonEmptyStr,
+) -> std.types.List<String> {
   ["-C", repo as String, "remote", "get-url", remote as String]
 }
 
-fn shape_git_remote_add_args(remote: NonEmptyStr, url: String) -> List<String> {
+fn shape_git_remote_add_args(remote: std.types.NonEmptyStr, url: String) -> std.types.List<String> {
   ["remote", "add", remote as String, url]
 }
 
 fn shape_git_remote_add_in_repo_args(
-  repo: FilePath,
-  remote: NonEmptyStr,
+  repo: std.types.FilePath,
+  remote: std.types.NonEmptyStr,
   url: String,
-) -> List<String> {
+) -> std.types.List<String> {
   concat(["-C", repo as String], shape_git_remote_add_args(remote: remote, url: url))
 }
 
-fn shape_git_init_in_parent_args(parent: String, leaf: String) -> List<String> {
+fn shape_git_init_in_parent_args(parent: String, leaf: String) -> std.types.List<String> {
   ["-C", parent, "init", "-q", leaf]
 }
 
-fn shape_git_init_bare_in_parent_args(parent: String, leaf: String) -> List<String> {
+fn shape_git_init_bare_in_parent_args(parent: String, leaf: String) -> std.types.List<String> {
   ["-C", parent, "init", "-q", "--bare", leaf]
 }
 
@@ -2004,43 +1992,47 @@ fn shape_git_init_default_branch_in_parent_args(
   parent: String,
   branch: String,
   leaf: String,
-) -> List<String> {
+) -> std.types.List<String> {
   ["-C", parent, "init", "-q", "-b", branch, leaf]
 }
 
-fn shape_git_config_set_in_repo_args(repo: String, key: String, value: String) -> List<String> {
+fn shape_git_config_set_in_repo_args(repo: String, key: String, value: String) -> std.types.List<String> {
   ["-C", repo, "config", key, value]
 }
 
-fn shape_git_commit_allow_empty_silent_in_repo_args(repo: String, message: String) -> List<String> {
+fn shape_git_commit_allow_empty_silent_in_repo_args(repo: String, message: String) -> std.types.List<String> {
   ["-C", repo, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", message]
 }
 
-fn shape_git_diff_quiet_head_in_repo_args(repo: String) -> List<String> {
+fn shape_git_diff_quiet_head_in_repo_args(repo: String) -> std.types.List<String> {
   ["-C", repo, "diff", "--quiet", "HEAD", "--"]
 }
 
-fn shape_git_branch_create_in_repo_args(repo: String, branch: String, sha: String) -> List<String> {
+fn shape_git_branch_create_in_repo_args(repo: String, branch: String, sha: String) -> std.types.List<String> {
   ["-C", repo, "branch", branch, sha]
 }
 
-fn shape_git_update_ref_in_repo_args(repo: String, ref: String, value: String) -> List<String> {
+fn shape_git_branch_move_args(from: String, to: String) -> std.types.List<String> {
+  ["branch", "-m", from, to]
+}
+
+fn shape_git_update_ref_in_repo_args(repo: String, ref: String, value: String) -> std.types.List<String> {
   ["-C", repo, "update-ref", ref, value]
 }
 
-fn shape_git_pack_refs_in_repo_args(repo: String) -> List<String> {
+fn shape_git_pack_refs_in_repo_args(repo: String) -> std.types.List<String> {
   ["-C", repo, "pack-refs", "--all", "--prune"]
 }
 
-fn shape_git_push_in_repo_args(repo: String, remote: String, refspec: String) -> List<String> {
+fn shape_git_push_in_repo_args(repo: String, remote: String, refspec: String) -> std.types.List<String> {
   ["-C", repo, "push", "-q", remote, refspec]
 }
 
-fn shape_git_checkout_detached_in_repo_args(repo: String, revision: String) -> List<String> {
+fn shape_git_checkout_detached_in_repo_args(repo: String, revision: String) -> std.types.List<String> {
   ["-C", repo, "checkout", "-q", "--detach", revision]
 }
 
-fn shape_git_read_tree_in_repo_args(repo: String, revision: String) -> List<String> {
+fn shape_git_read_tree_in_repo_args(repo: String, revision: String) -> std.types.List<String> {
   ["-C", repo, "read-tree", revision]
 }
 
@@ -2050,7 +2042,7 @@ fn shape_git_commit_in_git_dir_work_tree_args(
   user_email: String,
   user_name: String,
   message: String,
-) -> List<String> {
+) -> std.types.List<String> {
   [
     "--git-dir", git_dir, "--work-tree", work_tree,
     "-c", concat("user.email=", user_email), "-c", concat("user.name=", user_name),
@@ -2058,76 +2050,76 @@ fn shape_git_commit_in_git_dir_work_tree_args(
   ]
 }
 
-fn shape_git_worktree_add_detached_in_repo_args(repo: String, path: String) -> List<String> {
+fn shape_git_worktree_add_detached_in_repo_args(repo: String, path: String) -> std.types.List<String> {
   ["-C", repo, "worktree", "add", "--detach", "--", path, "HEAD"]
 }
 
 fn shape_git_fetch_unshallow_argv(
-  repo: FilePath,
-  remote: NonEmptyStr,
-) -> List<String> {
+  repo: std.types.FilePath,
+  remote: std.types.NonEmptyStr,
+) -> std.types.List<String> {
   ["-C", repo as String, "fetch", "--no-tags", "--unshallow", remote as String]
 }
 
-fn shape_git_init_bare_argv(path: FilePath) -> List<String> {
+fn shape_git_init_bare_argv(path: std.types.FilePath) -> std.types.List<String> {
   ["init", "--bare", path as String]
 }
 
-fn shape_git_init_in_repo_args(repo: FilePath) -> List<String> {
+fn shape_git_init_in_repo_args(repo: std.types.FilePath) -> std.types.List<String> {
   ["-C", repo as String, "init", "-q"]
 }
 
-fn shape_git_init_in_repo_argv(repo: FilePath) -> List<String> {
+fn shape_git_init_in_repo_argv(repo: std.types.FilePath) -> std.types.List<String> {
   git_argv_of_args(args: shape_git_init_in_repo_args(repo: repo))
 }
 
 fn shape_git_bare_fetch_argv(
-  repo: FilePath,
-  bundle: FilePath,
-  source_ref: GitRef,
-) -> List<String> {
+  repo: std.types.FilePath,
+  bundle: std.types.FilePath,
+  source_ref: std.types.GitRef,
+) -> std.types.List<String> {
   ["--git-dir", repo as String, "fetch", "--force", bundle as String, source_ref as String]
 }
 
 fn shape_git_bare_update_ref_argv(
-  repo: FilePath,
-  publish_ref: GitRef,
-) -> List<String> {
+  repo: std.types.FilePath,
+  publish_ref: std.types.GitRef,
+) -> std.types.List<String> {
   ["--git-dir", repo as String, "update-ref", publish_ref as String, "FETCH_HEAD"]
 }
 
 fn shape_git_clone_branch_argv(
-  origin: FilePath,
-  repo: FilePath,
-  branch: NonEmptyStr,
-) -> List<String> {
+  origin: std.types.FilePath,
+  repo: std.types.FilePath,
+  branch: std.types.NonEmptyStr,
+) -> std.types.List<String> {
   ["clone", "--branch", branch as String, origin as String, repo as String]
 }
 
-fn shape_git_status_porcelain_argv(repo: FilePath) -> List<String> {
+fn shape_git_status_porcelain_argv(repo: std.types.FilePath) -> std.types.List<String> {
   ["-C", repo as String, "status", "--porcelain"]
 }
 
-fn shape_git_fetch_remote_argv(repo: FilePath, remote: NonEmptyStr) -> List<String> {
+fn shape_git_fetch_remote_argv(repo: std.types.FilePath, remote: std.types.NonEmptyStr) -> std.types.List<String> {
   ["-C", repo as String, "fetch", remote as String]
 }
 
-fn shape_git_reset_hard_argv(repo: FilePath, target: GitRef) -> List<String> {
+fn shape_git_reset_hard_argv(repo: std.types.FilePath, target: std.types.GitRef) -> std.types.List<String> {
   ["-C", repo as String, "reset", "--hard", target as String]
 }
 
-fn shape_git_rev_parse_argv(repo: FilePath, target: GitRef) -> List<String> {
+fn shape_git_rev_parse_argv(repo: std.types.FilePath, target: std.types.GitRef) -> std.types.List<String> {
   ["-C", repo as String, "rev-parse", target as String]
 }
 
-fn shape_git_rev_parse_verify_quiet_argv(repo: FilePath, ref_name: GitRef) -> List<String> {
+fn shape_git_rev_parse_verify_quiet_argv(repo: std.types.FilePath, ref_name: std.types.GitRef) -> std.types.List<String> {
   ["-C", repo as String, "rev-parse", "--verify", "--quiet", ref_name as String]
 }
 
 service git.Worktree {
   operation Add {
     requires opaque
-    input { path: FilePath, branch: NonEmptyStr, remote_ref: GitRef }
+    input { path: std.types.FilePath, branch: std.types.NonEmptyStr, remote_ref: std.types.GitRef }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -2141,20 +2133,20 @@ service git.Worktree {
   }
 }
 
-type GitRemoteName = NonEmptyStr
+type GitRemoteName = std.types.NonEmptyStr
 
 type GitRemoteUrlAt {
-  repository_path: FilePath
+  repository_path: std.types.FilePath
   name: GitRemoteName
 }
 
 type GitRemoteUrlMember {
   at: GitRemoteUrlAt
-  url: NonEmptyStr
+  url: std.types.NonEmptyStr
 }
 
-fn git_remote_url_config_key(name: GitRemoteName) -> NonEmptyStr {
-  join(["remote.", name as String, ".url"], "") as NonEmptyStr
+fn git_remote_url_config_key(name: GitRemoteName) -> std.types.NonEmptyStr {
+  join(["remote.", name as String, ".url"], "") as std.types.NonEmptyStr
 }
 
 type GitRemoteUrlObservation
@@ -2179,7 +2171,7 @@ fn git_remote_url_observation_of(
       GitRemoteUrlReadRefused { at: at, exit_code: exit_code, stderr: stderr }
     } else {
       GitRemoteUrlObserved {
-        member: GitRemoteUrlMember { at: at, url: observed as NonEmptyStr },
+        member: GitRemoteUrlMember { at: at, url: observed as std.types.NonEmptyStr },
       }
     }
   } else if exit_code == git_remote_get_url_no_such_remote_exit {

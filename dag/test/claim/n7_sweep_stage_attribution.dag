@@ -1,0 +1,32 @@
+module test.claim.n7_sweep_stage_attribution
+
+
+data nsat_good_source: String = "module probe.n7sa\n\nfn k() -> Int {\n  1\n}\n"
+
+data nsat_unannotated_fn_source: String = "module probe.n7sa\n\nfn k() {\n  1\n}\n"
+
+data nsat_bad_char_source: String = "module probe.n7sa\n\nfn k() -> Int {\n  @\n}\n"
+
+fn nsat_verdict_text(text: String) -> String {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-refused"
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.workflow.roster_import_sweep.roster_dry_run_verdict_of_text(path: "probe/n7sa.dag", text: text, prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.workflow.roster_import_sweep.DryRunParsed { path: _, heads: heads } => "parsed:" + std.integer.int_to_decimal_string(value: std.algebra.length(xs: heads))
+        v2.workflow.roster_import_sweep.DryRunUnreadable { path: _ } => "unreadable"
+        v2.workflow.roster_import_sweep.DryRunRefused { path: _, reason: reason } => v2.workflow.roster_import_sweep.roster_refusal_text(reason: reason)
+      }
+  }
+}
+
+test fn nsat_control_parses_holds() -> Bool {
+  nsat_verdict_text(text: nsat_good_source) == "parsed:0"
+}
+
+test fn nsat_normalize_refusal_named_holds() -> Bool {
+  std.algebra.string_contains(s: nsat_verdict_text(text: nsat_unannotated_fn_source), pattern: "normalize-refused")
+}
+
+test fn nsat_tokenize_refusal_named_holds() -> Bool {
+  std.algebra.string_contains(s: nsat_verdict_text(text: nsat_bad_char_source), pattern: "tokenize-refused")
+}

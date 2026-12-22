@@ -1,82 +1,63 @@
 module test.claim.approval_device_wire_witness
 
-import std.types { String, NonEmptyStr }
-import std.measure { byte_size }
-import extdeps.apple.apns { ApnsStatusUnlisted, apns_refusal_class }
-import extdeps.crypto.signature {
-  VerifyingKey, SignatureBytes, EcdsaP256Sha256, Sec1Uncompressed, P1363FixedWidth,
-  SignatureInvalid, SignatureMalformed, VerifyingKeyMalformed, signature_verification_from_implementation, signature_carrier_refusal,
-}
-import gunbc.auth.approval_capability { ProposeApprove, ProposeDeny }
-import gunbc.auth.approval_google_enrolment { google_enrolment_transcript }
-import extdeps.apple.app_attest { AttestKeyId }
-import gunbc.auth.approval_device_wire {
-  framed, device_redemption_signing_input, DeviceRedemptionSigningInput, RedemptionChallenge,
-  approval_device_audience, MobileIos, MobileAndroid, device_read_client_data,
-  GoogleEnrolmentRequest, ApnsRegistration, SignedRedemption, IosAppAttestAssertion, PushRegistration,
-  WireDecoded, WireRefused, google_enrolment_request_json, decode_google_enrolment_request, signed_redemption_json, decode_signed_redemption,
-  push_update_json, decode_push_update, ReadAuthentication, read_authentication_json, decode_read_request, PushUpdateRequest, push_update_request_json, decode_push_update_request, path_segment, device_request_path, device_push_update_client_data, decode_path_segment, PathSegmentDecoded, PathSegmentMalformed,
-}
-import extdeps.apple.apns { ApnsProduction }
-import gunbc.auth.approval_device_redemption_fixtures { refusal_vectors, RefusalVector }
 
-data key_a: VerifyingKey = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: "BKEYA" }
-data key_b: VerifyingKey = VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: "BKEYB" }
-data sig: SignatureBytes = SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: "SIG" }
+data key_a: extdeps.crypto.signature.VerifyingKey = extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: "BKEYA" }
+data key_b: extdeps.crypto.signature.VerifyingKey = extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: "BKEYB" }
+data sig: extdeps.crypto.signature.SignatureBytes = extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: "SIG" }
 
 test fn witness_apns_unlisted_status_is_not_misclassified() -> Bool {
-  match apns_refusal_class(status: 418) {
-    ApnsStatusUnlisted { status } => status == 418
+  match extdeps.apple.apns.apns_refusal_class(status: 418) {
+    extdeps.apple.apns.ApnsStatusUnlisted { status } => status == 418
     _ => false
   }
 }
 
 test fn witness_framing_is_injective_across_a_moved_boundary() -> Bool {
-  framed(fields: ["a:1,b", "c"]) != framed(fields: ["a", "1,b:c"])
-    && framed(fields: ["ab", ""]) != framed(fields: ["a", "b"])
+  gunbc.auth.approval_device_wire.framed(fields: ["a:1,b", "c"]) != gunbc.auth.approval_device_wire.framed(fields: ["a", "1,b:c"])
+    && gunbc.auth.approval_device_wire.framed(fields: ["ab", ""]) != gunbc.auth.approval_device_wire.framed(fields: ["a", "b"])
 }
 
 test fn witness_framing_counts_code_points() -> Bool {
-  framed(fields: ["été"]) as String == "3:été,"
+  gunbc.auth.approval_device_wire.framed(fields: ["été"]) as String == "3:été,"
 }
 
 test fn witness_malformed_signature_refuses_despite_a_true_verdict() -> Bool {
-  match signature_carrier_refusal(key: key_a, key_size: byte_size(count: 65), signature: sig, signature_size: byte_size(count: 71)) {
-    Present { value: SignatureMalformed { declared: _, expected: _ } } => true
+  match extdeps.crypto.signature.signature_carrier_refusal(key: key_a, key_size: std.measure.byte_size(count: 65), signature: sig, signature_size: std.measure.byte_size(count: 71)) {
+    Present { value: extdeps.crypto.signature.SignatureMalformed { declared: _, expected: _ } } => true
     _ => false
   }
 }
 
 test fn witness_malformed_key_refuses_despite_a_true_verdict() -> Bool {
-  match signature_carrier_refusal(key: key_a, key_size: byte_size(count: 33), signature: sig, signature_size: byte_size(count: 64)) {
-    Present { value: VerifyingKeyMalformed { declared: _, expected: _ } } => true
+  match extdeps.crypto.signature.signature_carrier_refusal(key: key_a, key_size: std.measure.byte_size(count: 33), signature: sig, signature_size: std.measure.byte_size(count: 64)) {
+    Present { value: extdeps.crypto.signature.VerifyingKeyMalformed { declared: _, expected: _ } } => true
     _ => false
   }
 }
 
 test fn witness_false_verdict_is_invalid() -> Bool {
-  match signature_verification_from_implementation(key: key_a, key_size: byte_size(count: 65), signature: sig, signature_size: byte_size(count: 64), message: "m", implementation_verified: false) {
-    SignatureInvalid { suite: _ } => true
+  match extdeps.crypto.signature.signature_verification_from_implementation(key: key_a, key_size: std.measure.byte_size(count: 65), signature: sig, signature_size: std.measure.byte_size(count: 64), message: "m", implementation_verified: false) {
+    extdeps.crypto.signature.SignatureInvalid { suite: _ } => true
     _ => false
   }
 }
 
 
-fn redemption_input(approve: Bool, enrollment: NonEmptyStr, nonce: NonEmptyStr, request_text: NonEmptyStr, tag: NonEmptyStr) -> NonEmptyStr {
-  device_redemption_signing_input(i: DeviceRedemptionSigningInput {
-    audience: approval_device_audience,
+fn redemption_input(approve: Bool, enrollment: std.types.NonEmptyStr, nonce: std.types.NonEmptyStr, request_text: std.types.NonEmptyStr, tag: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.auth.approval_device_wire.device_redemption_signing_input(i: gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput {
+    audience: gunbc.auth.approval_device_wire.approval_device_audience,
     enrollment_id: enrollment,
-    challenge: RedemptionChallenge { expires_at: "2026-09-18T12:05:00Z", nonce_hex: nonce },
+    challenge: gunbc.auth.approval_device_wire.RedemptionChallenge { expires_at: "2026-09-18T12:05:00Z", nonce_hex: nonce },
     escalation_id: "esc-1",
     request_revision: "r1",
     stored_request_text: request_text,
-    decision: if approve { ProposeApprove } else { ProposeDeny },
+    decision: if approve { gunbc.auth.approval_capability.ProposeApprove } else { gunbc.auth.approval_capability.ProposeDeny },
     capability_text: "cap",
     capability_tag_b64url: tag,
   })
 }
 
-data base_input: NonEmptyStr = redemption_input(approve: true, enrollment: "e1", nonce: "n1", request_text: "req", tag: "T")
+data base_input: std.types.NonEmptyStr = redemption_input(approve: true, enrollment: "e1", nonce: "n1", request_text: "req", tag: "T")
 
 test fn witness_signing_input_binds_the_verb() -> Bool {
   base_input != redemption_input(approve: false, enrollment: "e1", nonce: "n1", request_text: "req", tag: "T")
@@ -99,177 +80,177 @@ test fn witness_signing_input_binds_the_capability_tag() -> Bool {
 }
 
 test fn witness_enrolment_transcript_binds_key_and_platform() -> Bool {
-  google_enrolment_transcript(attest_key_id: "k1" as AttestKeyId, decision_key: key_a, platform: MobileIos) != google_enrolment_transcript(attest_key_id: "k1" as AttestKeyId, decision_key: key_b, platform: MobileIos)
-    && google_enrolment_transcript(attest_key_id: "k1" as AttestKeyId, decision_key: key_a, platform: MobileIos) != google_enrolment_transcript(attest_key_id: "k1" as AttestKeyId, decision_key: key_a, platform: MobileAndroid)
+  gunbc.auth.approval_google_enrolment.google_enrolment_transcript(attest_key_id: "k1" as extdeps.apple.app_attest.AttestKeyId, decision_key: key_a, platform: gunbc.auth.approval_device_wire.MobileIos) != gunbc.auth.approval_google_enrolment.google_enrolment_transcript(attest_key_id: "k1" as extdeps.apple.app_attest.AttestKeyId, decision_key: key_b, platform: gunbc.auth.approval_device_wire.MobileIos)
+    && gunbc.auth.approval_google_enrolment.google_enrolment_transcript(attest_key_id: "k1" as extdeps.apple.app_attest.AttestKeyId, decision_key: key_a, platform: gunbc.auth.approval_device_wire.MobileIos) != gunbc.auth.approval_google_enrolment.google_enrolment_transcript(attest_key_id: "k1" as extdeps.apple.app_attest.AttestKeyId, decision_key: key_a, platform: gunbc.auth.approval_device_wire.MobileAndroid)
 }
 
 test fn witness_read_transcript_binds_path_enrollment_and_time() -> Bool {
-  let base = device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z")
-  base != device_read_client_data(path: "/approve/device/requests/esc-1", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z")
-    && base != device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-2", requested_at: "2026-09-18T12:00:30Z")
-    && base != device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:31Z")
+  let base = gunbc.auth.approval_device_wire.device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z")
+  base != gunbc.auth.approval_device_wire.device_read_client_data(path: "/approve/device/requests/esc-1", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z")
+    && base != gunbc.auth.approval_device_wire.device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-2", requested_at: "2026-09-18T12:00:30Z")
+    && base != gunbc.auth.approval_device_wire.device_read_client_data(path: "/approve/device/pending", enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:31Z")
 }
 
-data fx_push: PushRegistration = ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.approve", token: "a1b2c3" }
+data fx_push: gunbc.auth.approval_device_wire.PushRegistration = gunbc.auth.approval_device_wire.ApnsRegistration { environment: extdeps.apple.apns.ApnsProduction, topic: "ai.gunb.approve", token: "a1b2c3" }
 
-fn fx_enrolment() -> GoogleEnrolmentRequest {
-  GoogleEnrolmentRequest {
-    platform: MobileIos, decision_key: key_a, attest_key_id: "k1", attestation_b64: "ATT", id_token: "h.c.s",
+fn fx_enrolment() -> gunbc.auth.approval_device_wire.GoogleEnrolmentRequest {
+  gunbc.auth.approval_device_wire.GoogleEnrolmentRequest {
+    platform: gunbc.auth.approval_device_wire.MobileIos, decision_key: key_a, attest_key_id: "k1", attestation_b64: "ATT", id_token: "h.c.s",
   }
 }
 
-fn fx_redemption() -> SignedRedemption {
-  SignedRedemption {
-    signing_input: DeviceRedemptionSigningInput {
-      audience: approval_device_audience, enrollment_id: "enr-482913",
-      challenge: RedemptionChallenge { expires_at: "2026-09-18T12:05:00Z", nonce_hex: "9c1d" },
+fn fx_redemption() -> gunbc.auth.approval_device_wire.SignedRedemption {
+  gunbc.auth.approval_device_wire.SignedRedemption {
+    signing_input: gunbc.auth.approval_device_wire.DeviceRedemptionSigningInput {
+      audience: gunbc.auth.approval_device_wire.approval_device_audience, enrollment_id: "enr-482913",
+      challenge: gunbc.auth.approval_device_wire.RedemptionChallenge { expires_at: "2026-09-18T12:05:00Z", nonce_hex: "9c1d" },
       escalation_id: "esc-1", request_revision: "r1", stored_request_text: "{\"k\":\"a\\\\b\nc\"}",
-      decision: ProposeDeny, capability_text: "cap", capability_tag_b64url: "TAG",
+      decision: gunbc.auth.approval_capability.ProposeDeny, capability_text: "cap", capability_tag_b64url: "TAG",
     },
     signature: sig,
-    platform_proof: IosAppAttestAssertion { assertion_b64: "ASSERT" },
+    platform_proof: gunbc.auth.approval_device_wire.IosAppAttestAssertion { assertion_b64: "ASSERT" },
   }
 }
 
 test fn witness_enrolment_request_round_trips() -> Bool {
-  match decode_google_enrolment_request(text: google_enrolment_request_json(r: fx_enrolment())) {
-    WireDecoded { value: r } => google_enrolment_request_json(r: r) == google_enrolment_request_json(r: fx_enrolment())
-    WireRefused { at: _, cause: _ } => false
+  match gunbc.auth.approval_device_wire.decode_google_enrolment_request(text: gunbc.auth.approval_device_wire.google_enrolment_request_json(r: fx_enrolment())) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: r } => gunbc.auth.approval_device_wire.google_enrolment_request_json(r: r) == gunbc.auth.approval_device_wire.google_enrolment_request_json(r: fx_enrolment())
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
 test fn witness_signed_redemption_round_trips() -> Bool {
-  match decode_signed_redemption(text: signed_redemption_json(r: fx_redemption())) {
-    WireDecoded { value: r } => signed_redemption_json(r: r) == signed_redemption_json(r: fx_redemption())
-    WireRefused { at: _, cause: _ } => false
+  match gunbc.auth.approval_device_wire.decode_signed_redemption(text: gunbc.auth.approval_device_wire.signed_redemption_json(r: fx_redemption())) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: r } => gunbc.auth.approval_device_wire.signed_redemption_json(r: r) == gunbc.auth.approval_device_wire.signed_redemption_json(r: fx_redemption())
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
 test fn witness_push_update_round_trips() -> Bool {
-  match decode_push_update(text: push_update_json(p: fx_push)) {
-    WireDecoded { value: p } => push_update_json(p: p) == push_update_json(p: fx_push)
-    WireRefused { at: _, cause: _ } => false
+  match gunbc.auth.approval_device_wire.decode_push_update(text: gunbc.auth.approval_device_wire.push_update_json(p: fx_push)) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: p } => gunbc.auth.approval_device_wire.push_update_json(p: p) == gunbc.auth.approval_device_wire.push_update_json(p: fx_push)
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
-data fx_read_auth: ReadAuthentication = ReadAuthentication { enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z", assertion_b64: "omlzaWduYXR1cmU" }
+data fx_read_auth: gunbc.auth.approval_device_wire.ReadAuthentication = gunbc.auth.approval_device_wire.ReadAuthentication { enrollment_id: "enr-482913", requested_at: "2026-09-18T12:00:30Z", assertion_b64: "omlzaWduYXR1cmU" }
 
 test fn witness_read_authentication_round_trips() -> Bool {
-  match decode_read_request(text: read_authentication_json(a: fx_read_auth)) {
-    WireDecoded { value: a } => a.enrollment_id == fx_read_auth.enrollment_id && a.requested_at == fx_read_auth.requested_at && a.assertion_b64 == fx_read_auth.assertion_b64
-    WireRefused { at: _, cause: _ } => false
+  match gunbc.auth.approval_device_wire.decode_read_request(text: gunbc.auth.approval_device_wire.read_authentication_json(a: fx_read_auth)) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: a } => a.enrollment_id == fx_read_auth.enrollment_id && a.requested_at == fx_read_auth.requested_at && a.assertion_b64 == fx_read_auth.assertion_b64
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
 test fn witness_push_update_request_round_trips() -> Bool {
-  let r = PushUpdateRequest { auth: fx_read_auth, push: fx_push }
-  match decode_push_update_request(text: push_update_request_json(r: r)) {
-    WireDecoded { value: d } => push_update_request_json(r: d) == push_update_request_json(r: r)
-    WireRefused { at: _, cause: _ } => false
+  let r = gunbc.auth.approval_device_wire.PushUpdateRequest { auth: fx_read_auth, push: fx_push }
+  match gunbc.auth.approval_device_wire.decode_push_update_request(text: gunbc.auth.approval_device_wire.push_update_request_json(r: r)) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: d } => gunbc.auth.approval_device_wire.push_update_request_json(r: d) == gunbc.auth.approval_device_wire.push_update_request_json(r: r)
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => false
   }
 }
 
 test fn witness_read_authentication_refuses_strictly() -> Bool {
-  match decode_read_request(text: "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\",\"extra\":1}") {
-    WireRefused { at: a, cause: _ } =>
+  match gunbc.auth.approval_device_wire.decode_read_request(text: "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\",\"extra\":1}") {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: _ } =>
       (a as String) == "auth"
-        && match decode_read_request(text: "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"\"}") {
-          WireRefused { at: a2, cause: _ } => (a2 as String) == "assertion_b64"
-          WireDecoded { value: _ } => false
+        && match gunbc.auth.approval_device_wire.decode_read_request(text: "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"\"}") {
+          gunbc.auth.approval_device_wire.WireRefused { at: a2, cause: _ } => (a2 as String) == "assertion_b64"
+          gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
         }
-        && match decode_push_update_request(text: "{\"auth\":{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\"}}") {
-          WireRefused { at: a3, cause: _ } => (a3 as String) == "push"
-          WireDecoded { value: _ } => false
+        && match gunbc.auth.approval_device_wire.decode_push_update_request(text: "{\"auth\":{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\"}}") {
+          gunbc.auth.approval_device_wire.WireRefused { at: a3, cause: _ } => (a3 as String) == "push"
+          gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
         }
-    WireDecoded { value: _ } => false
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_decoder_refuses_an_unknown_member() -> Bool {
-  match decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"extra\":\"y\"}") {
-    WireRefused { at: a, cause: _ } => a as String == "push"
-    WireDecoded { value: _ } => false
+  match gunbc.auth.approval_device_wire.decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"extra\":\"y\"}") {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: _ } => a as String == "push"
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_decoder_refuses_a_duplicated_member() -> Bool {
-  match decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"token\":\"y\"}") {
-    WireRefused { at: _, cause: _ } => true
-    WireDecoded { value: _ } => false
+  match gunbc.auth.approval_device_wire.decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"token\":\"y\"}") {
+    gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => true
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_decoder_refuses_another_suite() -> Bool {
   let body = "{\"platform\":\"ios\",\"decision_key\":{\"suite\":\"ECDSA-P384-SHA384\",\"encoding\":\"SEC1-uncompressed\",\"point_b64url\":\"B\"},\"attest_key_id\":\"k\",\"attestation_b64\":\"a\",\"id_token\":\"t\"}"
-  match decode_google_enrolment_request(text: body) {
-    WireRefused { at: a, cause: _ } => a as String == "decision_key.suite"
-    WireDecoded { value: _ } => false
+  match gunbc.auth.approval_device_wire.decode_google_enrolment_request(text: body) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: _ } => a as String == "decision_key.suite"
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_decoder_refuses_an_android_push_until_realized() -> Bool {
-  match decode_push_update(text: "{\"kind\":\"fcm\",\"project\":\"p\",\"token\":\"x\"}") {
-    WireRefused { at: a, cause: _ } => a as String == "push.kind"
-    WireDecoded { value: _ } => false
+  match gunbc.auth.approval_device_wire.decode_push_update(text: "{\"kind\":\"fcm\",\"project\":\"p\",\"token\":\"x\"}") {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: _ } => a as String == "push.kind"
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_refusal_vectors_are_refused_with_the_provider_cause_and_push_rooted_member() -> Bool {
-  all(refusal_vectors, v => match decode_push_update(text: v.body) { WireRefused { at: _, cause: _ } => true  WireDecoded { value: _ } => false })
-    && match decode_push_update(text: "{\"kind\":\"fcm\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\"}") {
-      WireRefused { at: a, cause: c } => a as String == "push.kind" && c as String == "not an admitted push provider"
-      WireDecoded { value: _ } => false
+  all(gunbc.auth.approval_device_redemption_fixtures.refusal_vectors, v => match gunbc.auth.approval_device_wire.decode_push_update(text: v.body) { gunbc.auth.approval_device_wire.WireRefused { at: _, cause: _ } => true  gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false })
+    && match gunbc.auth.approval_device_wire.decode_push_update(text: "{\"kind\":\"fcm\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\"}") {
+      gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => a as String == "push.kind" && c as String == "not an admitted push provider"
+      gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
     }
-    && match decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\"}") {
-      WireRefused { at: a, cause: c } => a as String == "push.token" && c as String == "missing"
-      WireDecoded { value: _ } => false
+    && match gunbc.auth.approval_device_wire.decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\"}") {
+      gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => a as String == "push.token" && c as String == "missing"
+      gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
     }
 }
 
 test fn witness_path_segment_encodes_every_identity_injectively() -> Bool {
   true
-    && path_segment(s: "esc-mtc1_boot~1") as String == "id-ZXNjLW10YzFfYm9vdH4x"
-    && path_segment(s: "482?913") as String == "id-NDgyPzkxMw=="
-    && path_segment(s: "a/b") as String == "id-YS9i"
-    && path_segment(s: "a%2Fb") as String == "id-YSUyRmI="
-    && path_segment(s: "..") as String == "id-Li4="
-    && path_segment(s: "café") as String == "id-Y2Fmw6k="
-    && path_segment(s: "🔒") as String == "id-8J-Ukg=="
-    && path_segment(s: "a/b") != path_segment(s: "a%2Fb")
-    && device_request_path(escalation_id: "a/../b") as String == "/approve/device/requests/id-YS8uLi9i"
+    && gunbc.auth.approval_device_wire.path_segment(s: "esc-mtc1_boot~1") as String == "id-ZXNjLW10YzFfYm9vdH4x"
+    && gunbc.auth.approval_device_wire.path_segment(s: "482?913") as String == "id-NDgyPzkxMw=="
+    && gunbc.auth.approval_device_wire.path_segment(s: "a/b") as String == "id-YS9i"
+    && gunbc.auth.approval_device_wire.path_segment(s: "a%2Fb") as String == "id-YSUyRmI="
+    && gunbc.auth.approval_device_wire.path_segment(s: "..") as String == "id-Li4="
+    && gunbc.auth.approval_device_wire.path_segment(s: "café") as String == "id-Y2Fmw6k="
+    && gunbc.auth.approval_device_wire.path_segment(s: "🔒") as String == "id-8J-Ukg=="
+    && gunbc.auth.approval_device_wire.path_segment(s: "a/b") != gunbc.auth.approval_device_wire.path_segment(s: "a%2Fb")
+    && gunbc.auth.approval_device_wire.device_request_path(escalation_id: "a/../b") as String == "/approve/device/requests/id-YS8uLi9i"
 }
 
 test fn witness_push_update_client_data_binds_the_token() -> Bool {
-  device_push_update_client_data(enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z", push: fx_push)
-    != device_push_update_client_data(enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z", push: ApnsRegistration { environment: ApnsProduction, topic: "ai.gunb.approve", token: "zzz" })
+  gunbc.auth.approval_device_wire.device_push_update_client_data(enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z", push: fx_push)
+    != gunbc.auth.approval_device_wire.device_push_update_client_data(enrollment_id: "enr-1", requested_at: "2026-09-18T12:00:30Z", push: gunbc.auth.approval_device_wire.ApnsRegistration { environment: extdeps.apple.apns.ApnsProduction, topic: "ai.gunb.approve", token: "zzz" })
 }
 
 test fn witness_decoder_refuses_another_arms_member() -> Bool {
-  match decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"project\":\"p\"}") {
-    WireRefused { at: a, cause: _ } => a as String == "push"
-    WireDecoded { value: _ } => false
+  match gunbc.auth.approval_device_wire.decode_push_update(text: "{\"kind\":\"apns\",\"environment\":\"production\",\"topic\":\"t\",\"token\":\"x\",\"project\":\"p\"}") {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: _ } => a as String == "push"
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_enrolment_decoder_refuses_a_retired_member() -> Bool {
   let body = "{\"platform\":\"ios\",\"code\":\"1\",\"decision_key\":{\"suite\":\"ECDSA-P256-SHA256\",\"encoding\":\"SEC1-uncompressed\",\"point_b64url\":\"B\"},\"attest_key_id\":\"k\",\"attestation_b64\":\"a\",\"id_token\":\"t\"}"
-  match decode_google_enrolment_request(text: body) {
-    WireRefused { at: a, cause: _ } => a as String == "$"
-    WireDecoded { value: _ } => false
+  match gunbc.auth.approval_device_wire.decode_google_enrolment_request(text: body) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: _ } => a as String == "$"
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => false
   }
 }
 
 test fn witness_decode_path_segment_is_the_canonical_inverse() -> Bool {
   all(["esc-mtc1_boot~1", "482?913", "a%2Fb", "a#b", "a/b", "..", "café", "🔒"], x =>
-    match decode_path_segment(presented: path_segment(s: x as NonEmptyStr) as String) { PathSegmentDecoded { identity: d } => d as String == x  _ => false })
-    && match decode_path_segment(presented: "abc") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-***") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-gA==") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-YR==") { PathSegmentDecoded { identity: _ } => false  _ => true }
-    && match decode_path_segment(presented: "id-4ICA") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-7aCA") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-8ICAgA==") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-9JCAgA==") { PathSegmentMalformed { cause: _ } => true  _ => false }
-    && match decode_path_segment(presented: "id-YQ") { PathSegmentDecoded { identity: _ } => false  _ => true }
+    match gunbc.auth.approval_device_wire.decode_path_segment(presented: gunbc.auth.approval_device_wire.path_segment(s: x as std.types.NonEmptyStr) as String) { gunbc.auth.approval_device_wire.PathSegmentDecoded { identity: d } => d as String == x  _ => false })
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "abc") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-***") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-gA==") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-YR==") { gunbc.auth.approval_device_wire.PathSegmentDecoded { identity: _ } => false  _ => true }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-4ICA") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-7aCA") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-8ICAgA==") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-9JCAgA==") { gunbc.auth.approval_device_wire.PathSegmentMalformed { cause: _ } => true  _ => false }
+    && match gunbc.auth.approval_device_wire.decode_path_segment(presented: "id-YQ") { gunbc.auth.approval_device_wire.PathSegmentDecoded { identity: _ } => false  _ => true }
 }

@@ -1,34 +1,14 @@
 module gunbc.auth.approval_device_wire
 
-import std.types { NonEmptyStr, String, Timestamp, Int, List }
-import std.error_primitives { pure_dag_seam_unreachable_string }
-import std.measure { Second, second }
-import extdeps.crypto.signature {
-  VerifyingKey, SignatureBytes, SignatureSuite, EcdsaP256Sha256, PublicKeyEncoding, Sec1Uncompressed, SignatureEncoding, P1363FixedWidth,
-}
-import extdeps.apple.apns { ApnsCustomKey, ApnsEnvironment, ApnsDevelopment, ApnsProduction, ApnsTopic, ApnsDeviceToken }
-import extdeps.apple.app_attest { AttestKeyId }
-import extdeps.google.fcm { FcmProjectId, FcmRegistrationToken }
-import extdeps.android.key_attestation { AndroidAttestationChain }
-import gunbc.auth.approval_capability { ProposedDecision, ProposeApprove, ProposeDeny, proposed_decision_name }
-import gunbc.auth.wire_strict_reader { WireAdmission, admission_of }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, UInt8 }
-import std.encoding { base64_encode, base64_octets, base64_decode, UrlSafe, utf8_decode_octets }
-import std.coercion { unicode_scalar_fold }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonArray, JsonObject, JsonString, JsonKeyValue, serialize_json, json_object, json_kv, json_string, json_array }
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text, json_field, FieldRead, FieldAbsent, FieldMalformed,
-}
 
 type MobilePlatform
   = MobileIos
   | MobileAndroid
 
-fn platform_wire(p: MobilePlatform) -> NonEmptyStr {
+fn platform_wire(p: MobilePlatform) -> std.types.NonEmptyStr {
   match p {
-    MobileIos => "ios" as NonEmptyStr
-    MobileAndroid => "android" as NonEmptyStr
+    MobileIos => "ios" as std.types.NonEmptyStr
+    MobileAndroid => "android" as std.types.NonEmptyStr
   }
 }
 
@@ -36,36 +16,36 @@ fn framed_field(f: String) -> String {
   join([to_string(string_length(s: f)), ":", f, ","], "")
 }
 
-fn framed(fields: List<String>) -> NonEmptyStr {
-  join(map(fields, f => framed_field(f: f)), "") as NonEmptyStr
+fn framed(fields: std.types.List<String>) -> std.types.NonEmptyStr {
+  join(map(fields, f => framed_field(f: f)), "") as std.types.NonEmptyStr
 }
 
 
 type ApprovalPushHint {
-  notification_id: NonEmptyStr
+  notification_id: std.types.NonEmptyStr
 }
 
-data approval_push_alert_title: NonEmptyStr = "Approval requested" as NonEmptyStr
+data approval_push_alert_title: std.types.NonEmptyStr = "Approval requested" as std.types.NonEmptyStr
 
-fn approval_push_custom_keys(h: ApprovalPushHint) -> List<ApnsCustomKey> {
-  [ApnsCustomKey { key: "notification_id", value: h.notification_id }]
+fn approval_push_custom_keys(h: ApprovalPushHint) -> std.types.List<extdeps.apple.apns.ApnsCustomKey> {
+  [extdeps.apple.apns.ApnsCustomKey { key: "notification_id", value: h.notification_id }]
 }
 
-data approval_device_read_protocol: NonEmptyStr = "gunbc.approval-device-read.v1" as NonEmptyStr
-data approval_device_read_skew: Second = second(count: 60)
+data approval_device_read_protocol: std.types.NonEmptyStr = "gunbc.approval-device-read.v1" as std.types.NonEmptyStr
+data approval_device_read_skew: std.measure.Second = std.measure.second(count: 60)
 
-fn device_read_client_data(path: NonEmptyStr, enrollment_id: NonEmptyStr, requested_at: Timestamp) -> NonEmptyStr {
+fn device_read_client_data(path: std.types.NonEmptyStr, enrollment_id: std.types.NonEmptyStr, requested_at: std.types.Timestamp) -> std.types.NonEmptyStr {
   framed(fields: [approval_device_read_protocol as String, path as String, enrollment_id as String, requested_at])
 }
 
 type RedemptionChallenge {
-  expires_at: Timestamp
-  nonce_hex: NonEmptyStr
+  expires_at: std.types.Timestamp
+  nonce_hex: std.types.NonEmptyStr
 }
 
-data approval_redemption_challenge_protocol: NonEmptyStr = "gunbc.approval-redemption-challenge.v1" as NonEmptyStr
+data approval_redemption_challenge_protocol: std.types.NonEmptyStr = "gunbc.approval-redemption-challenge.v1" as std.types.NonEmptyStr
 
-fn redemption_challenge_message(escalation_id: NonEmptyStr, request_revision: NonEmptyStr, enrollment_id: NonEmptyStr, expires_at: Timestamp) -> NonEmptyStr {
+fn redemption_challenge_message(escalation_id: std.types.NonEmptyStr, request_revision: std.types.NonEmptyStr, enrollment_id: std.types.NonEmptyStr, expires_at: std.types.Timestamp) -> std.types.NonEmptyStr {
   framed(fields: [
     approval_redemption_challenge_protocol as String,
     escalation_id as String,
@@ -75,22 +55,22 @@ fn redemption_challenge_message(escalation_id: NonEmptyStr, request_revision: No
   ])
 }
 
-data approval_redemption_protocol: NonEmptyStr = "gunbc.approval-redemption.v1" as NonEmptyStr
-data approval_device_audience: NonEmptyStr = "gunbc.roadmap_serve/device-redemption" as NonEmptyStr
+data approval_redemption_protocol: std.types.NonEmptyStr = "gunbc.approval-redemption.v1" as std.types.NonEmptyStr
+data approval_device_audience: std.types.NonEmptyStr = "gunbc.roadmap_serve/device-redemption" as std.types.NonEmptyStr
 
 type DeviceRedemptionSigningInput {
-  audience: NonEmptyStr
-  enrollment_id: NonEmptyStr
+  audience: std.types.NonEmptyStr
+  enrollment_id: std.types.NonEmptyStr
   challenge: RedemptionChallenge
-  escalation_id: NonEmptyStr
-  request_revision: NonEmptyStr
-  stored_request_text: NonEmptyStr
-  decision: ProposedDecision
-  capability_text: NonEmptyStr
-  capability_tag_b64url: NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  request_revision: std.types.NonEmptyStr
+  stored_request_text: std.types.NonEmptyStr
+  decision: gunbc.auth.approval_capability.ProposedDecision
+  capability_text: std.types.NonEmptyStr
+  capability_tag_b64url: std.types.NonEmptyStr
 }
 
-fn device_redemption_signing_input(i: DeviceRedemptionSigningInput) -> NonEmptyStr {
+fn device_redemption_signing_input(i: DeviceRedemptionSigningInput) -> std.types.NonEmptyStr {
   framed(fields: [
     approval_redemption_protocol as String,
     i.audience as String,
@@ -100,16 +80,16 @@ fn device_redemption_signing_input(i: DeviceRedemptionSigningInput) -> NonEmptyS
     i.escalation_id as String,
     i.request_revision as String,
     i.stored_request_text as String,
-    proposed_decision_name(d: i.decision) as String,
+    gunbc.auth.approval_capability.proposed_decision_name(d: i.decision) as String,
     i.capability_text as String,
     i.capability_tag_b64url as String,
   ])
 }
 
-data approval_device_enrol_path: NonEmptyStr = "/approve/device/enrol" as NonEmptyStr
-data approval_device_pending_path: NonEmptyStr = "/approve/device/pending" as NonEmptyStr
-data approval_device_request_path_prefix: NonEmptyStr = "/approve/device/requests/" as NonEmptyStr
-data approval_device_redeem_path: NonEmptyStr = "/approve/device/redeem" as NonEmptyStr
+data approval_device_enrol_path: std.types.NonEmptyStr = "/approve/device/enrol" as std.types.NonEmptyStr
+data approval_device_pending_path: std.types.NonEmptyStr = "/approve/device/pending" as std.types.NonEmptyStr
+data approval_device_request_path_prefix: std.types.NonEmptyStr = "/approve/device/requests/" as std.types.NonEmptyStr
+data approval_device_redeem_path: std.types.NonEmptyStr = "/approve/device/redeem" as std.types.NonEmptyStr
 
 type StoredEnrolmentFieldWire
   = StoredFieldWireEnrollmentId
@@ -119,18 +99,18 @@ type StoredEnrolmentFieldWire
   | StoredFieldWirePlatform
   | StoredFieldWireAttestKeyId
 
-fn stored_enrolment_field_wire_kinds() -> List<StoredEnrolmentFieldWire> {
+fn stored_enrolment_field_wire_kinds() -> std.types.List<StoredEnrolmentFieldWire> {
   [StoredFieldWireEnrollmentId, StoredFieldWireGoogleSubject, StoredFieldWireGoogleEmail, StoredFieldWireDecisionKey, StoredFieldWirePlatform, StoredFieldWireAttestKeyId]
 }
 
-fn stored_enrolment_field_wire_label(f: StoredEnrolmentFieldWire) -> NonEmptyStr {
+fn stored_enrolment_field_wire_label(f: StoredEnrolmentFieldWire) -> std.types.NonEmptyStr {
   match f {
-    StoredFieldWireEnrollmentId => "enrollment_id" as NonEmptyStr
-    StoredFieldWireGoogleSubject => "google_subject" as NonEmptyStr
-    StoredFieldWireGoogleEmail => "google_email" as NonEmptyStr
-    StoredFieldWireDecisionKey => "decision_key" as NonEmptyStr
-    StoredFieldWirePlatform => "platform" as NonEmptyStr
-    StoredFieldWireAttestKeyId => "attest_key_id" as NonEmptyStr
+    StoredFieldWireEnrollmentId => "enrollment_id" as std.types.NonEmptyStr
+    StoredFieldWireGoogleSubject => "google_subject" as std.types.NonEmptyStr
+    StoredFieldWireGoogleEmail => "google_email" as std.types.NonEmptyStr
+    StoredFieldWireDecisionKey => "decision_key" as std.types.NonEmptyStr
+    StoredFieldWirePlatform => "platform" as std.types.NonEmptyStr
+    StoredFieldWireAttestKeyId => "attest_key_id" as std.types.NonEmptyStr
   }
 }
 
@@ -149,189 +129,189 @@ type GoogleEnrolmentRefusalWire
   | GoogleRefusalStoredMismatch { field: StoredEnrolmentFieldWire }
   | GoogleRefusalStoreUnreadable
 
-fn google_enrolment_refusal_kinds() -> List<GoogleEnrolmentRefusalWire> {
+fn google_enrolment_refusal_kinds() -> std.types.List<GoogleEnrolmentRefusalWire> {
   concat(
     [GoogleRefusalTokenRefused, GoogleRefusalAudienceNotExact, GoogleRefusalAuthorizedPartyNotAdmitted, GoogleRefusalEmailAbsent, GoogleRefusalNotAnApprover, GoogleRefusalSubjectMismatch, GoogleRefusalAttestationRefused, GoogleRefusalAttestationForOtherBytes, GoogleRefusalAttestKeyMismatch, GoogleRefusalAndroidUnrealized, GoogleRefusalRevokedKey, GoogleRefusalStoreUnreadable],
     map(stored_enrolment_field_wire_kinds(), f => GoogleRefusalStoredMismatch { field: f }),
   )
 }
 
-fn google_enrolment_refusal_wire_label(k: GoogleEnrolmentRefusalWire) -> NonEmptyStr {
+fn google_enrolment_refusal_wire_label(k: GoogleEnrolmentRefusalWire) -> std.types.NonEmptyStr {
   match k {
-    GoogleRefusalTokenRefused => "token_refused" as NonEmptyStr
-    GoogleRefusalAudienceNotExact => "audience_not_exact" as NonEmptyStr
-    GoogleRefusalAuthorizedPartyNotAdmitted => "authorized_party_not_admitted" as NonEmptyStr
-    GoogleRefusalEmailAbsent => "email_absent" as NonEmptyStr
-    GoogleRefusalNotAnApprover => "not_an_approver" as NonEmptyStr
-    GoogleRefusalSubjectMismatch => "subject_mismatch" as NonEmptyStr
-    GoogleRefusalAttestationRefused => "attestation_refused" as NonEmptyStr
-    GoogleRefusalAttestationForOtherBytes => "attestation_for_other_bytes" as NonEmptyStr
-    GoogleRefusalAttestKeyMismatch => "attest_key_mismatch" as NonEmptyStr
-    GoogleRefusalAndroidUnrealized => "android_unrealized" as NonEmptyStr
-    GoogleRefusalRevokedKey => "revoked_key" as NonEmptyStr
-    GoogleRefusalStoredMismatch { field: f } => join(["stored_mismatch:", stored_enrolment_field_wire_label(f: f) as String], "") as NonEmptyStr
-    GoogleRefusalStoreUnreadable => "store_unreadable" as NonEmptyStr
+    GoogleRefusalTokenRefused => "token_refused" as std.types.NonEmptyStr
+    GoogleRefusalAudienceNotExact => "audience_not_exact" as std.types.NonEmptyStr
+    GoogleRefusalAuthorizedPartyNotAdmitted => "authorized_party_not_admitted" as std.types.NonEmptyStr
+    GoogleRefusalEmailAbsent => "email_absent" as std.types.NonEmptyStr
+    GoogleRefusalNotAnApprover => "not_an_approver" as std.types.NonEmptyStr
+    GoogleRefusalSubjectMismatch => "subject_mismatch" as std.types.NonEmptyStr
+    GoogleRefusalAttestationRefused => "attestation_refused" as std.types.NonEmptyStr
+    GoogleRefusalAttestationForOtherBytes => "attestation_for_other_bytes" as std.types.NonEmptyStr
+    GoogleRefusalAttestKeyMismatch => "attest_key_mismatch" as std.types.NonEmptyStr
+    GoogleRefusalAndroidUnrealized => "android_unrealized" as std.types.NonEmptyStr
+    GoogleRefusalRevokedKey => "revoked_key" as std.types.NonEmptyStr
+    GoogleRefusalStoredMismatch { field: f } => join(["stored_mismatch:", stored_enrolment_field_wire_label(f: f) as String], "") as std.types.NonEmptyStr
+    GoogleRefusalStoreUnreadable => "store_unreadable" as std.types.NonEmptyStr
   }
 }
 
-data approval_device_enrolment_refusal_key: NonEmptyStr = "enrolment_refusal" as NonEmptyStr
+data approval_device_enrolment_refusal_key: std.types.NonEmptyStr = "enrolment_refusal" as std.types.NonEmptyStr
 
 fn google_enrolment_refusal_json(reason: String, kind: GoogleEnrolmentRefusalWire) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "refused", value: json_string(s: reason)),
-    json_kv(key: approval_device_enrolment_refusal_key as String, value: json_string(s: google_enrolment_refusal_wire_label(k: kind) as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_string(s: reason)),
+    extdeps.languages.json.emit.json_kv(key: approval_device_enrolment_refusal_key as String, value: extdeps.languages.json.emit.json_string(s: google_enrolment_refusal_wire_label(k: kind) as String)),
   ]))
 }
 
 
 type PushRegistration
-  = ApnsRegistration { environment: ApnsEnvironment, topic: ApnsTopic, token: ApnsDeviceToken }
-  | FcmRegistration { project: FcmProjectId, token: FcmRegistrationToken }
+  = ApnsRegistration { environment: extdeps.apple.apns.ApnsEnvironment, topic: extdeps.apple.apns.ApnsTopic, token: extdeps.apple.apns.ApnsDeviceToken }
+  | FcmRegistration { project: extdeps.google.fcm.FcmProjectId, token: extdeps.google.fcm.FcmRegistrationToken }
 
 type GoogleEnrolmentRequest {
   platform: MobilePlatform
-  decision_key: VerifyingKey
-  attest_key_id: AttestKeyId
-  attestation_b64: NonEmptyStr
-  id_token: NonEmptyStr
+  decision_key: extdeps.crypto.signature.VerifyingKey
+  attest_key_id: extdeps.apple.app_attest.AttestKeyId
+  attestation_b64: std.types.NonEmptyStr
+  id_token: std.types.NonEmptyStr
 }
 
 type PlatformRedemptionProof
-  = IosAppAttestAssertion { assertion_b64: NonEmptyStr }
+  = IosAppAttestAssertion { assertion_b64: std.types.NonEmptyStr }
   | AndroidDecisionKeyOnly
 
 type SignedRedemption {
   signing_input: DeviceRedemptionSigningInput
-  signature: SignatureBytes
+  signature: extdeps.crypto.signature.SignatureBytes
   platform_proof: PlatformRedemptionProof
 }
 
 
 type WireDecode<T>
   = WireDecoded { value: T }
-  | WireRefused { at: NonEmptyStr, cause: NonEmptyStr }
+  | WireRefused { at: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn wire_refused_at<T>(prefix: String, at: NonEmptyStr, cause: NonEmptyStr) -> WireDecode<T> {
-  WireRefused { at: join([prefix, at as String], "") as NonEmptyStr, cause: cause }
+fn wire_refused_at<T>(prefix: String, at: std.types.NonEmptyStr, cause: std.types.NonEmptyStr) -> WireDecode<T> {
+  WireRefused { at: join([prefix, at as String], "") as std.types.NonEmptyStr, cause: cause }
 }
 
-fn wire_member_allowed(allowed: List<String>, k: String) -> Bool {
+fn wire_member_allowed(allowed: std.types.List<String>, k: String) -> Bool {
   count(filter(allowed, a => a == k)) > 0
 }
 
-fn json_object_keys(v: JsonValue) -> List<String> {
+fn json_object_keys(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<String> {
   match v {
-    JsonObject { members: ms } => map(ms, m => m.key)
-    JsonNull => []
-    JsonBool { value: _ } => []
-    JsonNumber { lexeme: _ } => []
-    JsonString { value: _ } => []
-    JsonArray { elements: _ } => []
+    extdeps.languages.json.emit.JsonObject { members: ms } => map(ms, m => m.key)
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
   }
 }
 
-fn wire_object(v: JsonValue, at: NonEmptyStr, allowed: List<String>) -> WireDecode<JsonValue> {
+fn wire_object(v: extdeps.languages.json.emit.JsonValue, at: std.types.NonEmptyStr, allowed: std.types.List<String>) -> WireDecode<extdeps.languages.json.emit.JsonValue> {
   match v {
-    JsonObject { members: _ } =>
+    extdeps.languages.json.emit.JsonObject { members: _ } =>
       if all(json_object_keys(v: v), k => wire_member_allowed(allowed: allowed, k: k)) { WireDecoded { value: v } }
-      else { WireRefused { at: at, cause: join(["unknown member: ", join(filter(json_object_keys(v: v), k => !wire_member_allowed(allowed: allowed, k: k)), ", ")], "") as NonEmptyStr } }
-    JsonNull => WireRefused { at: at, cause: "not an object" }
-    JsonBool { value: _ } => WireRefused { at: at, cause: "not an object" }
-    JsonNumber { lexeme: _ } => WireRefused { at: at, cause: "not an object" }
-    JsonString { value: _ } => WireRefused { at: at, cause: "not an object" }
-    JsonArray { elements: _ } => WireRefused { at: at, cause: "not an object" }
+      else { WireRefused { at: at, cause: join(["unknown member: ", join(filter(json_object_keys(v: v), k => !wire_member_allowed(allowed: allowed, k: k)), ", ")], "") as std.types.NonEmptyStr } }
+    extdeps.languages.json.emit.JsonNull => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonBool { value: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonString { value: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => WireRefused { at: at, cause: "not an object" }
   }
 }
 
-fn wire_member(obj: JsonValue, key: String) -> WireDecode<JsonValue> {
-  match json_field(obj: obj, key: key) {
-    FieldRead { value: v } => WireDecoded { value: v }
-    FieldAbsent => WireRefused { at: key as NonEmptyStr, cause: "missing" }
-    FieldMalformed { cause: c } => WireRefused { at: key as NonEmptyStr, cause: c as NonEmptyStr }
+fn wire_member(obj: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<extdeps.languages.json.emit.JsonValue> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => WireDecoded { value: v }
+    extdeps.languages.json.parse.FieldAbsent => WireRefused { at: key as std.types.NonEmptyStr, cause: "missing" }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => WireRefused { at: key as std.types.NonEmptyStr, cause: c as std.types.NonEmptyStr }
   }
 }
 
-fn wire_string(obj: JsonValue, key: String) -> WireDecode<NonEmptyStr> {
+fn wire_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<std.types.NonEmptyStr> {
   match wire_member(obj: obj, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } =>
       match v {
-        JsonString { value: s } => if s == "" { WireRefused { at: key as NonEmptyStr, cause: "empty" } } else { WireDecoded { value: s as NonEmptyStr } }
-        JsonNull => WireRefused { at: key as NonEmptyStr, cause: "not a string" }
-        JsonBool { value: _ } => WireRefused { at: key as NonEmptyStr, cause: "not a string" }
-        JsonNumber { lexeme: _ } => WireRefused { at: key as NonEmptyStr, cause: "not a string" }
-        JsonArray { elements: _ } => WireRefused { at: key as NonEmptyStr, cause: "not a string" }
-        JsonObject { members: _ } => WireRefused { at: key as NonEmptyStr, cause: "not a string" }
+        extdeps.languages.json.emit.JsonString { value: s } => if s == "" { WireRefused { at: key as std.types.NonEmptyStr, cause: "empty" } } else { WireDecoded { value: s as std.types.NonEmptyStr } }
+        extdeps.languages.json.emit.JsonNull => WireRefused { at: key as std.types.NonEmptyStr, cause: "not a string" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => WireRefused { at: key as std.types.NonEmptyStr, cause: "not a string" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => WireRefused { at: key as std.types.NonEmptyStr, cause: "not a string" }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => WireRefused { at: key as std.types.NonEmptyStr, cause: "not a string" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => WireRefused { at: key as std.types.NonEmptyStr, cause: "not a string" }
       }
   }
 }
 
-fn wire_kind(v: JsonValue, at: NonEmptyStr) -> WireDecode<NonEmptyStr> {
+fn wire_kind(v: extdeps.languages.json.emit.JsonValue, at: std.types.NonEmptyStr) -> WireDecode<std.types.NonEmptyStr> {
   match v {
-    JsonObject { members: _ } =>
+    extdeps.languages.json.emit.JsonObject { members: _ } =>
       match wire_string(obj: v, key: "kind") {
         WireRefused { at: a, cause: c } => wire_refused_at(prefix: join([at as String, "."], ""), at: a, cause: c)
         WireDecoded { value: k } => WireDecoded { value: k }
       }
-    JsonNull => WireRefused { at: at, cause: "not an object" }
-    JsonBool { value: _ } => WireRefused { at: at, cause: "not an object" }
-    JsonNumber { lexeme: _ } => WireRefused { at: at, cause: "not an object" }
-    JsonString { value: _ } => WireRefused { at: at, cause: "not an object" }
-    JsonArray { elements: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonNull => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonBool { value: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonString { value: _ } => WireRefused { at: at, cause: "not an object" }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => WireRefused { at: at, cause: "not an object" }
   }
 }
 
-fn signature_suite_wire(s: SignatureSuite) -> NonEmptyStr {
+fn signature_suite_wire(s: extdeps.crypto.signature.SignatureSuite) -> std.types.NonEmptyStr {
   match s {
-    EcdsaP256Sha256 => "ECDSA-P256-SHA256" as NonEmptyStr
+    extdeps.crypto.signature.EcdsaP256Sha256 => "ECDSA-P256-SHA256" as std.types.NonEmptyStr
   }
 }
 
-fn public_key_encoding_wire(e: PublicKeyEncoding) -> NonEmptyStr {
+fn public_key_encoding_wire(e: extdeps.crypto.signature.PublicKeyEncoding) -> std.types.NonEmptyStr {
   match e {
-    Sec1Uncompressed => "SEC1-uncompressed" as NonEmptyStr
+    extdeps.crypto.signature.Sec1Uncompressed => "SEC1-uncompressed" as std.types.NonEmptyStr
   }
 }
 
-fn signature_encoding_wire(e: SignatureEncoding) -> NonEmptyStr {
+fn signature_encoding_wire(e: extdeps.crypto.signature.SignatureEncoding) -> std.types.NonEmptyStr {
   match e {
-    P1363FixedWidth => "P1363-fixed-width" as NonEmptyStr
+    extdeps.crypto.signature.P1363FixedWidth => "P1363-fixed-width" as std.types.NonEmptyStr
   }
 }
 
-fn verifying_key_json(k: VerifyingKey) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "suite", value: json_string(s: signature_suite_wire(s: k.suite) as String)),
-    json_kv(key: "encoding", value: json_string(s: public_key_encoding_wire(e: k.encoding) as String)),
-    json_kv(key: "point_b64url", value: json_string(s: k.point_b64url as String)),
+fn verifying_key_json(k: extdeps.crypto.signature.VerifyingKey) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "suite", value: extdeps.languages.json.emit.json_string(s: signature_suite_wire(s: k.suite) as String)),
+    extdeps.languages.json.emit.json_kv(key: "encoding", value: extdeps.languages.json.emit.json_string(s: public_key_encoding_wire(e: k.encoding) as String)),
+    extdeps.languages.json.emit.json_kv(key: "point_b64url", value: extdeps.languages.json.emit.json_string(s: k.point_b64url as String)),
   ])
 }
 
-fn signature_bytes_json(b: SignatureBytes) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "suite", value: json_string(s: signature_suite_wire(s: b.suite) as String)),
-    json_kv(key: "encoding", value: json_string(s: signature_encoding_wire(e: b.encoding) as String)),
-    json_kv(key: "b64url", value: json_string(s: b.b64url as String)),
+fn signature_bytes_json(b: extdeps.crypto.signature.SignatureBytes) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "suite", value: extdeps.languages.json.emit.json_string(s: signature_suite_wire(s: b.suite) as String)),
+    extdeps.languages.json.emit.json_kv(key: "encoding", value: extdeps.languages.json.emit.json_string(s: signature_encoding_wire(e: b.encoding) as String)),
+    extdeps.languages.json.emit.json_kv(key: "b64url", value: extdeps.languages.json.emit.json_string(s: b.b64url as String)),
   ])
 }
 
-fn decode_verifying_key(v: JsonValue) -> WireDecode<VerifyingKey> {
+fn decode_verifying_key(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<extdeps.crypto.signature.VerifyingKey> {
   match wire_object(v: v, at: "decision_key", allowed: ["suite", "encoding", "point_b64url"]) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: o } =>
       match wire_string(obj: o, key: "suite") {
         WireRefused { at: a, cause: c } => wire_refused_at(prefix: "decision_key.", at: a, cause: c)
         WireDecoded { value: suite } =>
-          if suite != signature_suite_wire(s: EcdsaP256Sha256) { WireRefused { at: "decision_key.suite", cause: "not the admitted suite" } }
+          if suite != signature_suite_wire(s: extdeps.crypto.signature.EcdsaP256Sha256) { WireRefused { at: "decision_key.suite", cause: "not the admitted suite" } }
           else {
             match wire_string(obj: o, key: "encoding") {
               WireRefused { at: a, cause: c } => wire_refused_at(prefix: "decision_key.", at: a, cause: c)
               WireDecoded { value: enc } =>
-                if enc != public_key_encoding_wire(e: Sec1Uncompressed) { WireRefused { at: "decision_key.encoding", cause: "not the admitted encoding" } }
+                if enc != public_key_encoding_wire(e: extdeps.crypto.signature.Sec1Uncompressed) { WireRefused { at: "decision_key.encoding", cause: "not the admitted encoding" } }
                 else {
                   match wire_string(obj: o, key: "point_b64url") {
                     WireRefused { at: a, cause: c } => wire_refused_at(prefix: "decision_key.", at: a, cause: c)
-                    WireDecoded { value: p } => WireDecoded { value: VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: p } }
+                    WireDecoded { value: p } => WireDecoded { value: extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: p } }
                   }
                 }
             }
@@ -340,23 +320,23 @@ fn decode_verifying_key(v: JsonValue) -> WireDecode<VerifyingKey> {
   }
 }
 
-fn decode_signature_bytes(v: JsonValue) -> WireDecode<SignatureBytes> {
+fn decode_signature_bytes(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<extdeps.crypto.signature.SignatureBytes> {
   match wire_object(v: v, at: "signature", allowed: ["suite", "encoding", "b64url"]) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: o } =>
       match wire_string(obj: o, key: "suite") {
         WireRefused { at: a, cause: c } => wire_refused_at(prefix: "signature.", at: a, cause: c)
         WireDecoded { value: suite } =>
-          if suite != signature_suite_wire(s: EcdsaP256Sha256) { WireRefused { at: "signature.suite", cause: "not the admitted suite" } }
+          if suite != signature_suite_wire(s: extdeps.crypto.signature.EcdsaP256Sha256) { WireRefused { at: "signature.suite", cause: "not the admitted suite" } }
           else {
             match wire_string(obj: o, key: "encoding") {
               WireRefused { at: a, cause: c } => wire_refused_at(prefix: "signature.", at: a, cause: c)
               WireDecoded { value: enc } =>
-                if enc != signature_encoding_wire(e: P1363FixedWidth) { WireRefused { at: "signature.encoding", cause: "not the admitted encoding" } }
+                if enc != signature_encoding_wire(e: extdeps.crypto.signature.P1363FixedWidth) { WireRefused { at: "signature.encoding", cause: "not the admitted encoding" } }
                 else {
                   match wire_string(obj: o, key: "b64url") {
                     WireRefused { at: a, cause: c } => wire_refused_at(prefix: "signature.", at: a, cause: c)
-                    WireDecoded { value: b } => WireDecoded { value: SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: b } }
+                    WireDecoded { value: b } => WireDecoded { value: extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: b } }
                   }
                 }
             }
@@ -365,30 +345,30 @@ fn decode_signature_bytes(v: JsonValue) -> WireDecode<SignatureBytes> {
   }
 }
 
-fn apns_environment_wire(e: ApnsEnvironment) -> NonEmptyStr {
+fn apns_environment_wire(e: extdeps.apple.apns.ApnsEnvironment) -> std.types.NonEmptyStr {
   match e {
-    ApnsDevelopment => "development" as NonEmptyStr
-    ApnsProduction => "production" as NonEmptyStr
+    extdeps.apple.apns.ApnsDevelopment => "development" as std.types.NonEmptyStr
+    extdeps.apple.apns.ApnsProduction => "production" as std.types.NonEmptyStr
   }
 }
 
-fn push_registration_json(p: PushRegistration) -> JsonValue {
+fn push_registration_json(p: PushRegistration) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    ApnsRegistration { environment: e, topic: t, token: k } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "apns")),
-      json_kv(key: "environment", value: json_string(s: apns_environment_wire(e: e) as String)),
-      json_kv(key: "topic", value: json_string(s: t as String)),
-      json_kv(key: "token", value: json_string(s: k as String)),
+    ApnsRegistration { environment: e, topic: t, token: k } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "apns")),
+      extdeps.languages.json.emit.json_kv(key: "environment", value: extdeps.languages.json.emit.json_string(s: apns_environment_wire(e: e) as String)),
+      extdeps.languages.json.emit.json_kv(key: "topic", value: extdeps.languages.json.emit.json_string(s: t as String)),
+      extdeps.languages.json.emit.json_kv(key: "token", value: extdeps.languages.json.emit.json_string(s: k as String)),
     ])
-    FcmRegistration { project: pr, token: k } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "fcm")),
-      json_kv(key: "project", value: json_string(s: pr as String)),
-      json_kv(key: "token", value: json_string(s: k as String)),
+    FcmRegistration { project: pr, token: k } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "fcm")),
+      extdeps.languages.json.emit.json_kv(key: "project", value: extdeps.languages.json.emit.json_string(s: pr as String)),
+      extdeps.languages.json.emit.json_kv(key: "token", value: extdeps.languages.json.emit.json_string(s: k as String)),
     ])
   }
 }
 
-fn decode_push_registration(v: JsonValue) -> WireDecode<PushRegistration> {
+fn decode_push_registration(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<PushRegistration> {
   match wire_kind(v: v, at: "push") {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: kind } =>
@@ -406,8 +386,8 @@ fn decode_push_registration(v: JsonValue) -> WireDecode<PushRegistration> {
                     match wire_string(obj: o, key: "token") {
                       WireRefused { at: a, cause: c } => wire_refused_at(prefix: "push.", at: a, cause: c)
                       WireDecoded { value: token } =>
-                        if env == apns_environment_wire(e: ApnsProduction) { WireDecoded { value: ApnsRegistration { environment: ApnsProduction, topic: topic as ApnsTopic, token: token as ApnsDeviceToken } } }
-                        else if env == apns_environment_wire(e: ApnsDevelopment) { WireDecoded { value: ApnsRegistration { environment: ApnsDevelopment, topic: topic as ApnsTopic, token: token as ApnsDeviceToken } } }
+                        if env == apns_environment_wire(e: extdeps.apple.apns.ApnsProduction) { WireDecoded { value: ApnsRegistration { environment: extdeps.apple.apns.ApnsProduction, topic: topic as extdeps.apple.apns.ApnsTopic, token: token as extdeps.apple.apns.ApnsDeviceToken } } }
+                        else if env == apns_environment_wire(e: extdeps.apple.apns.ApnsDevelopment) { WireDecoded { value: ApnsRegistration { environment: extdeps.apple.apns.ApnsDevelopment, topic: topic as extdeps.apple.apns.ApnsTopic, token: token as extdeps.apple.apns.ApnsDeviceToken } } }
                         else { WireRefused { at: "push.environment", cause: "not an APNs environment" } }
                     }
                 }
@@ -417,17 +397,17 @@ fn decode_push_registration(v: JsonValue) -> WireDecode<PushRegistration> {
   }
 }
 
-fn platform_proof_json(p: PlatformRedemptionProof) -> JsonValue {
+fn platform_proof_json(p: PlatformRedemptionProof) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    IosAppAttestAssertion { assertion_b64: a } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "ios_app_attest_assertion")),
-      json_kv(key: "assertion_b64", value: json_string(s: a as String)),
+    IosAppAttestAssertion { assertion_b64: a } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "ios_app_attest_assertion")),
+      extdeps.languages.json.emit.json_kv(key: "assertion_b64", value: extdeps.languages.json.emit.json_string(s: a as String)),
     ])
-    AndroidDecisionKeyOnly => json_object(members: [json_kv(key: "kind", value: json_string(s: "android_decision_key_only"))])
+    AndroidDecisionKeyOnly => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "android_decision_key_only"))])
   }
 }
 
-fn decode_platform_proof(v: JsonValue) -> WireDecode<PlatformRedemptionProof> {
+fn decode_platform_proof(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<PlatformRedemptionProof> {
   match wire_kind(v: v, at: "platform_proof") {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: kind } =>
@@ -446,51 +426,51 @@ fn decode_platform_proof(v: JsonValue) -> WireDecode<PlatformRedemptionProof> {
 }
 
 fn google_enrolment_request_json(r: GoogleEnrolmentRequest) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "platform", value: json_string(s: platform_wire(p: r.platform) as String)),
-    json_kv(key: "decision_key", value: verifying_key_json(k: r.decision_key)),
-    json_kv(key: "attest_key_id", value: json_string(s: r.attest_key_id as String)),
-    json_kv(key: "attestation_b64", value: json_string(s: r.attestation_b64 as String)),
-    json_kv(key: "id_token", value: json_string(s: r.id_token as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "platform", value: extdeps.languages.json.emit.json_string(s: platform_wire(p: r.platform) as String)),
+    extdeps.languages.json.emit.json_kv(key: "decision_key", value: verifying_key_json(k: r.decision_key)),
+    extdeps.languages.json.emit.json_kv(key: "attest_key_id", value: extdeps.languages.json.emit.json_string(s: r.attest_key_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "attestation_b64", value: extdeps.languages.json.emit.json_string(s: r.attestation_b64 as String)),
+    extdeps.languages.json.emit.json_kv(key: "id_token", value: extdeps.languages.json.emit.json_string(s: r.id_token as String)),
   ]))
 }
 
-fn decode_verifying_key_in(o: JsonValue, key: String) -> WireDecode<VerifyingKey> {
+fn decode_verifying_key_in(o: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<extdeps.crypto.signature.VerifyingKey> {
   match wire_member(obj: o, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } => decode_verifying_key(v: v)
   }
 }
 
-fn decode_push_registration_in(o: JsonValue, key: String) -> WireDecode<PushRegistration> {
+fn decode_push_registration_in(o: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<PushRegistration> {
   match wire_member(obj: o, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } => decode_push_registration(v: v)
   }
 }
 
-fn decode_redemption_challenge_in(o: JsonValue, key: String) -> WireDecode<RedemptionChallenge> {
+fn decode_redemption_challenge_in(o: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<RedemptionChallenge> {
   match wire_member(obj: o, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } => decode_redemption_challenge(v: v)
   }
 }
 
-fn decode_signing_input_in(o: JsonValue, key: String) -> WireDecode<DeviceRedemptionSigningInput> {
+fn decode_signing_input_in(o: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<DeviceRedemptionSigningInput> {
   match wire_member(obj: o, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } => decode_signing_input(v: v)
   }
 }
 
-fn decode_signature_bytes_in(o: JsonValue, key: String) -> WireDecode<SignatureBytes> {
+fn decode_signature_bytes_in(o: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<extdeps.crypto.signature.SignatureBytes> {
   match wire_member(obj: o, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } => decode_signature_bytes(v: v)
   }
 }
 
-fn decode_platform_proof_in(o: JsonValue, key: String) -> WireDecode<PlatformRedemptionProof> {
+fn decode_platform_proof_in(o: extdeps.languages.json.emit.JsonValue, key: String) -> WireDecode<PlatformRedemptionProof> {
   match wire_member(obj: o, key: key) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: v } => decode_platform_proof(v: v)
@@ -498,9 +478,9 @@ fn decode_platform_proof_in(o: JsonValue, key: String) -> WireDecode<PlatformRed
 }
 
 fn decode_google_enrolment_request(text: String) -> WireDecode<GoogleEnrolmentRequest> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: json_document_gap_text(gap: g) as NonEmptyStr }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match wire_object(v: v, at: "$", allowed: ["platform", "decision_key", "attest_key_id", "attestation_b64", "id_token"]) {
         WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
         WireDecoded { value: o } =>
@@ -521,7 +501,7 @@ fn decode_google_enrolment_request(text: String) -> WireDecode<GoogleEnrolmentRe
                             match wire_string(obj: o, key: "id_token") {
                               WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
                               WireDecoded { value: tok } =>
-                                WireDecoded { value: GoogleEnrolmentRequest { platform: MobileIos, decision_key: key, attest_key_id: attest as AttestKeyId, attestation_b64: att, id_token: tok } }
+                                WireDecoded { value: GoogleEnrolmentRequest { platform: MobileIos, decision_key: key, attest_key_id: attest as extdeps.apple.app_attest.AttestKeyId, attestation_b64: att, id_token: tok } }
                             }
                         }
                     }
@@ -532,28 +512,28 @@ fn decode_google_enrolment_request(text: String) -> WireDecode<GoogleEnrolmentRe
   }
 }
 
-fn signing_input_json(i: DeviceRedemptionSigningInput) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "audience", value: json_string(s: i.audience as String)),
-    json_kv(key: "enrollment_id", value: json_string(s: i.enrollment_id as String)),
-    json_kv(key: "challenge", value: redemption_challenge_json(c: i.challenge)),
-    json_kv(key: "escalation_id", value: json_string(s: i.escalation_id as String)),
-    json_kv(key: "request_revision", value: json_string(s: i.request_revision as String)),
-    json_kv(key: "stored_request_text", value: json_string(s: i.stored_request_text as String)),
-    json_kv(key: "decision", value: json_string(s: proposed_decision_name(d: i.decision) as String)),
-    json_kv(key: "capability_text", value: json_string(s: i.capability_text as String)),
-    json_kv(key: "capability_tag_b64url", value: json_string(s: i.capability_tag_b64url as String)),
+fn signing_input_json(i: DeviceRedemptionSigningInput) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "audience", value: extdeps.languages.json.emit.json_string(s: i.audience as String)),
+    extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: i.enrollment_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "challenge", value: redemption_challenge_json(c: i.challenge)),
+    extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: i.escalation_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "request_revision", value: extdeps.languages.json.emit.json_string(s: i.request_revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "stored_request_text", value: extdeps.languages.json.emit.json_string(s: i.stored_request_text as String)),
+    extdeps.languages.json.emit.json_kv(key: "decision", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.approval_capability.proposed_decision_name(d: i.decision) as String)),
+    extdeps.languages.json.emit.json_kv(key: "capability_text", value: extdeps.languages.json.emit.json_string(s: i.capability_text as String)),
+    extdeps.languages.json.emit.json_kv(key: "capability_tag_b64url", value: extdeps.languages.json.emit.json_string(s: i.capability_tag_b64url as String)),
   ])
 }
 
-fn redemption_challenge_json(c: RedemptionChallenge) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "expires_at", value: json_string(s: c.expires_at)),
-    json_kv(key: "nonce_hex", value: json_string(s: c.nonce_hex as String)),
+fn redemption_challenge_json(c: RedemptionChallenge) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_string(s: c.expires_at)),
+    extdeps.languages.json.emit.json_kv(key: "nonce_hex", value: extdeps.languages.json.emit.json_string(s: c.nonce_hex as String)),
   ])
 }
 
-fn decode_redemption_challenge(v: JsonValue) -> WireDecode<RedemptionChallenge> {
+fn decode_redemption_challenge(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<RedemptionChallenge> {
   match wire_object(v: v, at: "challenge", allowed: ["expires_at", "nonce_hex"]) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: o } =>
@@ -568,13 +548,13 @@ fn decode_redemption_challenge(v: JsonValue) -> WireDecode<RedemptionChallenge> 
   }
 }
 
-fn decision_of_wire(s: NonEmptyStr) -> ProposedDecision? {
-  if s == proposed_decision_name(d: ProposeApprove) { Present { value: ProposeApprove } }
-  else if s == proposed_decision_name(d: ProposeDeny) { Present { value: ProposeDeny } }
+fn decision_of_wire(s: std.types.NonEmptyStr) -> gunbc.auth.approval_capability.ProposedDecision? {
+  if s == gunbc.auth.approval_capability.proposed_decision_name(d: gunbc.auth.approval_capability.ProposeApprove) { Present { value: gunbc.auth.approval_capability.ProposeApprove } }
+  else if s == gunbc.auth.approval_capability.proposed_decision_name(d: gunbc.auth.approval_capability.ProposeDeny) { Present { value: gunbc.auth.approval_capability.ProposeDeny } }
   else { none }
 }
 
-fn decode_signing_input(v: JsonValue) -> WireDecode<DeviceRedemptionSigningInput> {
+fn decode_signing_input(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<DeviceRedemptionSigningInput> {
   match wire_object(v: v, at: "signing_input", allowed: ["audience", "enrollment_id", "challenge", "escalation_id", "request_revision", "stored_request_text", "decision", "capability_text", "capability_tag_b64url"]) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: o } =>
@@ -598,17 +578,17 @@ fn decode_signing_input(v: JsonValue) -> WireDecode<DeviceRedemptionSigningInput
 }
 
 fn signed_redemption_json(r: SignedRedemption) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "signing_input", value: signing_input_json(i: r.signing_input)),
-    json_kv(key: "signature", value: signature_bytes_json(b: r.signature)),
-    json_kv(key: "platform_proof", value: platform_proof_json(p: r.platform_proof)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "signing_input", value: signing_input_json(i: r.signing_input)),
+    extdeps.languages.json.emit.json_kv(key: "signature", value: signature_bytes_json(b: r.signature)),
+    extdeps.languages.json.emit.json_kv(key: "platform_proof", value: platform_proof_json(p: r.platform_proof)),
   ]))
 }
 
 fn decode_signed_redemption(text: String) -> WireDecode<SignedRedemption> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: json_document_gap_text(gap: g) as NonEmptyStr }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match wire_object(v: v, at: "$", allowed: ["signing_input", "signature", "platform_proof"]) {
         WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
         WireDecoded { value: o } =>
@@ -629,34 +609,34 @@ fn decode_signed_redemption(text: String) -> WireDecode<SignedRedemption> {
 }
 
 fn push_update_json(p: PushRegistration) -> String {
-  serialize_json(v: push_registration_json(p: p))
+  extdeps.languages.json.emit.serialize_json(v: push_registration_json(p: p))
 }
 
 fn decode_push_update(text: String) -> WireDecode<PushRegistration> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: json_document_gap_text(gap: g) as NonEmptyStr }
-    JsonDocumentParsed { value: v } => decode_push_registration(v: v)
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => decode_push_registration(v: v)
   }
 }
 
 type EnrolmentGrant {
-  enrollment_id: NonEmptyStr
+  enrollment_id: std.types.NonEmptyStr
 }
 
 type PendingApproval {
-  escalation_id: NonEmptyStr
-  request_revision: NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  request_revision: std.types.NonEmptyStr
 }
 
 type VerbCapability {
-  capability_text: NonEmptyStr
-  capability_tag_b64url: NonEmptyStr
+  capability_text: std.types.NonEmptyStr
+  capability_tag_b64url: std.types.NonEmptyStr
 }
 
 type FetchedRequest {
-  escalation_id: NonEmptyStr
-  request_revision: NonEmptyStr
-  stored_request_text: NonEmptyStr
+  escalation_id: std.types.NonEmptyStr
+  request_revision: std.types.NonEmptyStr
+  stored_request_text: std.types.NonEmptyStr
   challenge: RedemptionChallenge
   approve: VerbCapability
   deny: VerbCapability
@@ -667,86 +647,86 @@ type EnrolmentStandingWire
   | EnrolmentStandingRevoked
 
 type EnrolmentReadback {
-  enrollment_id: NonEmptyStr
+  enrollment_id: std.types.NonEmptyStr
   standing: EnrolmentStandingWire
 }
 
 type RedemptionResponse {
-  outcome: NonEmptyStr
-  message: NonEmptyStr
+  outcome: std.types.NonEmptyStr
+  message: std.types.NonEmptyStr
 }
 
 fn enrolment_grant_json(g: EnrolmentGrant) -> String {
-  serialize_json(v: json_object(members: [json_kv(key: "enrollment_id", value: json_string(s: g.enrollment_id as String))]))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: g.enrollment_id as String))]))
 }
 
-fn pending_list_json(rows: List<PendingApproval>) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "pending", value: json_array(elements: map(rows, r => json_object(members: [
-      json_kv(key: "escalation_id", value: json_string(s: r.escalation_id as String)),
-      json_kv(key: "request_revision", value: json_string(s: r.request_revision as String)),
+fn pending_list_json(rows: std.types.List<PendingApproval>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "pending", value: extdeps.languages.json.emit.json_array(elements: map(rows, r => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: r.escalation_id as String)),
+      extdeps.languages.json.emit.json_kv(key: "request_revision", value: extdeps.languages.json.emit.json_string(s: r.request_revision as String)),
     ])))),
   ]))
 }
 
-fn verb_capability_json(c: VerbCapability) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "capability_text", value: json_string(s: c.capability_text as String)),
-    json_kv(key: "capability_tag_b64url", value: json_string(s: c.capability_tag_b64url as String)),
+fn verb_capability_json(c: VerbCapability) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "capability_text", value: extdeps.languages.json.emit.json_string(s: c.capability_text as String)),
+    extdeps.languages.json.emit.json_kv(key: "capability_tag_b64url", value: extdeps.languages.json.emit.json_string(s: c.capability_tag_b64url as String)),
   ])
 }
 
 fn fetched_request_json(f: FetchedRequest) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "escalation_id", value: json_string(s: f.escalation_id as String)),
-    json_kv(key: "request_revision", value: json_string(s: f.request_revision as String)),
-    json_kv(key: "stored_request_text", value: json_string(s: f.stored_request_text as String)),
-    json_kv(key: "challenge", value: redemption_challenge_json(c: f.challenge)),
-    json_kv(key: "approve", value: verb_capability_json(c: f.approve)),
-    json_kv(key: "deny", value: verb_capability_json(c: f.deny)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "escalation_id", value: extdeps.languages.json.emit.json_string(s: f.escalation_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "request_revision", value: extdeps.languages.json.emit.json_string(s: f.request_revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "stored_request_text", value: extdeps.languages.json.emit.json_string(s: f.stored_request_text as String)),
+    extdeps.languages.json.emit.json_kv(key: "challenge", value: redemption_challenge_json(c: f.challenge)),
+    extdeps.languages.json.emit.json_kv(key: "approve", value: verb_capability_json(c: f.approve)),
+    extdeps.languages.json.emit.json_kv(key: "deny", value: verb_capability_json(c: f.deny)),
   ]))
 }
 
-fn enrolment_standing_wire(s: EnrolmentStandingWire) -> NonEmptyStr {
+fn enrolment_standing_wire(s: EnrolmentStandingWire) -> std.types.NonEmptyStr {
   match s {
-    EnrolmentStandingActive => "active" as NonEmptyStr
-    EnrolmentStandingRevoked => "revoked" as NonEmptyStr
+    EnrolmentStandingActive => "active" as std.types.NonEmptyStr
+    EnrolmentStandingRevoked => "revoked" as std.types.NonEmptyStr
   }
 }
 
 fn enrolment_readback_json(r: EnrolmentReadback) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "enrollment_id", value: json_string(s: r.enrollment_id as String)),
-    json_kv(key: "standing", value: json_string(s: enrolment_standing_wire(s: r.standing) as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: r.enrollment_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: enrolment_standing_wire(s: r.standing) as String)),
   ]))
 }
 
 fn redemption_response_json(r: RedemptionResponse) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "outcome", value: json_string(s: r.outcome as String)),
-    json_kv(key: "message", value: json_string(s: r.message as String)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: r.outcome as String)),
+    extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: r.message as String)),
   ]))
 }
 
 type ReadAuthentication {
-  enrollment_id: NonEmptyStr
-  requested_at: Timestamp
-  assertion_b64: NonEmptyStr
+  enrollment_id: std.types.NonEmptyStr
+  requested_at: std.types.Timestamp
+  assertion_b64: std.types.NonEmptyStr
 }
 
-fn read_authentication_json_value(a: ReadAuthentication) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "enrollment_id", value: json_string(s: a.enrollment_id as String)),
-    json_kv(key: "requested_at", value: json_string(s: a.requested_at)),
-    json_kv(key: "assertion_b64", value: json_string(s: a.assertion_b64 as String)),
+fn read_authentication_json_value(a: ReadAuthentication) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "enrollment_id", value: extdeps.languages.json.emit.json_string(s: a.enrollment_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "requested_at", value: extdeps.languages.json.emit.json_string(s: a.requested_at)),
+    extdeps.languages.json.emit.json_kv(key: "assertion_b64", value: extdeps.languages.json.emit.json_string(s: a.assertion_b64 as String)),
   ])
 }
 
 fn read_authentication_json(a: ReadAuthentication) -> String {
-  serialize_json(v: read_authentication_json_value(a: a))
+  extdeps.languages.json.emit.serialize_json(v: read_authentication_json_value(a: a))
 }
 
-fn decode_read_authentication(v: JsonValue) -> WireDecode<ReadAuthentication> {
+fn decode_read_authentication(v: extdeps.languages.json.emit.JsonValue) -> WireDecode<ReadAuthentication> {
   match wire_object(v: v, at: "auth", allowed: ["enrollment_id", "requested_at", "assertion_b64"]) {
     WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
     WireDecoded { value: o } =>
@@ -759,7 +739,7 @@ fn decode_read_authentication(v: JsonValue) -> WireDecode<ReadAuthentication> {
               match wire_string(obj: o, key: "assertion_b64") {
                 WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
                 WireDecoded { value: assertion_b64 } =>
-                  WireDecoded { value: ReadAuthentication { enrollment_id: enrollment_id, requested_at: requested_at as Timestamp, assertion_b64: assertion_b64 } }
+                  WireDecoded { value: ReadAuthentication { enrollment_id: enrollment_id, requested_at: requested_at as std.types.Timestamp, assertion_b64: assertion_b64 } }
               }
           }
       }
@@ -767,22 +747,22 @@ fn decode_read_authentication(v: JsonValue) -> WireDecode<ReadAuthentication> {
 }
 
 fn decode_read_request(text: String) -> WireDecode<ReadAuthentication> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: json_document_gap_text(gap: g) as NonEmptyStr }
-    JsonDocumentParsed { value: v } => decode_read_authentication(v: v)
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => decode_read_authentication(v: v)
   }
 }
 
 
-data approval_device_enrollment_path_prefix: NonEmptyStr = "/approve/device/enrollments/" as NonEmptyStr
+data approval_device_enrollment_path_prefix: std.types.NonEmptyStr = "/approve/device/enrollments/" as std.types.NonEmptyStr
 
-data approval_devices_list_path: NonEmptyStr = "/approve/devices" as NonEmptyStr
-data approval_device_revoke_path_prefix: NonEmptyStr = "/approve/devices/revoke/" as NonEmptyStr
+data approval_devices_list_path: std.types.NonEmptyStr = "/approve/devices" as std.types.NonEmptyStr
+data approval_device_revoke_path_prefix: std.types.NonEmptyStr = "/approve/devices/revoke/" as std.types.NonEmptyStr
 
-data approval_device_push_path: NonEmptyStr = "/approve/device/push" as NonEmptyStr
-data approval_device_push_protocol: NonEmptyStr = "gunbc.approval-device-push.v1" as NonEmptyStr
+data approval_device_push_path: std.types.NonEmptyStr = "/approve/device/push" as std.types.NonEmptyStr
+data approval_device_push_protocol: std.types.NonEmptyStr = "gunbc.approval-device-push.v1" as std.types.NonEmptyStr
 
-fn device_push_update_client_data(enrollment_id: NonEmptyStr, requested_at: Timestamp, push: PushRegistration) -> NonEmptyStr {
+fn device_push_update_client_data(enrollment_id: std.types.NonEmptyStr, requested_at: std.types.Timestamp, push: PushRegistration) -> std.types.NonEmptyStr {
   framed(fields: [approval_device_push_protocol as String, approval_device_push_path as String, enrollment_id as String, requested_at, push_update_json(p: push)])
 }
 
@@ -792,16 +772,16 @@ type PushUpdateRequest {
 }
 
 fn push_update_request_json(r: PushUpdateRequest) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "auth", value: read_authentication_json_value(a: r.auth)),
-    json_kv(key: "push", value: push_registration_json(p: r.push)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "auth", value: read_authentication_json_value(a: r.auth)),
+    extdeps.languages.json.emit.json_kv(key: "push", value: push_registration_json(p: r.push)),
   ]))
 }
 
 fn decode_push_update_request(text: String) -> WireDecode<PushUpdateRequest> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: json_document_gap_text(gap: g) as NonEmptyStr }
-    JsonDocumentParsed { value: v } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => WireRefused { at: "$", cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match wire_object(v: v, at: "$", allowed: ["auth", "push"]) {
         WireRefused { at: a, cause: c } => WireRefused { at: a, cause: c }
         WireDecoded { value: o } =>
@@ -823,64 +803,64 @@ fn decode_push_update_request(text: String) -> WireDecode<PushUpdateRequest> {
 
 data path_segment_prefix: String = "id-"
 
-fn path_segment(s: NonEmptyStr) -> NonEmptyStr {
-  match base64_octets(values: bytes_octets(b: utf8_encode_bytes(s: s as String))) {
-    QualifiedOctetsReady { value: qualified } =>
-      join([path_segment_prefix, base64_encode(octets: qualified, variant: UrlSafe)], "") as NonEmptyStr
-    QualifiedOctetsRefused { observed: _ } => pure_dag_seam_unreachable_string() as NonEmptyStr
+fn path_segment(s: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  match std.encoding.base64_octets(values: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: s as String))) {
+    std.integer.QualifiedOctetsReady { value: qualified } =>
+      join([path_segment_prefix, std.encoding.base64_encode(octets: qualified, variant: std.encoding.UrlSafe)], "") as std.types.NonEmptyStr
+    std.integer.QualifiedOctetsRefused { observed: _ } => std.error_primitives.pure_dag_seam_unreachable_string() as std.types.NonEmptyStr
   }
 }
 
 type PathSegmentDecode
-  = PathSegmentDecoded { identity: NonEmptyStr }
-  | PathSegmentMalformed { cause: NonEmptyStr }
-  | PathSegmentNonCanonical { presented: NonEmptyStr, canonical: NonEmptyStr }
+  = PathSegmentDecoded { identity: std.types.NonEmptyStr }
+  | PathSegmentMalformed { cause: std.types.NonEmptyStr }
+  | PathSegmentNonCanonical { presented: std.types.NonEmptyStr, canonical: std.types.NonEmptyStr }
 
 fn decode_path_segment(presented: String) -> PathSegmentDecode {
   if !starts_with(s: presented, prefix: path_segment_prefix) { PathSegmentMalformed { cause: "segment lacks the id- prefix" } }
   else {
-    match base64_decode(s: substring(s: presented, start: string_length(s: path_segment_prefix), end: string_length(s: presented)), variant: UrlSafe) {
+    match std.encoding.base64_decode(s: substring(s: presented, start: string_length(s: path_segment_prefix), end: string_length(s: presented)), variant: std.encoding.UrlSafe) {
       Absent => PathSegmentMalformed { cause: "segment body is not base64url" }
       Present { value: octets } =>
-        match utf8_decode_octets(octets: octets) {
+        match std.encoding.utf8_decode_octets(octets: octets) {
           Absent => PathSegmentMalformed { cause: "segment body is not UTF-8" }
           Present { value: cps } =>
             if cps == [] { PathSegmentMalformed { cause: "segment names an empty identity" } }
             else {
-              let identity = unicode_scalar_fold(xs: cps) as NonEmptyStr
+              let identity = std.coercion.unicode_scalar_fold(xs: cps) as std.types.NonEmptyStr
               let canonical = path_segment(s: identity)
               if (canonical as String) == presented { PathSegmentDecoded { identity: identity } }
-              else { PathSegmentNonCanonical { presented: presented as NonEmptyStr, canonical: canonical } }
+              else { PathSegmentNonCanonical { presented: presented as std.types.NonEmptyStr, canonical: canonical } }
             }
         }
     }
   }
 }
 
-fn device_request_path(escalation_id: NonEmptyStr) -> NonEmptyStr {
-  join([approval_device_request_path_prefix as String, path_segment(s: escalation_id) as String], "") as NonEmptyStr
+fn device_request_path(escalation_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([approval_device_request_path_prefix as String, path_segment(s: escalation_id) as String], "") as std.types.NonEmptyStr
 }
 
-fn device_enrollment_path(enrollment_id: NonEmptyStr) -> NonEmptyStr {
-  join([approval_device_enrollment_path_prefix as String, path_segment(s: enrollment_id) as String], "") as NonEmptyStr
+fn device_enrollment_path(enrollment_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([approval_device_enrollment_path_prefix as String, path_segment(s: enrollment_id) as String], "") as std.types.NonEmptyStr
 }
 
-data wire_admission_platform: WireAdmission = admission_of(
+data wire_admission_platform: gunbc.auth.wire_strict_reader.WireAdmission = gunbc.auth.wire_strict_reader.admission_of(
   subject: "platform", arms: [MobileIos, MobileAndroid], admitted: [MobileIos], spell: p => platform_wire(p: p) as String)
 
-data wire_admission_apns_environment: WireAdmission = admission_of(
-  subject: "environment", arms: [ApnsDevelopment, ApnsProduction], admitted: [ApnsProduction, ApnsDevelopment], spell: e => apns_environment_wire(e: e) as String)
+data wire_admission_apns_environment: gunbc.auth.wire_strict_reader.WireAdmission = gunbc.auth.wire_strict_reader.admission_of(
+  subject: "environment", arms: [extdeps.apple.apns.ApnsDevelopment, extdeps.apple.apns.ApnsProduction], admitted: [extdeps.apple.apns.ApnsProduction, extdeps.apple.apns.ApnsDevelopment], spell: e => apns_environment_wire(e: e) as String)
 
-data wire_admission_decision: WireAdmission = admission_of(
-  subject: "decision", arms: [ProposeApprove, ProposeDeny], admitted: [ProposeApprove, ProposeDeny], spell: d => proposed_decision_name(d: d) as String)
+data wire_admission_decision: gunbc.auth.wire_strict_reader.WireAdmission = gunbc.auth.wire_strict_reader.admission_of(
+  subject: "decision", arms: [gunbc.auth.approval_capability.ProposeApprove, gunbc.auth.approval_capability.ProposeDeny], admitted: [gunbc.auth.approval_capability.ProposeApprove, gunbc.auth.approval_capability.ProposeDeny], spell: d => gunbc.auth.approval_capability.proposed_decision_name(d: d) as String)
 
-data wire_admission_signature_suite: WireAdmission = admission_of(
-  subject: "suite", arms: [EcdsaP256Sha256], admitted: [EcdsaP256Sha256], spell: s => signature_suite_wire(s: s) as String)
+data wire_admission_signature_suite: gunbc.auth.wire_strict_reader.WireAdmission = gunbc.auth.wire_strict_reader.admission_of(
+  subject: "suite", arms: [extdeps.crypto.signature.EcdsaP256Sha256], admitted: [extdeps.crypto.signature.EcdsaP256Sha256], spell: s => signature_suite_wire(s: s) as String)
 
-data wire_admission_public_key_encoding: WireAdmission = admission_of(
-  subject: "encoding", arms: [Sec1Uncompressed], admitted: [Sec1Uncompressed], spell: e => public_key_encoding_wire(e: e) as String)
+data wire_admission_public_key_encoding: gunbc.auth.wire_strict_reader.WireAdmission = gunbc.auth.wire_strict_reader.admission_of(
+  subject: "encoding", arms: [extdeps.crypto.signature.Sec1Uncompressed], admitted: [extdeps.crypto.signature.Sec1Uncompressed], spell: e => public_key_encoding_wire(e: e) as String)
 
-data wire_admission_signature_encoding: WireAdmission = admission_of(
-  subject: "encoding", arms: [P1363FixedWidth], admitted: [P1363FixedWidth], spell: e => signature_encoding_wire(e: e) as String)
+data wire_admission_signature_encoding: gunbc.auth.wire_strict_reader.WireAdmission = gunbc.auth.wire_strict_reader.admission_of(
+  subject: "encoding", arms: [extdeps.crypto.signature.P1363FixedWidth], admitted: [extdeps.crypto.signature.P1363FixedWidth], spell: e => signature_encoding_wire(e: e) as String)
 
-data wire_admission_rows: List<WireAdmission> = [wire_admission_platform, wire_admission_apns_environment, wire_admission_decision, wire_admission_signature_suite, wire_admission_public_key_encoding, wire_admission_signature_encoding]
+data wire_admission_rows: std.types.List<gunbc.auth.wire_strict_reader.WireAdmission> = [wire_admission_platform, wire_admission_apns_environment, wire_admission_decision, wire_admission_signature_suite, wire_admission_public_key_encoding, wire_admission_signature_encoding]

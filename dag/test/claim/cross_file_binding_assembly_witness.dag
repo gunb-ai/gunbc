@@ -1,69 +1,23 @@
 module test.claim.cross_file_binding_assembly_witness
 
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, String, Int, NonEmptyStr, SourceSpan, FilePath }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceContainmentPath,
-  OccurrenceProjection,
-  OccurrenceIndexEntry,
-  OccurrenceIndex,
-  OccurrenceTransport,
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  OccurrenceCategory,
-  TypeOccurrence,
-  CallableOccurrence,
-}
-import std.occurrence_binding_candidates {
-  DeclarationExposure,
-  LexicalExposure,
-  ModuleExposure,
-  RootExposure,
-  DeclarationExposureRow,
-  AuthoredOrderRow,
-  AuthoredTokenOrdinal,
-  OccurrenceModulePathRow,
-  OccurrenceBindingCandidateInputs,
-  DeclarationExposureGrounding,
-  NamespaceStructuralRootExposure,
-  ModuleLocalMemberExposure,
-  CrossFileProviderExportedExposure,
-  declaration_exposure_from_containment,
-  ModulePathFileRow,
-  ModulePathFileIndex,
-  ModulePathFileIndexReady,
-  ModulePathFileIndexRefused,
-  ModulePathFileIndexRefusal,
-  ModulePathFileDuplicateSame,
-  ModulePathFileConflict,
-  module_path_file_index_from_rows,
-  CrossFileBindingClosureRow,
-  AssembledCrossFileBindingClosure,
-  AssembledCrossFileBindingClosureReady,
-  AssembledCrossFileBindingClosureRefused,
-  AssembledCrossFileBindingClosureModulePathFileRefused,
-  assemble_cross_file_binding_closure,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn cfba_path(dotted: String) -> std.types.NonEmptyStr {
+  dotted as std.types.NonEmptyStr
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn cfba_path(dotted: String) -> NonEmptyStr {
-  dotted as NonEmptyStr
+fn cfba_span(marker: Int) -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "fixture.dag", start: marker, end: marker + 1 }
 }
 
-fn cfba_span(marker: Int) -> SourceSpan {
-  SourceSpan { file: "fixture.dag", start: marker, end: marker + 1 }
+fn cfba_containment(ancestors: List<std.occurrence_identity.OccurrenceId>, terminal: std.occurrence_identity.OccurrenceId) -> std.occurrence_identity.OccurrenceContainmentPath {
+  std.occurrence_identity.OccurrenceContainmentPath { ancestors: ancestors, terminal: terminal }
 }
 
-fn cfba_containment(ancestors: List<OccurrenceId>, terminal: OccurrenceId) -> OccurrenceContainmentPath {
-  OccurrenceContainmentPath { ancestors: ancestors, terminal: terminal }
-}
-
-fn cfba_index_entry(occurrence: OccurrenceId, name: String, containment: OccurrenceContainmentPath) -> OccurrenceIndexEntry {
-  OccurrenceIndexEntry {
-    projection: OccurrenceProjection {
+fn cfba_index_entry(occurrence: std.occurrence_identity.OccurrenceId, name: String, containment: std.occurrence_identity.OccurrenceContainmentPath) -> std.occurrence_identity.OccurrenceIndexEntry {
+  std.occurrence_identity.OccurrenceIndexEntry {
+    projection: std.occurrence_identity.OccurrenceProjection {
       occurrence: occurrence,
       authored_name: name,
       diagnostic_span: cfba_span(marker: occurrence.value),
@@ -72,8 +26,8 @@ fn cfba_index_entry(occurrence: OccurrenceId, name: String, containment: Occurre
   }
 }
 
-fn cfba_declaration(occurrence: OccurrenceId, containment: OccurrenceContainmentPath, category: OccurrenceCategory) -> DeclarationOccurrence {
-  DeclarationOccurrence {
+fn cfba_declaration(occurrence: std.occurrence_identity.OccurrenceId, containment: std.occurrence_identity.OccurrenceContainmentPath, category: std.occurrence_identity.OccurrenceCategory) -> std.occurrence_identity.DeclarationOccurrence {
+  std.occurrence_identity.DeclarationOccurrence {
     occurrence: occurrence,
     containment: containment,
     category: category,
@@ -82,8 +36,8 @@ fn cfba_declaration(occurrence: OccurrenceId, containment: OccurrenceContainment
 }
 }
 
-fn cfba_reference(occurrence: OccurrenceId, containment: OccurrenceContainmentPath, category: OccurrenceCategory) -> ReferenceOccurrence {
-  ReferenceOccurrence {
+fn cfba_reference(occurrence: std.occurrence_identity.OccurrenceId, containment: std.occurrence_identity.OccurrenceContainmentPath, category: std.occurrence_identity.OccurrenceCategory) -> std.occurrence_identity.ReferenceOccurrence {
+  std.occurrence_identity.ReferenceOccurrence {
     occurrence: occurrence,
     containment: containment,
     category: category,
@@ -92,116 +46,116 @@ fn cfba_reference(occurrence: OccurrenceId, containment: OccurrenceContainmentPa
 }
 
 test fn module_local_member_exposure_at_module_root_holds() -> Bool {
-  let decl = OccurrenceId { value: 10 }
+  let decl = std.occurrence_identity.OccurrenceId { value: 10 }
   let path = cfba_containment(ancestors: [], terminal: decl)
-  match declaration_exposure_from_containment(
+  match std.occurrence_binding_candidates.declaration_exposure_from_containment(
     module_path: cfba_path(dotted: "extdeps.a"),
     containment: path,
-    grounding: ModuleLocalMemberExposure,
+    grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure,
     bind_slot: std.optional.Absent,
   ) {
-    ModuleExposure { module: module } => module == cfba_path(dotted: "extdeps.a")
+    std.occurrence_binding_candidates.ModuleExposure { module: module } => module == cfba_path(dotted: "extdeps.a")
     _ => false
   }
 }
 
 test fn cross_file_provider_exported_exposure_at_module_root_upgrades_to_root_holds() -> Bool {
-  let decl = OccurrenceId { value: 11 }
+  let decl = std.occurrence_identity.OccurrenceId { value: 11 }
   let path = cfba_containment(ancestors: [], terminal: decl)
-  match declaration_exposure_from_containment(
+  match std.occurrence_binding_candidates.declaration_exposure_from_containment(
     module_path: cfba_path(dotted: "extdeps.a"),
     containment: path,
-    grounding: CrossFileProviderExportedExposure,
+    grounding: std.occurrence_binding_candidates.CrossFileProviderExportedExposure,
     bind_slot: std.optional.Absent,
   ) {
-    RootExposure => true
+    std.occurrence_binding_candidates.RootExposure => true
     _ => false
   }
 }
 
 test fn module_local_member_exposure_at_direct_child_stays_module_exposure_holds() -> Bool {
-  let outer = OccurrenceId { value: 1 }
-  let decl = OccurrenceId { value: 20 }
+  let outer = std.occurrence_identity.OccurrenceId { value: 1 }
+  let decl = std.occurrence_identity.OccurrenceId { value: 20 }
   let path = cfba_containment(ancestors: [outer], terminal: decl)
-  match declaration_exposure_from_containment(
+  match std.occurrence_binding_candidates.declaration_exposure_from_containment(
     module_path: cfba_path(dotted: "extdeps.b"),
     containment: path,
-    grounding: ModuleLocalMemberExposure,
+    grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure,
     bind_slot: std.optional.Absent,
   ) {
-    ModuleExposure { module: module } => module == cfba_path(dotted: "extdeps.b")
+    std.occurrence_binding_candidates.ModuleExposure { module: module } => module == cfba_path(dotted: "extdeps.b")
     _ => false
   }
 }
 
 test fn cross_file_provider_exported_exposure_at_direct_child_upgrades_to_root_holds() -> Bool {
-  let outer = OccurrenceId { value: 1 }
-  let decl = OccurrenceId { value: 21 }
+  let outer = std.occurrence_identity.OccurrenceId { value: 1 }
+  let decl = std.occurrence_identity.OccurrenceId { value: 21 }
   let path = cfba_containment(ancestors: [outer], terminal: decl)
-  match declaration_exposure_from_containment(
+  match std.occurrence_binding_candidates.declaration_exposure_from_containment(
     module_path: cfba_path(dotted: "extdeps.b"),
     containment: path,
-    grounding: CrossFileProviderExportedExposure,
+    grounding: std.occurrence_binding_candidates.CrossFileProviderExportedExposure,
     bind_slot: std.optional.Absent,
   ) {
-    RootExposure => true
+    std.occurrence_binding_candidates.RootExposure => true
     _ => false
   }
 }
 
 test fn namespace_structural_root_exposure_at_direct_child_stays_module_exposure_holds() -> Bool {
-  let outer = OccurrenceId { value: 1 }
-  let decl = OccurrenceId { value: 22 }
+  let outer = std.occurrence_identity.OccurrenceId { value: 1 }
+  let decl = std.occurrence_identity.OccurrenceId { value: 22 }
   let path = cfba_containment(ancestors: [outer], terminal: decl)
-  match declaration_exposure_from_containment(
+  match std.occurrence_binding_candidates.declaration_exposure_from_containment(
     module_path: cfba_path(dotted: "extdeps.c"),
     containment: path,
-    grounding: NamespaceStructuralRootExposure,
+    grounding: std.occurrence_binding_candidates.NamespaceStructuralRootExposure,
     bind_slot: std.optional.Absent,
   ) {
-    ModuleExposure { module: module } => module == cfba_path(dotted: "extdeps.c")
+    std.occurrence_binding_candidates.ModuleExposure { module: module } => module == cfba_path(dotted: "extdeps.c")
     _ => false
   }
 }
 
 fn cfba_single_occurrence_closure_row(
-  module_path: NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
   file_path: String,
   name: String,
-  category: OccurrenceCategory
-) -> CrossFileBindingClosureRow {
-  let occ = OccurrenceId { value: 0 }
+  category: std.occurrence_identity.OccurrenceCategory
+) -> std.occurrence_binding_candidates.CrossFileBindingClosureRow {
+  let occ = std.occurrence_identity.OccurrenceId { value: 0 }
   let path = cfba_containment(ancestors: [], terminal: occ)
-  CrossFileBindingClosureRow {
-    transport: OccurrenceTransport {
-      index: OccurrenceIndex { entries: [cfba_index_entry(occurrence: occ, name: name, containment: path)] },
+  std.occurrence_binding_candidates.CrossFileBindingClosureRow {
+    transport: std.occurrence_identity.OccurrenceTransport {
+      index: std.occurrence_identity.OccurrenceIndex { entries: [cfba_index_entry(occurrence: occ, name: name, containment: path)] },
       declarations: [cfba_declaration(occurrence: occ, containment: path, category: category)],
       references: [],
     },
-    inputs: OccurrenceBindingCandidateInputs {
-      module_paths: [OccurrenceModulePathRow { occurrence: occ, module_path: module_path }],
-      exposure_rows: [DeclarationExposureRow { occurrence: occ, exposure: ModuleExposure { module: module_path } }],
-      authored_order_rows: [AuthoredOrderRow { occurrence: occ, ordinal: AuthoredTokenOrdinal { value: 0 } }],
+    inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
+      module_paths: [std.occurrence_binding_candidates.OccurrenceModulePathRow { occurrence: occ, module_path: module_path }],
+      exposure_rows: [std.occurrence_binding_candidates.DeclarationExposureRow { occurrence: occ, exposure: std.occurrence_binding_candidates.ModuleExposure { module: module_path } }],
+      authored_order_rows: [std.occurrence_binding_candidates.AuthoredOrderRow { occurrence: occ, ordinal: std.occurrence_identity.AuthoredTokenOrdinal { value: 0 } }],
     },
     module_path: module_path,
-    file_path: file_path as FilePath,
+    file_path: file_path as std.types.FilePath,
   }
 }
 
-fn cfba_exposure_module_matches(exposure: DeclarationExposure, module_path: NonEmptyStr) -> Bool {
+fn cfba_exposure_module_matches(exposure: std.occurrence_binding_candidates.DeclarationExposure, module_path: std.types.NonEmptyStr) -> Bool {
   match exposure {
-    ModuleExposure { module: module } => module == module_path
+    std.occurrence_binding_candidates.ModuleExposure { module: module } => module == module_path
     _ => false
   }
 }
 
 fn cfba_joined_at(
-  transport: OccurrenceTransport,
-  inputs: OccurrenceBindingCandidateInputs,
+  transport: std.occurrence_identity.OccurrenceTransport,
+  inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs,
   value: Int,
-  module_path: NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
   name: String,
-  category: OccurrenceCategory
+  category: std.occurrence_identity.OccurrenceCategory
 ) -> Bool {
   (transport.declarations |> any(d => d.occurrence.value == value && d.category == category && d.containment.terminal.value == value))
     && (transport.index.entries |> any(e => e.projection.occurrence.value == value && e.projection.authored_name == name))
@@ -211,12 +165,12 @@ fn cfba_joined_at(
 }
 
 fn cfba_reference_joined_at(
-  transport: OccurrenceTransport,
-  inputs: OccurrenceBindingCandidateInputs,
+  transport: std.occurrence_identity.OccurrenceTransport,
+  inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs,
   value: Int,
-  module_path: NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
   name: String,
-  category: OccurrenceCategory
+  category: std.occurrence_identity.OccurrenceCategory
 ) -> Bool {
   (transport.references |> any(r => r.occurrence.value == value && r.category == category && r.containment.terminal.value == value))
     && (transport.index.entries |> any(e => e.projection.occurrence.value == value && e.projection.authored_name == name))
@@ -224,7 +178,7 @@ fn cfba_reference_joined_at(
     && (inputs.authored_order_rows |> any(r => r.occurrence.value == value))
 }
 
-fn cfba_closure_id_by_name(entries: List<OccurrenceIndexEntry>, name: String) -> Int {
+fn cfba_closure_id_by_name(entries: List<std.occurrence_identity.OccurrenceIndexEntry>, name: String) -> Int {
   fold(
     entries,
     init: -1,
@@ -238,20 +192,20 @@ fn cfba_closure_id_by_name(entries: List<OccurrenceIndexEntry>, name: String) ->
 }
 
 fn cfba_provider_with_reference_closure_row(
-  module_path: NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
   file_path: String,
   decl_name: String,
-  decl_category: OccurrenceCategory,
+  decl_category: std.occurrence_identity.OccurrenceCategory,
   ref_name: String,
-  ref_category: OccurrenceCategory
-) -> CrossFileBindingClosureRow {
-  let decl_occ = OccurrenceId { value: 0 }
-  let ref_occ = OccurrenceId { value: 1 }
+  ref_category: std.occurrence_identity.OccurrenceCategory
+) -> std.occurrence_binding_candidates.CrossFileBindingClosureRow {
+  let decl_occ = std.occurrence_identity.OccurrenceId { value: 0 }
+  let ref_occ = std.occurrence_identity.OccurrenceId { value: 1 }
   let decl_path = cfba_containment(ancestors: [], terminal: decl_occ)
   let ref_path = cfba_containment(ancestors: [], terminal: ref_occ)
-  CrossFileBindingClosureRow {
-    transport: OccurrenceTransport {
-      index: OccurrenceIndex {
+  std.occurrence_binding_candidates.CrossFileBindingClosureRow {
+    transport: std.occurrence_identity.OccurrenceTransport {
+      index: std.occurrence_identity.OccurrenceIndex {
         entries: [
           cfba_index_entry(occurrence: decl_occ, name: decl_name, containment: decl_path),
           cfba_index_entry(occurrence: ref_occ, name: ref_name, containment: ref_path),
@@ -260,21 +214,21 @@ fn cfba_provider_with_reference_closure_row(
       declarations: [cfba_declaration(occurrence: decl_occ, containment: decl_path, category: decl_category)],
       references: [cfba_reference(occurrence: ref_occ, containment: ref_path, category: ref_category)],
     },
-    inputs: OccurrenceBindingCandidateInputs {
+    inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
       module_paths: [
-        OccurrenceModulePathRow { occurrence: decl_occ, module_path: module_path },
-        OccurrenceModulePathRow { occurrence: ref_occ, module_path: module_path },
+        std.occurrence_binding_candidates.OccurrenceModulePathRow { occurrence: decl_occ, module_path: module_path },
+        std.occurrence_binding_candidates.OccurrenceModulePathRow { occurrence: ref_occ, module_path: module_path },
       ],
       exposure_rows: [
-        DeclarationExposureRow { occurrence: decl_occ, exposure: ModuleExposure { module: module_path } },
+        std.occurrence_binding_candidates.DeclarationExposureRow { occurrence: decl_occ, exposure: std.occurrence_binding_candidates.ModuleExposure { module: module_path } },
       ],
       authored_order_rows: [
-        AuthoredOrderRow { occurrence: decl_occ, ordinal: AuthoredTokenOrdinal { value: 0 } },
-        AuthoredOrderRow { occurrence: ref_occ, ordinal: AuthoredTokenOrdinal { value: 1 } },
+        std.occurrence_binding_candidates.AuthoredOrderRow { occurrence: decl_occ, ordinal: std.occurrence_identity.AuthoredTokenOrdinal { value: 0 } },
+        std.occurrence_binding_candidates.AuthoredOrderRow { occurrence: ref_occ, ordinal: std.occurrence_identity.AuthoredTokenOrdinal { value: 1 } },
       ],
     },
     module_path: module_path,
-    file_path: file_path as FilePath,
+    file_path: file_path as std.types.FilePath,
   }
 }
 
@@ -285,30 +239,30 @@ test fn colliding_raw_ids_assemble_to_distinct_closure_ids_with_joins_intact_hol
     module_path: consumer_module,
     file_path: "extdeps/consumer.dag",
     name: "ConsumerDecl",
-    category: TypeOccurrence,
+    category: std.occurrence_identity.TypeOccurrence,
   )
   let provider = cfba_provider_with_reference_closure_row(
     module_path: provider_module,
     file_path: "extdeps/provider.dag",
     decl_name: "ProviderDecl",
-    decl_category: CallableOccurrence,
+    decl_category: std.occurrence_identity.CallableOccurrence,
     ref_name: "ProviderRef",
-    ref_category: TypeOccurrence,
+    ref_category: std.occurrence_identity.TypeOccurrence,
   )
   let pre_assembly_raw_ids_collide =
     (consumer.transport.declarations |> any(d => d.occurrence.value == 0))
       && (provider.transport.declarations |> any(d => d.occurrence.value == 0))
-  match assemble_cross_file_binding_closure(consumer: consumer, providers: [provider]) {
-    AssembledCrossFileBindingClosureReady { transport: transport, inputs: inputs, module_files: _, consumer_file: consumer_file } => {
+  match std.occurrence_binding_candidates.assemble_cross_file_binding_closure(consumer: consumer, providers: [provider]) {
+    std.occurrence_binding_candidates.AssembledCrossFileBindingClosureReady { transport: transport, inputs: inputs, module_files: _, consumer_file: consumer_file } => {
       let consumer_id = cfba_closure_id_by_name(entries: transport.index.entries, name: "ConsumerDecl")
       let provider_decl_id = cfba_closure_id_by_name(entries: transport.index.entries, name: "ProviderDecl")
       let provider_ref_id = cfba_closure_id_by_name(entries: transport.index.entries, name: "ProviderRef")
       let consumer_joined =
-        cfba_joined_at(transport: transport, inputs: inputs, value: consumer_id, module_path: consumer_module, name: "ConsumerDecl", category: TypeOccurrence)
+        cfba_joined_at(transport: transport, inputs: inputs, value: consumer_id, module_path: consumer_module, name: "ConsumerDecl", category: std.occurrence_identity.TypeOccurrence)
       let provider_decl_joined =
-        cfba_joined_at(transport: transport, inputs: inputs, value: provider_decl_id, module_path: provider_module, name: "ProviderDecl", category: CallableOccurrence)
+        cfba_joined_at(transport: transport, inputs: inputs, value: provider_decl_id, module_path: provider_module, name: "ProviderDecl", category: std.occurrence_identity.CallableOccurrence)
       let provider_ref_joined =
-        cfba_reference_joined_at(transport: transport, inputs: inputs, value: provider_ref_id, module_path: provider_module, name: "ProviderRef", category: TypeOccurrence)
+        cfba_reference_joined_at(transport: transport, inputs: inputs, value: provider_ref_id, module_path: provider_module, name: "ProviderRef", category: std.occurrence_identity.TypeOccurrence)
       let all_closure_ids_distinct =
         consumer_id != provider_decl_id
           && consumer_id != provider_ref_id
@@ -326,47 +280,47 @@ test fn colliding_raw_ids_assemble_to_distinct_closure_ids_with_joins_intact_hol
         && all_closure_ids_distinct
         && (consumer_file as String) == "extdeps/consumer.dag"
     }
-    AssembledCrossFileBindingClosureRefused { refusal: _ } => false
+    std.occurrence_binding_candidates.AssembledCrossFileBindingClosureRefused { refusal: _ } => false
   }
 }
 
 test fn lexical_exposure_scope_rekeys_to_same_closure_id_as_its_index_entry_holds() -> Bool {
-  let outer = OccurrenceId { value: 5 }
-  let binder = OccurrenceId { value: 6 }
+  let outer = std.occurrence_identity.OccurrenceId { value: 5 }
+  let binder = std.occurrence_identity.OccurrenceId { value: 6 }
   let outer_path = cfba_containment(ancestors: [], terminal: outer)
   let binder_path = cfba_containment(ancestors: [outer], terminal: binder)
-  let consumer = CrossFileBindingClosureRow {
-    transport: OccurrenceTransport {
-      index: OccurrenceIndex {
+  let consumer = std.occurrence_binding_candidates.CrossFileBindingClosureRow {
+    transport: std.occurrence_identity.OccurrenceTransport {
+      index: std.occurrence_identity.OccurrenceIndex {
         entries: [
           cfba_index_entry(occurrence: outer, name: "Outer", containment: outer_path),
           cfba_index_entry(occurrence: binder, name: "Binder", containment: binder_path),
         ],
       },
-      declarations: [cfba_declaration(occurrence: binder, containment: binder_path, category: CallableOccurrence)],
+      declarations: [cfba_declaration(occurrence: binder, containment: binder_path, category: std.occurrence_identity.CallableOccurrence)],
       references: [],
     },
-    inputs: OccurrenceBindingCandidateInputs {
+    inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
       module_paths: [],
       exposure_rows: [
-        DeclarationExposureRow {
+        std.occurrence_binding_candidates.DeclarationExposureRow {
           occurrence: binder,
-          exposure: LexicalExposure { exposing_scope: outer_path },
+          exposure: std.occurrence_binding_candidates.LexicalExposure { exposing_scope: outer_path },
         },
       ],
       authored_order_rows: [],
     },
     module_path: cfba_path(dotted: "extdeps.lexical"),
-    file_path: "extdeps/lexical.dag" as FilePath,
+    file_path: "extdeps/lexical.dag" as std.types.FilePath,
   }
-  match assemble_cross_file_binding_closure(consumer: consumer, providers: []) {
-    AssembledCrossFileBindingClosureReady { transport: transport, inputs: inputs, module_files: _, consumer_file: _ } => {
+  match std.occurrence_binding_candidates.assemble_cross_file_binding_closure(consumer: consumer, providers: []) {
+    std.occurrence_binding_candidates.AssembledCrossFileBindingClosureReady { transport: transport, inputs: inputs, module_files: _, consumer_file: _ } => {
       let entries = transport.index.entries
       let outer_reused_by_scope =
         inputs.exposure_rows
         |> any(r =>
           match r.exposure {
-            LexicalExposure { exposing_scope: scope } =>
+            std.occurrence_binding_candidates.LexicalExposure { exposing_scope: scope } =>
               entries |> any(e => e.projection.authored_name == "Outer" && e.projection.occurrence.value == scope.terminal.value)
             _ => false
           }
@@ -378,27 +332,27 @@ test fn lexical_exposure_scope_rekeys_to_same_closure_id_as_its_index_entry_hold
         )
       outer_reused_by_scope && binder_and_declaration_agree
     }
-    AssembledCrossFileBindingClosureRefused { refusal: _ } => false
+    std.occurrence_binding_candidates.AssembledCrossFileBindingClosureRefused { refusal: _ } => false
   }
 }
 
 test fn module_path_file_duplicate_same_rows_refuse_distinctly_holds() -> Bool {
-  match module_path_file_index_from_rows(rows: [
-    ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a.dag" as FilePath },
-    ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a.dag" as FilePath },
+  match std.occurrence_binding_candidates.module_path_file_index_from_rows(rows: [
+    (std.occurrence_binding_candidates.ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a.dag" as std.types.FilePath }),
+    (std.occurrence_binding_candidates.ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a.dag" as std.types.FilePath }),
   ]) {
-    ModulePathFileIndexRefused { refusal: ModulePathFileDuplicateSame { module_path: module_path, file_path: file_path } } =>
+    std.occurrence_binding_candidates.ModulePathFileIndexRefused { refusal: std.occurrence_binding_candidates.ModulePathFileDuplicateSame { module_path: module_path, file_path: file_path } } =>
       module_path == cfba_path(dotted: "extdeps.a") && (file_path as String) == "extdeps/a.dag"
     _ => false
   }
 }
 
 test fn module_path_file_conflicting_rows_refuse_distinctly_holds() -> Bool {
-  match module_path_file_index_from_rows(rows: [
-    ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a.dag" as FilePath },
-    ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a_moved.dag" as FilePath },
+  match std.occurrence_binding_candidates.module_path_file_index_from_rows(rows: [
+    (std.occurrence_binding_candidates.ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a.dag" as std.types.FilePath }),
+    (std.occurrence_binding_candidates.ModulePathFileRow { module_path: cfba_path(dotted: "extdeps.a"), file_path: "extdeps/a_moved.dag" as std.types.FilePath }),
   ]) {
-    ModulePathFileIndexRefused { refusal: ModulePathFileConflict { module_path: module_path, first_file: first_file, second_file: second_file } } =>
+    std.occurrence_binding_candidates.ModulePathFileIndexRefused { refusal: std.occurrence_binding_candidates.ModulePathFileConflict { module_path: module_path, first_file: first_file, second_file: second_file } } =>
       module_path == cfba_path(dotted: "extdeps.a")
         && (first_file as String) == "extdeps/a.dag"
         && (second_file as String) == "extdeps/a_moved.dag"
@@ -411,18 +365,18 @@ test fn assembly_refuses_when_provider_conflicts_consumer_module_path_holds() ->
     module_path: cfba_path(dotted: "extdeps.shared"),
     file_path: "extdeps/shared.dag",
     name: "ConsumerDecl",
-    category: TypeOccurrence,
+    category: std.occurrence_identity.TypeOccurrence,
   )
   let provider = cfba_single_occurrence_closure_row(
     module_path: cfba_path(dotted: "extdeps.shared"),
     file_path: "extdeps/shared_other.dag",
     name: "ProviderDecl",
-    category: CallableOccurrence,
+    category: std.occurrence_identity.CallableOccurrence,
   )
-  match assemble_cross_file_binding_closure(consumer: consumer, providers: [provider]) {
-    AssembledCrossFileBindingClosureRefused {
-      refusal: AssembledCrossFileBindingClosureModulePathFileRefused {
-        refusal: ModulePathFileConflict { module_path: module_path, first_file: _, second_file: _ },
+  match std.occurrence_binding_candidates.assemble_cross_file_binding_closure(consumer: consumer, providers: [provider]) {
+    std.occurrence_binding_candidates.AssembledCrossFileBindingClosureRefused {
+      refusal: std.occurrence_binding_candidates.AssembledCrossFileBindingClosureModulePathFileRefused {
+        refusal: std.occurrence_binding_candidates.ModulePathFileConflict { module_path: module_path, first_file: _, second_file: _ },
       },
     } => module_path == cfba_path(dotted: "extdeps.shared")
     _ => false

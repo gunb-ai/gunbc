@@ -1,16 +1,6 @@
 module test.claim.gcp_oauth_access_token_witness
 
 
-import gunbc.auth.credentials {
-  gcp_oauth_access_token,
-  gcp_oauth_access_token_via_gcloud,
-  gcp_oauth_access_token_via_adc_refresh,
-  GcpAdcTokenOutcome,
-  GcpAdcTokenReady,
-  GcpAdcReadRefused,
-  GcpAdcDocumentRefused,
-  GcpAdcRefreshRefused,
-}
 
 data witness_adc_path: std.types.FilePath = "/tmp/gunbc_gcp_oauth_witness_adc.json"
 
@@ -20,81 +10,81 @@ fn secret_eq(a: Secret, b: Secret) -> Bool {
   (a as String) == (b as String)
 }
 
-fn adc_outcome_eq(a: GcpAdcTokenOutcome, b: GcpAdcTokenOutcome) -> Bool {
+fn adc_outcome_eq(a: gunbc.auth.credentials.GcpAdcTokenOutcome, b: gunbc.auth.credentials.GcpAdcTokenOutcome) -> Bool {
   match a {
-    GcpAdcTokenReady { token: ta } =>
+    gunbc.auth.credentials.GcpAdcTokenReady { token: ta } =>
       match b {
-        GcpAdcTokenReady { token: tb } => secret_eq(a: ta, b: tb)
-        GcpAdcReadRefused { path: _, cause: _ } => false
-        GcpAdcDocumentRefused { path: _, cause: _ } => false
-        GcpAdcRefreshRefused { refusal: _ } => false
+        gunbc.auth.credentials.GcpAdcTokenReady { token: tb } => secret_eq(a: ta, b: tb)
+        gunbc.auth.credentials.GcpAdcReadRefused { path: _, cause: _ } => false
+        gunbc.auth.credentials.GcpAdcDocumentRefused { path: _, cause: _ } => false
+        gunbc.auth.credentials.GcpAdcRefreshRefused { refusal: _ } => false
       }
-    GcpAdcReadRefused { path: pa, cause: ca } =>
+    gunbc.auth.credentials.GcpAdcReadRefused { path: pa, cause: ca } =>
       match b {
-        GcpAdcReadRefused { path: pb, cause: cb } => pa == pb && ca == cb
-        GcpAdcTokenReady { token: _ } => false
-        GcpAdcDocumentRefused { path: _, cause: _ } => false
-        GcpAdcRefreshRefused { refusal: _ } => false
+        gunbc.auth.credentials.GcpAdcReadRefused { path: pb, cause: cb } => pa == pb && ca == cb
+        gunbc.auth.credentials.GcpAdcTokenReady { token: _ } => false
+        gunbc.auth.credentials.GcpAdcDocumentRefused { path: _, cause: _ } => false
+        gunbc.auth.credentials.GcpAdcRefreshRefused { refusal: _ } => false
       }
-    GcpAdcDocumentRefused { path: pa, cause: _ } =>
+    gunbc.auth.credentials.GcpAdcDocumentRefused { path: pa, cause: _ } =>
       match b {
-        GcpAdcDocumentRefused { path: pb, cause: _ } => pa == pb
-        GcpAdcTokenReady { token: _ } => false
-        GcpAdcReadRefused { path: _, cause: _ } => false
-        GcpAdcRefreshRefused { refusal: _ } => false
+        gunbc.auth.credentials.GcpAdcDocumentRefused { path: pb, cause: _ } => pa == pb
+        gunbc.auth.credentials.GcpAdcTokenReady { token: _ } => false
+        gunbc.auth.credentials.GcpAdcReadRefused { path: _, cause: _ } => false
+        gunbc.auth.credentials.GcpAdcRefreshRefused { refusal: _ } => false
       }
-    GcpAdcRefreshRefused { refusal: ra } =>
+    gunbc.auth.credentials.GcpAdcRefreshRefused { refusal: ra } =>
       match b {
-        GcpAdcRefreshRefused { refusal: rb } => ra == rb
-        GcpAdcTokenReady { token: _ } => false
-        GcpAdcReadRefused { path: _, cause: _ } => false
-        GcpAdcDocumentRefused { path: _, cause: _ } => false
+        gunbc.auth.credentials.GcpAdcRefreshRefused { refusal: rb } => ra == rb
+        gunbc.auth.credentials.GcpAdcTokenReady { token: _ } => false
+        gunbc.auth.credentials.GcpAdcReadRefused { path: _, cause: _ } => false
+        gunbc.auth.credentials.GcpAdcDocumentRefused { path: _, cause: _ } => false
       }
   }
 }
 
 fn witness_gcloud_cli_routes_to_gcloud_leaf() -> Bool {
   adc_outcome_eq(
-    a: gcp_oauth_access_token(strategy: GcloudCli),
-    b: gcp_oauth_access_token_via_gcloud()
+    a: gunbc.auth.credentials.gcp_oauth_access_token(strategy: GcloudCli),
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_gcloud()
   )
 }
 
 fn witness_adc_refresh_absent_routes_to_adc_leaf() -> Bool {
   adc_outcome_eq(
-    a: gcp_oauth_access_token(strategy: AdcRefresh { adc_path: Absent }),
-    b: gcp_oauth_access_token_via_adc_refresh()
+    a: gunbc.auth.credentials.gcp_oauth_access_token(strategy: AdcRefresh { adc_path: Absent }),
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_adc_refresh()
   )
 }
 
 fn witness_adc_refresh_present_routes_to_adc_leaf() -> Bool {
   adc_outcome_eq(
-    a: gcp_oauth_access_token(
+    a: gunbc.auth.credentials.gcp_oauth_access_token(
       strategy: AdcRefresh { adc_path: Present { value: witness_adc_path } }
     ),
-    b: gcp_oauth_access_token_via_adc_refresh(adc_path: witness_adc_path)
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_adc_refresh(adc_path: witness_adc_path)
   )
 }
 
 fn witness_adc_refresh_null_optional_routes_to_adc_leaf() -> Bool {
   adc_outcome_eq(
-    a: gcp_oauth_access_token(strategy: AdcRefresh { adc_path: null_adc_path }),
-    b: gcp_oauth_access_token_via_adc_refresh()
+    a: gunbc.auth.credentials.gcp_oauth_access_token(strategy: AdcRefresh { adc_path: null_adc_path }),
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_adc_refresh()
   )
 }
 
 fn witness_leaves_are_distinguishable() -> Bool {
   !adc_outcome_eq(
-    a: gcp_oauth_access_token_via_gcloud(),
-    b: gcp_oauth_access_token_via_adc_refresh()
+    a: gunbc.auth.credentials.gcp_oauth_access_token_via_gcloud(),
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_adc_refresh()
   )
 }
 
-pattern gcp_oauth_access_token_dispatch_swapped(strategy: GcpOAuth2AccessTokenStrategy) -> GcpAdcTokenOutcome
+pattern gcp_oauth_access_token_dispatch_swapped(strategy: GcpOAuth2AccessTokenStrategy) -> gunbc.auth.credentials.GcpAdcTokenOutcome
 {
   node result = match strategy {
-    GcloudCli => gcp_oauth_access_token_via_adc_refresh()
-    AdcRefresh { adc_path: _path } => gcp_oauth_access_token_via_gcloud()
+    GcloudCli => gunbc.auth.credentials.gcp_oauth_access_token_via_adc_refresh()
+    AdcRefresh { adc_path: _path } => gunbc.auth.credentials.gcp_oauth_access_token_via_gcloud()
   }
   return result
 }
@@ -102,7 +92,7 @@ pattern gcp_oauth_access_token_dispatch_swapped(strategy: GcpOAuth2AccessTokenSt
 fn witness_swapped_gcloud_hits_adc_leaf() -> Bool {
   adc_outcome_eq(
     a: gcp_oauth_access_token_dispatch_swapped(strategy: GcloudCli),
-    b: gcp_oauth_access_token_via_adc_refresh()
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_adc_refresh()
   )
 }
 
@@ -111,7 +101,7 @@ fn witness_swapped_adc_hits_gcloud_leaf() -> Bool {
     a: gcp_oauth_access_token_dispatch_swapped(
       strategy: AdcRefresh { adc_path: Absent }
     ),
-    b: gcp_oauth_access_token_via_gcloud()
+    b: gunbc.auth.credentials.gcp_oauth_access_token_via_gcloud()
   )
 }
 

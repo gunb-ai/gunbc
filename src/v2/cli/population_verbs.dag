@@ -1,51 +1,5 @@
 module v2.cli.population_verbs
 
-import std.types { Bool, Int, List, Map }
-import std.algebra { Cons, Empty, fold_list, is_empty, length, list_head, list_map, list_reverse, skip, empty_map, map_contains_key, map_insert, map_lookup, collection_concat_shape, collection_join_shape }
-import std.optional { Absent, Optional, Present }
-import std.integer { int_to_decimal_string }
-import v2.cli.parse_verdict_reuse { ParseVerdictBase, ParseVerdictReuseCounts, parse_verdict_reuse_counts_zero, parse_verdict_reuse_counts_add, parse_verdict_reuse_counts_digested, parse_verdict_reuse_counts_text }
-import gunbc.parse_population_refusals { RefusalClass, parse_population_declared_refusal_classes }
-import gunbc.parse_verdict_schema {
-  ParseVerdictStanding,
-  Reused,
-  MissDeclaredRefused,
-  parse_verdict_standing,
-  parse_verdict_digest_demand, ParseVerdictDigestDemand, StandingSettled, ComparisonNeeded,
-  parse_verdict_standing_of_comparison,
-  parse_verdict_stored_accepted_line,
-  parse_verdict_receipts_empty_detail,
-}
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.module_acquisition { AcquiredDerivedRoster, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquiredModule, BoundModulesListed, BoundModulesRefused, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env, acquisition_refusal_at, enumerate_bound_modules }
-import v2.cli.shared_input_view {
-  SharedInputAbsent,
-  SharedInputFileMissing,
-  SharedInputFilePresent,
-  SharedInputFileRefused,
-  SharedInputFileUndemanded,
-  SharedInputPresent,
-  SharedInputUndemanded,
-  SharedInputView,
-  shared_input_declare,
-  shared_input_file_cause,
-  shared_input_file_read,
-  shared_input_file_read_of,
-  shared_input_lex,
-  shared_input_lex_of,
-  shared_input_member_cause,
-  shared_input_read,
-  shared_input_read_of,
-  shared_input_release,
-  shared_input_view_empty,
-}
-import v2.compiler.source_authority { derived_roster_module, derived_roster_sibling_of, module_file_key }
-import v2.compiler.parse { parse_module_prepared }
-import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { symbol_lexeme }
-import v2.std.text { String }
-import std.content_hash { content_hash_atom }
 
 
 type PopulationReport {
@@ -61,21 +15,21 @@ type DeclaredRefusal {
 }
 
 type DeclaredRoster {
-  ordered: List<DeclaredRefusal>
-  causes: Map<String, String>
+  ordered: std.types.List<DeclaredRefusal>
+  causes: std.types.Map<String, String>
 }
 
 type ParseVerdictReuse {
-  base: Optional<ParseVerdictBase>
-  counts: ParseVerdictReuseCounts
+  base: std.optional.Optional<v2.cli.parse_verdict_reuse.ParseVerdictBase>
+  counts: v2.cli.parse_verdict_reuse.ParseVerdictReuseCounts
 }
 
 fn parse_verdict_reuse_off() -> ParseVerdictReuse {
-  ParseVerdictReuse { base: Absent, counts: parse_verdict_reuse_counts_zero(source: Absent) }
+  ParseVerdictReuse { base: std.optional.Absent, counts: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_zero(source: std.optional.Absent) }
 }
 
-fn parse_verdict_reuse_requested(base: ParseVerdictBase) -> ParseVerdictReuse {
-  ParseVerdictReuse { base: Present { value: base }, counts: parse_verdict_reuse_counts_zero(source: base.source) }
+fn parse_verdict_reuse_requested(base: v2.cli.parse_verdict_reuse.ParseVerdictBase) -> ParseVerdictReuse {
+  ParseVerdictReuse { base: std.optional.Present { value: base }, counts: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_zero(source: base.source) }
 }
 
 type ParseReceipts
@@ -87,30 +41,30 @@ type PopulationParse {
   parsed: Int
   declared: Int
   roster: DeclaredRoster
-  judged: Map<String, Bool>
-  refusals: List<String>
-  accepted_receipts: List<String>
+  judged: std.types.Map<String, Bool>
+  refusals: std.types.List<String>
+  accepted_receipts: std.types.List<String>
   receipts: ParseReceipts
   reuse: ParseVerdictReuse
 }
 
 type RosterBuild {
-  ordered_reversed: List<DeclaredRefusal>
-  causes: Map<String, String>
-  duplicates_reversed: List<String>
+  ordered_reversed: std.types.List<DeclaredRefusal>
+  causes: std.types.Map<String, String>
+  duplicates_reversed: std.types.List<String>
 }
 
 fn roster_build_add(acc: RosterBuild, key: String, cause: String) -> RosterBuild {
-  if map_contains_key(m: acc.causes, key: key) {
+  if std.algebra.map_contains_key(m: acc.causes, key: key) {
     RosterBuild {
       ordered_reversed: acc.ordered_reversed,
       causes: acc.causes,
-      duplicates_reversed: Cons { head: key, tail: acc.duplicates_reversed }
+      duplicates_reversed: std.algebra.Cons { head: key, tail: acc.duplicates_reversed }
     }
   } else {
     RosterBuild {
-      ordered_reversed: Cons { head: DeclaredRefusal { key: key, cause: cause }, tail: acc.ordered_reversed },
-      causes: map_insert(m: acc.causes, key: key, value: cause),
+      ordered_reversed: std.algebra.Cons { head: DeclaredRefusal { key: key, cause: cause }, tail: acc.ordered_reversed },
+      causes: std.algebra.map_insert(m: acc.causes, key: key, value: cause),
       duplicates_reversed: acc.duplicates_reversed
     }
   }
@@ -118,24 +72,24 @@ fn roster_build_add(acc: RosterBuild, key: String, cause: String) -> RosterBuild
 
 type PopulationBegin
   = PopulationBegun { tally: PopulationParse }
-  | PopulationDeclarationDuplicated { keys: List<String> }
+  | PopulationDeclarationDuplicated { keys: std.types.List<String> }
 
-fn population_parse_begin(classes: List<RefusalClass>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationBegin {
-  let no_causes: Map<String, String> = empty_map()
-  let no_judged: Map<String, Bool> = empty_map()
-  let built = fold_list(
+fn population_parse_begin(classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationBegin {
+  let no_causes: std.types.Map<String, String> = std.algebra.empty_map()
+  let no_judged: std.types.Map<String, Bool> = std.algebra.empty_map()
+  let built = std.algebra.fold_list(
     xs: classes,
     empty: RosterBuild { ordered_reversed: [], causes: no_causes, duplicates_reversed: [] },
     cons: fn(acc, group) {
-      fold_list(xs: group.keys, empty: acc, cons: fn(inner, key) { roster_build_add(acc: inner, key: key, cause: group.cause) })
+      std.algebra.fold_list(xs: group.keys, empty: acc, cons: fn(inner, key) { roster_build_add(acc: inner, key: key, cause: group.cause) })
     }
   )
-  if is_empty(xs: built.duplicates_reversed) {
+  if std.algebra.is_empty(xs: built.duplicates_reversed) {
     PopulationBegun {
       tally: PopulationParse {
         parsed: 0,
         declared: 0,
-        roster: DeclaredRoster { ordered: list_reverse(xs: built.ordered_reversed), causes: built.causes },
+        roster: DeclaredRoster { ordered: std.algebra.list_reverse(xs: built.ordered_reversed), causes: built.causes },
         judged: no_judged,
         refusals: [],
         accepted_receipts: [],
@@ -144,35 +98,35 @@ fn population_parse_begin(classes: List<RefusalClass>, receipts: ParseReceipts, 
       }
     }
   } else {
-    PopulationDeclarationDuplicated { keys: list_reverse(xs: built.duplicates_reversed) }
+    PopulationDeclarationDuplicated { keys: std.algebra.list_reverse(xs: built.duplicates_reversed) }
   }
 }
 
-fn roster_cause(roster: DeclaredRoster, key: String) -> Optional<String> {
-  map_lookup(m: roster.causes, key: key)
+fn roster_cause(roster: DeclaredRoster, key: String) -> std.optional.Optional<String> {
+  std.algebra.map_lookup(m: roster.causes, key: key)
 }
 
 fn roster_declares(roster: DeclaredRoster, key: String, cause: String) -> Bool {
   match roster_cause(roster: roster, key: key) {
-    Present { value: declared_cause } => declared_cause == cause
-    Absent => false
+    std.optional.Present { value: declared_cause } => declared_cause == cause
+    std.optional.Absent => false
   }
 }
 
-fn population_parse_judged(tally: PopulationParse, key: String) -> Map<String, Bool> {
-  map_insert(m: tally.judged, key: key, value: true)
+fn population_parse_judged(tally: PopulationParse, key: String) -> std.types.Map<String, Bool> {
+  std.algebra.map_insert(m: tally.judged, key: key, value: true)
 }
 
-fn population_at_suffix(at: Optional<String>) -> String {
+fn population_at_suffix(at: std.optional.Optional<String>) -> String {
   match at {
-    Present { value: locus } => concat(" at ", locus)
-    Absent => ""
+    std.optional.Present { value: locus } => concat(" at ", locus)
+    std.optional.Absent => ""
   }
 }
 
-fn population_parse_refused(tally: PopulationParse, key: String, cause: String, at: Optional<String>) -> PopulationParse {
+fn population_parse_refused(tally: PopulationParse, key: String, cause: String, at: std.optional.Optional<String>) -> PopulationParse {
   match roster_cause(roster: tally.roster, key: key) {
-    Present { value: declared_cause } =>
+    std.optional.Present { value: declared_cause } =>
       if declared_cause == cause {
         PopulationParse {
           parsed: tally.parsed,
@@ -190,7 +144,7 @@ fn population_parse_refused(tally: PopulationParse, key: String, cause: String, 
           declared: tally.declared,
           roster: tally.roster,
           judged: population_parse_judged(tally: tally, key: key),
-          refusals: Cons {
+          refusals: std.algebra.Cons {
             head: concat(key, ": ", cause, "; gunbc.parse_population_refusals declares it refused for ", declared_cause, population_at_suffix(at: at)),
             tail: tally.refusals
           },
@@ -199,13 +153,13 @@ fn population_parse_refused(tally: PopulationParse, key: String, cause: String, 
           reuse: tally.reuse
         }
       }
-    Absent =>
+    std.optional.Absent =>
       PopulationParse {
         parsed: tally.parsed,
         declared: tally.declared,
         roster: tally.roster,
         judged: tally.judged,
-        refusals: Cons { head: concat(key, ": ", cause, population_at_suffix(at: at)), tail: tally.refusals },
+        refusals: std.algebra.Cons { head: concat(key, ": ", cause, population_at_suffix(at: at)), tail: tally.refusals },
         accepted_receipts: tally.accepted_receipts,
         receipts: tally.receipts,
         reuse: tally.reuse
@@ -213,15 +167,15 @@ fn population_parse_refused(tally: PopulationParse, key: String, cause: String, 
   }
 }
 
-fn population_parse_accepted(tally: PopulationParse, key: String, source_digest: Optional<String>) -> PopulationParse {
+fn population_parse_accepted(tally: PopulationParse, key: String, source_digest: std.optional.Optional<String>) -> PopulationParse {
   match roster_cause(roster: tally.roster, key: key) {
-    Present { value: declared_cause } =>
+    std.optional.Present { value: declared_cause } =>
       PopulationParse {
         parsed: tally.parsed,
         declared: tally.declared,
         roster: tally.roster,
         judged: population_parse_judged(tally: tally, key: key),
-        refusals: Cons {
+        refusals: std.algebra.Cons {
           head: concat(key, ": parses, but gunbc.parse_population_refusals declares it refused for ", declared_cause, "; remove it from its class"),
           tail: tally.refusals
         },
@@ -229,31 +183,31 @@ fn population_parse_accepted(tally: PopulationParse, key: String, source_digest:
         receipts: tally.receipts,
         reuse: tally.reuse
       }
-    Absent =>
+    std.optional.Absent =>
       match tally.receipts {
         PublishReceipts { compiler: compiler } =>
           match source_digest {
-            Present { value: digest } =>
+            std.optional.Present { value: digest } =>
               PopulationParse {
                 parsed: tally.parsed + 1,
                 declared: tally.declared,
                 roster: tally.roster,
                 judged: tally.judged,
                 refusals: tally.refusals,
-                accepted_receipts: Cons {
-                  head: parse_verdict_stored_accepted_line(module_path: key, source_digest: digest, compiler: compiler),
+                accepted_receipts: std.algebra.Cons {
+                  head: gunbc.parse_verdict_schema.parse_verdict_stored_accepted_line(module_path: key, source_digest: digest, compiler: compiler),
                   tail: tally.accepted_receipts
                 },
                 receipts: tally.receipts,
                 reuse: tally.reuse
               }
-            Absent =>
+            std.optional.Absent =>
               PopulationParse {
                 parsed: tally.parsed,
                 declared: tally.declared,
                 roster: tally.roster,
                 judged: tally.judged,
-                refusals: Cons {
+                refusals: std.algebra.Cons {
                   head: concat(key, ": internal: a PublishReceipts acceptance reached population_parse_accepted with no source digest"),
                   tail: tally.refusals
                 },
@@ -288,57 +242,57 @@ fn population_parse_accepted(tally: PopulationParse, key: String, source_digest:
   }
 }
 
-fn population_declared_override(tally: PopulationParse, key: String, standing: ParseVerdictStanding) -> ParseVerdictStanding {
+fn population_declared_override(tally: PopulationParse, key: String, standing: gunbc.parse_verdict_schema.ParseVerdictStanding) -> gunbc.parse_verdict_schema.ParseVerdictStanding {
   match standing {
-    Reused =>
+    gunbc.parse_verdict_schema.Reused =>
       match roster_cause(roster: tally.roster, key: key) {
-        Present { value: _ } => MissDeclaredRefused
-        Absent => Reused
+        std.optional.Present { value: _ } => gunbc.parse_verdict_schema.MissDeclaredRefused
+        std.optional.Absent => gunbc.parse_verdict_schema.Reused
       }
     other => other
   }
 }
 
-fn population_parse_standing(tally: PopulationParse, key: String, source_digest: String) -> Optional<ParseVerdictStanding> {
+fn population_parse_standing(tally: PopulationParse, key: String, source_digest: String) -> std.optional.Optional<gunbc.parse_verdict_schema.ParseVerdictStanding> {
   match tally.receipts {
     ReportReuseCounts { compiler: i_head } =>
       match tally.reuse.base {
-        Absent => Absent
-        Present { value: base } =>
-          match parse_verdict_standing(i_head: i_head, i_base: base.i_base, receipt_lines: base.receipt_lines, module_path: key, source_digest: source_digest) {
-            s => Present { value: population_declared_override(tally: tally, key: key, standing: s) }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: base } =>
+          match gunbc.parse_verdict_schema.parse_verdict_standing(i_head: i_head, i_base: base.i_base, receipt_lines: base.receipt_lines, module_path: key, source_digest: source_digest) {
+            s => std.optional.Present { value: population_declared_override(tally: tally, key: key, standing: s) }
           }
       }
-    ReportCounts => Absent
-    PublishReceipts { compiler: _ } => Absent
+    ReportCounts => std.optional.Absent
+    PublishReceipts { compiler: _ } => std.optional.Absent
   }
 }
 
 type PopulationDigestDemand
-  = NoDigestSettled { standing: Optional<ParseVerdictStanding> }
+  = NoDigestSettled { standing: std.optional.Optional<gunbc.parse_verdict_schema.ParseVerdictStanding> }
   | WalkNeedsComparison { sealed: String }
   | WalkNeedsPublication
 
 fn population_parse_digest_demand(tally: PopulationParse, key: String) -> PopulationDigestDemand {
   match tally.receipts {
-    ReportCounts => NoDigestSettled { standing: Absent }
+    ReportCounts => NoDigestSettled { standing: std.optional.Absent }
     PublishReceipts { compiler: _ } => WalkNeedsPublication
     ReportReuseCounts { compiler: i_head } =>
       match tally.reuse.base {
-        Absent => NoDigestSettled { standing: Absent }
-        Present { value: base } =>
-          match parse_verdict_digest_demand(i_head: i_head, i_base: base.i_base, receipt_lines: base.receipt_lines, module_path: key) {
-            StandingSettled { standing: s } => NoDigestSettled { standing: Present { value: s } }
-            ComparisonNeeded { sealed_digest: sealed } => WalkNeedsComparison { sealed: sealed }
+        std.optional.Absent => NoDigestSettled { standing: std.optional.Absent }
+        std.optional.Present { value: base } =>
+          match gunbc.parse_verdict_schema.parse_verdict_digest_demand(i_head: i_head, i_base: base.i_base, receipt_lines: base.receipt_lines, module_path: key) {
+            gunbc.parse_verdict_schema.StandingSettled { standing: s } => NoDigestSettled { standing: std.optional.Present { value: s } }
+            gunbc.parse_verdict_schema.ComparisonNeeded { sealed_digest: sealed } => WalkNeedsComparison { sealed: sealed }
           }
       }
   }
 }
 
-fn population_parse_counted(tally: PopulationParse, standing: Optional<ParseVerdictStanding>) -> PopulationParse {
+fn population_parse_counted(tally: PopulationParse, standing: std.optional.Optional<gunbc.parse_verdict_schema.ParseVerdictStanding>) -> PopulationParse {
   match standing {
-    Absent => tally
-    Present { value: s } =>
+    std.optional.Absent => tally
+    std.optional.Present { value: s } =>
       PopulationParse {
         parsed: tally.parsed,
         declared: tally.declared,
@@ -347,7 +301,7 @@ fn population_parse_counted(tally: PopulationParse, standing: Optional<ParseVerd
         refusals: tally.refusals,
         accepted_receipts: tally.accepted_receipts,
         receipts: tally.receipts,
-        reuse: ParseVerdictReuse { base: tally.reuse.base, counts: parse_verdict_reuse_counts_add(counts: tally.reuse.counts, standing: s) }
+        reuse: ParseVerdictReuse { base: tally.reuse.base, counts: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_add(counts: tally.reuse.counts, standing: s) }
       }
   }
 }
@@ -367,112 +321,112 @@ fn population_parse_hash(tally: PopulationParse, content: String) -> PopulationH
       refusals: tally.refusals,
       accepted_receipts: tally.accepted_receipts,
       receipts: tally.receipts,
-      reuse: ParseVerdictReuse { base: tally.reuse.base, counts: parse_verdict_reuse_counts_digested(counts: tally.reuse.counts) }
+      reuse: ParseVerdictReuse { base: tally.reuse.base, counts: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_digested(counts: tally.reuse.counts) }
     },
-    digest: content_hash_atom(value: content).digest as String
+    digest: std.content_hash.content_hash_atom(value: content).digest as String
   }
 }
 
 type MemberParseStep {
-  view: SharedInputView
-  verdict: MemberParse
+  view: v2.cli.shared_input_view.SharedInputView
+  verdict: v2.compiler.module_acquisition.MemberParse
 }
 
-fn population_member_verdict(view: SharedInputView, name: String, member: AcquiredModule) -> MemberParseStep {
-  let lexed_view = shared_input_lex(view: view, name: name)
-  match shared_input_lex_of(view: lexed_view, name: name) {
-    Present { value: Accepted { value: artifact, diagnostics: _ } } =>
-      match parse_module_prepared(tokens: lex_artifact_semantic_tokens(artifact: artifact), prepared: view.env.grammar) {
-        Rejected { diagnostics: d } => MemberParseStep { view: lexed_view, verdict: MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: member.content) } }
-        Accepted { value: _, diagnostics: _ } => MemberParseStep { view: lexed_view, verdict: MemberParses {} }
+fn population_member_verdict(view: v2.cli.shared_input_view.SharedInputView, name: String, member: v2.compiler.module_acquisition.AcquiredModule) -> MemberParseStep {
+  let lexed_view = v2.cli.shared_input_view.shared_input_lex(view: view, name: name)
+  match v2.cli.shared_input_view.v2.cli.shared_input_view.shared_input_lex_of(view: lexed_view, name: name) {
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } } =>
+      match v2.compiler.parse.parse_module_prepared(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), prepared: view.env.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses {} }
       }
-    Present { value: Rejected { diagnostics: d } } =>
-      MemberParseStep { view: lexed_view, verdict: MemberParseRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: member.content) } }
-    Absent => MemberParseStep { view: lexed_view, verdict: MemberParseRefused { cause: "the shared view holds no token for the module it read", at: Absent } }
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: d } } =>
+      MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
+    std.optional.Absent => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: "the shared view holds no token for the module it read", at: std.optional.Absent } }
   }
 }
 
 type PopulationParseStep {
-  view: SharedInputView
+  view: v2.cli.shared_input_view.SharedInputView
   tally: PopulationParse
 }
 
-fn population_parse_owed_by_pending_roster(view: SharedInputView, name: String, rest: List<String>) -> Bool {
-  match derived_roster_sibling_of(layout: view.env.layout, module: name) {
-    Present { value: roster } =>
-      fold_list(xs: rest, empty: false, cons: fn(acc, other) { if acc { true } else { other == derived_roster_module(roster: roster) } })
-    Absent => false
+fn population_parse_owed_by_pending_roster(view: v2.cli.shared_input_view.SharedInputView, name: String, rest: std.types.List<String>) -> Bool {
+  match v2.compiler.source_authority.derived_roster_sibling_of(layout: view.env.layout, module: name) {
+    std.optional.Present { value: roster } =>
+      std.algebra.fold_list(xs: rest, empty: false, cons: fn(acc, other) { if acc { true } else { other == v2.compiler.source_authority.derived_roster_module(roster: roster) } })
+    std.optional.Absent => false
   }
 }
 
-fn population_parse_member_release(view: SharedInputView, name: String, member: AcquiredModule, rest: List<String>) -> SharedInputView {
+fn population_parse_member_release(view: v2.cli.shared_input_view.SharedInputView, name: String, member: v2.compiler.module_acquisition.AcquiredModule, rest: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
   match member.origin {
-    AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
-      fold_list(xs: siblings, empty: shared_input_release(view: view, key: name), cons: fn(acc, sibling) {
-        shared_input_release(view: shared_input_release(view: acc, key: sibling.module), key: module_file_key(file: sibling.read.file))
+    v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
+      std.algebra.fold_list(xs: siblings, empty: v2.cli.shared_input_view.shared_input_release(view: view, key: name), cons: fn(acc, sibling) {
+        v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: acc, key: sibling.module), key: v2.compiler.source_authority.module_file_key(file: sibling.read.file))
       })
     _ =>
       if population_parse_owed_by_pending_roster(view: view, name: name, rest: rest) {
         view
       } else {
-        shared_input_release(view: view, key: name)
+        v2.cli.shared_input_view.shared_input_release(view: view, key: name)
       }
   }
 }
 
-fn population_parse_member(view: SharedInputView, name: String, tally: PopulationParse, rest: List<String>) -> PopulationParseStep {
-  let read_view = shared_input_read(view: view, name: name)
-  match shared_input_read_of(view: read_view, name: name) {
-    SharedInputAbsent { cause: cause } =>
+fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name: String, tally: PopulationParse, rest: std.types.List<String>) -> PopulationParseStep {
+  let read_view = v2.cli.shared_input_view.shared_input_read(view: view, name: name)
+  match v2.cli.shared_input_view.v2.cli.shared_input_view.shared_input_read_of(view: read_view, name: name) {
+    v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
       PopulationParseStep {
-        view: shared_input_release(view: read_view, key: name),
+        view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: name),
         tally: PopulationParse {
           parsed: tally.parsed,
           declared: tally.declared,
           roster: tally.roster,
           judged: tally.judged,
-          refusals: Cons { head: concat(name, ": ", cause), tail: tally.refusals },
+          refusals: std.algebra.Cons { head: concat(name, ": ", cause), tail: tally.refusals },
           accepted_receipts: tally.accepted_receipts,
           receipts: tally.receipts,
           reuse: tally.reuse
         }
       }
-    SharedInputUndemanded =>
+    v2.cli.shared_input_view.SharedInputUndemanded =>
       PopulationParseStep {
-        view: shared_input_release(view: read_view, key: name),
+        view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: name),
         tally: PopulationParse {
           parsed: tally.parsed,
           declared: tally.declared,
           roster: tally.roster,
           judged: tally.judged,
-          refusals: Cons { head: concat(name, ": ", shared_input_member_cause(read: SharedInputUndemanded)), tail: tally.refusals },
+          refusals: std.algebra.Cons { head: concat(name, ": ", v2.cli.shared_input_view.shared_input_member_cause(read: v2.cli.shared_input_view.SharedInputUndemanded)), tail: tally.refusals },
           accepted_receipts: tally.accepted_receipts,
           receipts: tally.receipts,
           reuse: tally.reuse
         }
       }
-    SharedInputPresent { member: member } => {
-      let key = module_file_key(file: member.file)
+    v2.cli.shared_input_view.SharedInputstd.optional.Present { member: member } => {
+      let key = v2.compiler.source_authority.module_file_key(file: member.file)
       match population_parse_digest_demand(tally: tally, key: key) {
         NoDigestSettled { standing: standing } => {
           let counted = population_parse_counted(tally: tally, standing: standing)
           match population_member_verdict(view: read_view, name: name, member: member) {
-            MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
-            MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
         WalkNeedsComparison { sealed: sealed } => {
           let hashed = population_parse_hash(tally: tally, content: member.content)
           let source_digest = hashed.digest
-          let compared = parse_verdict_standing_of_comparison(module_path: key, sealed: sealed, current: hashed.digest)
+          let compared = gunbc.parse_verdict_schema.parse_verdict_standing_of_comparison(module_path: key, sealed: sealed, current: hashed.digest)
           let standing = population_declared_override(tally: tally, key: key, standing: compared)
-          let counted = population_parse_counted(tally: hashed.tally, standing: Present { value: standing })
+          let counted = population_parse_counted(tally: hashed.tally, standing: std.optional.Present { value: standing })
           match standing {
-            Reused => PopulationParseStep { view: population_parse_member_release(view: read_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest }) }
+            gunbc.parse_verdict_schema.Reused => PopulationParseStep { view: population_parse_member_release(view: read_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
             _ =>
               match population_member_verdict(view: read_view, name: name, member: member) {
-                MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest }) }
-                MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+                MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
+                MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
               }
           }
         }
@@ -480,8 +434,8 @@ fn population_parse_member(view: SharedInputView, name: String, tally: Populatio
           let hashed = population_parse_hash(tally: tally, content: member.content)
           let counted = hashed.tally
           match population_member_verdict(view: read_view, name: name, member: member) {
-            MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: hashed.digest }) }
-            MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest }) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
       }
@@ -489,18 +443,18 @@ fn population_parse_member(view: SharedInputView, name: String, tally: Populatio
   }
 }
 
-fn population_parse_go(view: SharedInputView, pending: List<String>, tally: PopulationParse) -> PopulationParseStep {
+fn population_parse_go(view: v2.cli.shared_input_view.SharedInputView, pending: std.types.List<String>, tally: PopulationParse) -> PopulationParseStep {
   match pending {
-    Empty => PopulationParseStep { view: view, tally: tally }
-    Cons { head: name, tail: rest } =>
+    std.algebra.Empty => PopulationParseStep { view: view, tally: tally }
+    std.algebra.Cons { head: name, tail: rest } =>
       let step = population_parse_member(view: view, name: name, tally: tally, rest: rest)
       population_parse_go(view: step.view, pending: rest, tally: step.tally)
   }
 }
 
-fn population_parse_unmet(tally: PopulationParse) -> List<String> {
-  list_map(
-    xs: tally.roster.ordered |> filter(fn(declaration) { !map_contains_key(m: tally.judged, key: declaration.key) }),
+fn population_parse_unmet(tally: PopulationParse) -> std.types.List<String> {
+  std.algebra.list_map(
+    xs: tally.roster.ordered |> filter(fn(declaration) { !std.algebra.map_contains_key(m: tally.judged, key: declaration.key) }),
     f: fn(declaration) {
       concat(
         declaration.key,
@@ -514,16 +468,16 @@ fn population_parse_unmet(tally: PopulationParse) -> List<String> {
 
 fn population_parse_report(tally: PopulationParse) -> PopulationReport {
   let unmet = population_parse_unmet(tally: tally)
-  let lines = list_reverse(xs: fold_list(xs: unmet, empty: tally.refusals, cons: fn(acc, line) { Cons { head: line, tail: acc } }))
-  let nothing_observed = tally.parsed == 0 && tally.declared == 0 && is_empty(xs: tally.refusals)
-  if length(xs: lines) > 0 && !nothing_observed {
+  let lines = std.algebra.list_reverse(xs: std.algebra.fold_list(xs: unmet, empty: tally.refusals, cons: fn(acc, line) { std.algebra.Cons { head: line, tail: acc } }))
+  let nothing_observed = tally.parsed == 0 && tally.declared == 0 && std.algebra.is_empty(xs: tally.refusals)
+  if std.algebra.length(xs: lines) > 0 && !nothing_observed {
     PopulationReport {
       text: join(lines, "\n"),
       held: false,
       detail: concat(
-        int_to_decimal_string(value: length(xs: tally.refusals)),
+        std.integer.int_to_decimal_string(value: std.algebra.length(xs: tally.refusals)),
         " module(s) did not parse, could not be read, or contradict the declared refusals; ",
-        int_to_decimal_string(value: length(xs: unmet)),
+        std.integer.int_to_decimal_string(value: std.algebra.length(xs: unmet)),
         " declared refusal(s) never met, each on its own line of the report"
       )
     }
@@ -533,13 +487,13 @@ fn population_parse_report(tally: PopulationParse) -> PopulationReport {
         PopulationReport {
           text: "",
           held: false,
-          detail: parse_verdict_receipts_empty_detail
+          detail: gunbc.parse_verdict_schema.parse_verdict_receipts_empty_detail
         }
       ReportReuseCounts { compiler: _ } =>
         PopulationReport {
           text: "",
           held: false,
-          detail: parse_verdict_receipts_empty_detail
+          detail: gunbc.parse_verdict_schema.parse_verdict_receipts_empty_detail
         }
       ReportCounts =>
         PopulationReport {
@@ -552,13 +506,13 @@ fn population_parse_report(tally: PopulationParse) -> PopulationReport {
     match tally.receipts {
       PublishReceipts { compiler: _ } =>
         PopulationReport {
-          text: join(list_reverse(xs: tally.accepted_receipts), "\n"),
+          text: join(std.algebra.list_reverse(xs: tally.accepted_receipts), "\n"),
           held: true,
           detail: "every enumerated module parsed or is refused exactly as declared, and every declared refusal was met"
         }
       ReportReuseCounts { compiler: _ } =>
         PopulationReport {
-          text: parse_verdict_reuse_counts_text(counts: tally.reuse.counts),
+          text: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_text(counts: tally.reuse.counts),
           held: true,
           detail: "every enumerated module parsed or is refused exactly as declared, and every declared refusal was met"
         }
@@ -566,9 +520,9 @@ fn population_parse_report(tally: PopulationParse) -> PopulationReport {
         PopulationReport {
           text: concat(
             "population parses: ",
-            int_to_decimal_string(value: tally.parsed),
+            std.integer.int_to_decimal_string(value: tally.parsed),
             " module(s); ",
-            int_to_decimal_string(value: tally.declared),
+            std.integer.int_to_decimal_string(value: tally.declared),
             " refusal(s) declared by gunbc.parse_population_refusals, each met"
           ),
           held: true,
@@ -578,38 +532,38 @@ fn population_parse_report(tally: PopulationParse) -> PopulationReport {
   }
 }
 
-fn population_declaration_duplicated_report(keys: List<String>) -> PopulationReport {
+fn population_declaration_duplicated_report(keys: std.types.List<String>) -> PopulationReport {
   PopulationReport {
-    text: join(list_map(xs: keys, f: fn(key) { concat(key, ": gunbc.parse_population_refusals declares it more than once") }), "\n"),
+    text: join(std.algebra.list_map(xs: keys, f: fn(key) { concat(key, ": gunbc.parse_population_refusals declares it more than once") }), "\n"),
     held: false,
     detail: "gunbc.parse_population_refusals declares a module more than once; a module is declared in exactly one class"
   }
 }
 
-fn parse_population_listed(env: AcquisitionEnv, modules: List<String>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
-  match population_parse_begin(classes: parse_population_declared_refusal_classes(), receipts: receipts, reuse: reuse) {
+fn parse_population_listed(env: v2.compiler.module_acquisition.AcquisitionEnv, modules: std.types.List<String>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
+  match population_parse_begin(classes: gunbc.parse_population_refusals.parse_population_declared_refusal_classes(), receipts: receipts, reuse: reuse) {
     PopulationDeclarationDuplicated { keys: keys } => population_declaration_duplicated_report(keys: keys)
-    PopulationBegun { tally: tally } => population_parse_report(tally: population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: modules), pending: modules, tally: tally).tally)
+    PopulationBegun { tally: tally } => population_parse_report(tally: population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: modules), pending: modules, tally: tally).tally)
   }
 }
 
-fn parse_population_prepared(env: AcquisitionEnv, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
-  match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-    BoundModulesRefused { subject: subject, cause: cause } =>
+fn parse_population_prepared(env: v2.compiler.module_acquisition.AcquisitionEnv, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
+  match v2.compiler.module_acquisition.enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+    v2.compiler.module_acquisition.BoundModulesRefused { subject: subject, cause: cause } =>
       PopulationReport {
         text: concat(subject, ": ", cause),
         held: false,
         detail: concat("could not enumerate the modules of ", subject)
       }
-    BoundModulesListed { modules: modules } => parse_population_listed(env: env, modules: modules, receipts: receipts, reuse: reuse)
+    v2.compiler.module_acquisition.BoundModulesListed { modules: modules } => parse_population_listed(env: env, modules: modules, receipts: receipts, reuse: reuse)
   }
 }
 
-fn parse_population(bindings: List<SourceRootBinding>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
-    AcquisitionEnvUnprepared { diagnostics: _ } =>
+fn parse_population(bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>, receipts: ParseReceipts, reuse: ParseVerdictReuse) -> PopulationReport {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } =>
       PopulationReport { text: "", held: false, detail: "the dag grammar did not prepare; no module was observed" }
-    AcquisitionEnvReady { env: env } => parse_population_prepared(env: env, receipts: receipts, reuse: reuse)
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => parse_population_prepared(env: env, receipts: receipts, reuse: reuse)
   }
 }
 

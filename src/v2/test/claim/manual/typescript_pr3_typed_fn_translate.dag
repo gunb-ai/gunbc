@@ -1,84 +1,23 @@
 module v2.test.claim.manual.typescript_pr3_typed_fn_translate
 
 
-import v2.compiler.emit { emit }
-import v2.compiler.compile {
-  CompileOutput,
-  compile_inferred,
-  TranslateResult,
-  TranslateTo
-}
-import v2.compiler.eval {
-  TestClaimEvalSubject,
-  TestClaimRun,
-  run_test_claim_assert,
-  test_claim_typed_input_node
-}
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.typescript {
-  ts_inhabitant_atom,
-  ts_pr3_identity_source_text,
-  ts_pr3_identity_typed_fn_emitted,
-  ts_pr3_identity_target_model_witness
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
-import std.algebra { empty_map }
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
-import v2.std.constraints {
-  CanonicalGrounding,
-  CanonicalGroundingWitness
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  node_locus
-}
-import v2.std.node { node_same_occurrence, Conj, Node, Symbol, TypeNode, content_hash }
-import v2.std.verification {
-  CompilesClaim,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier1,
-  Unit,
-  manual_claim_anchor
-}
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-data typescript_pr3_emitted_root: Node = ts_pr3_identity_typed_fn_emitted()
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data typescript_pr3_emitted_root: v2.std.node.Node = v2.extdeps.languages.typescript.ts_pr3_identity_typed_fn_emitted()
 
-fn typescript_pr3_target_model_for_emit() -> Witness<TargetModel> {
-  ts_pr3_identity_target_model_witness()
+fn typescript_pr3_target_model_for_emit() -> v2.std.witness.Witness<v2.std.compilers.target_model.TargetModel> {
+  v2.extdeps.languages.typescript.ts_pr3_identity_target_model_witness()
 }
 
-fn typescript_pr3_canonical_grounding(node: Node, algebra: Node) -> CanonicalGrounding {
-  CanonicalGrounding {
+fn typescript_pr3_canonical_grounding(node: v2.std.node.Node, algebra: v2.std.node.Node) -> v2.std.constraints.CanonicalGrounding {
+  v2.std.constraints.CanonicalGrounding {
     node: node,
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_being_canonical,
         evidence: algebra
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
         evidence: node
       }
@@ -86,95 +25,95 @@ fn typescript_pr3_canonical_grounding(node: Node, algebra: Node) -> CanonicalGro
   }
 }
 
-fn typescript_pr3_canonical_grounding_for(node: Node) -> Witness<CanonicalGrounding> {
-  if node_same_occurrence(a: node, b: typescript_pr3_emitted_root) {
-    Holds {
+fn typescript_pr3_canonical_grounding_for(node: v2.std.node.Node) -> v2.std.witness.Witness<v2.std.constraints.CanonicalGrounding> {
+  if v2.std.node.node_same_occurrence(a: node, b: typescript_pr3_emitted_root) {
+    v2.std.witness.Holds {
       value: typescript_pr3_canonical_grounding(node: node, algebra: node)
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_token_ty_number)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_token_ty_number)) {
+    v2.std.witness.Holds {
       value: typescript_pr3_canonical_grounding(node: node, algebra: node)
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_binding_pr3_identity)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_binding_pr3_identity)) {
+    v2.std.witness.Holds {
       value: typescript_pr3_canonical_grounding(node: node, algebra: node)
     }
-  } else if node_same_occurrence(a: node, b: ts_inhabitant_atom(id: ^ts_binding_param_x)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.typescript.ts_inhabitant_atom(id: ^ts_binding_param_x)) {
+    v2.std.witness.Holds {
       value: typescript_pr3_canonical_grounding(node: node, algebra: node)
     }
-  } else if content_hash(n: node) == content_hash(n: typescript_pr3_emitted_root) {
-    Holds {
+  } else if v2.std.node.content_hash(n: node) == v2.std.node.content_hash(n: typescript_pr3_emitted_root) {
+    v2.std.witness.Holds {
       value: typescript_pr3_canonical_grounding(node: node, algebra: typescript_pr3_emitted_root)
     }
   } else {
-    Violates {
-      diagnostic: Diagnostic {
+    v2.std.witness.Violates {
+      diagnostic: v2.std.diagnostic.Diagnostic {
         reason: ^typescript_pr3_grounding_miss,
-        at: node_locus(node: node),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: node),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     }
   }
 }
 
-fn typescript_pr3_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
+fn typescript_pr3_inferred_facts_for(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match typescript_pr3_canonical_grounding_for(node: node) {
-    Violates { diagnostic: d } => optional_absent()
-    Holds { value: grounding } =>
-      match termination_proof_witness_for_node(n: node) {
-        Violates { diagnostic: d } => optional_absent()
-        Holds { value: proof } =>
-          optional_present(value: claim_inferred_facts_witness(
+    v2.std.witness.Violates { diagnostic: d } => std.optional.optional_absent()
+    v2.std.witness.Holds { value: grounding } =>
+      match v2.std.cardinality.termination_proof_witness_for_node(n: node) {
+        v2.std.witness.Violates { diagnostic: d } => std.optional.optional_absent()
+        v2.std.witness.Holds { value: proof } =>
+          std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_witness(
               grounding: grounding,
-              descent: Holds { value: proof }
+              descent: v2.std.witness.Holds { value: proof }
             ))
       }
   }
 }
 
-fn typescript_pr3_facts_lookup(key: Node) -> Optional<InferredFacts> {
+fn typescript_pr3_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   typescript_pr3_inferred_facts_for(node: key)
 }
 
-data typescript_pr3_inferred_tree: InferredTree = InferredTree {
+data typescript_pr3_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
   root: typescript_pr3_emitted_root,
   facts: PartialFunction { lookup: typescript_pr3_facts_lookup }
 }
 
-fn anchor_typescript_pr3_emit_accepts() -> Outcome<Medium<String>> {
+fn anchor_typescript_pr3_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   match typescript_pr3_target_model_for_emit() {
-    Holds { value: target } => emit(tree: typescript_pr3_inferred_tree, target: target)
-    Violates { diagnostic: d } =>
-      Rejected { diagnostics: diagnostics_singleton(d: d) }
+    v2.std.witness.Holds { value: target } => v2.compiler.emit.emit(tree: typescript_pr3_inferred_tree, target: target)
+    v2.std.witness.Violates { diagnostic: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
   }
 }
 
-fn anchor_typescript_pr3_compile_inferred_accepts() -> Outcome<CompileOutput> {
+fn anchor_typescript_pr3_compile_inferred_accepts() -> v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> {
   match typescript_pr3_target_model_for_emit() {
-    Holds { value: target } =>
-      compile_inferred(
+    v2.std.witness.Holds { value: target } =>
+      v2.compiler.compile.compile_inferred(
         inferred: typescript_pr3_inferred_tree,
-        mode: TranslateTo { target: target }
+        mode: v2.compiler.compile.TranslateTo { target: target }
       )
-    Violates { diagnostic: d } =>
-      Rejected { diagnostics: diagnostics_singleton(d: d) }
+    v2.std.witness.Violates { diagnostic: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
   }
 }
 
-data typescript_pr3_emit_receipt: Outcome<Medium<String>> = anchor_typescript_pr3_emit_accepts()
+data typescript_pr3_emit_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_typescript_pr3_emit_accepts()
 
-data typescript_pr3_compile_inferred_receipt: Outcome<CompileOutput> = anchor_typescript_pr3_compile_inferred_accepts()
+data typescript_pr3_compile_inferred_receipt: v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> = anchor_typescript_pr3_compile_inferred_accepts()
 test fn typescript_pr3_emit_receipt_decided() -> Bool {
   match typescript_pr3_emit_receipt {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 test fn typescript_pr3_compile_inferred_receipt_decided() -> Bool {
   match typescript_pr3_compile_inferred_receipt {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 

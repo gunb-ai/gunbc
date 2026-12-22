@@ -1,22 +1,16 @@
 module test.fixture.serve_seam_ingress
 
-import std.types { String, Int, List }
-import gunbc.http_ingress {
-  HttpIngressAdmission, http_ingress_binding, http_ingress_serves_declared_handler,
-  http_ingress_undeclared_handler_reason,
-}
-import test.fixture.serve_seam_probe { serve_seam_probe, serve_budget_breach_probe }
 
-data serve_seam_ingress_served_handlers: List<String> = [
+data serve_seam_ingress_served_handlers: std.types.List<String> = [
   "serve_seam_probe",
   "serve_budget_breach_probe",
 ]
 
-fn serve_seam_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  if !http_ingress_serves_declared_handler(served_handlers: serve_seam_ingress_served_handlers, handler: handler) {
-    HttpIngressRefused { reason: http_ingress_undeclared_handler_reason(entry: "serve_seam_ingress", row: "serve_seam_ingress_served_handlers", handler: handler) }
+fn serve_seam_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: serve_seam_ingress_served_handlers, handler: handler) {
+    HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "serve_seam_ingress", row: "serve_seam_ingress_served_handlers", handler: handler) }
   } else {
-    http_ingress_binding(
+    gunbc.http_ingress.http_ingress_binding(
       handler_module: "test.fixture.serve_seam_probe", handler: handler, listener: listener,
       release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
     )

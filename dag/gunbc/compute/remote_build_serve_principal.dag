@@ -1,32 +1,22 @@
 module gunbc.compute.remote_build_serve_principal
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.linux.etc_group { etc_group_entries, etc_group_entry_named }
-import gunbc.fleet.fleet_job_principal { job_principal_reading, JobPrincipalAdmitted, JobPrincipalRefused }
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_posix_compute_ledger_group_name, fleet_posix_compute_ledger_group_gid,
-}
-import product.host_identity { HostIdentity }
-import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount, remote_build_serving_account }
 
 type RemoteBuildServePrincipal
   = RemoteBuildServePrincipalAdmitted
   | RemoteBuildServePrincipalRefused { reason: String }
 
-fn remote_build_serve_principal_account_of(account: RemoteBuildServingAccount, status: String, group_file: String) -> RemoteBuildServePrincipal {
-  match job_principal_reading(status: status, group_file: group_file) {
-    JobPrincipalRefused { reason } => RemoteBuildServePrincipalRefused { reason: reason }
-    JobPrincipalAdmitted { effective_uid, gids, groups } =>
+fn remote_build_serve_principal_account_of(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, status: String, group_file: String) -> RemoteBuildServePrincipal {
+  match gunbc.fleet.fleet_job_principal.job_principal_reading(status: status, group_file: group_file) {
+    gunbc.fleet.fleet_job_principal.JobPrincipalRefused { reason } => RemoteBuildServePrincipalRefused { reason: reason }
+    gunbc.fleet.fleet_job_principal.JobPrincipalAdmitted { effective_uid, gids, groups } =>
       if effective_uid != account.user.uid {
         RemoteBuildServePrincipalRefused { reason: join(["effective uid ", to_string(value: effective_uid), " is not ", account.user.name as String, " (uid ", to_string(value: account.user.uid), ")"], "") }
       } else {
         let missing = account.groups |> filter(g => !(groups |> any(n => n as String == g.name as String)))
         if count(missing) > 0 {
           RemoteBuildServePrincipalRefused { reason: concat("the account does not hold its declared group(s): ", join(map(missing, g => g.name as String), ",")) }
-        } else if !(gids |> any(g => g == fleet_posix_compute_ledger_group_gid)) {
-          RemoteBuildServePrincipalRefused { reason: join([fleet_posix_compute_ledger_group_name as String, " is not gid ", to_string(value: fleet_posix_compute_ledger_group_gid), " here"], "") }
+        } else if !(gids |> any(g => g == gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid)) {
+          RemoteBuildServePrincipalRefused { reason: join([gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_name as String, " is not gid ", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid), " here"], "") }
         } else {
           RemoteBuildServePrincipalAdmitted
         }
@@ -34,37 +24,37 @@ fn remote_build_serve_principal_account_of(account: RemoteBuildServingAccount, s
   }
 }
 
-fn remote_build_ledger_group_lists(group_file: String, service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
-  match etc_group_entry_named(entries: etc_group_entries(text: group_file), name: fleet_posix_compute_ledger_group_name) {
-    Absent => RemoteBuildServePrincipalRefused { reason: concat(fleet_posix_compute_ledger_group_name as String, " is not in /etc/group") }
-    Present { value: e } =>
+fn remote_build_ledger_group_lists(group_file: String, service_user: std.types.NonEmptyStr) -> RemoteBuildServePrincipal {
+  match extdeps.linux.etc_group.etc_group_entry_named(entries: extdeps.linux.etc_group.etc_group_entries(text: group_file), name: gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_name) {
+    std.optional.Absent => RemoteBuildServePrincipalRefused { reason: concat(gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_name as String, " is not in /etc/group") }
+    std.optional.Present { value: e } =>
       if e.members |> any(m => m as String == service_user as String) {
         RemoteBuildServePrincipalAdmitted
       } else {
-        RemoteBuildServePrincipalRefused { reason: join(["the ledger's service user ", service_user as String, " is not a member of ", fleet_posix_compute_ledger_group_name as String], "") }
+        RemoteBuildServePrincipalRefused { reason: join(["the ledger's service user ", service_user as String, " is not a member of ", gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_name as String], "") }
       }
   }
 }
 
-fn remote_build_serve_principal_of(account: RemoteBuildServingAccount, status: String, group_file: String, service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
+fn remote_build_serve_principal_of(account: gunbc.compute.remote_build_hosts.RemoteBuildServingAccount, status: String, group_file: String, service_user: std.types.NonEmptyStr) -> RemoteBuildServePrincipal {
   match remote_build_serve_principal_account_of(account: account, status: status, group_file: group_file) {
     RemoteBuildServePrincipalRefused { reason } => RemoteBuildServePrincipalRefused { reason: reason }
     RemoteBuildServePrincipalAdmitted => remote_build_ledger_group_lists(group_file: group_file, service_user: service_user)
   }
 }
 
-fn remote_build_serve_probe_principal(host: HostIdentity) -> RemoteBuildServePrincipal {
+fn remote_build_serve_probe_principal(host: product.host_identity.HostIdentity) -> RemoteBuildServePrincipal {
   match remote_build_serve_principal_reads() {
     RemoteBuildPrincipalReadsRead { status, group_file } =>
-      remote_build_serve_principal_account_of(account: remote_build_serving_account(host: host), status: status, group_file: group_file)
+      remote_build_serve_principal_account_of(account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host), status: status, group_file: group_file)
     RemoteBuildPrincipalReadsRefused { cause } => RemoteBuildServePrincipalRefused { reason: cause }
   }
 }
 
-fn remote_build_serve_principal(host: HostIdentity, service_user: NonEmptyStr) -> RemoteBuildServePrincipal {
+fn remote_build_serve_principal(host: product.host_identity.HostIdentity, service_user: std.types.NonEmptyStr) -> RemoteBuildServePrincipal {
   match remote_build_serve_principal_reads() {
     RemoteBuildPrincipalReadsRead { status, group_file } =>
-      remote_build_serve_principal_of(account: remote_build_serving_account(host: host), status: status, group_file: group_file, service_user: service_user)
+      remote_build_serve_principal_of(account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: host), status: status, group_file: group_file, service_user: service_user)
     RemoteBuildPrincipalReadsRefused { cause } => RemoteBuildServePrincipalRefused { reason: cause }
   }
 }
@@ -74,8 +64,8 @@ type RemoteBuildPrincipalReads
   | RemoteBuildPrincipalReadsRefused { cause: String }
 
 fn remote_build_serve_principal_reads() -> RemoteBuildPrincipalReads {
-  let status = Filesystem.Read(path: "/proc/self/status")
-  let groups = Filesystem.Read(path: "/etc/group")
+  let status = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/proc/self/status")
+  let groups = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/etc/group")
   if !status.success {
     RemoteBuildPrincipalReadsRefused { cause: concat("/proc/self/status is unreadable: ", status.error) }
   } else if !groups.success {

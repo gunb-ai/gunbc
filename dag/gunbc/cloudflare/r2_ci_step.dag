@@ -1,131 +1,119 @@
 module gunbc.cloudflare.r2_ci_step
 
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.cloudflare.r2_permission_group_observe { r2_mint_preflight_receipt_path }
-import gunbc.cloudflare.r2_bucket_ensure { r2_bucket_ensure_receipt_path }
-import gunbc.cloudflare.r2_conditional_put_race_probe { race_probe_receipt_path }
-import v2.std.diagnostic { Outcome }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-}
 
-data gunbc_ci_r2_mint_preflight_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_mint_preflight_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_permission_group_observe",
   function: "observe_account_permission_groups_wet",
 )
 
-data gunbc_ci_r2_bucket_ensure_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_bucket_ensure_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_bucket_ensure",
   function: "ensure",
 )
 
-data gunbc_ci_r2_bucket_admin_mint_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_bucket_admin_mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_token_mint_run",
   function: "run_bucket_admin",
 )
 
-data gunbc_ci_r2_object_write_mint_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_object_write_mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_token_mint_run",
   function: "run_object_write",
 )
 
-data gunbc_ci_r2_workspace_object_read_mint_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_workspace_object_read_mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_token_mint_run",
   function: "run_workspace_object_read",
 )
 
-data gunbc_ci_r2_workspace_object_write_mint_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_workspace_object_write_mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_token_mint_run",
   function: "run_workspace_object_write",
 )
 
-data gunbc_ci_r2_cache_object_read_mint_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_cache_object_read_mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_token_mint_run",
   function: "run_cache_object_read",
 )
 
-data gunbc_ci_r2_cache_object_write_mint_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_cache_object_write_mint_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_token_mint_run",
   function: "run_cache_object_write",
 )
 
-data gunbc_ci_r2_conditional_put_race_probe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_r2_conditional_put_race_probe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.cloudflare.r2_conditional_put_race_probe",
   function: "run_r2_conditional_put_race_probe",
 )
 
-fn gunbc_ci_r2_mint_preflight_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_mint_preflight_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_mint_preflight_target,
-    receipt_rel: r2_mint_preflight_receipt_path
+    receipt_rel: gunbc.cloudflare.r2_permission_group_observe.r2_mint_preflight_receipt_path
   )
 }
 
-fn gunbc_ci_r2_bucket_ensure_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_bucket_ensure_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_bucket_ensure_target,
-    receipt_rel: r2_bucket_ensure_receipt_path
+    receipt_rel: gunbc.cloudflare.r2_bucket_ensure.r2_bucket_ensure_receipt_path
   )
 }
 
-fn gunbc_ci_r2_bucket_admin_mint_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_bucket_admin_mint_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_bucket_admin_mint_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_r2_object_write_mint_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_object_write_mint_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_object_write_mint_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_r2_workspace_object_read_mint_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_workspace_object_read_mint_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_workspace_object_read_mint_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_r2_workspace_object_write_mint_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_workspace_object_write_mint_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_workspace_object_write_mint_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_r2_cache_object_read_mint_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_cache_object_read_mint_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_cache_object_read_mint_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_r2_cache_object_write_mint_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_cache_object_write_mint_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_cache_object_write_mint_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_r2_conditional_put_race_probe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_r2_conditional_put_race_probe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_r2_conditional_put_race_probe_target,
-    receipt_rel: race_probe_receipt_path
+    receipt_rel: gunbc.cloudflare.r2_conditional_put_race_probe.race_probe_receipt_path
   )
 }

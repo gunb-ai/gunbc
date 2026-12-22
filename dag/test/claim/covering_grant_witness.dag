@@ -1,85 +1,75 @@
 module test.claim.covering_grant_witness
 
-import std.types { Bool, String, List }
-import std.access { Permit, Deny }
-import std.effect_grant {
-  Grant, Envelope, NamespacePosition, filesystem_position,
-  Read, Write, RealTransport, Replay, ModeledRealization,
-  LifecycleByConvention,
-  CoveringGrant, CoveredBy, NoCoveringGrant, covering_grant,
-  admit_effect,
-}
-import std.materialization_ladder { Frame, SharedStateFrame }
 
-data cg_frame: Frame = Frame { name: "covering-grant-witness", kind: SharedStateFrame }
+data cg_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "covering-grant-witness", kind: std.materialization_ladder.SharedStateFrame }
 
-fn cg_envelope() -> Envelope {
-  Envelope {
+fn cg_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: cg_frame,
     grants: [
-      Grant {
-        verb: Read,
-        root: filesystem_position(path: ["repo"]),
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
+        root: std.effect_grant.filesystem_position(path: ["repo"]),
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
-      Grant {
-        verb: Write,
-        root: filesystem_position(path: ["scratch"]),
-        binding: Replay { fixture_store: "fx" },
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
+        root: std.effect_grant.filesystem_position(path: ["scratch"]),
+        binding: std.effect_grant.Replay { fixture_store: "fx" },
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
     ]
   }
 }
 
-fn covered_binding_is_real(cg: CoveringGrant) -> Bool {
+fn covered_binding_is_real(cg: std.effect_grant.CoveringGrant) -> Bool {
   match cg {
-    CoveredBy { grant: g } =>
+    std.effect_grant.CoveredBy { grant: g } =>
       match g.binding {
-        RealTransport => true
-        Replay { fixture_store: s } => false
-        ModeledRealization { realization: r } => false
+        std.effect_grant.RealTransport => true
+        std.effect_grant.Replay { fixture_store: s } => false
+        std.effect_grant.ModeledRealization { realization: r } => false
       }
-    NoCoveringGrant { verb: v, target: t, frame: f } => false
+    std.effect_grant.NoCoveringGrant { verb: v, target: t, frame: f } => false
   }
 }
 
-fn covered_binding_replay_store(cg: CoveringGrant, store: String) -> Bool {
+fn covered_binding_replay_store(cg: std.effect_grant.CoveringGrant, store: String) -> Bool {
   match cg {
-    CoveredBy { grant: g } =>
+    std.effect_grant.CoveredBy { grant: g } =>
       match g.binding {
-        Replay { fixture_store: s } => s == store
-        RealTransport => false
-        ModeledRealization { realization: r } => false
+        std.effect_grant.Replay { fixture_store: s } => s == store
+        std.effect_grant.RealTransport => false
+        std.effect_grant.ModeledRealization { realization: r } => false
       }
-    NoCoveringGrant { verb: v, target: t, frame: f } => false
+    std.effect_grant.NoCoveringGrant { verb: v, target: t, frame: f } => false
   }
 }
 
-fn is_no_covering(cg: CoveringGrant) -> Bool {
+fn is_no_covering(cg: std.effect_grant.CoveringGrant) -> Bool {
   match cg {
-    NoCoveringGrant { verb: v, target: t, frame: f } => true
-    CoveredBy { grant: g } => false
+    std.effect_grant.NoCoveringGrant { verb: v, target: t, frame: f } => true
+    std.effect_grant.CoveredBy { grant: g } => false
   }
 }
 
 test fn covering_grant_read_selects_real_transport() -> Bool {
   covered_binding_is_real(
-    cg: covering_grant(
+    cg: std.effect_grant.covering_grant(
       env: cg_envelope(),
-      verb: Read,
-      target: filesystem_position(path: ["repo", "x"])
+      verb: std.effect_grant.Read,
+      target: std.effect_grant.filesystem_position(path: ["repo", "x"])
     )
   )
 }
 
 test fn covering_grant_write_selects_replay_with_store() -> Bool {
   covered_binding_replay_store(
-    cg: covering_grant(
+    cg: std.effect_grant.covering_grant(
       env: cg_envelope(),
-      verb: Write,
-      target: filesystem_position(path: ["scratch", "y"])
+      verb: std.effect_grant.Write,
+      target: std.effect_grant.filesystem_position(path: ["scratch", "y"])
     ),
     store: "fx"
   )
@@ -87,32 +77,32 @@ test fn covering_grant_write_selects_replay_with_store() -> Bool {
 
 test fn covering_grant_uncovered_is_no_covering() -> Bool {
   is_no_covering(
-    cg: covering_grant(
+    cg: std.effect_grant.covering_grant(
       env: cg_envelope(),
-      verb: Read,
-      target: filesystem_position(path: ["elsewhere"])
+      verb: std.effect_grant.Read,
+      target: std.effect_grant.filesystem_position(path: ["elsewhere"])
     )
   )
 }
 
 test fn admit_effect_projection_admits_covered() -> Bool {
-  match admit_effect(
+  match std.effect_grant.admit_effect(
     env: cg_envelope(),
-    verb: Read,
-    target: filesystem_position(path: ["repo", "x"])
+    verb: std.effect_grant.Read,
+    target: std.effect_grant.filesystem_position(path: ["repo", "x"])
   ) {
-    Permit => true
-    Deny { refusal: refusal } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: refusal } => false
   }
 }
 
 test fn admit_effect_projection_refuses_uncovered() -> Bool {
-  match admit_effect(
+  match std.effect_grant.admit_effect(
     env: cg_envelope(),
-    verb: Read,
-    target: filesystem_position(path: ["elsewhere"])
+    verb: std.effect_grant.Read,
+    target: std.effect_grant.filesystem_position(path: ["elsewhere"])
   ) {
-    Deny { refusal: refusal } => refusal.location.object == "elsewhere"
-    Permit => false
+    std.access.Deny { refusal: refusal } => refusal.location.object == "elsewhere"
+    std.access.Permit => false
   }
 }

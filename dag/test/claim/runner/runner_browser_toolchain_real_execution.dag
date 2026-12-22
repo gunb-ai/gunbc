@@ -1,137 +1,109 @@
 module test.claim.runner.runner_browser_toolchain_real_execution
 
-import std.types { NonEmptyStr, List }
-import std.algebra { trim, list_append, length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.ldd { ldd_command }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.posix.test_utility { test_exists_command }
-import extdeps.automation.playwright { playwright_1_62_1_npm_tarball }
-import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted, LocalExec }
-import gunbc.host.verified_archive_install {
-  ArchiveSha256, ArchiveNpmIntegrity, ArchiveDigestPin,
-  verified_archive_install, verify_archive_digest,
-  ArchiveInstalled, ArchiveDigestMismatched, ArchiveDigestMatches, ArchiveDigestMismatch,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.runner.runner_browser_toolchain {
-  library_readback_wet, HostLibrariesResolved,
-  RunnerBrowserToolchainLocation, runner_browser_toolchain_location_at, runner_browser_toolchain_readback_at_wet,
-  tree_sha256_wet, TreeDigestObserved, TreeDigestUnobservable, TreeAdmitted, TreeContentMismatch,
-  place_toolchain_wet, ToolchainAlreadyAdmitted, ToolchainPlacementRefused,
-  observe_superseded_trees_wet, SupersededTreesObserved, runner_browser_toolchain_system_path, runner_browser_toolchain_ready,
-}
-import extdeps.tools.gnu_coreutils { rm_recursive_force_command }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_path_resolved_program }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_content: String = "gunbc-browser-toolchain-archive-fixture\n"
 
-data wrong_sha256: NonEmptyStr = "0000000000000000000000000000000000000000000000000000000000000000"
+data wrong_sha256: std.types.NonEmptyStr = "0000000000000000000000000000000000000000000000000000000000000000"
 
 fn exists(path: String) -> Bool {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: path), transport: LocalExec))
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: path), transport: extdeps.exec.command.LocalExec))
 }
 
-fn install_fixture(dir: String, pin: ArchiveDigestPin) -> Bool {
+fn install_fixture(dir: String, pin: gunbc.host.verified_archive_install.ArchiveDigestPin) -> Bool {
   let source = concat(dir, "/source")
   let archive = concat(dir, "/archives/fixture")
   let installed = concat(dir, "/installed")
-  let outcome = verified_archive_install(
-    fetch: [mkdir_parents_command(path: concat(dir, "/archives")), curl_download_command(url: concat("file://", source), destination: archive)],
-    archive: archive as NonEmptyStr,
+  let outcome = gunbc.host.verified_archive_install.verified_archive_install(
+    fetch: [extdeps.tools.mkdir.mkdir_parents_command(path: concat(dir, "/archives")), extdeps.tools.curl.curl_download_command(url: concat("file://", source), destination: archive)],
+    archive: archive as std.types.NonEmptyStr,
     pin: pin,
-    install: [mkdir_parents_command(path: installed)],
-    transport: LocalShell,
+    install: [extdeps.tools.mkdir.mkdir_parents_command(path: installed)],
+    transport: gunbc.host.host_effect.LocalShell,
   )
-  match outcome { ArchiveInstalled => true  _ => false }
+  match outcome { gunbc.host.verified_archive_install.ArchiveInstalled => true  _ => false }
 }
 
 test fn a_verified_archive_installs_and_its_retained_bytes_read_back_verified_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
-  let wrote = Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
-  let result = match sha256sum_file_digest_via_shell(path: concat(d, "/source") as NonEmptyStr) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => false
-    Sha256FileDigest { digest: dg } => {
-      let pin = ArchiveSha256 { hex: dg.hex }
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
+  let result = match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: concat(d, "/source") as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: dg } => {
+      let pin = gunbc.host.verified_archive_install.ArchiveSha256 { hex: dg.hex }
       install_fixture(dir: d, pin: pin)
         && exists(path: concat(d, "/installed"))
-        && (match verify_archive_digest(archive: concat(d, "/archives/fixture") as NonEmptyStr, pin: pin, transport: LocalShell) { ArchiveDigestMatches => true  _ => false })
+        && (match gunbc.host.verified_archive_install.verify_archive_digest(archive: concat(d, "/archives/fixture") as std.types.NonEmptyStr, pin: pin, transport: gunbc.host.host_effect.LocalShell) { gunbc.host.verified_archive_install.ArchiveDigestMatches => true  _ => false })
     }
   }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && result
 }
 
 test fn a_sha256_mismatch_refuses_and_runs_no_install_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
-  let wrote = Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
-  let outcome = verified_archive_install(
-    fetch: [mkdir_parents_command(path: concat(d, "/archives")), curl_download_command(url: concat("file://", concat(d, "/source")), destination: concat(d, "/archives/fixture"))],
-    archive: concat(d, "/archives/fixture") as NonEmptyStr,
-    pin: ArchiveSha256 { hex: wrong_sha256 },
-    install: [mkdir_parents_command(path: concat(d, "/installed"))],
-    transport: LocalShell,
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
+  let outcome = gunbc.host.verified_archive_install.verified_archive_install(
+    fetch: [extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/archives")), extdeps.tools.curl.curl_download_command(url: concat("file://", concat(d, "/source")), destination: concat(d, "/archives/fixture"))],
+    archive: concat(d, "/archives/fixture") as std.types.NonEmptyStr,
+    pin: gunbc.host.verified_archive_install.ArchiveSha256 { hex: wrong_sha256 },
+    install: [extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/installed"))],
+    transport: gunbc.host.host_effect.LocalShell,
   )
-  let refused = match outcome { ArchiveDigestMismatched { archive: _ } => true  _ => false }
+  let refused = match outcome { gunbc.host.verified_archive_install.ArchiveDigestMismatched { archive: _ } => true  _ => false }
   let fetched = exists(path: concat(d, "/archives/fixture"))
   let installed = exists(path: concat(d, "/installed"))
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && refused && fetched && installed == false
 }
 
 test fn an_npm_integrity_mismatch_refuses_and_runs_no_install_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
-  let wrote = Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
-  let outcome = verified_archive_install(
-    fetch: [mkdir_parents_command(path: concat(d, "/archives")), curl_download_command(url: concat("file://", concat(d, "/source")), destination: concat(d, "/archives/fixture"))],
-    archive: concat(d, "/archives/fixture") as NonEmptyStr,
-    pin: ArchiveNpmIntegrity { wire: playwright_1_62_1_npm_tarball.integrity },
-    install: [mkdir_parents_command(path: concat(d, "/installed"))],
-    transport: LocalShell,
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
+  let outcome = gunbc.host.verified_archive_install.verified_archive_install(
+    fetch: [extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/archives")), extdeps.tools.curl.curl_download_command(url: concat("file://", concat(d, "/source")), destination: concat(d, "/archives/fixture"))],
+    archive: concat(d, "/archives/fixture") as std.types.NonEmptyStr,
+    pin: gunbc.host.verified_archive_install.ArchiveNpmIntegrity { wire: extdeps.automation.playwright.playwright_1_62_1_npm_tarball.integrity },
+    install: [extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/installed"))],
+    transport: gunbc.host.host_effect.LocalShell,
   )
-  let refused = match outcome { ArchiveDigestMismatched { archive: _ } => true  _ => false }
+  let refused = match outcome { gunbc.host.verified_archive_install.ArchiveDigestMismatched { archive: _ } => true  _ => false }
   let installed = exists(path: concat(d, "/installed"))
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && refused && installed == false
 }
 
 test fn a_retained_archive_altered_after_install_reads_back_mismatched_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
-  let wrote = Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
-  let result = match sha256sum_file_digest_via_shell(path: concat(d, "/source") as NonEmptyStr) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => false
-    Sha256FileDigest { digest: dg } => {
-      let pin = ArchiveSha256 { hex: dg.hex }
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/source"), content: fixture_content)
+  let result = match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: concat(d, "/source") as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: dg } => {
+      let pin = gunbc.host.verified_archive_install.ArchiveSha256 { hex: dg.hex }
       let placed = install_fixture(dir: d, pin: pin)
-      let altered = Filesystem.Write(path: concat(d, "/archives/fixture"), content: "altered after verification\n")
+      let altered = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/archives/fixture"), content: "altered after verification\n")
       placed && altered.success
-        && (match verify_archive_digest(archive: concat(d, "/archives/fixture") as NonEmptyStr, pin: pin, transport: LocalShell) { ArchiveDigestMismatch => true  _ => false })
+        && (match gunbc.host.verified_archive_install.verify_archive_digest(archive: concat(d, "/archives/fixture") as std.types.NonEmptyStr, pin: pin, transport: gunbc.host.host_effect.LocalShell) { gunbc.host.verified_archive_install.ArchiveDigestMismatch => true  _ => false })
     }
   }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote.success && result
 }
 
 test fn the_library_readback_runs_ldd_and_reads_a_resolved_binary_by_real_execution() -> Bool {
-  match library_readback_wet(binary: "/bin/sh", run_as: ldd_command(binary: "/bin/sh")) {
-    HostLibrariesResolved { binary: b } => (b as String) == "/bin/sh"
+  match gunbc.runner.runner_browser_toolchain.library_readback_wet(binary: "/bin/sh", run_as: extdeps.tools.ldd.ldd_command(binary: "/bin/sh")) {
+    gunbc.runner.runner_browser_toolchain.HostLibrariesResolved { binary: b } => (b as String) == "/bin/sh"
     _ => false
   }
 }
 
-fn fixture_location(dir: String) -> RunnerBrowserToolchainLocation {
-  runner_browser_toolchain_location_at(base: dir, recipe: "fixture-recipe")
+fn fixture_location(dir: String) -> gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainLocation {
+  gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_location_at(base: dir, recipe: "fixture-recipe")
 }
 
 fn fixture_marker(dir: String) -> String {
@@ -145,37 +117,37 @@ fn plant_fixture_tree(dir: String) -> Bool {
 fn plant_fixture_tree_with(dir: String, candidate_body: String) -> Bool {
   let loc = fixture_location(dir: dir)
   let bin = concat(loc.root as String, "/node/bin")
-  process_outcome_admitted(outcome: run_shell_command_capture(command: mkdir_parents_command(path: bin), transport: LocalExec))
-    && process_outcome_admitted(outcome: run_shell_command_capture(command: mkdir_parents_command(path: concat(loc.root as String, "/node_modules/playwright")), transport: LocalExec))
-    && Filesystem.Write(path: loc.node_binary as String, content: join(["#!/bin/sh\n{ /usr/bin/env; echo '--- end of invocation'; } >> '", fixture_marker(dir: dir), "'\n", candidate_body, "echo v24.21.0\n"], "")).success
-    && Filesystem.Write(path: concat(loc.playwright_module as String, "/index.js"), content: "module.exports = {};\n").success
-    && process_outcome_admitted(outcome: run_shell_command_capture(command: chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: "0755", path: loc.node_binary as String), transport: LocalExec))
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: bin), transport: extdeps.exec.command.LocalExec))
+    && gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(loc.root as String, "/node_modules/playwright")), transport: extdeps.exec.command.LocalExec))
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: loc.node_binary as String, content: join(["#!/bin/sh\n{ /usr/bin/env; echo '--- end of invocation'; } >> '", fixture_marker(dir: dir), "'\n", candidate_body, "echo v24.21.0\n"], "")).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(loc.playwright_module as String, "/index.js"), content: "module.exports = {};\n").success
+    && gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_path_resolved_program, mode: "0755", path: loc.node_binary as String), transport: extdeps.exec.command.LocalExec))
 }
 
 fn fixture_digest(dir: String) -> String {
   let loc = fixture_location(dir: dir)
-  let scratch = shell.Mktemp.Dir()
-  let digest = match tree_sha256_wet(tree: loc.root as String, manifest_path: concat(scratch.path as String, "/fixture.manifest")) {
-    TreeDigestObserved { hex: h } => h as String
-    TreeDigestUnobservable { reason: _ } => ""
+  let scratch = extdeps.shell.shell.Mktemp.Dir()
+  let digest = match gunbc.runner.runner_browser_toolchain.tree_sha256_wet(tree: loc.root as String, manifest_path: concat(scratch.path as String, "/fixture.manifest")) {
+    gunbc.runner.runner_browser_toolchain.TreeDigestObserved { hex: h } => h as String
+    gunbc.runner.runner_browser_toolchain.TreeDigestUnobservable { reason: _ } => ""
   }
-  let cleaned = shell.Remove.RecursiveForce(path: scratch.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: scratch.path)
   if scratch.success { digest } else { "" }
 }
 
 test fn altering_or_deleting_extracted_code_changes_the_tree_digest_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let original = fixture_digest(dir: d)
-  let altered = Filesystem.Write(path: concat(loc.playwright_module as String, "/index.js"), content: "module.exports = { altered: true };\n")
+  let altered = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(loc.playwright_module as String, "/index.js"), content: "module.exports = { altered: true };\n")
   let after_alter = fixture_digest(dir: d)
-  let restored = Filesystem.Write(path: concat(loc.playwright_module as String, "/index.js"), content: "module.exports = {};\n")
+  let restored = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(loc.playwright_module as String, "/index.js"), content: "module.exports = {};\n")
   let after_restore = fixture_digest(dir: d)
-  let deleted = run_shell_command_capture(command: rm_recursive_force_command(path: concat(loc.playwright_module as String, "/index.js")), transport: LocalExec)
+  let deleted = gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: concat(loc.playwright_module as String, "/index.js")), transport: extdeps.exec.command.LocalExec)
   let after_delete = fixture_digest(dir: d)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && altered.success && restored.success
     && original != "" && after_alter != "" && after_delete != ""
     && original != after_alter
@@ -184,126 +156,126 @@ test fn altering_or_deleting_extracted_code_changes_the_tree_digest_by_real_exec
 }
 
 test fn a_tree_that_is_not_admitted_executes_no_candidate_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let pin = fixture_digest(dir: d)
-  let refused = runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: "0000000000000000000000000000000000000000000000000000000000000000")
-  let refused_ok = match refused.tree { TreeContentMismatch { tree: _, expected: _, observed: o } => (o as String) == pin  _ => false }
+  let refused = gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: "0000000000000000000000000000000000000000000000000000000000000000")
+  let refused_ok = match refused.tree { gunbc.runner.runner_browser_toolchain.TreeContentMismatch { tree: _, expected: _, observed: o } => (o as String) == pin  _ => false }
   let not_executed = exists(path: fixture_marker(dir: d)) == false
-  let admitted = runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as NonEmptyStr)
-  let admitted_ok = match admitted.tree { TreeAdmitted => true  _ => false }
+  let admitted = gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as std.types.NonEmptyStr)
+  let admitted_ok = match admitted.tree { gunbc.runner.runner_browser_toolchain.TreeAdmitted => true  _ => false }
   let executed = exists(path: fixture_marker(dir: d))
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && pin != "" && refused_ok && not_executed && admitted_ok && executed
 }
 
 test fn an_admitted_tree_is_a_no_op_and_an_unadmitted_stage_never_replaces_it_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let pin = fixture_digest(dir: d)
-  let repeat_ok = match place_toolchain_wet(location: loc, archives: [], pinned: pin as NonEmptyStr) { ToolchainAlreadyAdmitted => true  _ => false }
-  let refused_ok = match place_toolchain_wet(location: loc, archives: [], pinned: "0000000000000000000000000000000000000000000000000000000000000000") {
-    ToolchainPlacementRefused { archives: _, cause: _ } => true
+  let repeat_ok = match gunbc.runner.runner_browser_toolchain.place_toolchain_wet(location: loc, archives: [], pinned: pin as std.types.NonEmptyStr) { gunbc.runner.runner_browser_toolchain.ToolchainAlreadyAdmitted => true  _ => false }
+  let refused_ok = match gunbc.runner.runner_browser_toolchain.place_toolchain_wet(location: loc, archives: [], pinned: "0000000000000000000000000000000000000000000000000000000000000000") {
+    gunbc.runner.runner_browser_toolchain.ToolchainPlacementRefused { archives: _, cause: _ } => true
     _ => false
   }
   let intact = fixture_digest(dir: d) == pin
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && pin != "" && repeat_ok && refused_ok && intact
 }
 
-fn env_records_of(text: String) -> List<String> {
-  fold(split(text, "--- end of invocation"), init: [], f: (acc, r) => if trim(s: r) == "" { acc } else { list_append(left: acc, right: [trim(s: r)]) })
+fn env_records_of(text: String) -> std.types.List<String> {
+  fold(split(text, "--- end of invocation"), init: [], f: (acc, r) => if std.algebra.trim(s: r) == "" { acc } else { std.algebra.list_append(left: acc, right: [std.algebra.trim(s: r)]) })
 }
 
 fn env_record_is_declared(record: String) -> Bool {
   let lines = split(record, "\n")
-  fold(lines, init: false, f: (acc, l) => acc || trim(s: l) == concat("PATH=", runner_browser_toolchain_system_path))
+  fold(lines, init: false, f: (acc, l) => acc || std.algebra.trim(s: l) == concat("PATH=", gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_system_path))
     && string_contains(s: record, pattern: "PLAYWRIGHT_BROWSERS_PATH=")
     && string_contains(s: record, pattern: "HOME=")
-    && fold(lines, init: false, f: (acc, l) => acc || trim(s: l) == "PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1")
-    && length(lines) <= 6
+    && fold(lines, init: false, f: (acc, l) => acc || std.algebra.trim(s: l) == "PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1")
+    && std.algebra.length(lines) <= 6
 }
 
 test fn every_candidate_invocation_starts_with_only_the_declared_environment_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let pin = fixture_digest(dir: d)
-  let admitted = runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as NonEmptyStr)
-  let seen = Filesystem.Read(path: fixture_marker(dir: d))
+  let admitted = gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as std.types.NonEmptyStr)
+  let seen = extdeps.filesystem.filesystem_io.Filesystem.Read(path: fixture_marker(dir: d))
   let records = env_records_of(text: seen.content)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && pin != "" && seen.success
-    && length(records) >= 3
+    && std.algebra.length(records) >= 3
     && fold(records, init: true, f: (acc, r) => acc && env_record_is_declared(record: r))
 }
 
 test fn superseded_trees_are_reported_and_retained_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let pin = fixture_digest(dir: d)
-  let others = run_ok_local(command: mkdir_parents_command(path: concat(d, "/archives")))
-    && run_ok_local(command: mkdir_parents_command(path: concat(d, "/staging.inflight")))
-    && run_ok_local(command: mkdir_parents_command(path: concat(d, "/playwright-1.62.1-node-v24.21.0-linux-arm64/node")))
-    && run_ok_local(command: mkdir_parents_command(path: concat(d, "/0123456789abcdef")))
-  let reported = match observe_superseded_trees_wet(location: loc) {
-    SupersededTreesObserved { entries: es } => es == ["0123456789abcdef", "playwright-1.62.1-node-v24.21.0-linux-arm64"]
+  let others = run_ok_local(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/archives")))
+    && run_ok_local(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/staging.inflight")))
+    && run_ok_local(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/playwright-1.62.1-node-v24.21.0-linux-arm64/node")))
+    && run_ok_local(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(d, "/0123456789abcdef")))
+  let reported = match gunbc.runner.runner_browser_toolchain.observe_superseded_trees_wet(location: loc) {
+    gunbc.runner.runner_browser_toolchain.SupersededTreesObserved { entries: es } => es == ["0123456789abcdef", "playwright-1.62.1-node-v24.21.0-linux-arm64"]
     _ => false
   }
   let retained = exists(path: concat(d, "/playwright-1.62.1-node-v24.21.0-linux-arm64/node")) && exists(path: concat(d, "/0123456789abcdef"))
     && exists(path: concat(d, "/archives")) && exists(path: concat(d, "/staging.inflight")) && fixture_digest(dir: d) == pin
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && others && pin != "" && reported && retained
 }
 
 test fn a_contested_tree_is_refused_not_replaced_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let pin = fixture_digest(dir: d)
-  let refused = match place_toolchain_wet(location: loc, archives: [], pinned: "0000000000000000000000000000000000000000000000000000000000000000") {
-    ToolchainPlacementRefused { archives: _, cause: c } => string_contains(s: c, pattern: "ContestedTreeNotReplaced")
+  let refused = match gunbc.runner.runner_browser_toolchain.place_toolchain_wet(location: loc, archives: [], pinned: "0000000000000000000000000000000000000000000000000000000000000000") {
+    gunbc.runner.runner_browser_toolchain.ToolchainPlacementRefused { archives: _, cause: c } => string_contains(s: c, pattern: "ContestedTreeNotReplaced")
     _ => false
   }
   let intact = fixture_digest(dir: d) == pin
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && pin != "" && refused && intact
 }
 
-fn run_ok_local(command: ArgvCommand) -> Bool {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: command, transport: LocalExec))
+fn run_ok_local(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec))
 }
 
 test fn a_candidate_writing_inside_the_tree_fails_the_post_execution_admission_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree_with(dir: d, candidate_body: join([": > '", loc.root as String, "/node/DEPENDENCIES_VALIDATED'\n"], ""))
   let pin = fixture_digest(dir: d)
-  let st = runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as NonEmptyStr)
-  let before_ok = match st.tree { TreeAdmitted => true  _ => false }
-  let after_refused = match st.after { TreeContentMismatch { tree: _, expected: _, observed: _ } => true  _ => false }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
-  dir.success && planted && pin != "" && before_ok && after_refused && runner_browser_toolchain_ready(s: st) == false
+  let st = gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as std.types.NonEmptyStr)
+  let before_ok = match st.tree { gunbc.runner.runner_browser_toolchain.TreeAdmitted => true  _ => false }
+  let after_refused = match st.after { gunbc.runner.runner_browser_toolchain.TreeContentMismatch { tree: _, expected: _, observed: _ } => true  _ => false }
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+  dir.success && planted && pin != "" && before_ok && after_refused && gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_ready(s: st) == false
 }
 
 test fn a_tree_launched_from_outside_is_admitted_again_after_execution_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let d = dir.path as String
   let loc = fixture_location(dir: d)
   let planted = plant_fixture_tree(dir: d)
   let pin = fixture_digest(dir: d)
-  let st = runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as NonEmptyStr)
+  let st = gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_readback_at_wet(host: "fixture", location: loc, pinned: pin as std.types.NonEmptyStr)
   let executed = exists(path: fixture_marker(dir: d))
-  let both = (match st.tree { TreeAdmitted => true  _ => false }) && (match st.after { TreeAdmitted => true  _ => false })
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let both = (match st.tree { gunbc.runner.runner_browser_toolchain.TreeAdmitted => true  _ => false }) && (match st.after { gunbc.runner.runner_browser_toolchain.TreeAdmitted => true  _ => false })
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && planted && pin != "" && executed && both
 }

@@ -1,86 +1,78 @@
 module gunbc.github_observation_record
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import std.nat { Nat }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged_structural,
-}
 
 type GithubObservationRequest
   = CodeSearchPageRequest {
-      query: NonEmptyStr,
+      query: std.types.NonEmptyStr,
       per_page: Int,
       page: Int,
     }
   | WorkflowSourceAtRef {
-      repository: NonEmptyStr,
-      path: NonEmptyStr,
-      ref_oid: NonEmptyStr,
+      repository: std.types.NonEmptyStr,
+      path: std.types.NonEmptyStr,
+      ref_oid: std.types.NonEmptyStr,
     }
   | RunJobsPage {
-      repository: NonEmptyStr,
-      run_id: NonEmptyStr,
-      attempt_filter: NonEmptyStr,
+      repository: std.types.NonEmptyStr,
+      run_id: std.types.NonEmptyStr,
+      attempt_filter: std.types.NonEmptyStr,
       per_page: Int,
       page: Int,
     }
 
-fn request_identity(request: GithubObservationRequest) -> Fnv1a64Structural {
+fn request_identity(request: GithubObservationRequest) -> std.content_hash.Fnv1a64Structural {
   match request {
     CodeSearchPageRequest { query: q, per_page: pp, page: p } =>
       tagged_join(
-        tag: "github-observation-code-search-page" as NonEmptyStr,
+        tag: "github-observation-code-search-page" as std.types.NonEmptyStr,
         parts: [q as String, to_string(pp), to_string(p)],
       )
     WorkflowSourceAtRef { repository: r, path: path, ref_oid: oid } =>
       tagged_join(
-        tag: "github-observation-workflow-source-at-ref" as NonEmptyStr,
+        tag: "github-observation-workflow-source-at-ref" as std.types.NonEmptyStr,
         parts: [r as String, path as String, oid as String],
       )
     RunJobsPage { repository: r, run_id: run, attempt_filter: f, per_page: pp, page: p } =>
       tagged_join(
-        tag: "github-observation-run-jobs-page" as NonEmptyStr,
+        tag: "github-observation-run-jobs-page" as std.types.NonEmptyStr,
         parts: [r as String, run as String, f as String, to_string(pp), to_string(p)],
       )
   }
 }
 
-fn tagged_join(tag: NonEmptyStr, parts: List<String>) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn tagged_join(tag: std.types.NonEmptyStr, parts: std.types.List<String>) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: tag,
     payload: fold_parts(parts: parts),
   )
 }
 
-fn fold_parts(parts: List<String>) -> Fnv1a64Structural {
+fn fold_parts(parts: std.types.List<String>) -> std.content_hash.Fnv1a64Structural {
   fold(
     parts,
-    init: content_hash_atom(value: "github-observation-empty" as NonEmptyStr),
+    init: std.content_hash.content_hash_atom(value: "github-observation-empty" as std.types.NonEmptyStr),
     f: fn(acc, part) {
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         left: acc,
-        right: content_hash_atom(value: nonempty_or_placeholder(value: part)),
+        right: std.content_hash.content_hash_atom(value: nonempty_or_placeholder(value: part)),
       )
     },
   )
 }
 
-fn nonempty_or_placeholder(value: String) -> NonEmptyStr {
+fn nonempty_or_placeholder(value: String) -> std.types.NonEmptyStr {
   if value == "" {
-    "github-observation-empty-part" as NonEmptyStr
+    "github-observation-empty-part" as std.types.NonEmptyStr
   } else {
-    value as NonEmptyStr
+    value as std.types.NonEmptyStr
   }
 }
 
 type ObservationCompleteness
   = ObservationComplete
-  | ObservationTruncatedUpstream { cause: NonEmptyStr }
+  | ObservationTruncatedUpstream { cause: std.types.NonEmptyStr }
   | ObservationMorePagesRemain { next_page: Int }
-  | ObservationRefused { cause: NonEmptyStr }
+  | ObservationRefused { cause: std.types.NonEmptyStr }
 
 fn observation_is_usable_as_population(c: ObservationCompleteness) -> Bool {
   match c {
@@ -93,9 +85,9 @@ fn observation_is_usable_as_population(c: ObservationCompleteness) -> Bool {
 
 type GithubObservation sole_constructor {
   request: GithubObservationRequest
-  identity: Fnv1a64Structural
-  observed_at: NonEmptyStr
-  api_version: NonEmptyStr
+  identity: std.content_hash.Fnv1a64Structural
+  observed_at: std.types.NonEmptyStr
+  api_version: std.types.NonEmptyStr
   body_digest: ObservationDigestStanding
   completeness: ObservationCompleteness
   budget: ObservationBudgetStanding
@@ -103,19 +95,19 @@ type GithubObservation sole_constructor {
 
 fn github_observation(
   request: GithubObservationRequest,
-  observed_at: NonEmptyStr,
-  api_version: NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
+  api_version: std.types.NonEmptyStr,
   body_digest: ObservationDigestStanding,
   completeness: ObservationCompleteness,
   budget: ObservationBudgetStanding,
 ) -> GithubObservation {
   GithubObservation {
     request: request,
-    identity: content_hash_combine_structural(
+    identity: std.content_hash.content_hash_combine_structural(
       left: request_identity(request: request),
-      right: content_hash_tagged_structural(
-        tag: "github-observation-at" as NonEmptyStr,
-        payload: content_hash_atom(value: observed_at),
+      right: std.content_hash.content_hash_tagged_structural(
+        tag: "github-observation-at" as std.types.NonEmptyStr,
+        payload: std.content_hash.content_hash_atom(value: observed_at),
       ),
     ),
     observed_at: observed_at,
@@ -127,20 +119,20 @@ fn github_observation(
 }
 
 type ObservationDigestStanding
-  = DigestUnobservable { reason: NonEmptyStr }
-  | DigestObserved { digest: Fnv1a64Structural }
+  = DigestUnobservable { reason: std.types.NonEmptyStr }
+  | DigestObserved { digest: std.content_hash.Fnv1a64Structural }
 
-data decoded_response_has_no_body_bytes_reason: NonEmptyStr = "this transport hands back a decoded shape and exposes no raw response body, so no digest can be taken over the bytes that were actually received; a hash of the request or of the decoded value would check a different thing while reading as a body digest"
+data decoded_response_has_no_body_bytes_reason: std.types.NonEmptyStr = "this transport hands back a decoded shape and exposes no raw response body, so no digest can be taken over the bytes that were actually received; a hash of the request or of the decoded value would check a different thing while reading as a body digest"
 
 fn digest_unobservable() -> ObservationDigestStanding {
   DigestUnobservable { reason: decoded_response_has_no_body_bytes_reason }
 }
 
 type ObservationBudgetStanding
-  = BudgetUnobservable { reason: NonEmptyStr }
-  | BudgetObserved { remaining: Int, limit: Int, resets_at: NonEmptyStr }
+  = BudgetUnobservable { reason: std.types.NonEmptyStr }
+  | BudgetObserved { remaining: Int, limit: Int, resets_at: std.types.NonEmptyStr }
 
-data response_headers_unreadable_reason: NonEmptyStr = "this repository's REST transport models request headers only; no operation declares an output read from a response header, so X-RateLimit-Remaining cannot be observed and pacing must come from the declared limits in extdeps.api_rate_limit rather than from the budget this call actually left behind"
+data response_headers_unreadable_reason: std.types.NonEmptyStr = "this repository's REST transport models request headers only; no operation declares an output read from a response header, so X-RateLimit-Remaining cannot be observed and pacing must come from the declared limits in extdeps.api_rate_limit rather than from the budget this call actually left behind"
 
 fn budget_unobservable() -> ObservationBudgetStanding {
   BudgetUnobservable { reason: response_headers_unreadable_reason }
