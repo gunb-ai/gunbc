@@ -5931,12 +5931,12 @@ fn callable_applied_position_cross_head_disagrees(
   env: TypeEnv,
   source_indices: Map<String, NewlineIndex>
 ) -> Bool {
+  let judged = !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env })
   if inside_instantiation {
-    if (left.declaration == none) != (right.declaration == none) { false }
-    else if left.declaration == none { !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env }) }
-    else { true }
+    if (left.declaration != none) && (right.declaration != none) { true }
+    else { judged }
   }
-  else { !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env }) }
+  else { judged }
 }
 
 fn callable_settled_instantiation_args_disagree(

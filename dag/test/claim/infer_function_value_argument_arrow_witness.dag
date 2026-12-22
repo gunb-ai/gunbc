@@ -373,25 +373,21 @@ test data integer_fold_list_cons_returning_declared_alias_accepted: CompileFixtu
 
 data fn_value_short_type_argument_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_rec(r: Rec) -> Int { 0 }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_rec) }\n"
 
-fn refuses_exactly_one_blocking_type_mismatch(source: String) -> CompileFixtureRow {
+test data fn_value_short_type_argument_at_callable_formal_refuses: CompileFixtureRow =
   rows_all([
     row_count(
-      fixture: single_module_fixture(inline_fixture_module(source)),
-      selector: selector_classes(["TypeMismatch"], severity_blocking()),
+      fixture: single_module_fixture(inline_fixture_module(fn_value_short_type_argument_at_callable_formal_source)),
+      selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains("Callable(Product(Rec)->Primitive(Int))"), severity: severity_blocking()),
       cmp: cmp_at_least(),
       k: 1,
     measure: measure_occurrences()),
     row_count(
-      fixture: single_module_fixture(inline_fixture_module(source)),
+      fixture: single_module_fixture(inline_fixture_module(fn_value_short_type_argument_at_callable_formal_source)),
       selector: selector_all_blocking(),
       cmp: cmp_eq(),
-      k: 1,
+      k: 2,
     measure: measure_occurrences()),
   ])
-}
-
-test data fn_value_short_type_argument_at_callable_formal_refuses: CompileFixtureRow =
-  refuses_naming_the_produced_instantiation(source: fn_value_short_type_argument_at_callable_formal_source, produced: "Named(Rec)")
 
 data nested_alias_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_wrap(r: Rec<Inner<Wrap<Int>>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_wrap) }\n"
 
@@ -433,7 +429,7 @@ test data cross_owner_homonym_settled_head_refuses: CompileFixtureRow =
   rows_all([
     row_count(
       fixture: cross_owner_homonym_manifest(),
-      selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains("Rec<Named(test.claim.tmp_fn_value_arrow_probe.a.Tag)>"), severity: severity_blocking()),
+      selector: selector_filtered(class_filter: class_is("TypeMismatch"), subject_filter: subject_contains("Callable(Node(Rec<Product(Tag)>)->Primitive(Int))"), severity: severity_blocking()),
       cmp: cmp_at_least(),
       k: 1,
     measure: measure_occurrences()),
