@@ -1170,21 +1170,25 @@ fn rust_type_arg_identity_spelling(n: Node, generic_param_names: List<String>, s
   } else {
     match lookup_unit_variant_phantom_type(env: env, variant_name: name) {
       UnitVariantPhantomPresent { variant: _ } => Present { value: name }
-      UnitVariantPhantomAbsent =>
-        if is_width_nat_type_literal(n: n) && !width_position {
-          Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
-        } else if is_width_nat_type_literal(n: n) {
-          match expr_literal_int_optional(expr: n) {
-            Present { value: v } =>
-              match static_width_index_declaring_module(env: env) {
-                Present { value: declaring } => Present { value: concat("crate::", module_to_filename(name: declaring), "::", static_width_index_arm_name(), "<", to_string(v), ">") }
-                Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
-              }
-            Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+      UnitVariantPhantomAbsent => {
+        let width_nat_literal = is_width_nat_type_literal(n: n)
+        if width_nat_literal {
+          if !width_position {
+            Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+          } else {
+            match expr_literal_int_optional(expr: n) {
+              Present { value: v } =>
+                match static_width_index_declaring_module(env: env) {
+                  Present { value: declaring } => Present { value: concat("crate::", module_to_filename(name: declaring), "::", static_width_index_arm_name(), "<", to_string(v), ">") }
+                  Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+                }
+              Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
+            }
           }
         } else if is_machine_width_phantom_token(name: name) {
           Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
         } else { none }
+      }
       UnitVariantPhantomEvidenceUnavailable =>
         Present { value: emit_rust_compile_error_expr(message: concat("unit-variant marker identity evidence unavailable for ", name, " at ", render_span_location(span: n.span, source_indices: source_indices))) }
     }
@@ -1259,19 +1263,23 @@ fn render_rust_phantom_opaque_applied_decl_arg(n: Node, generic_param_names: Lis
 fn render_rust_applied_type_arg(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, width_position: Bool) -> String {
   if rust_type_node_is_arrow(n: n) {
     render_rust_arrow_type_in_scope(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
-  } else if rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position) != none {
-    rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position).value
-  } else if type_node_has_unbound_type_variable(n: n, generic_param_names: generic_param_names, source_indices: source_indices) {
-    "_"
   } else {
-    match n.inferred {
-      Present { value: TypeVariable { id: tv } } =>
-        if type_var_in_fn_generic_scope(id: tv, generic_param_names: generic_param_names) { rust_carrier_optional_wrap(n: n, rendered: to_pascal(name: tv)) } else { "_" }
-      _ =>
-        match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
-          Present { value: scalar } => scalar
-          Absent => render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+    let identity_spelling = rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position)
+    match identity_spelling {
+      Present { value: identity } => identity
+      Absent => if type_node_has_unbound_type_variable(n: n, generic_param_names: generic_param_names, source_indices: source_indices) {
+        "_"
+      } else {
+        match n.inferred {
+          Present { value: TypeVariable { id: tv } } =>
+            if type_var_in_fn_generic_scope(id: tv, generic_param_names: generic_param_names) { rust_carrier_optional_wrap(n: n, rendered: to_pascal(name: tv)) } else { "_" }
+          _ =>
+            match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
+              Present { value: scalar } => scalar
+              Absent => render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+            }
         }
+      }
     }
   }
 }
@@ -1422,14 +1430,17 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
     let peel = is_parametric_opaque_type_by_name(env: env, type_name: name)
     let arg_list = n.children |> map(arg =>
       let typed_arg = render_rust_decl_type_container_arg(arg: arg, source_indices: source_indices, env: env)
+      let arg_width_position = applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env)
       if peel {
-        render_rust_phantom_opaque_applied_decl_arg(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, width_position: applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env))
-      } else if rust_type_arg_identity_spelling(n: typed_arg, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env)) != none {
-        rust_type_arg_identity_spelling(n: typed_arg, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: applied_arg_is_width_resolution_position(applied: n, arg: arg, env: env)).value
+        render_rust_phantom_opaque_applied_decl_arg(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, width_position: arg_width_position)
       } else {
-        match rust_render_checkpoint_scalar_bare(n: typed_arg, source_indices: source_indices, shared_types: shared_types, env: env) {
-          Present { value: scalar } => scalar
-          Absent => render_rust_decl_type(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+        let identity_spelling = rust_type_arg_identity_spelling(n: typed_arg, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: arg_width_position)
+        match identity_spelling {
+          Present { value: identity } => identity
+          Absent => match rust_render_checkpoint_scalar_bare(n: typed_arg, source_indices: source_indices, shared_types: shared_types, env: env) {
+            Present { value: scalar } => scalar
+            Absent => render_rust_decl_type(n: typed_arg, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
+          }
         }
       }
     )
