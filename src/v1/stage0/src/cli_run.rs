@@ -100,7 +100,8 @@ mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
     execute_dag_verb, run_bootstrap_dag_operation, run_bootstrap_dag_operation_from_running_binary,
-    try_remote_dag_operation, BootstrapSourceOrigin, DagVerbSpec, RemoteDispatchOutcome,
+    try_remote_dag_operation, write_remote_client_unavailable_receipt, BootstrapSourceOrigin,
+    DagVerbSpec, RemoteClientUnavailable, RemoteDispatchOutcome,
 };
 pub mod required_ci_measurement;
 pub mod stage0_command;
@@ -268,6 +269,7 @@ mod generated_cli_dispatch_allocator_integration_tests {
             "fixture_crate".to_string(),
             rows,
         )
+        .file
         .content
         .clone();
         assert_eq!(

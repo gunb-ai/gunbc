@@ -1,17 +1,17 @@
 module test.claim.slot_store_seal_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
+import std.types { String }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
-}
-
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: safe), holds: holds)
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  census_relation_total_blocking_delta,
+  delta_cmp_at_least,
+  delta_cmp_at_most,
+  inline_fixture_module,
+  row_census_pair,
+  row_located_blocking_eq,
+  rows_all,
+  single_module_fixture,
 }
 
 data forged_store_literal_source: String = "module probe_slot_store_literal\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_worktree_claim_root { WorktreeClaimStore, WorktreeClaimStoreReady, WorktreeClaimStoreUnready, worktree_claim_store }\nimport gunbc.roadmap.roadmap_attempt_worktree_claim { WorktreeClaim, WorktreeClaimWritten, WorktreeClaimNotRecorded, worktree_claim_record_before_add }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nfn f() -> SlotStore {\n  SlotStore { root: \"/tmp/forged-slots\" }\n}\n"
@@ -40,66 +40,99 @@ data plain_store_literal_path_source: String = "module probe_plain_store_literal
 
 data plain_store_baseline_source: String = "module probe_plain_store_baseline\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_attempt_worktree_claim_root { WorktreeClaimStore, WorktreeClaimStoreReady, WorktreeClaimStoreUnready, worktree_claim_store }\nimport gunbc.roadmap.roadmap_attempt_worktree_claim { WorktreeClaim, WorktreeClaimWritten, WorktreeClaimNotRecorded, worktree_claim_record_before_add }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nimport gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptTransition, attempt_open }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test fn a_forged_slot_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "SlotStore"), holds: fn(n) { n == 1 }))
-}
-
-test fn a_forged_slot_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "SlotStore"), holds: fn(n) { n == 1 }))
-}
-
-test fn a_forged_claim_store_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_claim_store_source, subject: "WorktreeClaimStore"), holds: fn(n) { n == 1 }))
-}
-
-test fn a_claim_store_from_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: literal_path_claim_store_source, subject: "WorktreeClaimStore"), holds: fn(n) { n == 1 }))
-}
-
+test data a_forged_slot_store_literal_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_store_literal_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "SlotStore",
+      k: 1)
+test data a_forged_slot_store_cast_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_store_cast_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "SlotStore",
+      k: 1)
+test data a_forged_claim_store_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(forged_claim_store_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "WorktreeClaimStore",
+      k: 1)
+test data a_claim_store_from_a_literal_path_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(literal_path_claim_store_source)),
+      diagnostic_class: "SoleConstructorViolation",
+      subject_name: "WorktreeClaimStore",
+      k: 1)
 data session_second_root_source: String = "module probe_session_second_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_session_placement { SessionPlacementStores }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nfn f(s: SessionPlacementStores) -> NonEmptyStr {\n  s.slots_root\n}\n"
 
 data session_store_baseline_source: String = "module probe_session_store_baseline\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_session_placement { SessionPlacementStores }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test fn a_session_store_record_has_no_second_root() -> ProcessExit {
-  census_exit(blocking_delta(hostile: session_second_root_source, safe: session_store_baseline_source, holds: fn(n) { n >= 1 }))
-}
-
-test fn a_session_store_root_is_read_off_its_slot_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: session_store_root_source, safe: session_store_baseline_source, holds: fn(n) { n <= 0 }))
-}
-
+test data a_session_store_record_has_no_second_root: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(session_second_root_source)),
+      source_b: session_store_baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
+test data a_session_store_root_is_read_off_its_slot_store: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(session_store_root_source)),
+      source_b: session_store_baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
 data session_store_root_source: String = "module probe_session_store_root\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_session_placement { SessionPlacementStores }\nimport gunbc.durable_cas_file_store { SlotStore, file_slot_store }\nfn f(s: SessionPlacementStores) -> NonEmptyStr {\n  s.slots.slots.root\n}\n"
 
-test fn no_path_taking_minter_resolves() -> ProcessExit {
-  census_exit(blocking_delta(hostile: path_minter_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
-}
-
-test fn a_bare_root_store_is_not_a_claim_store() -> ProcessExit {
-  census_exit(blocking_delta(hostile: bare_store_as_claim_store_source, safe: closure_baseline_source, holds: fn(n) { n >= 1 }))
-}
-
-test fn a_root_is_readable_through_a_claim_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_out_of_claim_store_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }))
-}
-
-test fn the_lawful_mint_route_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: lawful_claim_store_source, safe: closure_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_claim_store_source, subject: "WorktreeClaimStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_claim_store_source, subject: "SlotStore"), holds: fn(n) { n == 0 }),
+test data no_path_taking_minter_resolves: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(path_minter_source)),
+      source_b: closure_baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
+test data a_bare_root_store_is_not_a_claim_store: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(bare_store_as_claim_store_source)),
+      source_b: closure_baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1))
+test data a_root_is_readable_through_a_claim_store_today: CompileFixtureRow =
+  row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(root_out_of_claim_store_source)),
+      source_b: closure_baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0))
+test data the_lawful_mint_route_is_admitted: CompileFixtureRow =
+  rows_all([
+    row_census_pair(
+          fixture: single_module_fixture(inline_fixture_module(lawful_claim_store_source)),
+          source_b: closure_baseline_source,
+          relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0)),
+    row_located_blocking_eq(
+          fixture: single_module_fixture(inline_fixture_module(lawful_claim_store_source)),
+          diagnostic_class: "SoleConstructorViolation",
+          subject_name: "WorktreeClaimStore",
+          k: 0),
+    row_located_blocking_eq(
+          fixture: single_module_fixture(inline_fixture_module(lawful_claim_store_source)),
+          diagnostic_class: "SoleConstructorViolation",
+          subject_name: "SlotStore",
+          k: 0)
   ])
-}
-
-test fn a_plain_store_over_a_literal_path_is_accepted_today() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: plain_store_literal_path_source, safe: plain_store_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: blocking_subject_census(source: plain_store_literal_path_source, wanted_class: "ConstructorCallAdmissionRefused", wanted_subject: "attempt_open"), holds: fn(n) { n == 0 }),
+test data a_plain_store_over_a_literal_path_is_accepted_today: CompileFixtureRow =
+  rows_all([
+    row_census_pair(
+          fixture: single_module_fixture(inline_fixture_module(plain_store_literal_path_source)),
+          source_b: plain_store_baseline_source,
+          relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0)),
+    row_located_blocking_eq(
+          fixture: single_module_fixture(inline_fixture_module(plain_store_literal_path_source)),
+          diagnostic_class: "ConstructorCallAdmissionRefused",
+          subject_name: "attempt_open",
+          k: 0)
   ])
-}
-
-test fn a_claim_store_over_a_chosen_instance_root_is_accepted_today() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    blocking_delta(hostile: instance_root_claim_store_source, safe: instance_root_baseline_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: instance_root_claim_store_source, subject: "WorktreeClaimStore"), holds: fn(n) { n == 0 }),
+test data a_claim_store_over_a_chosen_instance_root_is_accepted_today: CompileFixtureRow =
+  rows_all([
+    row_census_pair(
+          fixture: single_module_fixture(inline_fixture_module(instance_root_claim_store_source)),
+          source_b: instance_root_baseline_source,
+          relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0)),
+    row_located_blocking_eq(
+          fixture: single_module_fixture(inline_fixture_module(instance_root_claim_store_source)),
+          diagnostic_class: "SoleConstructorViolation",
+          subject_name: "WorktreeClaimStore",
+          k: 0)
   ])
-}
