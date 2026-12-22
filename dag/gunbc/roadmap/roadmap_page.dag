@@ -2661,12 +2661,16 @@ fn daily_workspace_page_from_projection(
 ) -> Fragment {
   daily_workspace_page_from_view(
     ws: projection.workspace, edges: projection.edges,
-    main_prefix: match projection.refusal {
-      Present { value: detail } => [roadmap_authority_refusal_markup(detail: detail)]
-      Absent => [goals_ledger_markup_over(goals: projection.goals)]
-    },
+    main_prefix: daily_workspace_main_prefix(projection: projection),
     stylesheet: stylesheet, source: source,
   )
+}
+
+fn daily_workspace_main_prefix(projection: DailyWorkspaceProjection) -> List<Fragment> {
+  match projection.refusal {
+    Present { value: detail } => [roadmap_authority_refusal_markup(detail: detail)]
+    Absent => [goals_ledger_markup_over(goals: projection.goals)]
+  }
 }
 
 fn roadmap_daily_workspace_page_for_authority() -> Fragment {

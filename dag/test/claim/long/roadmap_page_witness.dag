@@ -33,6 +33,7 @@ import gunbc.roadmap.roadmap_page {
   roadmap_page_launch, roadmap_page_launch_with_stylesheet, roadmap_daily_workspace_page_launch, roadmap_daily_workspace_page_launch_with_stylesheet, launch_host_unobserved_static_render,
   roadmap_page_for_authority,
   roadmap_page_for_doc, goals_ledger_markup,
+  daily_workspace_projection, DailyWorkspaceProjection, roadmap_render_source_unrecorded,
   roadmap_page,
   roadmap_daily_workspace_page,
   nodes_ul,
@@ -48,7 +49,9 @@ import gunbc.roadmap.roadmap_page {
   roadmap_ticket_brief_violations,
 }
 import gunbc.roadmap.roadmap_status { TicketFields, line_ticket }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
+import gunbc.roadmap.roadmap_served_observation { served_observation_daily_surface_over }
+import test.claim.roadmap.roadmap_projection_reuse_witness { goals_fixture }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, RoadmapAuthorityProjected }
 import test.claim.roadmap.roadmap_workflow_progress_witness { legacy_attempt_progress }
 import gunbc.auth.profile_projection { PrincipalProfile, ProfileSourceGoogleOidcLogin }
 import gunbc.auth.session { AuthenticatedSession, AuthMethodGoogleOidc, SessionClientTrackerWeb, CsrfToken, SessionProfile }
@@ -2466,4 +2469,20 @@ test fn witness_issue_standing_text_names_principals_by_their_display() -> Bool 
     && known == "claimed by Fixture Viewer"
     && unknown == "claimed by unrecognized principal"
     && !string_contains(s: unknown, pattern: "principal:")
+}
+
+test fn the_served_daily_route_renders_the_goals_its_projection_carries() -> Bool {
+  let base = daily_workspace_projection(
+    proj: RoadmapAuthorityProjected { doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] }, accepted: [], withheld: [], receipt_mismatched: [] },
+    attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
+    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
+  )
+  let served = served_observation_daily_surface_over(
+    projection: DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
+    source: roadmap_render_source_unrecorded(),
+  )
+  served.status == 200
+    && string_contains(s: served.body, pattern: "<main class=\"daily-workspace\"")
+    && string_contains(s: served.body, pattern: "class=\"goals-ledger\"")
+    && string_contains(s: served.body, pattern: "1 of 2 accepted")
 }
