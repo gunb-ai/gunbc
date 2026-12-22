@@ -16,8 +16,10 @@ import gunbc.rust_emitted_edge {
 import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow }
 import gunbc.stage0.stage0_host_shell_modules { stage0_host_shell_modules }
 import gunbc.stage0.stage0_partition_package_graph {
+  Stage0PartitionKind,
   partition_package_dependency_names_over,
-  stage0_partition_row_is_module_bearing_package
+  stage0_partition_kind_is_module_bearing,
+  stage0_partition_kind_of_generated_crate_kind
 }
 
 type Stage0EmittedTreePackages {
@@ -29,6 +31,18 @@ type Stage0EmittedTreePackages {
 type Stage0EmittedModuleOwner
   = Stage0EmittedModuleOwned { package_name: String }
   | Stage0EmittedModuleNotCovered
+  | Stage0EmittedModuleOwnedByTwoPackages { module_basename: String, packages: List<String> }
+
+type Stage0PartitionOwnerRow {
+  package_name: String
+  kind: Stage0PartitionKind
+  modules: List<String>
+}
+
+type Stage0PartitionModuleOwner
+  = Stage0PartitionModuleOwnerOwned { package_name: String }
+  | Stage0PartitionModuleOwnerMissing { module_basename: String }
+  | Stage0PartitionModuleOwnerAmbiguous { module_basename: String, packages: List<String> }
 
 type Stage0EmittedEdgeCrossing {
   from_module: String
@@ -44,24 +58,56 @@ type Stage0EmittedEdgeUncovered {
   provenance: EmittedEdgeProvenance
 }
 
+type Stage0EmittedEdgePartitionAmbiguous {
+  module: String
+  packages: List<String>
+}
+
 type Stage0EmittedEdgeAdmission
   = Stage0EmittedEdgesAdmitted { edge_count: Int }
   | Stage0EmittedEdgesNotCovered { uncovered: List<Stage0EmittedEdgeUncovered> }
   | Stage0EmittedEdgesRefused { crossings: List<Stage0EmittedEdgeCrossing> }
+  | Stage0EmittedEdgesPartitionAmbiguous { ambiguous: List<Stage0EmittedEdgePartitionAmbiguous> }
 
-fn partition_module_owner_packages_over(module_basename: String, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
-  rows
+fn stage0_partition_module_owner_package_name(module_basename: String, rows: List<Stage0PartitionOwnerRow>) -> Stage0PartitionModuleOwner {
+  let owners = rows
     |> filter(row =>
-      stage0_partition_row_is_module_bearing_package(row: row)
+      stage0_partition_kind_is_module_bearing(kind: row.kind)
         && (row.modules |> any(m => m == module_basename))
     )
     |> map(row => row.package_name)
+  let owner_count = owners |> count
+  if owner_count == 0 {
+    Stage0PartitionModuleOwnerMissing { module_basename: module_basename }
+  } else if owner_count == 1 {
+    match owners |> first {
+      Present { value: package_name } => Stage0PartitionModuleOwnerOwned { package_name: package_name }
+      Absent => Stage0PartitionModuleOwnerMissing { module_basename: module_basename }
+    }
+  } else {
+    Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: owners }
+  }
+}
+
+fn stage0_generated_partition_row_to_owner_input(row: GeneratedPartitionCrateRow) -> Stage0PartitionOwnerRow {
+  Stage0PartitionOwnerRow {
+    package_name: row.package_name,
+    kind: stage0_partition_kind_of_generated_crate_kind(kind: row.kind),
+    modules: row.modules
+  }
+}
+
+fn stage0_generated_partition_rows_to_owner_inputs(rows: List<GeneratedPartitionCrateRow>) -> List<Stage0PartitionOwnerRow> {
+  rows |> map(row => stage0_generated_partition_row_to_owner_input(row: row))
 }
 
 fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedModuleOwner {
-  match partition_module_owner_packages_over(module_basename: module_basename, rows: packages.rows) |> first {
-    Present { value: package_name } => Stage0EmittedModuleOwned { package_name: package_name }
-    Absent =>
+  match stage0_partition_module_owner_package_name(module_basename: module_basename, rows: stage0_generated_partition_rows_to_owner_inputs(rows: packages.rows)) {
+    Stage0PartitionModuleOwnerOwned { package_name: package_name } =>
+      Stage0EmittedModuleOwned { package_name: package_name }
+    Stage0PartitionModuleOwnerAmbiguous { module_basename: module_basename, packages: packages } =>
+      Stage0EmittedModuleOwnedByTwoPackages { module_basename: module_basename, packages: packages }
+    Stage0PartitionModuleOwnerMissing { module_basename: module_basename } =>
       if host_shell_modules |> any(m => m == module_basename) {
         Stage0EmittedModuleOwned { package_name: packages.host_shell_package_name }
       } else {
@@ -114,6 +160,7 @@ fn stage0_emitted_edge_uncovered(edge: EmittedEdge, host_shell_modules: List<Str
   concat([edge.from], stage0_emitted_edge_target_basename(edge: edge)) |> flat_map(m =>
     match stage0_emitted_module_owner(module_basename: m, host_shell_modules: host_shell_modules, packages: packages) {
       Stage0EmittedModuleOwned { package_name: _ } => []
+      Stage0EmittedModuleOwnedByTwoPackages { module_basename: _, packages: _ } => []
       Stage0EmittedModuleNotCovered => [Stage0EmittedEdgeUncovered { module: m, edge_from: edge.from, provenance: edge.provenance }]
     }
   )
@@ -123,9 +170,11 @@ fn stage0_emitted_edge_crossing(edge: EmittedEdge, host_shell_modules: List<Stri
   stage0_emitted_edge_target_basename(edge: edge) |> flat_map(target =>
     match stage0_emitted_module_owner(module_basename: edge.from, host_shell_modules: host_shell_modules, packages: packages) {
       Stage0EmittedModuleNotCovered => []
+      Stage0EmittedModuleOwnedByTwoPackages { module_basename: _, packages: _ } => []
       Stage0EmittedModuleOwned { package_name: from_package } =>
         match stage0_emitted_module_owner(module_basename: target, host_shell_modules: host_shell_modules, packages: packages) {
           Stage0EmittedModuleNotCovered => []
+          Stage0EmittedModuleOwnedByTwoPackages { module_basename: _, packages: _ } => []
           Stage0EmittedModuleOwned { package_name: to_package } =>
             if stage0_package_reaches(reach: reach, from_package: from_package, to_package: to_package) {
               []
@@ -143,6 +192,17 @@ fn stage0_emitted_edge_crossing(edge: EmittedEdge, host_shell_modules: List<Stri
   )
 }
 
+fn stage0_emitted_edge_partition_ambiguous(edge: EmittedEdge, packages: Stage0EmittedTreePackages) -> List<Stage0EmittedEdgePartitionAmbiguous> {
+  concat([edge.from], stage0_emitted_edge_target_basename(edge: edge)) |> flat_map(m =>
+    match stage0_partition_module_owner_package_name(module_basename: m, rows: stage0_generated_partition_rows_to_owner_inputs(rows: packages.rows)) {
+      Stage0PartitionModuleOwnerOwned { package_name: _ } => []
+      Stage0PartitionModuleOwnerMissing { module_basename: _ } => []
+      Stage0PartitionModuleOwnerAmbiguous { module_basename: owner_module, packages: owner_packages } =>
+        [Stage0EmittedEdgePartitionAmbiguous { module: owner_module, packages: owner_packages }]
+    }
+  )
+}
+
 fn stage0_partition_module_bearing_packages(packages: Stage0EmittedTreePackages) -> List<List<String>> {
   packages.rows
     |> filter(row => stage0_partition_row_is_module_bearing_package(row: row))
@@ -154,10 +214,13 @@ fn stage0_emitted_edge_admission(edges: List<EmittedEdge>, emitted_population: L
     declared_modules: emitted_population,
     module_bearing_packages: stage0_partition_module_bearing_packages(packages: packages)
   )
+  let ambiguous = edges |> flat_map(edge => stage0_emitted_edge_partition_ambiguous(edge: edge, packages: packages))
   let uncovered = edges |> flat_map(edge => stage0_emitted_edge_uncovered(edge: edge, host_shell_modules: host_shell_modules, packages: packages))
   let reach = stage0_package_reach_table(packages: packages)
   let crossings = edges |> flat_map(edge => stage0_emitted_edge_crossing(edge: edge, host_shell_modules: host_shell_modules, packages: packages, reach: reach))
-  if uncovered |> count > 0 {
+  if ambiguous |> count > 0 {
+    Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous }
+  } else if uncovered |> count > 0 {
     Stage0EmittedEdgesNotCovered { uncovered: uncovered }
   } else if crossings |> count > 0 {
     Stage0EmittedEdgesRefused { crossings: crossings }
@@ -180,6 +243,17 @@ fn stage0_emitted_edge_provenance_name(provenance: EmittedEdgeProvenance) -> Str
 fn stage0_emitted_edge_admission_refusal(outcome: Stage0EmittedEdgeAdmission) -> String? {
   match outcome {
     Stage0EmittedEdgesAdmitted { edge_count: _ } => none
+    Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous } =>
+      Present {
+        value: concat(
+          "Stage0EmittedEdgesPartitionAmbiguous: ",
+          to_string(value: ambiguous |> count),
+          " emitted edge endpoint(s) are claimed by several module-bearing partition rows:\n",
+          ambiguous
+            |> map(a => concat("  ", a.module, " claimed by ", a.packages |> join(separator: ", ")))
+            |> join(separator: "\n")
+        )
+      }
     Stage0EmittedEdgesNotCovered { uncovered: uncovered } =>
       Present {
         value: concat(

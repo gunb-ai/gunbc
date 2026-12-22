@@ -11,17 +11,39 @@ import gunbc.stage0.stage0_crate_partition_generated {
   GeneratedFacadeCrate,
   GeneratedFoundationCrate,
   GeneratedLayeredCoreCrate,
+  GeneratedPartitionCrateKind,
   GeneratedPartitionCrateRow,
   generated_partition_crate_rows
 }
 
-fn stage0_partition_row_is_module_bearing_package(row: GeneratedPartitionCrateRow) -> Bool {
-  match row.kind {
-    GeneratedEmitCoreCrate => false
-    GeneratedFacadeCrate => false
-    GeneratedFoundationCrate => true
-    GeneratedLayeredCoreCrate => true
+type Stage0PartitionKind
+  = PartitionModuleBearingFoundation
+  | PartitionModuleBearingLayeredCore
+  | PartitionEmitCore
+  | PartitionFacade
+
+fn stage0_partition_kind_is_module_bearing(kind: Stage0PartitionKind) -> Bool {
+  match kind {
+    PartitionModuleBearingFoundation => true
+    PartitionModuleBearingLayeredCore => true
+    PartitionEmitCore => false
+    PartitionFacade => false
   }
+}
+
+fn stage0_partition_kind_of_generated_crate_kind(kind: GeneratedPartitionCrateKind) -> Stage0PartitionKind {
+  match kind {
+    GeneratedFoundationCrate => PartitionModuleBearingFoundation
+    GeneratedLayeredCoreCrate => PartitionModuleBearingLayeredCore
+    GeneratedEmitCoreCrate => PartitionEmitCore
+    GeneratedFacadeCrate => PartitionFacade
+  }
+}
+
+fn stage0_partition_row_is_module_bearing_package(row: GeneratedPartitionCrateRow) -> Bool {
+  stage0_partition_kind_is_module_bearing(
+    kind: stage0_partition_kind_of_generated_crate_kind(kind: row.kind)
+  )
 }
 
 fn stage0_partition_module_bearing_package_names() -> List<String> {

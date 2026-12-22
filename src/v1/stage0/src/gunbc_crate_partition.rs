@@ -17,6 +17,12 @@ use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
     EmittedCrateRootTarget, EmittedModuleTarget,
 };
 pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
+use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionKind::{
+    PartitionEmitCore, PartitionModuleBearingFoundation, PartitionModuleBearingLayeredCore,
+};
+pub use crate::gunbc_stage0_stage0_emitted_edge_admission::{
+    Stage0PartitionKind, Stage0PartitionOwnerRow,
+};
 pub use crate::std_algebra::{
     collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup,
 };
@@ -220,6 +226,26 @@ pub struct Stage0PartitionCrateRow {
     pub modules: Rc<Vec<String>>,
     pub reexport_packages: Rc<Vec<String>>,
     pub carries_non_empty_wrappers: bool,
+}
+
+pub fn stage0_partition_crate_row_to_owner_input(
+    row: Rc<Stage0PartitionCrateRow>,
+) -> Rc<Stage0PartitionOwnerRow> {
+    Rc::new(Stage0PartitionOwnerRow {
+        package_name: row.package_name.clone(),
+        kind: match row.kind.clone() {
+            crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => {
+                Stage0PartitionKind::PartitionModuleBearingFoundation
+            }
+            crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => {
+                Stage0PartitionKind::PartitionModuleBearingLayeredCore
+            }
+            crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => {
+                Stage0PartitionKind::PartitionEmitCore
+            }
+        },
+        modules: row.modules.clone(),
+    })
 }
 
 pub fn stage0_module_id(basename: String) -> NonEmptyStr {

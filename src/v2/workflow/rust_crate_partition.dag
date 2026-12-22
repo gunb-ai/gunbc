@@ -5,7 +5,15 @@ import gunbc.crate_partition {
   Stage0EmitCoreCrate,
   Stage0FoundationCrate,
   Stage0LayeredCoreCrate,
-  Stage0PartitionCrateRow
+  Stage0PartitionCrateRow,
+  stage0_partition_crate_row_to_owner_input
+}
+
+import gunbc.stage0.stage0_emitted_edge_admission {
+  Stage0PartitionModuleOwnerAmbiguous,
+  Stage0PartitionModuleOwnerMissing,
+  Stage0PartitionModuleOwnerOwned,
+  stage0_partition_module_owner_package_name
 }
 
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape }
@@ -309,9 +317,22 @@ fn stage0_module_bearing_unit_count() -> Int {
   stage0_module_bearing_crate_rows() |> count
 }
 
+fn stage0_module_owner_resolved_in_rows(
+  rows: List<Stage0PartitionCrateRow>,
+  module_basename: String
+) -> Bool {
+  match stage0_partition_module_owner_package_name(
+    module_basename: module_basename,
+    rows: rows |> map(row => stage0_partition_crate_row_to_owner_input(row: row))
+  ) {
+    Stage0PartitionModuleOwnerOwned { package_name: _ } => true
+    Stage0PartitionModuleOwnerMissing { module_basename: _ } => false
+    Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => false
+  }
+}
+
 fn stage0_module_owner_resolved_in_module_bearing_rows(module_basename: String) -> Bool {
-  stage0_module_bearing_crate_rows()
-    |> any(row => row.modules |> any(m => m == module_basename))
+  stage0_module_owner_resolved_in_rows(rows: stage0_module_bearing_crate_rows(), module_basename: module_basename)
 }
 
 fn stage0_package_resolved_in_partition_rows(package_name: String) -> Bool {

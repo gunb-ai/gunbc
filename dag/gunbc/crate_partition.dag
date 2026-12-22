@@ -19,6 +19,14 @@ import gunbc.rust_emitted_edge {
   EmittedCrateRootTarget
 }
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup }
+import gunbc.stage0.stage0_emitted_edge_admission {
+  Stage0PartitionOwnerRow
+}
+import gunbc.stage0.stage0_partition_package_graph {
+  PartitionEmitCore,
+  PartitionModuleBearingFoundation,
+  PartitionModuleBearingLayeredCore
+}
 
 type ModuleId = NonEmptyStr where brand("ModuleId")
 type CompilationUnitId = NonEmptyStr where brand("CompilationUnitId")
@@ -111,6 +119,18 @@ type Stage0PartitionCrateRow {
   modules: List<String>
   reexport_packages: List<String>
   carries_non_empty_wrappers: Bool
+}
+
+fn stage0_partition_crate_row_to_owner_input(row: Stage0PartitionCrateRow) -> Stage0PartitionOwnerRow {
+  Stage0PartitionOwnerRow {
+    package_name: row.package_name,
+    kind: match row.kind {
+      Stage0FoundationCrate => PartitionModuleBearingFoundation
+      Stage0LayeredCoreCrate => PartitionModuleBearingLayeredCore
+      Stage0EmitCoreCrate => PartitionEmitCore
+    },
+    modules: row.modules
+  }
 }
 
 fn stage0_module_id(basename: String) -> ModuleId {

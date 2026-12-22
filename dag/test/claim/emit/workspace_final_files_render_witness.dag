@@ -1,7 +1,6 @@
 module test.claim.emit.workspace_final_files_render_witness
 
 import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v1.std.core { TextFile }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
@@ -19,7 +18,10 @@ import v1.compiler.emitted_workspace {
   emitted_workspace_crate_root_path,
   emitted_workspace_realization_of
 }
-import v1.compiler.emit_rust { emitted_population_manifest_path }
+import v1.compiler.emit_rust {
+  emit_workspace_final_lane,
+  emitted_population_manifest_path
+}
 import gunbc.rust_emitted_crate { EmittedCrateDependencyDemand, EmittedRustCrate }
 import gunbc.rust_emitted_edge {
   EmittedEdge,
@@ -36,8 +38,6 @@ import gunbc.emitted_crate_workspace {
 import gunbc.planning.piece.ci_workspace_final_files { ci_workspace_final_files }
 import gunbc.planning.plan_as_roadmap { validations_of }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data subject_source: String =
   "module wff_subject\nimport std.types { Int }\nfn wff_subject(x: Int) -> Int { x }\n"
@@ -175,4 +175,17 @@ test fn the_plan_projection_points_at_this_witness() -> Bool {
         && (function as String) == "all"
     _ => false
   })
+}
+
+test fn the_workspace_lane_produces_only_the_main_file() -> Bool {
+  let files = emit_workspace_final_lane(main_file: TextFile { path: "src/main.rs", content: "fn main() {}" })
+  count(files) == 1
+    && match files |> first {
+      Present { value: f } =>
+        f.path == "src/main.rs"
+          && f.content == "fn main() {}"
+          && !(f.path == emitted_workspace_crate_root_path())
+          && !(f.path == emitted_population_manifest_path())
+      Absent => false
+    }
 }
