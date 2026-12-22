@@ -766,7 +766,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
           let structurally_resolved = if resolved.connective == v1.std.core.NoConnective && resolved.children |> count == 0 && resolved.inferred != none {
             match resolved.inferred {
               Present { value: v1.std.core.Resolved { node: target } } =>
-                let target_is_coproduct_use = target.connective == v1.std.core.NoConnective && target.children |> count > 0 && is_user_generic_use_site(n: target, env: env) && resolve_generic_use_decl(env: env, n: target).connective == v1.std.core.Disj
+                let target_is_coproduct_use = v1.compiler.infer_env.authored_name(env: env, node: target) != "std.algebra.FreeMonoid" && target.connective == v1.std.core.NoConnective && target.children |> count > 0 && is_user_generic_use_site(n: target, env: env) && resolve_generic_use_decl(env: env, n: target).connective == v1.std.core.Disj
                 if target_is_coproduct_use {
                   resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: []).resolved
                 } else {
