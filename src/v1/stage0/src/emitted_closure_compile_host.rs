@@ -2730,25 +2730,43 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
+    // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
+    // precedence level and never deduplicates discoveries by physical file, so a nearer config
+    // that is a symlink to a farther one still decides which bytes cargo applies. A set SHARED
+    // across occurrences would fold the nearer occurrence away and mint one digest for two
+    // different effective configs (side-chat P1: home opt-level=0, ancestor opt-level=3, nearer
+    // config a symlink to the home file - cargo's level moves 3 -> 0, the fold must move too).
+    // The set is per occurrence, and within ONE occurrence a physical file may be read only
+    // once: any repeat anywhere in that occurrence's include graph is a refusal.
+    if let Some(home) = cargo_home {
+        for path in cargo_config_files_at(&home, "cargo-home")? {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config");
+            collect_discovered_cargo_config(
+                &path,
+                &format!("cargo-home/{name}"),
+                &mut std::collections::BTreeSet::new(),
+                &mut entries,
+            )?;
+        }
+    }
     // CARGO WALKS FROM ITS PROCESS'S ACTUAL WORKING DIRECTORY: the ancestor chain must be the
     // PHYSICAL ancestors of the build directory, or a symlinked segment between the path we are
     // handed and the disk hides the ancestors the build's cargo really reads. A build directory
     // that cannot be resolved is a typed refusal -- the key may not be minted over a location
-    // this run cannot name. The examined ancestor `.cargo` directories are recorded unfiltered:
-    // they are cargo 1.93's `seen_dir` and they settle the home skip below.
+    // this run cannot name.
     let build_physical = std::fs::canonicalize(probe_root).map_err(|e| {
         format!(
             "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
             probe_root.display()
         )
     })?;
-    let mut ancestor_cargo_dirs: Vec<PathBuf> = Vec::new();
     let mut depth = 0usize;
     let mut cursor = build_physical;
     loop {
-        let candidate = cursor.join(".cargo");
-        ancestor_cargo_dirs.push(candidate.clone());
-        for path in cargo_config_files_at(&candidate, &format!("ancestor-{depth}"))? {
+        for path in cargo_config_files_at(&cursor.join(".cargo"), &format!("ancestor-{depth}"))? {
             let name = path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -2766,50 +2784,6 @@ fn discovered_cargo_config_digest_at(
                 depth += 1;
             }
             None => break,
-        }
-    }
-    // CARGO SKIPS THE HOME WHEN THE ANCESTOR WALK ALREADY MET THAT DIRECTORY: cargo 1.93's
-    // `walk_tree` inserts every ancestor's `.cargo` into a `HashSet<PathBuf>` `seen_dir` and
-    // folds the home config only `if !seen_dir.contains(home)` (rust-lang/cargo@083ac5135f96
-    // src/cargo/util/context/mod.rs L1670-1693). Folding anyway would invent a precedence
-    // level cargo never reads: identical `paths = ["override"]` configs in a met `.cargo`
-    // directory and in some other `CARGO_HOME`-named directory give cargo ONE override root
-    // (relative overrides resolve against their defining config's directory) while a blind
-    // fold would name two. Each remaining discovery occurrence still folds on its own: cargo
-    // merges every file it discovers at its own precedence level and never deduplicates
-    // discoveries by physical file, so a nearer config that is a symlink to a farther one
-    // still decides which bytes cargo applies. A set SHARED across occurrences would fold the
-    // nearer occurrence away and mint one digest for two different effective configs
-    // (side-chat P1: home opt-level=0, ancestor opt-level=3, nearer config a symlink to the
-    // home file - cargo's level moves 3 -> 0, the fold must move too). The set is per
-    // occurrence, and within ONE occurrence a physical file may be read only once: any repeat
-    // anywhere in that occurrence's include graph is a refusal. Where the skip differs from
-    // cargo: cargo compares raw `PathBuf`s, this compares the PHYSICAL directory (the same
-    // identity the fold uses for the ancestor chain). The divergence is the home spelled
-    // differently from - or symlinked to - a met ancestor `.cargo`: cargo's walk_tree hands
-    // the differently-spelled file to `load_file` a second time, which re-parses the SAME
-    // bytes and merges them again (context/mod.rs L1346; a later merge of equal values
-    // changes nothing), and a symlinked home resolves to the same physical config directory,
-    // so the effective bytes are identical and the skipped fold names them once. A home that
-    // cannot be resolved is not skipped: it folds, and is named or refused there.
-    if let Some(home) = cargo_home {
-        let met_by_ancestors = match std::fs::canonicalize(home) {
-            Ok(physical) => ancestor_cargo_dirs.iter().any(|d| d == &physical),
-            Err(_) => false,
-        };
-        if !met_by_ancestors {
-            for path in cargo_config_files_at(home, "cargo-home")? {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("config");
-                collect_discovered_cargo_config(
-                    &path,
-                    &format!("cargo-home/{name}"),
-                    &mut std::collections::BTreeSet::new(),
-                    &mut entries,
-                )?;
-            }
         }
     }
     entries.sort();
@@ -2962,14 +2936,13 @@ pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
 /// silent mint over bytes this run has not seen.
 /// Cargo reads AT MOST ONE config file per directory, preferring the extensionless `config`
 /// when both spellings exist; a `config.toml` shadowed by an existing `config` is never
-/// opened, so its bytes - even malformed ones - are not an input of the product. Cargo 1.93
-/// asks `same_file::Handle::from_path` whether the extensionless candidate exists
-/// (rust-lang/cargo@083ac5135f96 src/cargo/util/context/mod.rs L1631); this probe conservatively
-/// substitutes `std::fs::metadata`, which follows symlinks, so a dangling extensionless
-/// `config` symlink is NOT a selection - the TOML is selected and read like any other file,
-/// and a broken target shadowed by a real `config` is never opened. A metadata error other
-/// than NotFound (e.g. EACCES on the directory) is not an observation of absence: it refuses
-/// the key as CargoConfigUnreadable.
+/// opened, so its bytes - even malformed ones - are not an input of the product. Selection
+/// follows cargo 1.93 (cargo/src/cargo/util/context/mod.rs ~L1631): EXISTENCE means
+/// `fs::metadata`, which follows symlinks, so a dangling extensionless `config` symlink is
+/// NOT a selection - the TOML is selected and read like any other file, and a broken target
+/// that is shadowed by a real `config` is still refused by the reader as unreadable. A
+/// metadata error other than NotFound (e.g. EACCES on the directory) is not an observation
+/// of absence: it refuses the key as CargoConfigUnreadable.
 fn cargo_config_files_at(dir: &Path, label: &str) -> Result<Vec<PathBuf>, String> {
     for name in ["config", "config.toml"] {
         let candidate = dir.join(name);
@@ -3951,8 +3924,9 @@ mod tests {
     // src/cargo/util/context/mod.rs L1670-1693). Identical configs in the met `.cargo`
     // directory (base/.cargo, met from base/build) and in a separate CARGO_HOME directory
     // give the build's cargo TWO paths-source roots - a relative `paths = { mycrate =
-    // "vendor/mycrate" }` resolves against its defining config's directory - while with the met home skipped there is
-    // ONE. Pre-change both scenarios folded two entries and minted one digest.
+    // "vendor/mycrate" }` resolves against its defining config's directory - while with the
+    // met home skipped there is ONE. Pre-change both scenarios folded two entries and minted
+    // one digest.
     #[test]
     fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
         let scratch = build_probe_scratch("r9-home");
