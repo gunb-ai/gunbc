@@ -17979,7 +17979,7 @@ fn test_producer_kernel_path(method: String) -> String? {
 
 fn test_producer_host_body_argument_slots(method: String) -> List<String> {
   if method == "invoke_bound_target_producer" {
-    ["@host.dry_run", "operands", "hermetic", "wet", "record", "fixture_store", "source_roots", "eval_step_standing", "local"]
+    ["@host.dry_run", "operands", "hermetic", "wet", "record", "fixture_store", "source_roots", "eval_step_standing", "local", "host"]
   } else {
     []
   }
@@ -17987,7 +17987,7 @@ fn test_producer_host_body_argument_slots(method: String) -> List<String> {
 
 fn test_producer_host_body_slot_argument(sub: CliSubcommandRow, slot: String) -> String {
   if slot == "@host.dry_run" {
-    "        host.dry_run,\n"
+    "        cli_host.dry_run,\n"
   } else {
     let ty = cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
@@ -18006,7 +18006,7 @@ fn emit_test_producer_host_boundary_function(sub: CliSubcommandRow, method: Stri
   match test_producer_kernel_path(method: method) {
     Present { value: kernel } => concat(
       "pub fn ", method, "_host_body(\n",
-      "    host: &RetainedCliHost,\n",
+      "    cli_host: &RetainedCliHost,\n",
       param_fields,
       ") -> ! {\n",
       "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",

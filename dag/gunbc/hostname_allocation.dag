@@ -1,6 +1,6 @@
 module gunbc.hostname_allocation
 
-import gunbc.spark.dgx_procurement { dgx_spark_host_disposed }
+import gunbc.spark.dgx_procurement { dgx_spark_host_disposed, dgx_spark_disposed_units }
 import std.types { List, Bool, String, Int, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.algebra { trim }
@@ -22,15 +22,15 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv4,
   operator_host_mtcollins1,
   operator_host_srv14,
-  operator_host_srv15,
+  operator_host_021171,
   operator_host_183527,
   operator_host_3dde7f,
   operator_host_6ce85c,
   operator_host_mtjade1,
-  operator_host_srv9,
-  operator_host_srv10,
-  operator_host_srv11,
-  operator_host_srv12,
+  operator_host_5b57b9,
+  operator_host_6967b0,
+  operator_host_f1a125,
+  operator_host_8d4987,
   operator_host_ba61f9,
   operator_host_33d28b,
   operator_host_c7692b,
@@ -142,7 +142,13 @@ fn hostname_allocation_admission(
         secondary: c => c.spelling,
         value: c => c.machine,
       ) {
-        AllocationAdmitted { roster: _ } => AllocationAdmitted { roster: roster }
+        AllocationAdmitted { roster: _ } =>
+          let retired = flat_map(dgx_spark_disposed_units, u => [u.former_slot as String, u.router_label as String])
+          match filter(flat_map(allocations, a => allocation_reserved_forms(allocation: a)),
+            form => any(retired, spelling => spelling == form)).first() {
+            Present { value: collision } => AllocationSecondaryKeyRepeated { key: collision }
+            Absent => AllocationAdmitted { roster: roster }
+          }
         AllocationPrimaryKeyRepeated { key: k } => AllocationSecondaryKeyRepeated { key: k }
         AllocationSecondaryKeyRepeated { key: k } => AllocationSecondaryKeyRepeated { key: k }
       }
@@ -231,7 +237,7 @@ data fleet_machine_john_tok: HostnameAllocation = HostnameAllocation {
   }
 
 data fleet_machine_bobo: HostnameAllocation = HostnameAllocation {
-    fleet_slot: operator_host_srv15,
+    fleet_slot: operator_host_021171,
     name: DrawnHumanName {
       name: FirstOnly { first: "bobo" as DnsLabel },
       draw: HumanNameDraw { entropy: 454684151172 },
@@ -290,7 +296,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv9,
+    fleet_slot: operator_host_5b57b9,
     name: DrawnHumanName {
       name: FirstOnly { first: "francis" as DnsLabel },
       draw: HumanNameDraw { entropy: 507956931964 },
@@ -298,7 +304,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv10,
+    fleet_slot: operator_host_6967b0,
     name: DrawnHumanName {
       name: FirstOnly { first: "emerson" as DnsLabel },
       draw: HumanNameDraw { entropy: 970743951946 },
@@ -306,7 +312,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv11,
+    fleet_slot: operator_host_f1a125,
     name: DrawnHumanName {
       name: FirstOnly { first: "mil" as DnsLabel },
       draw: HumanNameDraw { entropy: 718614163883 },
@@ -314,7 +320,7 @@ data fleet_machine_registry: List<HostnameAllocation> = [
     next_name: Absent,
   },
   HostnameAllocation {
-    fleet_slot: operator_host_srv12,
+    fleet_slot: operator_host_8d4987,
     name: DrawnHumanName {
       name: FirstOnly { first: "bastien" as DnsLabel },
       draw: HumanNameDraw { entropy: 307940512393 },

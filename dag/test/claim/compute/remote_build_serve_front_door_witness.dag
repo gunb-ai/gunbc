@@ -16,7 +16,8 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name,
 import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_restricted_compile_hosts, RemoteBuildServingAccount }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
-  ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
+  ServeWorkInFlight, ServeHostCannotServe, ServeReady, ServeLegDeadlineReached, remote_build_serve_exit_code,
+  remote_build_wall_of_arguments, remote_build_leg_deadline,
   remote_build_serve_header, remote_build_serve_answer,
   remote_build_probe_text, remote_build_protocol_word, remote_build_leg_is_probe,
   remote_build_ending_of_answer, remote_build_run_words, remote_build_serve_hand_off,
@@ -36,6 +37,7 @@ import gunbc.compute.remote_build_serve_front_door {
   remote_build_serving_child_answer, remote_build_front_door_child_scope, RemoteBuildDoorLaunch, DoorLaunchReady, DoorLaunchRefused,
   remote_build_front_door_attempt_term, DoorTermDerived, DoorTermNotDerived,
   remote_build_front_door_answer_of_settlement, ScopeResetDone, ScopeResetRefused,
+  remote_build_front_door_child_end, DoorChildEndDerived, DoorChildEndNotDerived,
   remote_build_front_door_settle_stage, remote_build_front_door_payload_admission, DoorPayloadAdmitted, DoorPayloadRefused,
 }
 import gunbc.compute.remote_build_wire {
@@ -48,6 +50,7 @@ import gunbc.compute.restricted_compile_serve { restricted_compile_serve_cli }
 import gunbc.compute.restricted_request_attempt {
   restricted_compile_reservation_request, RestrictedRequestAttemptHeld, restricted_request_attempt_door_unit, restricted_request_attempt_door_scope,
   SettleChildReachedItsBound, SettleKeepToTerm, SettleRelease, SettledByChild,
+  SettleChildStoppedAtLegDeadline, SeatFreedAtOnce, SeatKeptAfterStop,
 }
 import gunbc.compute.remote_build_serve_front_door { remote_build_serve_front_door_admission }
 import gunbc.compute.host_capacity {
@@ -597,11 +600,22 @@ fn w_door_attempt() -> RestrictedRequestAttemptHeld {
 fn w_door_scope_at(now: Int) -> RemoteBuildDoorLaunch {
   match w_turn(raw: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") }, principal: w_principal_admitted()) {
     FrontDoorHandOffToChild { hand_off, attempt } =>
-      match remote_build_front_door_attempt_term(leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant) {
-        DoorTermDerived { term } => remote_build_front_door_child_scope(host: w_serving_host(), attempt: attempt, hand_off: hand_off, term: term, now: now)
-        DoorTermNotDerived { detail } => DoorLaunchRefused { ending: ServeHostCannotServe, detail: detail }
+      match remote_build_wall_of_arguments(leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant) {
+        Absent => DoorLaunchRefused { ending: ServeHostCannotServe, detail: "the witness's wall did not parse" }
+        Present { value: wall } =>
+          match remote_build_front_door_child_end(wall: wall, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant) {
+            DoorChildEndDerived { end } => remote_build_front_door_child_scope(host: w_serving_host(), attempt: attempt, hand_off: hand_off, end: end, now: now)
+            DoorChildEndNotDerived { detail } => DoorLaunchRefused { ending: ServeHostCannotServe, detail: detail }
+          }
       }
     _ => DoorLaunchRefused { ending: ServeHostCannotServe, detail: "the turn did not hand off" }
+  }
+}
+
+fn w_leg_deadline() -> Int {
+  match remote_build_wall_of_arguments(leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant) {
+    Present { value: wall } => remote_build_leg_deadline(wall: wall) as Int
+    Absent => 0
   }
 }
 
@@ -632,14 +646,17 @@ test fn the_serving_child_runs_under_its_own_memory_bound() -> Bool {
   }
 }
 
-test fn the_serving_childs_scope_ends_at_its_seats_term() -> Bool {
-  let expires_at = w_term_expires_at()
+test fn the_serving_childs_scope_ends_at_the_requests_leg_deadline_before_its_seats_term() -> Bool {
+  let deadline = w_leg_deadline()
   let now = 1700000100
-  let left = expires_at - now
+  let left = deadline - now
   let scoped = match w_door_scope_at(now: now) {
     DoorLaunchReady { hand_off } =>
       left > 0
+        && deadline == 1700000000 + 900
+        && deadline < w_term_expires_at()
         && any(hand_off.arguments, a => a == concat("--property=RuntimeMaxSec=", to_string(value: left)))
+        && !any(hand_off.arguments, a => a == concat("--property=RuntimeMaxSec=", to_string(value: w_term_expires_at() - now)))
         && any(hand_off.arguments, a => a == concat("--unit=", restricted_request_attempt_door_unit(attempt: w_door_attempt()) as String))
     DoorLaunchRefused { ending: _, detail: _ } => false
   }
@@ -647,8 +664,8 @@ test fn the_serving_childs_scope_ends_at_its_seats_term() -> Bool {
     DoorLaunchReady { hand_off } => any(hand_off.arguments, a => a == concat("--property=RuntimeMaxSec=", to_string(value: left - 600)))
     DoorLaunchRefused { ending: _, detail: _ } => false
   }
-  let spent = match w_door_scope_at(now: expires_at) {
-    DoorLaunchRefused { ending: ServeHostCannotServe, detail } => contains(haystack: detail, needle: "no time left")
+  let spent = match w_door_scope_at(now: deadline) {
+    DoorLaunchRefused { ending: ServeHostCannotServe, detail } => contains(haystack: detail, needle: "no time is left before the request's leg deadline")
     _ => false
   }
   scoped && later && spent
@@ -689,6 +706,37 @@ test fn a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming
     && contains(haystack: unreset, needle: "reached its runtime bound")
     && contains(haystack: unreset, needle: "could not be reset")
     && contains(haystack: unreset, needle: "Failed to connect to bus")
+}
+
+fn w_exit_code(r: CliWireResponse) -> Int {
+  match r {
+    CliWirePrintable { bytes: _, exit } => match exit { ExitFailure { code, reason: _ } => code  ExitSuccess => 0 }
+    CliWireUnprintable { cause: _ } => -1
+  }
+}
+
+test fn a_child_stopped_at_its_leg_deadline_answers_leg_deadline_reached_and_frees_its_seat_at_once() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt())
+  let at = w_leg_deadline()
+  let freed = remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: SeatFreedAtOnce }, reset: _ => ScopeResetDone, free_seat: _ => ComputeNothingToRelease { detail: "the witness freed nothing" })
+  let asked = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: SeatFreedAtOnce }, reset: _ => ScopeResetDone, free_seat: _ => ComputeReleaseRefused { detail: w_release_asked }))
+  let kept = w_wire_bytes(r: remote_build_front_door_answer_of_settlement(answer: w_child_stopped(), settlement: SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: SeatKeptAfterStop { reason: "the transfer unit is still listed" } }, reset: _ => ScopeResetDone, free_seat: _ => ComputeReleaseRefused { detail: w_release_asked }))
+  let served = remote_build_serve_answer(ending: ServeServed, text: "{\"ending\":\"served\"}")
+  let receipt_kept = remote_build_front_door_answer_of_settlement(answer: served, settlement: SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: SeatFreedAtOnce }, reset: _ => ScopeResetDone, free_seat: _ => ComputeNothingToRelease { detail: "the witness freed nothing" })
+  let text = w_wire_bytes(r: freed)
+  (match remote_build_ending_of_answer(stdout: text) { Present { value: ServeLegDeadlineReached } => true  _ => false })
+    && w_exit_code(r: freed) == remote_build_serve_exit_code(e: ServeLegDeadlineReached)
+    && w_exit_code(r: freed) != w_exit_code(r: w_child_stopped())
+    && contains(haystack: text, needle: scope as String)
+    && contains(haystack: text, needle: "leg deadline")
+    && contains(haystack: text, needle: to_string(value: at))
+    && !contains(haystack: text, needle: "returns at its term")
+    && contains(haystack: asked, needle: "release was refused")
+    && contains(haystack: asked, needle: w_release_asked)
+    && contains(haystack: kept, needle: "kept until its term")
+    && contains(haystack: kept, needle: "the transfer unit is still listed")
+    && !contains(haystack: kept, needle: w_release_asked)
+    && receipt_kept == served
 }
 
 test fn a_seat_the_door_does_not_release_at_once_is_named_on_its_answer() -> Bool {
@@ -800,7 +848,8 @@ fn run_remote_build_serve_front_door_witness() -> ProcessExit {
     check_or_name(name: "the_restricted_probe_offers_its_seat_reading_and_nothing_more", held: the_restricted_probe_offers_its_seat_reading_and_nothing_more()),
     check_or_name(name: "a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child", held: a_work_request_takes_its_seat_at_accept_and_hands_the_attempt_to_the_child()),
     check_or_name(name: "the_serving_child_runs_under_its_own_memory_bound", held: the_serving_child_runs_under_its_own_memory_bound()),
-    check_or_name(name: "the_serving_childs_scope_ends_at_its_seats_term", held: the_serving_childs_scope_ends_at_its_seats_term()),
+    check_or_name(name: "the_serving_childs_scope_ends_at_the_requests_leg_deadline_before_its_seats_term", held: the_serving_childs_scope_ends_at_the_requests_leg_deadline_before_its_seats_term()),
+    check_or_name(name: "a_child_stopped_at_its_leg_deadline_answers_leg_deadline_reached_and_frees_its_seat_at_once", held: a_child_stopped_at_its_leg_deadline_answers_leg_deadline_reached_and_frees_its_seat_at_once()),
     check_or_name(name: "a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming_its_scope", held: a_child_stopped_at_its_seats_term_is_answered_with_a_typed_ending_naming_its_scope()),
     check_or_name(name: "a_seat_the_door_does_not_release_at_once_is_named_on_its_answer", held: a_seat_the_door_does_not_release_at_once_is_named_on_its_answer()),
     check_or_name(name: "a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send", held: a_keyed_probe_reads_back_an_open_attempt_as_in_flight_and_the_client_does_not_send()),

@@ -84,7 +84,7 @@ pub fn stage0_verb_host_body(
 }
 
 pub fn invoke_bound_target_producer_host_body(
-    host: &RetainedCliHost,
+    cli_host: &RetainedCliHost,
     operands: Vec<String>,
     hermetic: bool,
     wet: bool,
@@ -93,6 +93,7 @@ pub fn invoke_bound_target_producer_host_body(
     source_roots: Vec<String>,
     eval_step_standing: bool,
     local: bool,
+    host: Option<String>,
 ) -> ! {
     // The body the seed kept by hand, now emitted. The command grammar, this parameter
     // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is
@@ -101,7 +102,7 @@ pub fn invoke_bound_target_producer_host_body(
     // own apply, which is the one place the exit code becomes a process exit.
     let disposition =
         v1_compiler::cli_run::target_invocation_host::invoke_bound_target_producer_kernel(
-            host.dry_run,
+            cli_host.dry_run,
             operands,
             hermetic,
             wet,
@@ -110,6 +111,7 @@ pub fn invoke_bound_target_producer_host_body(
             source_roots,
             eval_step_standing,
             local,
+            host,
         );
     super::Verdict {
         status: disposition.status,

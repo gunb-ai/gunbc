@@ -13,6 +13,8 @@ import gunbc.host.host_primary_network_apply { host_primary_network_receipt_path
 import gunbc.host.host_memory_envelope_observe { host_memory_envelope_receipt_path }
 import gunbc.fleet.fleet_multi_principal_probe { administrator_access_read_receipt_path }
 import gunbc.host.host_reset_return { host_reset_return_receipt_path }
+import gunbc.host.gunbc_client_publish { gunbc_client_publish_receipt_path }
+import gunbc.host.gunbc_client_install_run { gunbc_client_install_receipt_path }
 import v2.std.diagnostic { Outcome }
 
 
@@ -61,6 +63,31 @@ data gunbc_ci_host_reset_dispatch_admission_target: GunbcRunStepTarget = gunbc_r
   function: "host_reset_return_dispatch_admission_wet",
 )
 
+data gunbc_ci_gunbc_client_publish_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.host.gunbc_client_publish",
+  function: "gunbc_client_publish_wet",
+)
+
+data gunbc_ci_gunbc_client_install_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.host.gunbc_client_install_run",
+  function: "gunbc_client_install_wet",
+)
+
+fn gunbc_ci_gunbc_client_publish_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(
+    source_roots: witness_layer_roots,
+    target: gunbc_ci_gunbc_client_publish_target,
+    receipt_rel: gunbc_client_publish_receipt_path
+  )
+}
+
+fn gunbc_ci_gunbc_client_install_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(
+    source_roots: witness_layer_roots,
+    target: gunbc_ci_gunbc_client_install_target,
+    receipt_rel: gunbc_client_install_receipt_path
+  )
+}
 
 fn gunbc_ci_export_host_reader_converge_invoke() -> Outcome<String> {
   gunbc_run_step_script_for_target(

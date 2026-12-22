@@ -50206,6 +50206,7 @@ pub fn test_producer_host_body_argument_slots(method: String) -> Rc<Vec<String>>
             "source_roots".to_string(),
             "eval_step_standing".to_string(),
             "local".to_string(),
+            "host".to_string(),
         ])
     } else {
         Rc::new(vec![])
@@ -50214,7 +50215,7 @@ pub fn test_producer_host_body_argument_slots(method: String) -> Rc<Vec<String>>
 
 pub fn test_producer_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String) -> String {
     if (slot.clone() == "@host.dry_run".to_string()) {
-        "        host.dry_run,\n".to_string()
+        "        cli_host.dry_run,\n".to_string()
     } else {
         {
             let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
@@ -50284,7 +50285,7 @@ pub fn emit_test_producer_host_boundary_function(
         })
         .join(&"".to_string());
         match test_producer_kernel_path(method.clone()) {
-    Some(kernel) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub fn ".to_string(), method.clone()), "_host_body(\n".to_string()), "    host: &RetainedCliHost,\n".to_string()), param_fields.clone()), ") -> ! {\n".to_string()), "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n".to_string()), "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n".to_string()), "    // host-side is what the body REACHES: the routing it decides, the producer kernel it\n".to_string()), "    // hands the request to, and the test verdict that decides the exit through the host's\n".to_string()), "    // own apply, which is the one place the exit code becomes a process exit.\n".to_string()), "    let disposition = ".to_string()), kernel.clone()), "(\n".to_string()), call_args.clone()), "    );\n".to_string()), "    super::Verdict {\n".to_string()), "        status: disposition.status,\n".to_string()), "        message: disposition.message,\n".to_string()), "    }\n".to_string()), "    .apply()\n".to_string()), "}\n".to_string()),
+    Some(kernel) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub fn ".to_string(), method.clone()), "_host_body(\n".to_string()), "    cli_host: &RetainedCliHost,\n".to_string()), param_fields.clone()), ") -> ! {\n".to_string()), "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n".to_string()), "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n".to_string()), "    // host-side is what the body REACHES: the routing it decides, the producer kernel it\n".to_string()), "    // hands the request to, and the test verdict that decides the exit through the host's\n".to_string()), "    // own apply, which is the one place the exit code becomes a process exit.\n".to_string()), "    let disposition = ".to_string()), kernel.clone()), "(\n".to_string()), call_args.clone()), "    );\n".to_string()), "    super::Verdict {\n".to_string()), "        status: disposition.status,\n".to_string()), "        message: disposition.message,\n".to_string()), "    }\n".to_string()), "    .apply()\n".to_string()), "}\n".to_string()),
     std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ".to_string(), v1_rt::concat(method.clone(), "\");\n".to_string())), "\n".to_string()),
 }
     }

@@ -554,6 +554,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         source_roots: Vec<String>,
         eval_step_standing: bool,
         local: bool,
+        host: Option<String>,
     ) -> ! {
         gunbc_cli_dispatch_host_generated::invoke_bound_target_producer_host_body(
             self,
@@ -565,6 +566,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
             source_roots,
             eval_step_standing,
             local,
+            host,
         )
     }
 }

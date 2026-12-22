@@ -51,6 +51,7 @@ import gunbc.live_deploy.served_slice_charge {
 }
 import extdeps.ctrl.gunbc_pin { gunbc_pin_match, gunbc_pin_skewed }
 import gunbc.oomd_install { gunbc_oomd_sessions_policy, gunbc_oomd_sessions_pressure_limit, gunbc_oomd_sessions_slice, pressure_is_kill }
+import gunbc.host.gunbc_client_install { GunbcClientPin, gunbc_client_pin }
 import extdeps.systemd {
   systemd_memory_max_property,
   systemd_memory_swap_max_property,
@@ -90,19 +91,6 @@ data gunbc_host_ctrl_checkout_path: String = "$HOME/ctrl"
 data gunbc_host_gunbc_root_path: String = "$HOME/.local/share/gunbc/pinned"
 
 data gunbc_pinned_tree_desired_label: String = "ctrl:third_party/gunbc"
-
-data gunbc_fleet_pinned_binary_registry: String = "ghcr.io/gunb-ai/gunbc/bootstrap"
-
-data gunbc_fleet_pinned_binary_digest: String = "sha256:BOOTSTRAP_DIGEST_PLACEHOLDER"
-
-data gunbc_fleet_pinned_binary_digest_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
-    module_path: "gunbc.host.host_converge",
-    decl_name: "gunbc_fleet_pinned_binary_digest",
-    field: WholeDeclaration
-  }
-}
 
 data gunbc_fleet_pinned_binary_name: String = "gunbc"
 
@@ -209,7 +197,7 @@ type DagRootBinding
   | HardPin { path: String }
 
 type GunbcBinaryProvenance
-  = PublishedArtifactPull { registry_uri: String, digest: String }
+  = FabricClientPull { pin: GunbcClientPin }
   | BuildBinIfAbsent { bin_name: String }
 
 type GunbcBinaryProvenancePolicy {
@@ -410,10 +398,7 @@ fn dag_root_binding_path(binding: DagRootBinding) -> String {
 
 fn gunbc_pinned_binary_provenance_policy() -> GunbcBinaryProvenancePolicy {
   GunbcBinaryProvenancePolicy {
-    steady: PublishedArtifactPull {
-      registry_uri: gunbc_fleet_pinned_binary_registry,
-      digest: gunbc_fleet_pinned_binary_digest,
-    },
+    steady: FabricClientPull { pin: gunbc_client_pin },
     bootstrap_fallback: BuildBinIfAbsent { bin_name: gunbc_fleet_pinned_binary_name },
   }
 }
