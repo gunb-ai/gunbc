@@ -23,7 +23,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv2,
   operator_host_srv3,
   operator_host_srv4,
-  operator_host_srv14,
+  operator_host_3598aa,
 }
 import gunbc.host.host_effect { LocalShell }
 import gunbc.runner.runner_slot_allocation { runner_labels_satisfy_selector }
@@ -89,7 +89,7 @@ test fn witness_ubicloud_runner_name_refused_for_local_apply() -> Bool {
 
 test fn witness_a_named_host_proves_its_own_deploy_target() -> Bool {
   !deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
+    host: operator_host_3598aa,
     transport: LocalShell,
     observed_hostname: "butch",
     observed_runner_name: "actions-runner@srv9-01.service"
@@ -98,7 +98,7 @@ test fn witness_a_named_host_proves_its_own_deploy_target() -> Bool {
 
 test fn witness_an_unresolved_hostname_proves_no_deploy_target() -> Bool {
   deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
+    host: operator_host_3598aa,
     transport: LocalShell,
     observed_hostname: "totch",
     observed_runner_name: "actions-runner@srv9-01.service"
@@ -107,14 +107,14 @@ test fn witness_an_unresolved_hostname_proves_no_deploy_target() -> Bool {
 
 test fn witness_a_named_host_refuses_another_hosts_name() -> Bool {
   deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
+    host: operator_host_3598aa,
     transport: LocalShell,
     observed_hostname: "bobo",
     observed_runner_name: join(["actions-runner@", operator_host_021171 as String, "-01.service"], "")
   ) && !deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
+    host: operator_host_3598aa,
     transport: LocalShell,
-    observed_hostname: "srv14",
+    observed_hostname: operator_host_3598aa as String,
     observed_runner_name: "actions-runner@srv14-01.service"
   )
 }
@@ -222,7 +222,7 @@ test fn host_without_a_compute_offer_refuses_registration_labels() -> Bool {
 test fn an_ssh_destination_naming_the_named_machine_proves_the_target() -> Bool {
   deploy_target_ssh_proof_structurally_valid(
     proof: deploy_target_proof(
-      host: operator_host_srv14,
+      host: operator_host_3598aa,
       transport: SshShell { ssh_host: "butch" as NonEmptyStr }
     )
   )
@@ -231,7 +231,7 @@ test fn an_ssh_destination_naming_the_named_machine_proves_the_target() -> Bool 
 test fn an_ssh_destination_naming_another_machine_is_refused() -> Bool {
   !deploy_target_ssh_proof_structurally_valid(
     proof: deploy_target_proof(
-      host: operator_host_srv14,
+      host: operator_host_3598aa,
       transport: SshShell { ssh_host: "srv1" as NonEmptyStr }
     )
   )
@@ -240,7 +240,7 @@ test fn an_ssh_destination_naming_another_machine_is_refused() -> Bool {
 test fn an_ssh_destination_that_is_nobody_s_is_refused() -> Bool {
   !deploy_target_ssh_proof_structurally_valid(
     proof: deploy_target_proof(
-      host: operator_host_srv14,
+      host: operator_host_3598aa,
       transport: SshShell { ssh_host: "srv-nobody" as NonEmptyStr }
     )
   )

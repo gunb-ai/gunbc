@@ -1,5 +1,6 @@
 module gunbc.compute.remote_build_serving_identity
 
+import gunbc.compute.installed_compute_identity { installed_compute_key }
 import gunbc.roadmap.roadmap_deployment_stage {
   DeploymentStage, Prod, Stage, Test, Dev, DashboardStoreSelection, DeclaredStore,
   InheritStageWorker, InheritStageAcceptanceSource,
@@ -37,7 +38,7 @@ fn remote_build_serving_scope(host: HostIdentity) -> PersistentInstanceScope {
 }
 
 fn remote_build_serving_instance_id(host: HostIdentity) -> NonEmptyStr {
-  join(["remote-build-", host as String], "") as NonEmptyStr
+  join(["remote-build-", installed_compute_key(host: host as NonEmptyStr) as String], "") as NonEmptyStr
 }
 
 fn remote_build_serving_deployment(host: HostIdentity) -> DeploymentId {

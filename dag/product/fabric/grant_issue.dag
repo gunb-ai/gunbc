@@ -8,7 +8,7 @@ import product.fabric.provider_admission {
   ProviderUseRefusal,
 }
 import std.types { NonEmptyStr, List, Int, Timestamp }
-import std.measure { Measure }
+import std.measure {Measure, Quantity, Scale}
 import std.nat { Nat }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
 import product.fabric.identity {
@@ -39,7 +39,7 @@ import extdeps.accounting.encumbrance {
 }
 import std.algebra { Cons, Empty }
 
-type GrantIssueRefusal<P, Q, S>
+type GrantIssueRefusal<P, Q: Quantity, S: Scale>
   = AttemptNamesAnotherWork {
       attempt_work: FabricIdentity<P, WorkKey>,
       subject_work: FabricIdentity<P, WorkKey>,
@@ -77,7 +77,7 @@ type CommittedReservations sole_constructor {
   lease: LeaseIdentity
 }
 
-type ReservationJoin<Q, S>
+type ReservationJoin<Q: Quantity, S: Scale>
   = ReservationsCommitted {
       account: MoneyAccount,
       ledger: EncumbranceLedger<Q, S>,
@@ -86,7 +86,7 @@ type ReservationJoin<Q, S>
   | MoneyLedgerRefused { refusal: MoneyRefusal }
   | ResourceLedgerRefused { refusal: EncumbranceRefusal<Q, S> }
 
-fn commit_reservations<Q, S>(
+fn commit_reservations<Q: Quantity, S: Scale>(
   account: MoneyAccount,
   money_request: MoneyReservationRequest,
   ledger: EncumbranceLedger<Q, S>,
@@ -167,7 +167,7 @@ fn grants_for_attempt<P>(
   grants |> filter(g => fabric_identity_eq(left: g.context.attempt, right: attempt))
 }
 
-type GrantIssue<P, Q, S>
+type GrantIssue<P, Q: Quantity, S: Scale>
   = GrantCommitted {
       grant: ExecutionGrant<P>,
       account: MoneyAccount,
@@ -175,7 +175,7 @@ type GrantIssue<P, Q, S>
     }
   | GrantRefused { refusal: GrantIssueRefusal<P, Q, S> }
 
-fn issue_grant<P, Q, S>(
+fn issue_grant<P, Q: Quantity, S: Scale>(
   work: Work<P>,
   attempt: Attempt<P>,
   selected: SelectedOffer<P>,
