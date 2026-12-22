@@ -349,7 +349,12 @@ data nested_inner_other_instantiation_source: String = "module test.claim.tmp_fn
 data fn_value_arity_mismatch_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn take_two(r: Rec<Int>, y: Int) -> Int { 0 }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_two) }\n"
 
 test data fn_value_argument_arity_mismatch_refuses: CompileFixtureRow =
-  refuses_as_type_mismatch(source: fn_value_arity_mismatch_source)
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: fn_value_arity_mismatch_source)),
+    selector: selector_classes(["TypeMismatch"], severity_blocking()),
+    cmp: cmp_eq(),
+    k: 1,
+  measure: measure_occurrences())
 
 data unsubstituted_owner_binder_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_plain(f: fn(Rec) -> Int) -> Int { 0 }\nfn host() -> Int { apply_plain(f: take_rec) }\nfn take_rec(r: Rec<Int>) -> Int { r.payload }\n"
 
@@ -366,3 +371,22 @@ test data integer_fold_list_cons_returning_declared_alias_accepted: CompileFixtu
     k: 0,
   measure: measure_occurrences())
 
+data fn_value_short_type_argument_at_callable_formal_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_rec(r: Rec) -> Int { 0 }\nfn host(x: Rec<Int>) -> Int { apply_rec(r: x, f: take_rec) }\n"
+
+test data fn_value_short_type_argument_at_callable_formal_refuses: CompileFixtureRow =
+  refuses_as_type_mismatch(source: fn_value_short_type_argument_at_callable_formal_source)
+
+data nested_alias_matching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_wrap(r: Rec<Inner<Wrap<Int>>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_wrap) }\n"
+
+test data nested_alias_matching_carried_declarations_accepted: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: nested_alias_matching_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0,
+  measure: measure_occurrences())
+
+data nested_alias_mismatching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, Str }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_str(r: Rec<Inner<Str>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_str) }\n"
+
+test data nested_alias_mismatching_carried_declarations_refuses: CompileFixtureRow =
+  refuses_as_type_mismatch(source: nested_alias_mismatching_source)
