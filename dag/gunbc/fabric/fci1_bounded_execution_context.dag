@@ -1,53 +1,45 @@
 module gunbc.fabric.fci1_bounded_execution_context
 
-import std.types { FilePath, Int, NonEmptyStr }
-import std.measure {
-  FiniteByteSize, FiniteByteSizeBuilt, FiniteByteSizeNonPositive,
-  finite_byte_size_count, finite_byte_size_from_byte_size,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import std.optional { Present }
 
 type Fci1BoundedExecutionContext sole_constructor {
-  checkout_root: FilePath
-  memory_max: FiniteByteSize
-  memory_high: FiniteByteSize?
-  driver_unit: NonEmptyStr
-  envelope_basis: DeclarationRef
+  checkout_root: std.types.FilePath
+  memory_max: std.measure.FiniteByteSize
+  memory_high: std.measure.FiniteByteSize?
+  driver_unit: std.types.NonEmptyStr
+  envelope_basis: std.decl_ref.DeclarationRef
 }
 
 type Fci1BoundedExecutionContextBuild
   = Fci1BoundedExecutionContextBuilt { context: Fci1BoundedExecutionContext }
   | Fci1MemoryMaxNonPositive { observed: Int }
   | Fci1MemoryHighNonPositive { observed: Int }
-  | Fci1MemoryHighExceedsMax { high: FiniteByteSize, max: FiniteByteSize }
+  | Fci1MemoryHighExceedsMax { high: std.measure.FiniteByteSize, max: std.measure.FiniteByteSize }
 
-data fci1_driver_unit: NonEmptyStr = "fci1-bounded-driver.service"
+data fci1_driver_unit: std.types.NonEmptyStr = "fci1-bounded-driver.service"
 
-data fci1_runner_envelope_basis: DeclarationRef = DeclarationRef {
+data fci1_runner_envelope_basis: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.runner.runner_slot_desired",
   decl_name: "gunbc_runner_slot_desired",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-fn fci1_bounded_execution_context(checkout_root: FilePath) -> Fci1BoundedExecutionContextBuild {
-  let desired = gunbc_runner_slot_desired()
-  match finite_byte_size_from_byte_size(size: desired.memory_max) {
-    FiniteByteSizeNonPositive { observed: max } =>
+fn fci1_bounded_execution_context(checkout_root: std.types.FilePath) -> Fci1BoundedExecutionContextBuild {
+  let desired = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  match std.measure.finite_byte_size_from_byte_size(size: desired.memory_max) {
+    std.measure.FiniteByteSizeNonPositive { observed: max } =>
       Fci1MemoryMaxNonPositive { observed: max }
-    FiniteByteSizeBuilt { size: max } =>
-      match finite_byte_size_from_byte_size(size: desired.memory_high) {
-        FiniteByteSizeNonPositive { observed: high } =>
+    std.measure.FiniteByteSizeBuilt { size: max } =>
+      match std.measure.finite_byte_size_from_byte_size(size: desired.memory_high) {
+        std.measure.FiniteByteSizeNonPositive { observed: high } =>
           Fci1MemoryHighNonPositive { observed: high }
-        FiniteByteSizeBuilt { size: high } =>
-          if finite_byte_size_count(size: high) > finite_byte_size_count(size: max) {
+        std.measure.FiniteByteSizeBuilt { size: high } =>
+          if std.measure.finite_byte_size_count(size: high) > std.measure.finite_byte_size_count(size: max) {
             Fci1MemoryHighExceedsMax { high: high, max: max }
           } else {
             Fci1BoundedExecutionContextBuilt { context: Fci1BoundedExecutionContext {
               checkout_root: checkout_root,
               memory_max: max,
-              memory_high: Present { value: high },
+              memory_high: std.optional.Present { value: high },
               driver_unit: fci1_driver_unit,
               envelope_basis: fci1_runner_envelope_basis,
             } }

@@ -1,343 +1,332 @@
 module test.claim.alias_identity_every_check_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  severity_either,
-  cmp_eq,
-  cmp_at_least,
-}
 
 data if_source: String = "module probe_alias_if\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(c: Bool, a: IntBox, b: Boxed<Int>) -> Boxed<Int> { if c { a } else { b } }\n"
 
-test fn w_alias_and_expansion_agree_at_if() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_if() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data match_arm_source: String = "module probe_alias_match_arm\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(c: Bool, a: IntBox, b: Boxed<Int>) -> Boxed<Int> { match c { true => a\n false => b } }\n"
 
-test fn w_alias_and_expansion_agree_at_match_arm() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: match_arm_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_match_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: match_arm_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data argument_source: String = "module probe_alias_argument\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn take(x: IntBox) -> Int { x.v }\nfn p(b: Boxed<Int>) -> Int { take(x: b) }\n"
 
-test fn w_alias_and_expansion_agree_at_argument() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: argument_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: argument_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data record_field_source: String = "module probe_alias_record_field\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\ntype R { f: IntBox }\nfn p(b: Boxed<Int>) -> R { R { f: b } }\n"
 
-test fn w_alias_and_expansion_agree_at_record_field() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: record_field_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_field_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data return_source: String = "module probe_alias_return\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(b: Boxed<Int>) -> IntBox { b }\n"
 
-test fn w_alias_and_expansion_agree_at_return() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: return_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: return_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data list_element_source: String = "module probe_alias_list_element\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(b: Boxed<Int>) -> List<IntBox> { [b] }\n"
 
-test fn w_alias_and_expansion_agree_at_list_element() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: list_element_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_list_element() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: list_element_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data nested_container_source: String = "module probe_alias_nested_container\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(b: List<List<Boxed<Int>>>) -> List<List<IntBox>> { b }\n"
 
-test fn w_alias_and_expansion_agree_at_nested_container() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: nested_container_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_nested_container() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nested_container_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data function_type_source: String = "module probe_alias_function_type\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn use(f: fn(IntBox) -> Int, b: Boxed<Int>) -> Int { f(b) }\nfn g(x: Boxed<Int>) -> Int { x.v }\nfn p(b: Boxed<Int>) -> Int { use(f: g, b: b) }\n"
 
-test fn w_alias_and_expansion_agree_at_function_type() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: function_type_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_function_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: function_type_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data control_clean_source: String = "module probe_alias_ctl_ok\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(b: Boxed<Int>) -> Boxed<Int> { b }\n"
 
-test fn w_control_without_alias_crossing_is_clean() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: control_clean_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_control_without_alias_crossing_is_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_clean_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data control_mismatch_source: String = "module probe_alias_ctl_bad\nimport std.types { Int, Bool }\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\ntype Other { w: Int }\nfn p(b: Boxed<Int>) -> Other { b }\n"
 
-test fn w_control_genuine_mismatch_is_counted() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: control_mismatch_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_at_least(),
-    k: 1, measure: measure_occurrences()
+test fn w_control_genuine_mismatch_is_counted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_mismatch_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_if_source: String = "module probe_alias_bare_bare_if\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn p(c: Bool, a: RecAlias, b: Rec) -> Rec { if c { a } else { b } }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_if() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_if_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_if() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_if_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_match_arm_source: String = "module probe_alias_bare_bare_match_arm\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn p(c: Bool, a: RecAlias, b: Rec) -> Rec { match c { true => a\n false => b } }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_match_arm() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_match_arm_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_match_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_match_arm_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_argument_source: String = "module probe_alias_bare_bare_argument\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn take(x: RecAlias) -> Int { x.v }\nfn p(b: Rec) -> Int { take(x: b) }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_argument() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_argument_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_argument_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_record_field_source: String = "module probe_alias_bare_bare_record_field\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\ntype R { f: RecAlias }\nfn p(b: Rec) -> R { R { f: b } }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_record_field() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_record_field_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_record_field_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_return_source: String = "module probe_alias_bare_bare_return\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn p(b: Rec) -> RecAlias { b }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_return() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_return_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_return_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_list_element_source: String = "module probe_alias_bare_bare_list_element\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn p(b: Rec) -> List<RecAlias> { [b] }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_list_element() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_list_element_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_list_element() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_list_element_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_nested_container_source: String = "module probe_alias_bare_bare_nested_container\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn p(b: List<List<Rec>>) -> List<List<RecAlias>> { b }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_nested_container() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_nested_container_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_nested_container() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_nested_container_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data bare_function_type_source: String = "module probe_alias_bare_bare_function_type\nimport std.types { Int, Bool }\ntype Rec { v: Int }\ntype RecAlias = Rec\nfn use(f: fn(RecAlias) -> Int, b: Rec) -> Int { f(b) }\nfn g(x: Rec) -> Int { x.v }\nfn p(b: Rec) -> Int { use(f: g, b: b) }\n"
 
-test fn w_alias_and_expansion_agree_at_bare_function_type() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bare_function_type_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_and_expansion_agree_at_bare_function_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_function_type_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_if_source: String = "module probe_alias_prim_if\nimport std.types { Int, Bool }\ntype Count = Int\nfn p(c: Bool, a: Count, b: Int) -> Int { if c { a } else { b } }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_if() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_if_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_if() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_if_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_match_arm_source: String = "module probe_alias_prim_match_arm\nimport std.types { Int, Bool }\ntype Count = Int\nfn p(c: Bool, a: Count, b: Int) -> Int { match c { true => a\n false => b } }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_match_arm() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_match_arm_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_match_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_match_arm_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_argument_source: String = "module probe_alias_prim_argument\nimport std.types { Int, Bool }\ntype Count = Int\nfn take(x: Count) -> Int { x }\nfn p(b: Int) -> Int { take(x: b) }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_argument() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_argument_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_argument_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_record_field_source: String = "module probe_alias_prim_record_field\nimport std.types { Int, Bool }\ntype Count = Int\ntype R { f: Count }\nfn p(b: Int) -> R { R { f: b } }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_record_field() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_record_field_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_record_field_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_return_source: String = "module probe_alias_prim_return\nimport std.types { Int, Bool }\ntype Count = Int\nfn p(b: Int) -> Count { b }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_return() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_return_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_return_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_list_element_source: String = "module probe_alias_prim_list_element\nimport std.types { Int, Bool }\ntype Count = Int\nfn p(b: Int) -> List<Count> { [b] }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_list_element() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_list_element_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_list_element() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_list_element_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data prim_function_type_source: String = "module probe_alias_prim_function_type\nimport std.types { Int, Bool }\ntype Count = Int\nfn use(f: fn(Count) -> Int, b: Int) -> Int { f(b) }\nfn g(x: Int) -> Int { x }\nfn p(b: Int) -> Int { use(f: g, b: b) }\n"
 
-test fn w_primitive_alias_and_kernel_agree_at_function_type() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: prim_function_type_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_primitive_alias_and_kernel_agree_at_function_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: prim_function_type_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data alias_arg_mismatch_if_source: String = "module probe_alias_arg_bad_if\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntInner = Inner<Int>\nfn p(c: Bool, a: IntInner, b: Inner<Bool>) -> Inner<Int> { if c { a } else { b } }\n"
 
-test fn w_alias_keyed_argument_mismatch_is_refused_at_if() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_arg_mismatch_if_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_at_least(),
-    k: 1, measure: measure_occurrences()
+test fn w_alias_keyed_argument_mismatch_is_refused_at_if() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_arg_mismatch_if_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data alias_arg_mismatch_lit_source: String = "module probe_alias_arg_bad_lit\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntInner = Inner<Int>\nfn take(x: IntInner) -> Int { 0 }\nfn p() -> Int { take(x: Inner { v: true }) }\n"
 
-test fn w_alias_keyed_argument_mismatch_is_refused_at_literal() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_arg_mismatch_lit_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_at_least(),
-    k: 1, measure: measure_occurrences()
+test fn w_alias_keyed_argument_mismatch_is_refused_at_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_arg_mismatch_lit_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data alias_arg_agree_lit_source: String = "module probe_alias_arg_ok_lit\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntInner = Inner<Int>\nfn take(x: IntInner) -> Int { 0 }\nfn p() -> Int { take(x: IntInner { v: 1 }) }\n"
 
-test fn w_alias_keyed_argument_agreement_is_accepted_at_literal() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: alias_arg_agree_lit_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_alias_keyed_argument_agreement_is_accepted_at_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: alias_arg_agree_lit_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data applied_alias_argument_mismatch_source: String = "module probe_applied_alias_arg_bad\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntAlias = Int\nfn take(x: Inner<IntAlias>) -> Int { 0 }\nfn p(b: Inner<Bool>) -> Int { take(x: b) }\n"
 
-test fn w_applied_alias_argument_mismatch_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: applied_alias_argument_mismatch_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_at_least(),
-    k: 1, measure: measure_occurrences()
+test fn w_applied_alias_argument_mismatch_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: applied_alias_argument_mismatch_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
 data applied_alias_argument_agree_source: String = "module probe_applied_alias_arg_ok\nimport std.types { Int, Bool }\ntype Inner<T> { v: T }\ntype IntAlias = Int\nfn take(x: Inner<IntAlias>) -> Int { 0 }\nfn p(b: Inner<Int>) -> Int { take(x: b) }\n"
 
-test fn w_applied_alias_argument_agreement_is_accepted() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: applied_alias_argument_agree_source)),
-    selector: selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: severity_either()),
-    cmp: cmp_eq(),
-    k: 0, measure: measure_occurrences()
+test fn w_applied_alias_argument_agreement_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: applied_alias_argument_agree_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }

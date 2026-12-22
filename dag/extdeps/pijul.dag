@@ -1,59 +1,54 @@
 module extdeps.pijul
 
-import std.algebra { trim }
 
-import std.types { NonEmptyStr, Bytes, Timestamp, Map, brand }
-import std.integer { NonNegativeInt, UInt8 }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "static.crates.io/crates/pijul/pijul-1.0.0-beta.20.crate#pijul-1.0.0-beta.20/README.md"
   }
 }
 
-data pijul_channels_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data pijul_channels_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "static.crates.io/crates/pijul/pijul-1.0.0-beta.20.crate#pijul-1.0.0-beta.20/src/commands/channel.rs"
   }
 }
 
-data pijul_theory_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data pijul_theory_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "static.crates.io/crates/pijul-core/pijul-core-1.0.0-beta.20.crate#pijul-core-1.0.0-beta.20/src/change.rs"
   }
 }
 
-data pijul_conflicts_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data pijul_conflicts_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "static.crates.io/crates/pijul-core/pijul-core-1.0.0-beta.20.crate#pijul-core-1.0.0-beta.20/src/alive/output.rs"
   }
 }
 
-data pijul_apply_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data pijul_apply_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "static.crates.io/crates/pijul-core/pijul-core-1.0.0-beta.20.crate#pijul-core-1.0.0-beta.20/src/apply.rs"
   }
 }
 
-data pijul_partial_clone_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data pijul_partial_clone_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "static.crates.io/crates/pijul/pijul-1.0.0-beta.20.crate#pijul-1.0.0-beta.20/src/commands/clone.rs"
   }
 }
 
 type PijulUpstreamVersion {
-  major: NonNegativeInt
-  minor: NonNegativeInt
-  patch: NonNegativeInt
-  beta: NonNegativeInt
+  major: std.integer.NonNegativeInt
+  minor: std.integer.NonNegativeInt
+  patch: std.integer.NonNegativeInt
+  beta: std.integer.NonNegativeInt
 }
 
 data pijul_upstream_version: PijulUpstreamVersion = PijulUpstreamVersion {
@@ -63,23 +58,23 @@ data pijul_upstream_version: PijulUpstreamVersion = PijulUpstreamVersion {
   beta: 20
 }
 
-data pijul_upstream_cli_version: NonEmptyStr = "pijul 1.0.0-beta.20"
+data pijul_upstream_cli_version: std.types.NonEmptyStr = "pijul 1.0.0-beta.20"
 
-data pijul_upstream_version_note: NonEmptyStr = "This R0 authority models Pijul CLI and pijul-core 1.0.0-beta.20. Every external anchor resolves into an immutable exact-version crates.io archive, and the wet receipt refuses any CLI version other than pijul 1.0.0-beta.20."
+data pijul_upstream_version_note: std.types.NonEmptyStr = "This R0 authority models Pijul CLI and pijul-core 1.0.0-beta.20. Every external anchor resolves into an immutable exact-version crates.io archive, and the wet receipt refuses any CLI version other than pijul 1.0.0-beta.20."
 
-data pijul_timestamp_non_authority_note: NonEmptyStr = "Pijul change timestamps are retained as authored metadata and provenance only. They never order delivery, choose a channel state, satisfy a dependency, or break a tie."
+data pijul_timestamp_non_authority_note: std.types.NonEmptyStr = "Pijul change timestamps are retained as authored metadata and provenance only. They never order delivery, choose a channel state, satisfy a dependency, or break a tie."
 
-type PijulChangeHash = NonEmptyStr where brand("PijulChangeHash")
-type PijulStateHash = NonEmptyStr where brand("PijulStateHash")
-type PijulChannelName = NonEmptyStr where brand("PijulChannelName")
-type PijulInode = NonEmptyStr where brand("PijulInode")
+type PijulChangeHash = std.types.NonEmptyStr where brand("PijulChangeHash")
+type PijulStateHash = std.types.NonEmptyStr where brand("PijulStateHash")
+type PijulChannelName = std.types.NonEmptyStr where brand("PijulChannelName")
+type PijulInode = std.types.NonEmptyStr where brand("PijulInode")
 
 type PijulPath {
-  octets: List<UInt8>
+  octets: List<std.integer.UInt8>
 }
 
 type PijulVertexPosition {
-  value: NonNegativeInt
+  value: std.integer.NonNegativeInt
 }
 
 type PijulVertexId {
@@ -162,9 +157,9 @@ type PijulRecordedChange {
   identity: PijulChangeIdentity
   dependencies: List<PijulDependency>
   actions: List<PijulChangeAction>
-  authors: List<NonEmptyStr>
-  message: NonEmptyStr
-  recorded_at: Timestamp
+  authors: List<std.types.NonEmptyStr>
+  message: std.types.NonEmptyStr
+  recorded_at: std.types.Timestamp
 }
 
 type PijulGraphVertex {
@@ -293,7 +288,7 @@ type PijulRepositoryProjection
       missing_vertices: List<PijulVertexId>,
       missing_paths: List<PijulPath>,
     }
-  | PijulInaccessibleProjection { reason: NonEmptyStr }
+  | PijulInaccessibleProjection { reason: std.types.NonEmptyStr }
 
 type PijulRepositoryProjectionFold<R> {
   complete: fn(PijulRepositoryState) -> R
@@ -303,7 +298,7 @@ type PijulRepositoryProjectionFold<R> {
     List<PijulVertexId>,
     List<PijulPath>,
   ) -> R
-  inaccessible: fn(NonEmptyStr) -> R
+  inaccessible: fn(std.types.NonEmptyStr) -> R
 }
 
 fn pijul_repository_projection_fold<R>(
@@ -382,7 +377,7 @@ type PijulProjectionRefusal
       right: PijulChannelName,
     }
   | PijulCurrentChannelMissing { channel: PijulChannelName }
-  | PijulInaccessible { reason: NonEmptyStr }
+  | PijulInaccessible { reason: std.types.NonEmptyStr }
 
 type PijulRepositoryDecodeOutcome
   = PijulDecoded { repository: PijulDecodedRepository }
@@ -403,7 +398,7 @@ fn pijul_change_hashes(changes: List<PijulRecordedChange>) -> List<PijulChangeHa
 fn pijul_hash_count(
   changes: List<PijulChangeHash>,
   target: PijulChangeHash,
-) -> NonNegativeInt {
+) -> std.integer.NonNegativeInt {
   changes |> filter(change => change == target) |> count
 }
 
@@ -415,7 +410,7 @@ fn pijul_hash_present(
 }
 
 type PijulUniqueScan<K> {
-  seen: Map<K, Bool>
+  seen: std.types.Map<K, Bool>
   ordered: List<K>
   duplicate: K?
 }
@@ -1212,15 +1207,15 @@ type PijulLogHashSetDecodeOutcome
   | PijulLogHashSetDecodeRefused { cause: PijulLogWireRefusal }
 
 type PijulPrefixedLine {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 fn pijul_prefixed_lines(
   text: String,
-  prefix: NonEmptyStr,
+  prefix: std.types.NonEmptyStr,
 ) -> List<PijulPrefixedLine> {
   split(s: text, delimiter: "\n")
-    |> map(line => trim(s: line))
+    |> map(line => std.algebra.trim(s: line))
     |> filter(line =>
       starts_with(s: line, prefix: prefix)
         && line.length() > prefix.length()
@@ -1230,7 +1225,7 @@ fn pijul_prefixed_lines(
         s: line,
         start: prefix.length(),
         end: line.length(),
-      ) as NonEmptyStr,
+      ) as std.types.NonEmptyStr,
     })
 }
 
@@ -1263,7 +1258,7 @@ fn pijul_decode_log_head_plaintext(text: String) -> PijulLogHeadDecodeOutcome {
 
 fn pijul_decode_hash_only_log(text: String) -> PijulLogHashSetDecodeOutcome {
   let changes = split(s: text, delimiter: "\n")
-    |> map(line => trim(s: line))
+    |> map(line => std.algebra.trim(s: line))
     |> filter(line => line != "")
     |> map(line => line as PijulChangeHash)
   let unique = pijul_scan_unique(items: changes)
@@ -1509,7 +1504,7 @@ type PijulDeliveryOutcome
 
 fn pijul_recorded_change_index(
   changes: List<PijulRecordedChange>,
-) -> Map<PijulChangeHash, PijulRecordedChange> {
+) -> std.types.Map<PijulChangeHash, PijulRecordedChange> {
   fold(
     changes,
     init: empty_map(),
@@ -1533,7 +1528,7 @@ type PijulDeliveryUnavailableIssue {
 }
 
 fn pijul_delivery_dependency_issue(
-  available: Map<PijulChangeHash, PijulRecordedChange>,
+  available: std.types.Map<PijulChangeHash, PijulRecordedChange>,
   resulting: List<PijulChangeHash>,
 ) -> PijulDeliveryDependencyIssue? {
   let resulting_index = pijul_scan_unique(items: resulting).seen
@@ -1557,7 +1552,7 @@ fn pijul_delivery_dependency_issue(
 }
 
 fn pijul_delivery_unavailable_issue(
-  available: Map<PijulChangeHash, PijulRecordedChange>,
+  available: std.types.Map<PijulChangeHash, PijulRecordedChange>,
   changes: List<PijulChangeHash>,
 ) -> PijulDeliveryUnavailableIssue? {
   changes
@@ -1634,7 +1629,7 @@ fn pijul_plan_delivery(
 }
 
 type PijulConditionalAdvanceCapability
-  = PijulConditionalAdvanceUnavailable { reason: NonEmptyStr }
+  = PijulConditionalAdvanceUnavailable { reason: std.types.NonEmptyStr }
 
 fn pijul_r0_conditional_advance() -> PijulConditionalAdvanceCapability {
   PijulConditionalAdvanceUnavailable {
@@ -1642,6 +1637,6 @@ fn pijul_r0_conditional_advance() -> PijulConditionalAdvanceCapability {
   }
 }
 
-data pijul_conflict_boundary_note: NonEmptyStr = "Pijul graph conflicts are preserved as upstream facts. Their presence proves neither Daglang semantic contradiction nor a user preference; later source-intent admission must assess its own claims."
+data pijul_conflict_boundary_note: std.types.NonEmptyStr = "Pijul graph conflicts are preserved as upstream facts. Their presence proves neither Daglang semantic contradiction nor a user preference; later source-intent admission must assess its own claims."
 
-data pijul_execution_boundary_note: NonEmptyStr = "PijulRepositoryProjection is the raw availability boundary: complete and partial arms carry accessible facts, while the inaccessible arm cannot carry them; partial present/missing overlap is refused. PijulDecodedRepository is an informational decode result, never an admission token. pijul_plan_delivery consumes and re-decodes the raw projection itself, and a dependency must be both a resulting-channel member and an available recorded change. pijul_project_repository and pijul_plan_delivery remain pure R0 models: they mint no applied or independent-execution receipt. Only a separately executed upstream Pijul fixture may establish observation, and managed target advance remains unavailable."
+data pijul_execution_boundary_note: std.types.NonEmptyStr = "PijulRepositoryProjection is the raw availability boundary: complete and partial arms carry accessible facts, while the inaccessible arm cannot carry them; partial present/missing overlap is refused. PijulDecodedRepository is an informational decode result, never an admission token. pijul_plan_delivery consumes and re-decodes the raw projection itself, and a dependency must be both a resulting-channel member and an available recorded change. pijul_project_repository and pijul_plan_delivery remain pure R0 models: they mint no applied or independent-execution receipt. Only a separately executed upstream Pijul fixture may establish observation, and managed target advance remains unavailable."

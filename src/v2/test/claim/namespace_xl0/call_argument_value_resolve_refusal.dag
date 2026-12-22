@@ -1,31 +1,7 @@
 module v2.test.claim.namespace_xl0.call_argument_value_resolve_refusal
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, fold_list }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data cav_list_named_source: String = "module v2.test.cav_list_named\n\nimport std.types { Bool }\n\ntype CavRecord { f: Bool }\n\nfn cav_h(xs: Bool) -> Bool { xs }\n\nfn cav_g(a: Bool, b: Bool) -> Bool { a }\n\nfn cav_t(p: Bool) -> Bool { p }\n\nfn cav_probe(c: Bool) -> Bool { cav_h(xs: [cav_undeclared_list_named]) }\n"
 
@@ -69,58 +45,58 @@ data cav_scrutinee_multiline_source: String = "module v2.test.cav_scrutinee_mult
 
 data cav_nested_match_arm_source: String = "module v2.test.cav_nested_match_arm\n\nimport std.types { Bool }\n\ntype CavRecord { f: Bool }\n\nfn cav_h(xs: Bool) -> Bool { xs }\n\nfn cav_g(a: Bool, b: Bool) -> Bool { a }\n\nfn cav_t(p: Bool) -> Bool { p }\n\nfn cav_probe(c: Bool) -> Bool {\n  match c {\n    true =>\n      match cav_t(p: c) {\n        true => c\n        false => c\n      }\n    false => c\n  }\n}\n"
 
-fn cav_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn cav_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data cav_ingest: SourceRootIngest = Cons {
+data cav_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: cav_read(source: cav_list_named_source, id: ^cav_list_named_artifact, unit: ^cav_list_named_cu, path: "src/v2/test/fixture/namespace_xl0/cav_list_named.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_list_positional_source, id: ^cav_list_positional_artifact, unit: ^cav_list_positional_cu, path: "src/v2/test/fixture/namespace_xl0/cav_list_positional.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_call_named_source, id: ^cav_call_named_artifact, unit: ^cav_call_named_cu, path: "src/v2/test/fixture/namespace_xl0/cav_call_named.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_call_list_source, id: ^cav_call_list_artifact, unit: ^cav_call_list_cu, path: "src/v2/test/fixture/namespace_xl0/cav_call_list.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_call_positional_source, id: ^cav_call_positional_artifact, unit: ^cav_call_positional_cu, path: "src/v2/test/fixture/namespace_xl0/cav_call_positional.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_record_source, id: ^cav_record_artifact, unit: ^cav_record_cu, path: "src/v2/test/fixture/namespace_xl0/cav_record.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_record_list_source, id: ^cav_record_list_artifact, unit: ^cav_record_list_cu, path: "src/v2/test/fixture/namespace_xl0/cav_record_list.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_group_source, id: ^cav_group_artifact, unit: ^cav_group_cu, path: "src/v2/test/fixture/namespace_xl0/cav_group.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_literals_source, id: ^cav_literals_artifact, unit: ^cav_literals_cu, path: "src/v2/test/fixture/namespace_xl0/cav_literals.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_empty_list_source, id: ^cav_empty_list_artifact, unit: ^cav_empty_list_cu, path: "src/v2/test/fixture/namespace_xl0/cav_empty_list.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_declared_inside_source, id: ^cav_declared_inside_artifact, unit: ^cav_declared_inside_cu, path: "src/v2/test/fixture/namespace_xl0/cav_declared_inside.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_plain_name_source, id: ^cav_plain_name_artifact, unit: ^cav_plain_name_cu, path: "src/v2/test/fixture/namespace_xl0/cav_plain_name.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_match_scrutinee_source, id: ^cav_match_scrutinee_artifact, unit: ^cav_match_scrutinee_cu, path: "src/v2/test/fixture/namespace_xl0/cav_match_scrutinee.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_scrutinee_call_source, id: ^cav_scrutinee_call_artifact, unit: ^cav_scrutinee_call_cu, path: "src/v2/test/fixture/namespace_xl0/cav_scrutinee_call.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_scrutinee_multiline_source, id: ^cav_scrutinee_multiline_artifact, unit: ^cav_scrutinee_multiline_cu, path: "src/v2/test/fixture/namespace_xl0/cav_scrutinee_multiline.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_nested_match_arm_source, id: ^cav_nested_match_arm_artifact, unit: ^cav_nested_match_arm_cu, path: "src/v2/test/fixture/namespace_xl0/cav_nested_match_arm.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_paren_call_operand_source, id: ^cav_paren_call_operand_artifact, unit: ^cav_paren_call_operand_cu, path: "src/v2/test/fixture/namespace_xl0/cav_paren_call_operand.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_paren_call_declared_source, id: ^cav_paren_call_declared_artifact, unit: ^cav_paren_call_declared_cu, path: "src/v2/test/fixture/namespace_xl0/cav_paren_call_declared.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_caret_operand_source, id: ^cav_caret_operand_artifact, unit: ^cav_caret_operand_cu, path: "src/v2/test/fixture/namespace_xl0/cav_caret_operand.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_as_cast_operand_source, id: ^cav_as_cast_operand_artifact, unit: ^cav_as_cast_operand_cu, path: "src/v2/test/fixture/namespace_xl0/cav_as_cast_operand.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: cav_read(source: cav_else_less_if_source, id: ^cav_else_less_if_artifact, unit: ^cav_else_less_if_cu, path: "src/v2/test/fixture/namespace_xl0/cav_else_less_if.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
   }
   }
@@ -145,8 +121,8 @@ data cav_ingest: SourceRootIngest = Cons {
 
 type CavVerdict
   = CavResolved
-  | CavRefused { reason: Symbol, at_atom: Optional<Symbol> }
-  | CavFileRefused { fatal_reason: Optional<Symbol> }
+  | CavRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
+  | CavFileRefused { fatal_reason: std.optional.Optional<v2.std.node.Symbol> }
   | CavAbsent
 
 type CavOutcomes
@@ -175,44 +151,44 @@ type CavOutcomes
       else_less_if: CavVerdict
     }
 
-fn cav_file_refusal_reason(context: NativeTestContext, unit: Symbol) -> Optional<Symbol> {
-  fold_list(
+fn cav_file_refusal_reason(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Symbol> {
+  std.algebra.fold_list(
     xs: context.file_refusals,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, refusal) {
-      if refusal.path == unit { optional_present(value: native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
+      if refusal.path == unit { std.optional.optional_present(value: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
     }
   )
 }
 
-fn cav_verdict_of(context: NativeTestContext, unit: Symbol, outcome: NativeCensusModuleOutcome) -> CavVerdict {
+fn cav_verdict_of(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol, outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> CavVerdict {
   match outcome {
-    NativeCensusModuleResolved => CavResolved
-    NativeCensusModuleFileRefused =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => CavResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused =>
       CavFileRefused { fatal_reason: cav_file_refusal_reason(context: context, unit: unit) }
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       CavRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn cav_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol) -> CavVerdict {
-  fold_list(
-    xs: native_census_modules(ingest: cav_ingest),
+fn cav_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String, unit: v2.std.node.Symbol) -> CavVerdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: cav_ingest),
     empty: CavAbsent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         cav_verdict_of(
           context: context,
           unit: unit,
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -224,9 +200,9 @@ fn cav_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol)
 }
 
 fn cav_outcomes() -> CavOutcomes {
-  match native_test_context_from_ingest(ingest: cav_ingest) {
-    Rejected { diagnostics: _ } => CavContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: cav_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => CavContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       CavOutcomesDecided {
         list_named: cav_verdict_in(context: context, module_name: "v2.test.cav_list_named", unit: ^cav_list_named_cu),
         list_positional: cav_verdict_in(context: context, module_name: "v2.test.cav_list_positional", unit: ^cav_list_positional_cu),
@@ -260,9 +236,9 @@ fn cav_is_resolved(v: CavVerdict) -> Bool {
   }
 }
 
-fn cav_is_file_refused_for(v: CavVerdict, reason: Symbol) -> Bool {
+fn cav_is_file_refused_for(v: CavVerdict, reason: v2.std.node.Symbol) -> Bool {
   match v {
-    CavFileRefused { fatal_reason: Present { value: r } } => r == reason
+    CavFileRefused { fatal_reason: std.optional.Present { value: r } } => r == reason
     _ => false
   }
 }
@@ -275,9 +251,9 @@ fn cav_reached_resolve(v: CavVerdict) -> Bool {
   }
 }
 
-fn cav_is_unbound_at(v: CavVerdict, spelling: Symbol) -> Bool {
+fn cav_is_unbound_at(v: CavVerdict, spelling: v2.std.node.Symbol) -> Bool {
   match v {
-    CavRefused { reason: r, at_atom: Present { value: id } } =>
+    CavRefused { reason: r, at_atom: std.optional.Present { value: id } } =>
       (r == ^resolve_reason_unbound_symbol) && (id == spelling)
     _ => false
   }

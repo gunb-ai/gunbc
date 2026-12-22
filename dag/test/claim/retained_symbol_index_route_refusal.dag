@@ -1,71 +1,97 @@
 module test.claim.retained_symbol_index_route_refusal
 
+
 data v1_symbol_index_route_source: String = "module probe_symbol_index_route\nimport v1.compiler.infer_env { SymbolIndex, empty_symbol_index, empty_type_env, declaration_named_in_module }\nfn names_the_index(idx: SymbolIndex) -> Bool { true }\nfn probe() -> Bool {\n  let built = names_the_index(idx: empty_symbol_index())\n  let judged = match declaration_named_in_module(name: \"Byte\", module_path: \"v2.std.machine\", env: empty_type_env()) { Present { value: _ } => true Absent => false }\n  built && judged\n}\n"
 
 data reachable_corpus_import_source: String = "module probe_retirement_model_reachable\nimport test.retirement.model { retained_legacy_rust_test_modules }\nfn probe() -> Bool { (retained_legacy_rust_test_modules() |> count) > 0 }\n"
 
 data missing_name_in_reachable_module_source: String = "module probe_missing_name_in_reachable_module\nimport test.retirement.model { SymbolIndex }\nfn names_the_name(x: SymbolIndex) -> Bool { true }\nfn probe() -> Bool { true }\n"
 
-test fn the_v1_symbol_index_route_is_refused_from_a_claim_fixture() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(
-    census: gunbc.compile_census_probe.blocking_class_census(source: v1_symbol_index_route_source, wanted_class: "UnresolvedImport"),
-    holds: fn(n) { n >= 1 }))
-}
-
-test fn the_route_refusal_is_the_closed_route_not_a_missing_name() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.blocking_class_census(source: v1_symbol_index_route_source, wanted_class: "MissingExport"),
-      holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.total_blocking_census(source: v1_symbol_index_route_source),
-      holds: fn(n) { n >= 1 }),
-  ])
-}
-
-test fn a_reachable_corpus_import_still_compiles_clean() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.blocking_class_census(source: reachable_corpus_import_source, wanted_class: "UnresolvedImport"),
-      holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.total_blocking_census(source: reachable_corpus_import_source),
-      holds: fn(n) { n == 0 }),
-  ])
-}
-
-test fn a_missing_name_in_a_reachable_module_refuses_as_a_missing_export() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.blocking_class_census(source: missing_name_in_reachable_module_source, wanted_class: "MissingExport"),
-      holds: fn(n) { n >= 1 }),
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.blocking_class_census(source: missing_name_in_reachable_module_source, wanted_class: "UnresolvedImport"),
-      holds: fn(n) { n == 0 }),
-  ])
-}
 data v1_bare_module_import_source: String = "module probe_bare_module_import\nimport v1.compiler.infer_env\nfn probe() -> Bool { true }\n"
 
 data reachable_bare_import_source: String = "module probe_reachable_bare_import\nimport test.retirement.model\nfn probe() -> Bool { true }\n"
 
-test fn a_bare_import_of_the_v1_module_refuses_before_any_member_is_resolved() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.blocking_class_census(source: v1_bare_module_import_source, wanted_class: "UnresolvedImport"),
-      holds: fn(n) { n >= 1 }),
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.total_blocking_census(source: v1_bare_module_import_source),
-      holds: fn(n) { n >= 1 }),
-  ])
-}
+test data the_v1_symbol_index_route_is_refused_from_a_claim_fixture: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: v1_symbol_index_route_source)),
+    classes: ["UnresolvedImport"],
+    k: 1,
+  )
 
-test fn a_bare_import_of_a_reachable_module_still_compiles_clean() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_verdict_all([
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.blocking_class_census(source: reachable_bare_import_source, wanted_class: "UnresolvedImport"),
-      holds: fn(n) { n == 0 }),
-    gunbc.compile_census_probe.census_verdict(
-      census: gunbc.compile_census_probe.total_blocking_census(source: reachable_bare_import_source),
-      holds: fn(n) { n == 0 }),
+test data the_route_refusal_is_the_closed_route_not_a_missing_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: v1_symbol_index_route_source)),
+    classes: ["MissingExport"],
+    k: 0,
+  ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: v1_symbol_index_route_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  ),
   ])
-}
+
+test data a_reachable_corpus_import_still_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reachable_corpus_import_source)),
+    classes: ["UnresolvedImport"],
+    k: 0,
+  ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reachable_corpus_import_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  ),
+  ])
+
+test data a_missing_name_in_a_reachable_module_refuses_as_a_missing_export: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: missing_name_in_reachable_module_source)),
+    classes: ["MissingExport"],
+    k: 1,
+  ),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: missing_name_in_reachable_module_source)),
+    classes: ["UnresolvedImport"],
+    k: 0,
+  ),
+  ])
+
+test data a_bare_import_of_the_v1_module_refuses_before_any_member_is_resolved: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: v1_bare_module_import_source)),
+    classes: ["UnresolvedImport"],
+    k: 1,
+  ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: v1_bare_module_import_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  ),
+  ])
+
+test data a_bare_import_of_a_reachable_module_still_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reachable_bare_import_source)),
+    classes: ["UnresolvedImport"],
+    k: 0,
+  ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reachable_bare_import_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  ),
+  ])

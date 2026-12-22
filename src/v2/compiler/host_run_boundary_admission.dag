@@ -1,36 +1,26 @@
 module v2.compiler.host_run_boundary_admission
 
-import std.types { Bool, List, String }
-import std.effect_grant {
-  NamespaceTree, UriTree,
-  LifecycleGrade, LifecycleByConstruction, LifecycleByConvention,
-}
-import std.frame_boundary {
-  BoundaryMaterialization,
-  BoundaryMaterialized, BoundaryUnmaterialized,
-  boundary_admits,
-}
 
-data host_run_network_layers: List<NamespaceTree> = [UriTree]
+data host_run_network_layers: std.types.List<std.effect_grant.NamespaceTree> = [std.effect_grant.UriTree]
 
 type HostRunBoundaryAdmission
   = HostRunBoundaryAdmitted
-  | HostRunBoundaryUnderConstructed { grade: LifecycleGrade }
-  | HostRunBoundaryRefused { tree: NamespaceTree }
+  | HostRunBoundaryUnderConstructed { grade: std.effect_grant.LifecycleGrade }
+  | HostRunBoundaryRefused { tree: std.effect_grant.NamespaceTree }
 
-fn grade_is_construction(g: LifecycleGrade) -> Bool {
+fn grade_is_construction(g: std.effect_grant.LifecycleGrade) -> Bool {
   match g {
-    LifecycleByConstruction => true
-    LifecycleByConvention => false
+    std.effect_grant.LifecycleByConstruction => true
+    std.effect_grant.LifecycleByConvention => false
   }
 }
 
 fn host_run_network_boundary_admits(
-  provided: BoundaryMaterialization
+  provided: std.frame_boundary.BoundaryMaterialization
 ) -> HostRunBoundaryAdmission {
-  match boundary_admits(required_trees: host_run_network_layers, provided: provided) {
-    BoundaryUnmaterialized { tree: t } => HostRunBoundaryRefused { tree: t }
-    BoundaryMaterialized { grade: g } =>
+  match std.frame_boundary.boundary_admits(required_trees: host_run_network_layers, provided: provided) {
+    std.frame_boundary.BoundaryUnmaterialized { tree: t } => HostRunBoundaryRefused { tree: t }
+    std.frame_boundary.BoundaryMaterialized { grade: g } =>
       if grade_is_construction(g: g) {
         HostRunBoundaryAdmitted
       } else {

@@ -1,33 +1,28 @@
 module gunbc.machine_intake.mtcollins1_boot_admission
 
-import std.types { Bool, String }
-import product.host_identity { HostIdentity }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-data mtcollins1_boot_dispatch_host: HostIdentity = operator_host_srv1
+data mtcollins1_boot_dispatch_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_srv1
 
 fn mtcollins1_boot_host_must_be_srv1(host: String) -> Bool {
   host == mtcollins1_boot_dispatch_host as String
 }
 
-fn mtcollins1_boot_refuses_off_srv1(host: String) -> ProcessExit {
+fn mtcollins1_boot_refuses_off_srv1(host: String) -> std.process.ProcessExit {
   if mtcollins1_boot_host_must_be_srv1(host: host) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("mtcollins1 boot refuses host '", concat(host, concat("': the unit hold store (gunbc.host.managed_host_unit_hold unit_hold_store_path) is on the runner host where the operator takes maintenance holds, which is ", operator_host_srv1 as String))))
+    std.process.exit_failure(reason: concat("mtcollins1 boot refuses host '", concat(host, concat("': the unit hold store (gunbc.host.managed_host_unit_hold unit_hold_store_path) is on the runner host where the operator takes maintenance holds, which is ", gunbc.fleet.fleet_host_identity.operator_host_srv1 as String))))
   }
 }
 
-fn mtcollins1_boot_host_admission() -> ProcessExit {
-  match actions_variable_read(name: fleet_converge_expected_host_env_name) {
-    ActionsVariableAbsent { variable: v, detail: d } =>
-      exit_failure(reason: concat("mtcollins1 boot: ", concat(v, concat(" ", concat(d, "; the unit hold store is srv1 only")))))
-    ActionsVariablePresent { value: host } => mtcollins1_boot_refuses_off_srv1(host: host)
+fn mtcollins1_boot_host_admission() -> std.process.ProcessExit {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
+      std.process.exit_failure(reason: concat("mtcollins1 boot: ", concat(v, concat(" ", concat(d, "; the unit hold store is srv1 only")))))
+    gunbc.actions_run_binding.ActionsVariablePresent { value: host } => mtcollins1_boot_refuses_off_srv1(host: host)
   }
 }
 
-fn mtcollins1_boot_admit_executor() -> ProcessExit {
+fn mtcollins1_boot_admit_executor() -> std.process.ProcessExit {
   mtcollins1_boot_host_admission()
 }

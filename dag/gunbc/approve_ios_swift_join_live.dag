@@ -1,24 +1,17 @@
 module gunbc.approve_ios_swift_join_live
 
-import std.types { String, List, Bool, GitRef }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.algebra { length }
-import extdeps.git
-import extdeps.git.inspect
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.approve_ios_swift_join { swift_join_is_clean, is_approve_ios_swift }
 
-fn head_tree_paths() -> List<String> {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
-  let tree = git.Inspect.ListTreePathsAtRevision(ref: (head.sha as String) as GitRef, expect: ExpectSuccess)
+fn head_tree_paths() -> std.types.List<String> {
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
+  let tree = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(ref: (head.sha as String) as std.types.GitRef, expect: gunbc.output_policy.ExpectSuccess)
   if head.success && tree.success { split(s: tree.paths_nul, delimiter: "\u{0}") } else { [] }
 }
 
-fn approve_ios_swift_join_live_report() -> ProcessExit {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
+fn approve_ios_swift_join_live_report() -> std.process.ProcessExit {
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
   let tree = head_tree_paths()
-  let swift = length(filter(tree, p => is_approve_ios_swift(path: p)))
-  if swift == 0 { exit_failure(reason: "UNOBSERVED: no apps/approve-ios swift file in the HEAD listing") }
-  else if swift_join_is_clean(tree: tree) { ExitSuccess }
-  else { exit_failure(reason: concat("RED: observed tree at ", concat(head.sha as String, " holds an unaccounted apps/approve-ios swift file"))) }
+  let swift = std.algebra.length(filter(tree, p => gunbc.approve_ios_swift_join.is_approve_ios_swift(path: p)))
+  if swift == 0 { std.process.exit_failure(reason: "UNOBSERVED: no apps/approve-ios swift file in the HEAD listing") }
+  else if gunbc.approve_ios_swift_join.swift_join_is_clean(tree: tree) { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: concat("RED: observed tree at ", concat(head.sha as String, " holds an unaccounted apps/approve-ios swift file"))) }
 }

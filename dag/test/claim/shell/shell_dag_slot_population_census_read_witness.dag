@@ -1,39 +1,32 @@
 module test.claim.shell.shell_dag_slot_population_census_read_witness
 
-import std.types { Bool, String, List }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_effect { EmitArtifactThenThinRun, BootstrapFragment, ThinInvocation, HostEffectTransport }
-import gunbc.host.host_effect_realize { observe_slot_population_over_host_effect_transport }
-import gunbc.runner.runner_slot_population_census { SlotCensus, CensusRefused, slot_census_from_command_outcome }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data census_fixture_host: HostIdentity = "census-fixture" as HostIdentity
+data census_fixture_host: product.host_identity.HostIdentity = "census-fixture" as product.host_identity.HostIdentity
 
-data unexecutable_transport: HostEffectTransport = EmitArtifactThenThinRun {
-  bootstrap: BootstrapFragment { script: "true" },
-  invocation: ThinInvocation { argv: ["true"] },
+data unexecutable_transport: gunbc.host.host_effect.HostEffectTransport = gunbc.host.host_effect.EmitArtifactThenThinRun {
+  bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+  invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
 }
 
 test fn census_read_over_unexecutable_transport_carries_the_typed_refusal() -> Bool {
-  match observe_slot_population_over_host_effect_transport(host: census_fixture_host, transport: unexecutable_transport) {
-    CensusRefused { cause } => cause != "" && !string_contains(s: cause, pattern: "exit=")
+  match gunbc.host.host_effect_realize.observe_slot_population_over_host_effect_transport(host: census_fixture_host, transport: unexecutable_transport) {
+    gunbc.runner.runner_slot_population_census.CensusRefused { cause } => cause != "" && !string_contains(s: cause, pattern: "exit=")
     _ => false
   }
 }
 
 test fn census_read_over_unexecutable_transport_is_a_refusal() -> Bool {
-  match observe_slot_population_over_host_effect_transport(host: census_fixture_host, transport: unexecutable_transport) {
-    CensusRefused { cause: _ } => true
+  match gunbc.host.host_effect_realize.observe_slot_population_over_host_effect_transport(host: census_fixture_host, transport: unexecutable_transport) {
+    gunbc.runner.runner_slot_population_census.CensusRefused { cause: _ } => true
     _ => false
   }
 }
 
 test fn planted_command_failure_cause_keeps_its_exit_code() -> Bool {
-  match slot_census_from_command_outcome(host: census_fixture_host, success: false, exit_code: 3, stdout: "", stderr: "connection refused") {
-    CensusRefused { cause } =>
+  match gunbc.runner.runner_slot_population_census.slot_census_from_command_outcome(host: census_fixture_host, success: false, exit_code: 3, stdout: "", stderr: "connection refused") {
+    gunbc.runner.runner_slot_population_census.CensusRefused { cause } =>
       string_contains(s: cause, pattern: "exit=3")
         && string_contains(s: cause, pattern: "connection refused")
     _ => false
@@ -41,8 +34,8 @@ test fn planted_command_failure_cause_keeps_its_exit_code() -> Bool {
 }
 
 test fn planted_list_units_success_classifies_as_a_census() -> Bool {
-  match slot_census_from_command_outcome(host: operator_host_srv1, success: true, exit_code: 0, stdout: "", stderr: "") {
-    CensusRefused { cause: _ } => false
+  match gunbc.runner.runner_slot_population_census.slot_census_from_command_outcome(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, success: true, exit_code: 0, stdout: "", stderr: "") {
+    gunbc.runner.runner_slot_population_census.CensusRefused { cause: _ } => false
     _ => true
   }
 }

@@ -1,28 +1,13 @@
 module v2.compiler.self_host.wet_receipt_enrollment
 
-import std.types { List }
-import std.realization_schedule { ScheduleWitnessEntry, ExecutionWitnessKind }
-import v2.compiler.self_host.seed_emitter_behavioral_wet_known_red_entries {
-  seed_emitter_behavioral_wet_known_red_entries
-}
-import v2.compiler.self_host.seed_emitter_behavioral_wet_module_bindings {
-  SelfHostWetReceiptBinding,
-  find_wet_receipt_binding
-}
-import std.algebra { length }
-import std.optional {
-  Absent,
-  Present
-}
-import v2.std.text { String }
 
 data falsifier_self_host_wet_cadence_flag_deleted_note: String = "THE CADENCE FLAG IS DELETED AT THE ROOT, AND IT IS DELETED RATHER THAN CORRECTED (2026-08-26, dashboard node adhoc-a660c665-d46). WHAT WAS HERE: `data falsifier_self_host_wet_cadence_active: Bool = true` and its reader `falsifier_self_host_wet_cadence_is_active()`, answering whether this cadence has anything executing it. std.witness_admission witness_cadence_has_scheduled_route already answers that same question for all nine cadences from one exhaustive match, and it answers FalsifierSelfHostWet => false, because falsifier.yml -- the sole scheduled executor -- was deleted at 611fd02770/#8283 (2026-08-15). So two carriers answered one fact and they DISAGREED: this flag said the cadence was active while the route gate said it was dark, and the flag had been false-in-fact since the floor cut without anything refusing. That is gunbc.design_argument::single_authority's single-authority violation with a live contradiction sitting in it, and gunbc.ci.ci_layer_roots excl_behavioral_receipt_reason named it explicitly as `disclosed, not fixed, here` -- this row is the fix it deferred.\n\nWHY DELETION RATHER THAN FLIPPING IT TO FALSE, and this is the load-bearing half. The flag fed a fork in v2.workflow.witness_admission consumer_for_explicit_rosters: `if active { FalsifierSelfHostWet } else { OfflineLocalRecipe }`. FalsifierSelfHostWet has no scheduled route, so a row landing there derives DeclaredCadenceUnrealized and reads as UNCOVERED; OfflineLocalRecipe has a route by definition, so a row landing there reads as COVERED. Setting the flag to its honest value would therefore have RECLASSIFIED every roster row from uncovered to covered -- the honesty edit was wired to produce a coverage inflation, which is the gunbc.design_argument::fail_closed absorbing fallback in its purest form: a failure arm that widens rather than refuses. The flag is not a fact that went stale, it is a switch whose false branch fails open, so correcting its value was never available and only cutting the root was.\n\nWHAT THIS CHANGES TODAY: NOTHING, BY MEASUREMENT, AND THAT IS THE POINT. The flag stood at true, so every one of its three live readers was already taking the branch this change makes unconditional -- consumer_for_explicit_rosters returned FalsifierSelfHostWet, witness_exclusion_falsifier_rows_consistent_holds ran its real check rather than its skip arm, and the enrollment predicate below reduced to its fold. The cut removes an authority and a latent fail-open; it moves no row's coverage standing and re-adds no executor. Restoring a scheduled route for this cadence remains a separate, later operator agreement, exactly as std.witness_admission witness_cadence_has_scheduled_route_note reserves it."
 
-fn self_host_wet_entry(entry: String, f: String) -> ScheduleWitnessEntry {
-  ScheduleWitnessEntry { entry: entry, function: f, kind: ExecutionWitnessKind }
+fn self_host_wet_entry(entry: String, f: String) -> std.realization_schedule.ScheduleWitnessEntry {
+  std.realization_schedule.ScheduleWitnessEntry { entry: entry, function: f, kind: std.realization_schedule.ExecutionWitnessKind }
 }
 
-data falsifier_self_host_wet_template_entries: List<ScheduleWitnessEntry> = [
+data falsifier_self_host_wet_template_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry> = [
   self_host_wet_entry(
     entry: "dag/test/claim/namespace_import_closure_witness.dag",
     f: "namespace_import_closure_receipt_holds"
@@ -63,7 +48,7 @@ fn dispatch_bijection_real_roster_red_enrolled_on_falsifier_self_host_wet() -> B
   )
 }
 
-data falsifier_native_cache_cold_entries: List<ScheduleWitnessEntry> = [
+data falsifier_native_cache_cold_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry> = [
   self_host_wet_entry(
     entry: "src/v2/test/claim/execution/emit_host_add_equals_eval.dag",
     f: "emit_host_add_equals_eval_holds"
@@ -114,21 +99,21 @@ data falsifier_native_cache_cold_entries: List<ScheduleWitnessEntry> = [
   )
 ]
 
-fn falsifier_native_cache_cold_roster() -> List<ScheduleWitnessEntry> {
+fn falsifier_native_cache_cold_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   falsifier_native_cache_cold_entries
 }
 
-data falsifier_self_host_wet_known_red_entries: List<ScheduleWitnessEntry> = seed_emitter_behavioral_wet_known_red_entries
+data falsifier_self_host_wet_known_red_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry> = v2.compiler.self_host.seed_emitter_behavioral_wet_known_red_entries.seed_emitter_behavioral_wet_known_red_entries
 
 fn falsifier_self_host_wet_known_red_batch_enrolled() -> Bool {
-  length(xs: falsifier_self_host_wet_known_red_entries) > 0
+  std.algebra.length(xs: falsifier_self_host_wet_known_red_entries) > 0
 }
 
-fn falsifier_self_host_wet_known_red_roster() -> List<ScheduleWitnessEntry> {
+fn falsifier_self_host_wet_known_red_roster() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   falsifier_self_host_wet_known_red_entries
 }
 
-fn schedule_entry_from_binding(b: SelfHostWetReceiptBinding) -> ScheduleWitnessEntry {
+fn schedule_entry_from_binding(b: v2.compiler.self_host.seed_emitter_behavioral_wet_module_bindings.SelfHostWetReceiptBinding) -> std.realization_schedule.ScheduleWitnessEntry {
   self_host_wet_entry(entry: b.entry, f: b.function)
 }
 
@@ -136,6 +121,6 @@ data wet_enrollment_roster_term_deleted_note: String = "The frontier-enrolled te
 
 That gate is retired rather than weakened: it claimed the roster enrolls nothing, and there is no roster left to enroll anything. What survives is the binding lookup itself (find_wet_receipt_binding, schedule_entry_from_binding), which is keyed on a module path and needs no roster to be asked."
 
-fn falsifier_self_host_wet_entries() -> List<ScheduleWitnessEntry> {
+fn falsifier_self_host_wet_entries() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   falsifier_self_host_wet_template_entries
 }

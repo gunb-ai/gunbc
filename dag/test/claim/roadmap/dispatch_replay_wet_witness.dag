@@ -1,63 +1,27 @@
 module test.claim.roadmap.dispatch_replay_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { String, FilePath, List, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemWritten, FilesystemWriteRefused, FilesystemWriteOutcome }
-import extdeps.systemd.service_exec { ServiceResultExitCode }
-import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
-import gunbc.roadmap.roadmap_belt_actuate { belt_exec, ExecOk, ExecFailed, ExecRefused }
-import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecord, AttemptProcessExitedWith, RoadmapAttemptExit, AttemptWorkerRole }
-import gunbc.dispatch_replay_recording {
-  recording_capture, RecordingCaptured, RecordingCaptureRefused, RecordingCaptureExitUnreplayable, RecordedEndCollidesWithReplayRefusal, RecordingCaptureObjectUnusable,
-  RecordingCaptureAlreadyRecorded, recording_prepare, recording_ref_of, recording_id_part, recording_id_separator, recording_peel_to_tree_suffix,
-  replay_refusal_exit_code, recording_ref_prefix, recording_prepared_ref_prefix, recording_provenance_captured_word,
-}
-import gunbc.dispatch_replay_worker { replay_worker_cli }
-import gunbc.dispatch_replay_capture { recording_capture_for_instance }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, srv1_dashboard_lab_id,
-}
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptCommitOutcomeLast, AttemptSpawnOrigin, attempt_state_provision, attempt_state_write_at,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_commit_outcome_receipt_json, belt_commit_outcome_receipt, CommitRecorded, CommitDeferred, BeltCommitOutcome,
-}
-import gunbc.compute.attempt_lifecycle { attempt_open, AttemptAdvanced }
-import gunbc.compute.host_capacity { compute_capacity_directories }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
-import gunbc.roadmap.roadmap_session_placement { session_unit_wire, session_attempt_record }
-import std.measure { kibibyte }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_record_put_mkdir_name, attempt_exit_spool_prepare, attempt_exit_record_put_worker_exited, AttemptExitRecordPutOk, AttemptExitRecordPutFailed }
-import extdeps.languages.json.emit { serialize_json }
 
-fn git_out(dir: String, args: List<String>) -> String {
-  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
-    ExecOk { stdout } => trim(stdout)
-    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
-    ExecRefused { program: _, reason: _ } => ""
+fn git_out(dir: String, args: std.types.List<String>) -> String {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "git", args: args), workdir: dir) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout } => trim(stdout)
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => ""
   }
 }
 
 fn mkdir_p(path: String) -> Bool {
-  match belt_exec(cmd: host_exec_argv(program: "mkdir", args: ["-p", path]), workdir: "/") {
-    ExecOk { stdout: _ } => true
-    ExecFailed { program: _, exit_code: _, stderr: _ } => false
-    ExecRefused { program: _, reason: _ } => false
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "mkdir", args: ["-p", path]), workdir: "/") {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => false
   }
 }
 
-fn git_ok(dir: String, args: List<String>) -> Bool {
-  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
-    ExecOk { stdout: _ } => true
-    ExecFailed { program: _, exit_code: _, stderr: _ } => false
-    ExecRefused { program: _, reason: _ } => false
+fn git_ok(dir: String, args: std.types.List<String>) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: "git", args: args), workdir: dir) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecRefused { program: _, reason: _ } => false
   }
 }
 
@@ -66,34 +30,34 @@ fn commit_all(dir: String, message: String) -> Bool {
     && git_ok(dir: dir, args: concat(witness_identity_config_pairs, ["commit", "-q", "-m", message]))
 }
 
-fn exit_record(status: Int) -> AttemptExitRecord {
-  AttemptExitRecord {
-    subject: RoadmapAttemptExit { node_id: "n", attempt_key: "k", role: AttemptWorkerRole },
-    unit: "gunbc-attempt-n-k.service" as NonEmptyStr,
+fn exit_record(status: Int) -> gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord {
+  gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord {
+    subject: gunbc.roadmap.roadmap_attempt_exit_spool.RoadmapAttemptExit { node_id: "n", attempt_key: "k", role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole },
+    unit: "gunbc-attempt-n-k.service" as std.types.NonEmptyStr,
     invocation_id: "i",
-    result: ServiceResultExitCode,
-    end: AttemptProcessExitedWith { status: status },
+    result: extdeps.systemd.service_exec.ServiceResultExitCode,
+    end: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessExitedWith { status: status },
     entry_name: "e",
   }
 }
 
-fn exit_code_of(exit: ProcessExit) -> Int {
+fn exit_code_of(exit: std.process.ProcessExit) -> Int {
   match exit {
-    ExitSuccess => 0
-    ExitFailure { code, reason: _ } => code
+    std.process.ExitSuccess => 0
+    std.process.ExitFailure { code, reason: _ } => code
   }
 }
 
-fn reason_of(exit: ProcessExit) -> String {
+fn reason_of(exit: std.process.ProcessExit) -> String {
   match exit {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason } => reason
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason } => reason
   }
 }
 
-fn refused_naming(exit: ProcessExit, failure: String) -> Bool {
+fn refused_naming(exit: std.process.ProcessExit, failure: String) -> Bool {
   let reason = reason_of(exit: exit)
-  exit_code_of(exit: exit) == replay_refusal_exit_code
+  exit_code_of(exit: exit) == gunbc.dispatch_replay_recording.replay_refusal_exit_code
     && string_contains(s: reason, pattern: failure)
     && !string_contains(s: reason, pattern: "base mismatch")
     && !string_contains(s: reason, pattern: "does not resolve to the recorded tree")
@@ -101,9 +65,9 @@ fn refused_naming(exit: ProcessExit, failure: String) -> Bool {
 
 data recording_recorded_object_type: String = "tree"
 
-data belt_identity_config_pairs: List<String> = ["-c", "user.name=gunbc-belt", "-c", "user.email=gunbc-belt@invalid"]
+data belt_identity_config_pairs: std.types.List<String> = ["-c", "user.name=gunbc-belt", "-c", "user.email=gunbc-belt@invalid"]
 
-data witness_identity_config_pairs: List<String> = ["-c", "user.name=gunbc-witness", "-c", "user.email=gunbc-witness@invalid"]
+data witness_identity_config_pairs: std.types.List<String> = ["-c", "user.name=gunbc-witness", "-c", "user.email=gunbc-witness@invalid"]
 
 fn account_holds_no_identity(dir: String) -> Bool {
   git_ok(dir: dir, args: ["config", "--local", "user.name", ""])
@@ -118,20 +82,20 @@ fn belt_mints_commit_from(dir: String, message: String) -> Bool {
 fn replay_over(repo: String, work: String) -> Bool {
   let built = git_ok(dir: repo, args: ["init", "-q"])
     && account_holds_no_identity(dir: repo)
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
     && commit_all(dir: repo, message: "base")
   let base = git_out(dir: repo, args: ["rev-parse", "HEAD"])
   let second = built
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
-    && Filesystem.Write(path: join([repo, "/b.txt"], ""), content: "added").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/b.txt"], ""), content: "added").success
     && commit_all(dir: repo, message: "result")
   let result = git_out(dir: repo, args: ["rev-parse", "HEAD"])
-  let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, recording_peel_to_tree_suffix)])
-  let base_tree = git_out(dir: repo, args: ["rev-parse", concat(base, recording_peel_to_tree_suffix)])
+  let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
+  let base_tree = git_out(dir: repo, args: ["rev-parse", concat(base, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
   let captured = second && base != "" && result != "" && result_tree != base_tree
-  captured && match recording_capture(repo_root: repo, base_sha: base, result_commit: result, exit: exit_record(status: 3)) {
-    RecordingCaptureRefused { cause: _ } => false
-    RecordingCaptured { id, ref_name } => {
+  captured && match gunbc.dispatch_replay_recording.recording_capture(repo_root: repo, base_sha: base, result_commit: result, exit: exit_record(status: 3)) {
+    gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause: _ } => false
+    gunbc.dispatch_replay_recording.RecordingCaptured { id, ref_name } => {
       let wt = join([work, "/attempt"], "")
       let wt_other = join([work, "/other-base"], "")
       let wt_moved = join([work, "/moved-ref"], "")
@@ -139,13 +103,13 @@ fn replay_over(repo: String, work: String) -> Bool {
         && git_ok(dir: repo, args: ["worktree", "add", "-q", "--detach", wt_other, result])
         && git_ok(dir: repo, args: ["worktree", "add", "-q", "--detach", wt_moved, base])
       let strays = mkdir_p(path: join([wt, "/stale-dir"], ""))
-        && Filesystem.Write(path: join([wt, "/stray-from-a-previous-attempt.txt"], ""), content: "stale").success
-        && Filesystem.Write(path: join([wt, "/stale-dir/nested-from-before.txt"], ""), content: "stale").success
-let other_exit = exit_code_of(exit: replay_worker_cli(worktree: wt_other, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)))
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([wt, "/stray-from-a-previous-attempt.txt"], ""), content: "stale").success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([wt, "/stale-dir/nested-from-before.txt"], ""), content: "stale").success
+let other_exit = exit_code_of(exit: gunbc.dispatch_replay_worker.replay_worker_cli(worktree: wt_other, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)))
       let other_untouched = git_out(dir: wt_other, args: ["rev-parse", "HEAD"]) == result
         && git_out(dir: wt_other, args: ["status", "--porcelain"]) == ""
       let replay_exit = if strays {
-        exit_code_of(exit: replay_worker_cli(worktree: wt, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)))
+        exit_code_of(exit: gunbc.dispatch_replay_worker.replay_worker_cli(worktree: wt, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)))
       } else {
         1
       }
@@ -160,10 +124,10 @@ let other_exit = exit_code_of(exit: replay_worker_cli(worktree: wt_other, repo_r
       let replayed_tree = git_out(dir: wt, args: ["write-tree"])
       let belt_committed = belt_mints_commit_from(dir: wt, message: "dispatch checkpoint of the replayed attempt")
       let belt_commit = git_out(dir: wt, args: ["rev-parse", "HEAD"])
-      let belt_tree = git_out(dir: wt, args: ["rev-parse", concat(belt_commit, recording_peel_to_tree_suffix)])
+      let belt_tree = git_out(dir: wt, args: ["rev-parse", concat(belt_commit, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
       let belt_parent = git_out(dir: wt, args: ["rev-parse", "HEAD^"])
       let moved = git_ok(dir: repo, args: ["update-ref", ref_name, base])
-      let moved_exit = exit_code_of(exit: replay_worker_cli(worktree: wt_moved, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)))
+      let moved_exit = exit_code_of(exit: gunbc.dispatch_replay_worker.replay_worker_cli(worktree: wt_moved, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)))
       let moved_untouched = git_out(dir: wt_moved, args: ["rev-parse", "HEAD"]) == base
         && git_out(dir: wt_moved, args: ["status", "--porcelain"]) == ""
       let unborn = join([work, "/unborn"], "")
@@ -171,33 +135,33 @@ let other_exit = exit_code_of(exit: replay_worker_cli(worktree: wt_other, repo_r
         && git_ok(dir: work, args: ["init", "-q", unborn])
         && git_ok(dir: unborn, args: ["fetch", "-q", repo, join([ref_name, ":", ref_name], "")])
       let unborn_refused = refused_naming(
-        exit: replay_worker_cli(worktree: unborn, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)),
+        exit: gunbc.dispatch_replay_worker.replay_worker_cli(worktree: unborn, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)),
         failure: "HEAD could not be read")
       let wt_gone = join([work, "/missing-ref"], "")
       let gone = git_ok(dir: repo, args: ["update-ref", "-d", ref_name])
         && git_ok(dir: repo, args: ["worktree", "add", "-q", "--detach", wt_gone, base])
       let gone_refused = refused_naming(
-        exit: replay_worker_cli(worktree: wt_gone, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)),
+        exit: gunbc.dispatch_replay_worker.replay_worker_cli(worktree: wt_gone, repo_root: repo, recording_id: recording_id_of(ref_name: ref_name)),
         failure: "could not be read")
-      let bad_base = match recording_capture(repo_root: repo, base_sha: "not-a-sha", result_commit: result, exit: exit_record(status: 3)) {
-        RecordingCaptureRefused { cause } =>
+      let bad_base = match gunbc.dispatch_replay_recording.recording_capture(repo_root: repo, base_sha: "not-a-sha", result_commit: result, exit: exit_record(status: 3)) {
+        gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause } =>
           match cause {
-            RecordingCaptureObjectUnusable { object, detail: _ } => object == "not-a-sha"
+            gunbc.dispatch_replay_recording.RecordingCaptureObjectUnusable { object, detail: _ } => object == "not-a-sha"
             _ => false
           }
-        RecordingCaptured { id: _, ref_name: _ } => false
+        gunbc.dispatch_replay_recording.RecordingCaptured { id: _, ref_name: _ } => false
       }
-      let collision = match recording_capture(repo_root: repo, base_sha: base, result_commit: result, exit: exit_record(status: replay_refusal_exit_code)) {
-        RecordingCaptureRefused { cause } =>
+      let collision = match gunbc.dispatch_replay_recording.recording_capture(repo_root: repo, base_sha: base, result_commit: result, exit: exit_record(status: gunbc.dispatch_replay_recording.replay_refusal_exit_code)) {
+        gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause } =>
           match cause {
-            RecordingCaptureExitUnreplayable { cause: end_cause } =>
+            gunbc.dispatch_replay_recording.RecordingCaptureExitUnreplayable { cause: end_cause } =>
               match end_cause {
-                RecordedEndCollidesWithReplayRefusal { status } => status == replay_refusal_exit_code
+                gunbc.dispatch_replay_recording.RecordedEndCollidesWithReplayRefusal { status } => status == gunbc.dispatch_replay_recording.replay_refusal_exit_code
                 _ => false
               }
             _ => false
           }
-        RecordingCaptured { id: _, ref_name: _ } => false
+        gunbc.dispatch_replay_recording.RecordingCaptured { id: _, ref_name: _ } => false
       }
       added
         && strays
@@ -211,8 +175,8 @@ let other_exit = exit_code_of(exit: replay_worker_cli(worktree: wt_other, repo_r
         && belt_commit != ""
         && belt_tree == result_tree
         && belt_parent == base
-        && other_exit == replay_refusal_exit_code && other_untouched
-        && moved && moved_exit == replay_refusal_exit_code && moved_untouched
+        && other_exit == gunbc.dispatch_replay_recording.replay_refusal_exit_code && other_untouched
+        && moved && moved_exit == gunbc.dispatch_replay_recording.replay_refusal_exit_code && moved_untouched
         && collision
         && unborn_built && unborn_refused
         && gone && gone_refused
@@ -223,80 +187,80 @@ let other_exit = exit_code_of(exit: replay_worker_cli(worktree: wt_other, repo_r
 
 fn recording_id_of(ref_name: String) -> String {
   let parts = ref_name.split(delimiter: "/")
-  recording_id_part(parts: parts, index: count(parts) - 1)
+  gunbc.dispatch_replay_recording.recording_id_part(parts: parts, index: count(parts) - 1)
 }
 
 test fn a_recording_replays_its_tree_byte_for_byte_and_refuses_inexactly_in_a_real_repository() -> Bool {
-  let repo = shell.Mktemp.Dir()
-  let work = shell.Mktemp.Dir()
+  let repo = extdeps.shell.shell.Mktemp.Dir()
+  let work = extdeps.shell.shell.Mktemp.Dir()
   let observed = repo.success && work.success && replay_over(repo: repo.path as String, work: work.path as String)
-  let cleaned_repo = shell.Remove.RecursiveForce(path: repo.path)
-  let cleaned_work = shell.Remove.RecursiveForce(path: work.path)
+  let cleaned_repo = extdeps.shell.shell.Remove.RecursiveForce(path: repo.path)
+  let cleaned_work = extdeps.shell.shell.Remove.RecursiveForce(path: work.path)
   observed && cleaned_repo.success && cleaned_work.success
 }
 
 data capture_node: String = "replay-capture-control"
 data capture_attempt: String = "k1"
 
-fn capture_instance(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "replay-capture-control" as NonEmptyStr),
-    instance_id: srv1_dashboard_lab_id,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn capture_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "replay-capture-control" as std.types.NonEmptyStr),
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18133,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn written(o: FilesystemWriteOutcome) -> Bool {
+fn written(o: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome) -> Bool {
   match o {
-    FilesystemWritten { path: _ } => true
-    FilesystemWriteRefused { path: _, error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: _ } => false
   }
 }
 
-fn capture_records_written(instance: HostDashboardInstance, base: String, outcome: BeltCommitOutcome, head: String) -> Bool {
-  let provision = attempt_state_provision(instance: instance, node: capture_node, attempt_key: capture_attempt)
-  shell.Mkdir.Parents(path: provision.directory as FilePath).success
+fn capture_records_written(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, base: String, outcome: gunbc.roadmap.roadmap_belt_actuate.BeltCommitOutcome, head: String) -> Bool {
+  let provision = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: instance, node: capture_node, attempt_key: capture_attempt)
+  extdeps.shell.shell.Mkdir.Parents(path: provision.directory as std.types.FilePath).success
     && written(
-      attempt_state_write_at(
+      gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
         instance: instance,
         node: capture_node,
         attempt_key: capture_attempt,
-        member: AttemptSpawnOrigin,
+        member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnOrigin,
         content: join(["{\"base_sha\":\"", base, "\"}"], ""),
       )
     )
     && written(
-      attempt_state_write_at(
+      gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
         instance: instance,
         node: capture_node,
         attempt_key: capture_attempt,
-        member: AttemptCommitOutcomeLast,
-        content: serialize_json(v: belt_commit_outcome_receipt_json(r: belt_commit_outcome_receipt(o: outcome, attempt_key: capture_attempt, settled_head: Present { value: head }))),
+        member: gunbc.roadmap.roadmap_attempt_state_store.AttemptCommitOutcomeLast,
+        content: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_receipt_json(r: gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_receipt(o: outcome, attempt_key: capture_attempt, settled_head: std.optional.Present { value: head }))),
       )
     )
 }
 
-fn capture_placement_ready(instance: HostDashboardInstance) -> Bool {
-  shell.Mkdir.Parents(path: session_attempt_slots_path(instance: instance) as FilePath).success
-    && all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d)).success)
+fn capture_placement_ready(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_path(instance: instance) as std.types.FilePath).success
+    && all(gunbc.compute.host_capacity.compute_capacity_directories(instance: instance), d => extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: d)).success)
 }
 
-fn capture_run_slot(instance: HostDashboardInstance, ordinal: Int) -> Bool {
-  match session_attempt_slots_store(instance: instance) {
-    SessionAttemptSlotsStoreUnready { detail: _ } => false
-    SessionAttemptSlotsStoreReady { store } =>
-      match session_unit_wire(node_id: capture_node, attempt_key: capture_attempt, ordinal: ordinal) {
-        Absent => false
-        Present { value: unit } =>
-          match attempt_open(store: store.slots, record: session_attempt_record(node_id: capture_node, attempt_key: capture_attempt, unit: unit, granted: kibibyte(count: 1), now: 99999999999)) {
-            AttemptAdvanced { state: _, generation: _ } => true
+fn capture_run_slot(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, ordinal: Int) -> Bool {
+  match gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_store(instance: instance) {
+    gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreReady { store } =>
+      match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: capture_node, attempt_key: capture_attempt, ordinal: ordinal) {
+        std.optional.Absent => false
+        std.optional.Present { value: unit } =>
+          match gunbc.compute.attempt_lifecycle.attempt_open(store: store.slots, record: gunbc.roadmap.roadmap_session_placement.session_attempt_record(node_id: capture_node, attempt_key: capture_attempt, unit: unit, granted: std.measure.kibibyte(count: 1), now: 99999999999)) {
+            gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => true
             _ => false
           }
       }
@@ -308,33 +272,33 @@ fn capture_over_resumed(root: String) -> Bool {
   let repo = instance.repo_root as String
   let built = git_ok(dir: root, args: ["init", "-q", repo])
     && account_holds_no_identity(dir: repo)
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
     && commit_all(dir: repo, message: "base")
   let base = git_out(dir: repo, args: ["rev-parse", "HEAD"])
   let second = built
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
     && commit_all(dir: repo, message: "result")
   let result = git_out(dir: repo, args: ["rev-parse", "HEAD"])
   let recorded = second
-    && attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
-    && (match attempt_exit_record_put_worker_exited(instance_root: instance.instance_root as String, node_id: capture_node, attempt_key: capture_attempt, status: 3) {
-      AttemptExitRecordPutOk => true
-      AttemptExitRecordPutFailed { reason: _ } => false
+    && gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
+    && (match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_put_worker_exited(instance_root: instance.instance_root as String, node_id: capture_node, attempt_key: capture_attempt, status: 3) {
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutOk => true
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutFailed { reason: _ } => false
     })
-    && capture_records_written(instance: instance, base: base, outcome: CommitRecorded { node_id: capture_node, message: "result" }, head: result)
-  let unplaced = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+    && capture_records_written(instance: instance, base: base, outcome: gunbc.roadmap.roadmap_belt_actuate.CommitRecorded { node_id: capture_node, message: "result" }, head: result)
+  let unplaced = gunbc.dispatch_replay_capture.recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
   let placed = capture_placement_ready(instance: instance)
     && capture_run_slot(instance: instance, ordinal: 0)
     && capture_run_slot(instance: instance, ordinal: 1)
-  let running = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
-  let resumed = match attempt_exit_record_put_mkdir_name(
+  let running = gunbc.dispatch_replay_capture.recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let resumed = match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_put_mkdir_name(
     instance_root: instance.instance_root as String,
     entry_name: join([capture_node, "+", capture_attempt, "+worker-resumed-1+inv1+success+exited+0"], ""),
   ) {
-    AttemptExitRecordPutOk => true
-    AttemptExitRecordPutFailed { reason: _ } => false
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutOk => true
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutFailed { reason: _ } => false
   }
-  let captured = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let captured = gunbc.dispatch_replay_capture.recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
   let refs = git_out(dir: repo, args: ["for-each-ref", "--format=%(refname)", "refs/gunbc/recordings/"])
   recorded && exit_code_of(exit: unplaced) != 0 && string_contains(s: reason_of(exit: unplaced), pattern: "placement slots")
     && placed && exit_code_of(exit: running) != 0 && string_contains(s: reason_of(exit: running), pattern: "holds no exit record")
@@ -343,9 +307,9 @@ fn capture_over_resumed(root: String) -> Bool {
 }
 
 test fn the_capture_entry_pairs_a_resumed_result_with_the_resumes_exit() -> Bool {
-  let root = shell.Mktemp.Dir()
+  let root = extdeps.shell.shell.Mktemp.Dir()
   let observed = root.success && capture_over_resumed(root: root.path as String)
-  let cleaned = shell.Remove.RecursiveForce(path: root.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root.path)
   observed && cleaned.success
 }
 
@@ -354,32 +318,32 @@ fn capture_over(root: String) -> Bool {
   let repo = instance.repo_root as String
   let built = git_ok(dir: root, args: ["init", "-q", repo])
     && account_holds_no_identity(dir: repo)
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
     && commit_all(dir: repo, message: "base")
   let base = git_out(dir: repo, args: ["rev-parse", "HEAD"])
   let second = built
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
     && commit_all(dir: repo, message: "result")
   let result = git_out(dir: repo, args: ["rev-parse", "HEAD"])
-  let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, recording_peel_to_tree_suffix)])
-  let spooled = attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
+  let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
+  let spooled = gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
     && capture_placement_ready(instance: instance)
     && capture_run_slot(instance: instance, ordinal: 0)
-    && (match attempt_exit_record_put_worker_exited(instance_root: instance.instance_root as String, node_id: capture_node, attempt_key: capture_attempt, status: 3) {
-      AttemptExitRecordPutOk => true
-      AttemptExitRecordPutFailed { reason: _ } => false
+    && (match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_put_worker_exited(instance_root: instance.instance_root as String, node_id: capture_node, attempt_key: capture_attempt, status: 3) {
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutOk => true
+      gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordPutFailed { reason: _ } => false
     })
   let recorded = second && spooled
-    && capture_records_written(instance: instance, base: base, outcome: CommitRecorded { node_id: capture_node, message: "result" }, head: result)
-  let ref_name = join(["refs/gunbc/recordings/", base, ".", result_tree, ".3.exit-code.", recording_provenance_captured_word], "")
-  let captured = recorded && exit_code_of(exit: recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)) == 0
-  let ref_tree = git_out(dir: repo, args: ["rev-parse", concat(ref_name, recording_peel_to_tree_suffix)])
+    && capture_records_written(instance: instance, base: base, outcome: gunbc.roadmap.roadmap_belt_actuate.CommitRecorded { node_id: capture_node, message: "result" }, head: result)
+  let ref_name = join(["refs/gunbc/recordings/", base, ".", result_tree, ".3.exit-code.", gunbc.dispatch_replay_recording.recording_provenance_captured_word], "")
+  let captured = recorded && exit_code_of(exit: gunbc.dispatch_replay_capture.recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)) == 0
+  let ref_tree = git_out(dir: repo, args: ["rev-parse", concat(ref_name, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
   let ref_object_type = git_out(dir: repo, args: ["cat-file", "-t", ref_name])
-  let ref_id_text = recording_id_part(parts: ref_name.split(delimiter: "/"), index: 3)
-  let ref_name_carries_base = recording_id_part(parts: ref_id_text.split(delimiter: recording_id_separator), index: 0) == base
-  let again = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
-  let deferred_written = capture_records_written(instance: instance, base: base, outcome: CommitDeferred { node_id: capture_node, reason: "control" }, head: result)
-  let deferred = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let ref_id_text = gunbc.dispatch_replay_recording.recording_id_part(parts: ref_name.split(delimiter: "/"), index: 3)
+  let ref_name_carries_base = gunbc.dispatch_replay_recording.recording_id_part(parts: ref_id_text.split(delimiter: gunbc.dispatch_replay_recording.recording_id_separator), index: 0) == base
+  let again = gunbc.dispatch_replay_capture.recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let deferred_written = capture_records_written(instance: instance, base: base, outcome: gunbc.roadmap.roadmap_belt_actuate.CommitDeferred { node_id: capture_node, reason: "control" }, head: result)
+  let deferred = gunbc.dispatch_replay_capture.recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
   captured && result_tree != "" && ref_tree == result_tree && ref_object_type == recording_recorded_object_type
     && ref_name_carries_base
     && exit_code_of(exit: again) != 0 && string_contains(s: reason_of(exit: again), pattern: "already exists")
@@ -387,33 +351,33 @@ fn capture_over(root: String) -> Bool {
 }
 
 test fn the_capture_entry_records_a_completed_attempt_from_its_own_records() -> Bool {
-  let root = shell.Mktemp.Dir()
+  let root = extdeps.shell.shell.Mktemp.Dir()
   let observed = root.success && capture_over(root: root.path as String)
-  let cleaned = shell.Remove.RecursiveForce(path: root.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root.path)
   observed && cleaned.success
 }
 
 test fn a_prepared_recording_lives_in_its_own_namespace_and_replays_like_a_captured_one() -> Bool {
-  let repo = shell.Mktemp.Dir()
-  let work = shell.Mktemp.Dir()
+  let repo = extdeps.shell.shell.Mktemp.Dir()
+  let work = extdeps.shell.shell.Mktemp.Dir()
   let observed = repo.success && work.success && prepared_over(repo: repo.path as String, work: work.path as String)
-  let cleaned_repo = shell.Remove.RecursiveForce(path: repo.path)
-  let cleaned_work = shell.Remove.RecursiveForce(path: work.path)
+  let cleaned_repo = extdeps.shell.shell.Remove.RecursiveForce(path: repo.path)
+  let cleaned_work = extdeps.shell.shell.Remove.RecursiveForce(path: work.path)
   observed && cleaned_repo.success && cleaned_work.success
 }
 
 fn recording_id_text_with_provenance(text: String, word: String) -> String {
-  let parts = text.split(delimiter: recording_id_separator)
+  let parts = text.split(delimiter: gunbc.dispatch_replay_recording.recording_id_separator)
   join(
     [
-      recording_id_part(parts: parts, index: 0),
-      recording_id_separator,
-      recording_id_part(parts: parts, index: 1),
-      recording_id_separator,
-      recording_id_part(parts: parts, index: 2),
-      recording_id_separator,
-      recording_id_part(parts: parts, index: 3),
-      recording_id_separator,
+      gunbc.dispatch_replay_recording.recording_id_part(parts: parts, index: 0),
+      gunbc.dispatch_replay_recording.recording_id_separator,
+      gunbc.dispatch_replay_recording.recording_id_part(parts: parts, index: 1),
+      gunbc.dispatch_replay_recording.recording_id_separator,
+      gunbc.dispatch_replay_recording.recording_id_part(parts: parts, index: 2),
+      gunbc.dispatch_replay_recording.recording_id_separator,
+      gunbc.dispatch_replay_recording.recording_id_part(parts: parts, index: 3),
+      gunbc.dispatch_replay_recording.recording_id_separator,
       word,
     ],
     "",
@@ -423,38 +387,38 @@ fn recording_id_text_with_provenance(text: String, word: String) -> String {
 fn prepared_over(repo: String, work: String) -> Bool {
   let built = git_ok(dir: repo, args: ["init", "-q"])
     && account_holds_no_identity(dir: repo)
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
     && commit_all(dir: repo, message: "base")
   let base = git_out(dir: repo, args: ["rev-parse", "HEAD"])
   let staged = built
-    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
-    && Filesystem.Write(path: join([repo, "/prepared.txt"], ""), content: "prepared candidate").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([repo, "/prepared.txt"], ""), content: "prepared candidate").success
     && commit_all(dir: repo, message: "the candidate the prepared recording carries")
   let result = git_out(dir: repo, args: ["rev-parse", "HEAD"])
-  let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, recording_peel_to_tree_suffix)])
+  let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
 if !staged {
     false
   } else {
-    match recording_prepare(repo_root: repo, base_sha: base, result_commit: result, exit_status: 3) {
-      RecordingCaptureRefused { cause: _ } => false
-    RecordingCaptured { id, ref_name } => {
+    match gunbc.dispatch_replay_recording.recording_prepare(repo_root: repo, base_sha: base, result_commit: result, exit_status: 3) {
+      gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause: _ } => false
+    gunbc.dispatch_replay_recording.RecordingCaptured { id, ref_name } => {
       let wt = join([work, "/prepared-attempt"], "")
       let wt_other_word = join([work, "/captured-word"], "")
       let added = git_ok(dir: repo, args: ["worktree", "add", "-q", "-b", "attempt/prepared", wt, base])
         && git_ok(dir: repo, args: ["worktree", "add", "-q", "--detach", wt_other_word, base])
       let strays = mkdir_p(path: join([wt, "/stale-dir"], ""))
-        && Filesystem.Write(path: join([wt, "/stray-from-a-previous-attempt.txt"], ""), content: "stale").success
-        && Filesystem.Write(path: join([wt, "/stale-dir/nested-from-before.txt"], ""), content: "stale").success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([wt, "/stray-from-a-previous-attempt.txt"], ""), content: "stale").success
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([wt, "/stale-dir/nested-from-before.txt"], ""), content: "stale").success
 
-      let in_prepared_namespace = string_contains(s: ref_name, pattern: recording_prepared_ref_prefix)
-        && !string_contains(s: ref_name, pattern: recording_ref_prefix)
+      let in_prepared_namespace = string_contains(s: ref_name, pattern: gunbc.dispatch_replay_recording.recording_prepared_ref_prefix)
+        && !string_contains(s: ref_name, pattern: gunbc.dispatch_replay_recording.recording_ref_prefix)
         && git_out(dir: repo, args: ["rev-parse", "--verify", ref_name]) != ""
-        && git_out(dir: repo, args: ["rev-parse", concat(ref_name, recording_peel_to_tree_suffix)]) == result_tree
+        && git_out(dir: repo, args: ["rev-parse", concat(ref_name, gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)]) == result_tree
         && git_out(dir: repo, args: ["cat-file", "-t", ref_name]) == recording_recorded_object_type
-        && git_out(dir: repo, args: ["for-each-ref", "--count=1", recording_ref_prefix]) == ""
+        && git_out(dir: repo, args: ["for-each-ref", "--count=1", gunbc.dispatch_replay_recording.recording_ref_prefix]) == ""
       let prepared_id = recording_id_of(ref_name: ref_name)
       let replay_exit = if strays {
-        exit_code_of(exit: replay_worker_cli(worktree: wt, repo_root: repo, recording_id: prepared_id))
+        exit_code_of(exit: gunbc.dispatch_replay_worker.replay_worker_cli(worktree: wt, repo_root: repo, recording_id: prepared_id))
       } else {
         1
       }
@@ -468,22 +432,22 @@ if !staged {
       }
       let replayed_tree = git_out(dir: wt, args: ["write-tree"])
       let belt_committed = belt_mints_commit_from(dir: wt, message: "dispatch checkpoint of the prepared replay")
-      let belt_tree = git_out(dir: wt, args: ["rev-parse", concat(git_out(dir: wt, args: ["rev-parse", "HEAD"]), recording_peel_to_tree_suffix)])
+      let belt_tree = git_out(dir: wt, args: ["rev-parse", concat(git_out(dir: wt, args: ["rev-parse", "HEAD"]), gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix)])
       let cross_word_exit = exit_code_of(
-        exit: replay_worker_cli(
+        exit: gunbc.dispatch_replay_worker.replay_worker_cli(
           worktree: wt_other_word,
           repo_root: repo,
-          recording_id: recording_id_text_with_provenance(text: prepared_id, word: recording_provenance_captured_word),
+          recording_id: recording_id_text_with_provenance(text: prepared_id, word: gunbc.dispatch_replay_recording.recording_provenance_captured_word),
         ),
       )
-      let second = recording_prepare(repo_root: repo, base_sha: base, result_commit: result, exit_status: 3)
+      let second = gunbc.dispatch_replay_recording.recording_prepare(repo_root: repo, base_sha: base, result_commit: result, exit_status: 3)
       let second_refused = match second {
-        RecordingCaptureRefused { cause } => match cause { RecordingCaptureAlreadyRecorded { ref_name: written } => written == ref_name  _ => false }
-        RecordingCaptured { id: _, ref_name: _ } => false
+        gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause } => match cause { gunbc.dispatch_replay_recording.RecordingCaptureAlreadyRecorded { ref_name: written } => written == ref_name  _ => false }
+        gunbc.dispatch_replay_recording.RecordingCaptured { id: _, ref_name: _ } => false
       }
-      let refusal_status = match recording_prepare(repo_root: repo, base_sha: base, result_commit: result, exit_status: replay_refusal_exit_code) {
-        RecordingCaptureRefused { cause } => match cause { RecordingCaptureExitUnreplayable { cause: end_cause } => match end_cause { RecordedEndCollidesWithReplayRefusal { status } => status == replay_refusal_exit_code  _ => false }  _ => false }
-        RecordingCaptured { id: _, ref_name: _ } => false
+      let refusal_status = match gunbc.dispatch_replay_recording.recording_prepare(repo_root: repo, base_sha: base, result_commit: result, exit_status: gunbc.dispatch_replay_recording.replay_refusal_exit_code) {
+        gunbc.dispatch_replay_recording.RecordingCaptureRefused { cause } => match cause { gunbc.dispatch_replay_recording.RecordingCaptureExitUnreplayable { cause: end_cause } => match end_cause { gunbc.dispatch_replay_recording.RecordedEndCollidesWithReplayRefusal { status } => status == gunbc.dispatch_replay_recording.replay_refusal_exit_code  _ => false }  _ => false }
+        gunbc.dispatch_replay_recording.RecordingCaptured { id: _, ref_name: _ } => false
       }
       added
         && strays
@@ -496,7 +460,7 @@ if !staged {
         && replayed_tree == result_tree
         && belt_committed
         && belt_tree == result_tree
-        && cross_word_exit == replay_refusal_exit_code
+        && cross_word_exit == gunbc.dispatch_replay_recording.replay_refusal_exit_code
         && second_refused
         && refusal_status
       }

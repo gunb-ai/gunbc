@@ -1,86 +1,76 @@
 module gunbc.runner.runner_width_transition
 
-import std.types { Bool, List, String, NonEmptyStr, Int }
-import std.algebra { length }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, committed_unit_names_at }
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  runner_width_unresolved_cause_text,
-}
 
 type RunnerWidthTransition sole_constructor {
-  transition_id: NonEmptyStr
-  host: HostIdentity
+  transition_id: std.types.NonEmptyStr
+  host: product.host_identity.HostIdentity
   prior_width: Int
 }
 
-data slot_width_transition_26_25: List<RunnerWidthTransition> = [
+data slot_width_transition_26_25: std.types.List<RunnerWidthTransition> = [
   RunnerWidthTransition {
-    transition_id: "runner-slot-26-25-gib" as NonEmptyStr,
-    host: operator_host_srv1,
+    transition_id: "runner-slot-26-25-gib" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     prior_width: 50,
   },
   RunnerWidthTransition {
-    transition_id: "runner-slot-width-12-7" as NonEmptyStr,
-    host: operator_host_srv1,
+    transition_id: "runner-slot-width-12-7" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     prior_width: 12,
   },
   RunnerWidthTransition {
-    transition_id: "runner-slot-width-7-5" as NonEmptyStr,
-    host: operator_host_srv1,
+    transition_id: "runner-slot-width-7-5" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     prior_width: 7,
   },
   RunnerWidthTransition {
-    transition_id: "runner-slot-width-5-3" as NonEmptyStr,
-    host: operator_host_srv1,
+    transition_id: "runner-slot-width-5-3" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     prior_width: 5,
   },
   RunnerWidthTransition {
-    transition_id: "runner-slot-26-25-gib" as NonEmptyStr,
-    host: operator_host_srv3,
+    transition_id: "runner-slot-26-25-gib" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
     prior_width: 21,
   },
   RunnerWidthTransition {
-    transition_id: "runner-slot-26-25-gib" as NonEmptyStr,
-    host: operator_host_srv4,
+    transition_id: "runner-slot-26-25-gib" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
     prior_width: 21,
   },
 ]
 
 type HostWidthTransitionStanding
   = HostTransitionOpen { transition: RunnerWidthTransition, required: RequiredRetirees }
-  | HostHasNoOpenTransition { host: HostIdentity }
+  | HostHasNoOpenTransition { host: product.host_identity.HostIdentity }
 
-fn transition_row_for_host(host: HostIdentity) -> List<RunnerWidthTransition> {
+fn transition_row_for_host(host: product.host_identity.HostIdentity) -> std.types.List<RunnerWidthTransition> {
   slot_width_transition_26_25 |> filter(t => (t.host as String) == (host as String))
 }
 
 type RequiredRetirees
-  = RetireesKnown { units: List<NonEmptyStr> }
-  | RetireesUnresolved { host: HostIdentity, cause: String }
+  = RetireesKnown { units: std.types.List<std.types.NonEmptyStr> }
+  | RetireesUnresolved { host: product.host_identity.HostIdentity, cause: String }
 
-fn transition_required_retirees_at(t: RunnerWidthTransition, target_width: RunnerWidthResolution) -> RequiredRetirees {
+fn transition_required_retirees_at(t: RunnerWidthTransition, target_width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution) -> RequiredRetirees {
   match target_width {
-    RunnerWidthUnresolved { cause: c } =>
-      RetireesUnresolved { host: t.host, cause: runner_width_unresolved_cause_text(cause: c) }
-    RunnerWidthDerived { slots: target } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
+      RetireesUnresolved { host: t.host, cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c) }
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: target } =>
       RetireesKnown {
         units: prior_minus_committed(
-          prior: committed_unit_names_at(host: t.host, committed: t.prior_width),
-          committed: committed_unit_names_at(host: t.host, committed: target),
-        ) |> map(u => u as NonEmptyStr),
+          prior: gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: t.host, committed: t.prior_width),
+          committed: gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: t.host, committed: target),
+        ) |> map(u => u as std.types.NonEmptyStr),
       }
   }
 }
 
-fn prior_minus_committed(prior: List<String>, committed: List<String>) -> List<String> {
+fn prior_minus_committed(prior: std.types.List<String>, committed: std.types.List<String>) -> std.types.List<String> {
   prior |> filter(u => !any(committed, c => c == u))
 }
 
-fn union_retiree_units(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn union_retiree_units(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   concat(a, b |> filter(u => !any(a, x => (x as String) == (u as String))))
 }
 
@@ -95,7 +85,7 @@ fn union_required_retirees(left: RequiredRetirees, right: RequiredRetirees) -> R
   }
 }
 
-fn required_retirees_union_of_rows(rows: List<RunnerWidthTransition>, target_width: RunnerWidthResolution) -> RequiredRetirees {
+fn required_retirees_union_of_rows(rows: std.types.List<RunnerWidthTransition>, target_width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution) -> RequiredRetirees {
   fold(
     rows,
     init: RetireesKnown { units: [] },
@@ -103,16 +93,16 @@ fn required_retirees_union_of_rows(rows: List<RunnerWidthTransition>, target_wid
   )
 }
 
-fn host_width_transition_standing(host: HostIdentity) -> HostWidthTransitionStanding {
+fn host_width_transition_standing(host: product.host_identity.HostIdentity) -> HostWidthTransitionStanding {
   let rows = transition_row_for_host(host: host)
   match rows.first() {
     Absent => HostHasNoOpenTransition { host: host }
     Present { value: t } =>
-      HostTransitionOpen { transition: t, required: required_retirees_union_of_rows(rows: rows, target_width: gunbc_runner_committed_width(host: host)) }
+      HostTransitionOpen { transition: t, required: required_retirees_union_of_rows(rows: rows, target_width: gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host)) }
   }
 }
 
-fn required_retirees_for_host(host: HostIdentity) -> RequiredRetirees {
+fn required_retirees_for_host(host: product.host_identity.HostIdentity) -> RequiredRetirees {
   match host_width_transition_standing(host: host) {
     HostHasNoOpenTransition { host: _ } => RetireesKnown { units: [] }
     HostTransitionOpen { transition: _, required: r } => r
@@ -121,12 +111,12 @@ fn required_retirees_for_host(host: HostIdentity) -> RequiredRetirees {
 
 type TransitionPopulationAgreement
   = TransitionPopulationAgrees
-  | TransitionPopulationDisagrees { unexpected: List<NonEmptyStr> }
-  | TransitionPopulationUndecidable { host: HostIdentity, cause: String }
+  | TransitionPopulationDisagrees { unexpected: std.types.List<std.types.NonEmptyStr> }
+  | TransitionPopulationUndecidable { host: product.host_identity.HostIdentity, cause: String }
 
 fn transition_population_agreement(
-  host: HostIdentity,
-  observed_surplus: List<NonEmptyStr>,
+  host: product.host_identity.HostIdentity,
+  observed_surplus: std.types.List<std.types.NonEmptyStr>,
 ) -> TransitionPopulationAgreement {
   transition_population_agreement_over(
     host: host,
@@ -136,17 +126,17 @@ fn transition_population_agreement(
 }
 
 fn transition_population_agreement_over(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   required: RequiredRetirees,
-  observed_surplus: List<NonEmptyStr>,
+  observed_surplus: std.types.List<std.types.NonEmptyStr>,
 ) -> TransitionPopulationAgreement {
   match required {
     RetireesUnresolved { host: h, cause: c } => TransitionPopulationUndecidable { host: h, cause: c }
     RetireesKnown { units: required } => {
       let unexpected = observed_surplus
-        |> filter(u => unit_is_owned_by_host(host: host, unit: u as String))
+        |> filter(u => gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: host, unit: u as String))
         |> filter(u => !any(required, r => (r as String) == (u as String)))
-      if length(xs: unexpected) == 0 {
+      if std.algebra.length(xs: unexpected) == 0 {
         TransitionPopulationAgrees
       } else {
         TransitionPopulationDisagrees { unexpected: unexpected }

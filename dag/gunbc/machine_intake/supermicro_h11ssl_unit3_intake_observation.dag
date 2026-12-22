@@ -1,202 +1,188 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat, Succ, Zero }
-import std.content_hash { Sha256DigestHex }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.network.mac { Eui48Address, mac_address }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.bmc.ipmi_boot_selection {
-  IpmiBootDevice, IpmiBootPxe, IpmiBootSelection, ipmi_boot_selection_label, ipmi_boot_selectable_devices,
-  uefi_once_boot_selection,
-}
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity { supermicro_h11ssl_unit3_bmc_mac }
-import gunbc.machine_intake.supermicro_h11ssl_unit_observation { H11sslReportedFigure }
 
-data supermicro_h11ssl_unit3_bmc_lan_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 249)
+data supermicro_h11ssl_unit3_bmc_lan_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 249)
 
 type BmcAddressBasisStanding
   = BasisObservedStatic
   | BasisObservedDhcp
-  | BasisUnobserved { read_obligation: NonEmptyStr }
+  | BasisUnobserved { read_obligation: std.types.NonEmptyStr }
 
 data supermicro_h11ssl_unit3_bmc_address_basis: BmcAddressBasisStanding = BasisUnobserved {
-  read_obligation: "ipmitool lan print 1 IN BAND over the host's local KCS interface, or over LAN only after the credential rotation: it returns IP Address Source (Static vs DHCP) and the MAC the controller names for itself, which is also the read that retires the neighbour-table-only standing of supermicro_h11ssl_unit3_bmc_mac. Not a LAN read today: the only credential this controller holds is the factory one, and a LAN read authenticates. Redfish EthernetInterfaces is not an available substitute -- extdeps.bmc.supermicro::supermicro_supported_protocols_floor lists Ipmi alone, this family's Redfish service root being licence-gated (OemLicenseNotPassed)." as NonEmptyStr,
+  read_obligation: "ipmitool lan print 1 IN BAND over the host's local KCS interface, or over LAN only after the credential rotation: it returns IP Address Source (Static vs DHCP) and the MAC the controller names for itself, which is also the read that retires the neighbour-table-only standing of supermicro_h11ssl_unit3_bmc_mac. Not a LAN read today: the only credential this controller holds is the factory one, and a LAN read authenticates. Redfish EthernetInterfaces is not an available substitute -- extdeps.bmc.supermicro::supermicro_supported_protocols_floor lists Ipmi alone, this family's Redfish service root being licence-gated (OemLicenseNotPassed)." as std.types.NonEmptyStr,
 }
 
-data supermicro_h11ssl_unit3_install_nic_mac: Eui48Address = mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 117, octet6: 235)
+data supermicro_h11ssl_unit3_install_nic_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 117, octet6: 235)
 
-data supermicro_h11ssl_unit3_install_nic_port_label: H11sslReportedFigure = H11sslReportedFigure {
-  value: "LAN2" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "an in-band read of the installed OS mapping MAC ac:1f:6b:e6:75:eb to an interface name and its PCI slot (ip -o link, /sys/class/net/*/device), which is what pins 'LAN2' to a physical port instead of to a label." as NonEmptyStr,
+data supermicro_h11ssl_unit3_install_nic_port_label: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "LAN2" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "an in-band read of the installed OS mapping MAC ac:1f:6b:e6:75:eb to an interface name and its PCI slot (ip -o link, /sys/class/net/*/device), which is what pins 'LAN2' to a physical port instead of to a label." as std.types.NonEmptyStr,
   },
 }
 
 type H11sslUnit3InstallNicAddressStanding
   = AddressSupersededByTailnetAnchor {
-      address: Ipv4Address,
-      superseded_by: DeclarationRef,
-      account: NonEmptyStr,
+      address: extdeps.network.ipv4.Ipv4Address,
+      superseded_by: std.decl_ref.DeclarationRef,
+      account: std.types.NonEmptyStr,
     }
-  | AddressConfirmed { address: Ipv4Address, confirmed_at: Rfc3339Timestamp }
+  | AddressConfirmed { address: extdeps.network.ipv4.Ipv4Address, confirmed_at: extdeps.time.rfc3339.Rfc3339Timestamp }
 
 data supermicro_h11ssl_unit3_install_nic_address_standing: H11sslUnit3InstallNicAddressStanding =
   AddressSupersededByTailnetAnchor {
-    address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236),
-    superseded_by: decl_ref(module_path: "gunbc.fleet.fleet_host_key_enrollment", decl_name: "fleet_host_key_enrollments"),
-    account: "srv1's neighbour table paired the install NIC with this address in state STALE (2026-11-15), the LAN name sighting below answered with it, and the operator's 2026-11-16 report put this unit's ssh answer there; none of those said WHICH machine answers, and the lease table, in-band address and console-confirmed host key reads that would have said so were owed. Operator decision D4 (2026-12-11) superseded the question rather than answering it: this unit is reached by its tailnet name and its pinned host key, which say which machine answers by construction, so the LAN lease is no fact the fleet acts on and its observation row in gunbc.fleet.fleet_intent_network was deleted (2026-12-12)." as NonEmptyStr,
+    address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236),
+    superseded_by: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_key_enrollment", decl_name: "fleet_host_key_enrollments"),
+    account: "srv1's neighbour table paired the install NIC with this address in state STALE (2026-11-15), the LAN name sighting below answered with it, and the operator's 2026-11-16 report put this unit's ssh answer there; none of those said WHICH machine answers, and the lease table, in-band address and console-confirmed host key reads that would have said so were owed. Operator decision D4 (2026-12-11) superseded the question rather than answering it: this unit is reached by its tailnet name and its pinned host key, which say which machine answers by construction, so the LAN lease is no fact the fleet acts on and its observation row in gunbc.fleet.fleet_intent_network was deleted (2026-12-12)." as std.types.NonEmptyStr,
   }
 
 type H11sslUnit3LanNameSighting {
-  name: NonEmptyStr,
-  answered_with: Ipv4Address,
-  answered_at: Rfc3339Timestamp,
-  account: NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  answered_with: extdeps.network.ipv4.Ipv4Address,
+  answered_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+  account: std.types.NonEmptyStr,
 }
 
 data supermicro_h11ssl_unit3_lan_name_sighting: H11sslUnit3LanNameSighting = H11sslUnit3LanNameSighting {
-  name: "h11-new.mynetworksettings.com" as NonEmptyStr,
-  answered_with: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236),
+  name: "h11-new.mynetworksettings.com" as std.types.NonEmptyStr,
+  answered_with: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236),
   answered_at: "2026-11-16T00:53:00Z",
-  account: "resolver query from this session's container; the name answers with the address the stale neighbour entry paired with the install NIC, and ssh answers there -- and the address question it raised is superseded by this unit's tailnet anchor (supermicro_h11ssl_unit3_install_nic_address_standing, operator decision D4)" as NonEmptyStr,
+  account: "resolver query from this session's container; the name answers with the address the stale neighbour entry paired with the install NIC, and ssh answers there -- and the address question it raised is superseded by this unit's tailnet anchor (supermicro_h11ssl_unit3_install_nic_address_standing, operator decision D4)" as std.types.NonEmptyStr,
 }
 
 type H11sslUnit3EdgeSighting {
-  mac: Eui48Address,
-  request_lines: Nat,
-  window_opens: Rfc3339Timestamp,
-  window_closes: Rfc3339Timestamp,
-  served_paths_named_for_this_mac: List<NonEmptyStr>,
-  receipt_label: NonEmptyStr,
-  receipt_sha256: Sha256DigestHex,
-  live_evidence_digest: Sha256DigestHex,
-  account: NonEmptyStr,
-  read_obligation: NonEmptyStr,
+  mac: extdeps.network.mac.Eui48Address,
+  request_lines: std.nat.Nat,
+  window_opens: extdeps.time.rfc3339.Rfc3339Timestamp,
+  window_closes: extdeps.time.rfc3339.Rfc3339Timestamp,
+  served_paths_named_for_this_mac: std.types.List<std.types.NonEmptyStr>,
+  receipt_label: std.types.NonEmptyStr,
+  receipt_sha256: std.content_hash.Sha256DigestHex,
+  live_evidence_digest: std.content_hash.Sha256DigestHex,
+  account: std.types.NonEmptyStr,
+  read_obligation: std.types.NonEmptyStr,
 }
 
 data supermicro_h11ssl_unit3_edge_sighting: H11sslUnit3EdgeSighting = H11sslUnit3EdgeSighting {
   mac: supermicro_h11ssl_unit3_install_nic_mac,
-  request_lines: Succ { prev: Succ { prev: Zero } },
+  request_lines: std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Zero } },
   window_opens: "2026-11-15T02:17:20Z",
   window_closes: "2026-11-16T02:17:20Z",
   served_paths_named_for_this_mac: [
-    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-75-eb/user-data" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-75-eb/meta-data" as NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-75-eb/user-data" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-75-eb/meta-data" as std.types.NonEmptyStr,
   ],
-  receipt_label: "artifacts/receipts/site-pxe-edge-observe-main-run-43789720870-2026-11-16/observe_wire_lines.txt (the run's own wire block, transcribed by still-fox-404 from the run log; the README beside it states what the block is and is not evidence of)" as NonEmptyStr,
-  receipt_sha256: "7f3956a28b3b07223163d0f868d7fabb5b4c51c1633d5ce8384eda6c2801f415" as Sha256DigestHex,
-  live_evidence_digest: "cb94e7f0faf01647cc17ba88d432f2223403affa892bf26080415140d0b94f89" as Sha256DigestHex,
-  account: "The two request lines are srv4's own log, not this repository's inference. The run states the limit on its own count and this row keeps it: 'dnsmasq saw these DHCP senders, not a host attribution' -- the count binds a MAC to the edge, it does not identify the machine behind the MAC, so this row sits beside the NIC row rather than promoting it: the count, the window and the paths are all printed by the observe entry above. The live_evidence_digest is what that run printed for its live-evidence record -- readings=0 with that digest, because the run refused before taking any; the uploaded artifact carries only a header line. So the digest belongs to a refusal, and this row does not read it as a measurement." as NonEmptyStr,
-  read_obligation: "the in-band read that ties a MAC to a port on THIS board: ip -o link (or /sys/class/net with carrier state) on the installed OS; plus, for the edge side, srv4's dnsmasq package version (dnsmasq --version) so the log layout being counted is srv4's and not v2.90's." as NonEmptyStr,
+  receipt_label: "artifacts/receipts/site-pxe-edge-observe-main-run-43789720870-2026-11-16/observe_wire_lines.txt (the run's own wire block, transcribed by still-fox-404 from the run log; the README beside it states what the block is and is not evidence of)" as std.types.NonEmptyStr,
+  receipt_sha256: "7f3956a28b3b07223163d0f868d7fabb5b4c51c1633d5ce8384eda6c2801f415" as std.content_hash.Sha256DigestHex,
+  live_evidence_digest: "cb94e7f0faf01647cc17ba88d432f2223403affa892bf26080415140d0b94f89" as std.content_hash.Sha256DigestHex,
+  account: "The two request lines are srv4's own log, not this repository's inference. The run states the limit on its own count and this row keeps it: 'dnsmasq saw these DHCP senders, not a host attribution' -- the count binds a MAC to the edge, it does not identify the machine behind the MAC, so this row sits beside the NIC row rather than promoting it: the count, the window and the paths are all printed by the observe entry above. The live_evidence_digest is what that run printed for its live-evidence record -- readings=0 with that digest, because the run refused before taking any; the uploaded artifact carries only a header line. So the digest belongs to a refusal, and this row does not read it as a measurement." as std.types.NonEmptyStr,
+  read_obligation: "the in-band read that ties a MAC to a port on THIS board: ip -o link (or /sys/class/net with carrier state) on the installed OS; plus, for the edge side, srv4's dnsmasq package version (dnsmasq --version) so the log layout being counted is srv4's and not v2.90's." as std.types.NonEmptyStr,
 }
 
 type H11sslUnit3EdgeResidue {
-  observed_from: Rfc3339Timestamp,
-  observed_to: Rfc3339Timestamp,
-  paths_named: List<NonEmptyStr>,
-  receipt_label: NonEmptyStr,
-  account: NonEmptyStr,
-  read_obligation: NonEmptyStr,
+  observed_from: extdeps.time.rfc3339.Rfc3339Timestamp,
+  observed_to: extdeps.time.rfc3339.Rfc3339Timestamp,
+  paths_named: std.types.List<std.types.NonEmptyStr>,
+  receipt_label: std.types.NonEmptyStr,
+  account: std.types.NonEmptyStr,
+  read_obligation: std.types.NonEmptyStr,
 }
 
 data supermicro_h11ssl_unit3_edge_residue_2026_11_19: H11sslUnit3EdgeResidue = H11sslUnit3EdgeResidue {
   observed_from: "2026-11-19T20:55:00Z",
   observed_to: "2026-11-19T20:56:00Z",
   paths_named: [
-    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-75-eb" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-63" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg" as NonEmptyStr,
-    "/etc/gunbc-site-pxe-edge.dnsmasq.conf" as NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-75-eb" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-63" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg" as std.types.NonEmptyStr,
+    "/etc/gunbc-site-pxe-edge.dnsmasq.conf" as std.types.NonEmptyStr,
   ],
-  receipt_label: "fleet-converge run 44249605412, dispatched 2026-11-18T06:12:13Z on head 418bf0a167, GitHub Actions log; the two lines this row rests on are printed at 2026-11-18T06:29:46.827Z. Read from the Actions log of that run, not from a committed artifact in this repository -- the newest committed PXE-edge receipt is still artifacts/receipts/site-pxe-edge-observe-main-run-43789720870-2026-11-16." as NonEmptyStr,
-  account: "THREE HAND-STAGED ARTIFACTS, THREE DIFFERENT STATES, and the fold explains two of them. (1) THE SEED IS GONE, removed by the converge: that run prints stale-install-files=removed: with exactly five paths -- http/seed/ac-1f-6b-e6-75-eb/user-data and meta-data (this unit's hand-staged seed), http/seed/9c-6b-00-e7-ca-63/user-data and meta-data, and tftp/grub/install/9c:6b:00:e7:ca:63.cfg (srv15's stale seed pair and install config). The seed DIRECTORY for this unit is still there and EMPTY, as is srv15's; the run's own listing today shows no file under either. (2) THE dnsmasq LINE IS GONE the same way: /etc/gunbc-site-pxe-edge.dnsmasq.conf now carries three dhcp-host=…,set:onboarding-known lines -- 28:c1:3c:8a:d6:4a, 9c:6b:00:e7:ca:9c, 9c:6b:00:e7:ca:63 -- and no line naming ac:1f:6b:e6:75:eb anywhere in it; the same run prints file dnsmasq-proxy-dhcp-config path=/etc/gunbc-site-pxe-edge.dnsmasq.conf before=differs outcome=written-and-read-back, which is the converge replacing the file with its own rendering. (3) THE INSTALL ENTRY SURVIVES, listed by the fold and owned by none of it: /srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg, 450 bytes, file mtime 2026-11-15T22:04 with the directory created 22:28, and its first line is its own provenance -- hand-staged 2026-11-15 (session 9a3ff854): one-shot autoinstall of the new H11SSL at BMC 192.168.1.249; remove after install. The body is still a live-looking stanza: a gunbc autoinstall menu entry whose linux line carries ip=dhcp, an ISO URL on 192.168.1.196:8080 and a nocloud seed URL pointing back at the seed path this unit no longer has. NOTHING is claimed about who moved it into staging/withdrawn-h11new/ -- the read cannot see that, and the log of the converge run never contains the strings h11new or withdrawn, so the fold has never listed the file. The whole staging/ subtree holds exactly that one file, which is what makes it residue rather than someone's working area. THE SUBTREE IS NOT SPARE SPACE, and a reader of the fold should know that: gunbc.fleet.site_pxe_edge_converge::site_pxe_edge_image_staging_root IS /srv/gunbc-site-pxe-edge/staging, and the placement leg fetches the installer image into it, verifies the digest there, hard-links the published copy out of it and removes the staged copy -- all inside one leg, which the run takes BEFORE the stale listing. So a path still sitting under staging/ when the listing is read is either hand-staged residue like this stanza or the corpse of a fetch this run already refused; that ordering is why the family can be owned whole, and it is pinned as far as it can be pinned in test.claim.fleet.site_pxe_edge_converge_witness::the_run_report_puts_the_placement_step_before_the_stale_listing. WHAT THIS ROW DOES NOT SAY: that any apply ran after this read; that the rollback-staged lines the same run logged (remove the unit, remove the config, apt-get remove dnsmasq-base) executed -- they are staged lines in a run whose conclusion was success; or that the empty directories are harmless, which is the question gunbc.integration_concern::h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model asks. A SECOND read-only listing at 2026-11-20T06:19:53Z finds the same state: the staging/ subtree still holds exactly that one directory and that one 450-byte file, and the empty directories under the served root are four -- this unit's seed directory, srv15's seed directory, http/seed/9c-6b-00-e7-ca-9c and tftp/grub/install. The third is not this unit's and was not emptied by that run -- it has stood empty since 2026-11-10 -- and it is named here because the fold the change asks for prunes any of these that it renders nothing into, inside the owned families only, which costs a directory the render re-creates the moment it has something to write there." as NonEmptyStr,
-  read_obligation: "the re-read that closes this row: the same read-only listing of /srv/gunbc-site-pxe-edge taken AFTER a fleet-converge dispatch that carries the ownership change, expecting no ac-1f-6b-e6-75-eb path anywhere under the edge root and no file under staging/; plus the dispatch receipt itself, which is the operator's to authorize and is not in this repository yet." as NonEmptyStr,
+  receipt_label: "fleet-converge run 44249605412, dispatched 2026-11-18T06:12:13Z on head 418bf0a167, GitHub Actions log; the two lines this row rests on are printed at 2026-11-18T06:29:46.827Z. Read from the Actions log of that run, not from a committed artifact in this repository -- the newest committed PXE-edge receipt is still artifacts/receipts/site-pxe-edge-observe-main-run-43789720870-2026-11-16." as std.types.NonEmptyStr,
+  account: "THREE HAND-STAGED ARTIFACTS, THREE DIFFERENT STATES, and the fold explains two of them. (1) THE SEED IS GONE, removed by the converge: that run prints stale-install-files=removed: with exactly five paths -- http/seed/ac-1f-6b-e6-75-eb/user-data and meta-data (this unit's hand-staged seed), http/seed/9c-6b-00-e7-ca-63/user-data and meta-data, and tftp/grub/install/9c:6b:00:e7:ca:63.cfg (srv15's stale seed pair and install config). The seed DIRECTORY for this unit is still there and EMPTY, as is srv15's; the run's own listing today shows no file under either. (2) THE dnsmasq LINE IS GONE the same way: /etc/gunbc-site-pxe-edge.dnsmasq.conf now carries three dhcp-host=…,set:onboarding-known lines -- 28:c1:3c:8a:d6:4a, 9c:6b:00:e7:ca:9c, 9c:6b:00:e7:ca:63 -- and no line naming ac:1f:6b:e6:75:eb anywhere in it; the same run prints file dnsmasq-proxy-dhcp-config path=/etc/gunbc-site-pxe-edge.dnsmasq.conf before=differs outcome=written-and-read-back, which is the converge replacing the file with its own rendering. (3) THE INSTALL ENTRY SURVIVES, listed by the fold and owned by none of it: /srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg, 450 bytes, file mtime 2026-11-15T22:04 with the directory created 22:28, and its first line is its own provenance -- hand-staged 2026-11-15 (session 9a3ff854): one-shot autoinstall of the new H11SSL at BMC 192.168.1.249; remove after install. The body is still a live-looking stanza: a gunbc autoinstall menu entry whose linux line carries ip=dhcp, an ISO URL on 192.168.1.196:8080 and a nocloud seed URL pointing back at the seed path this unit no longer has. NOTHING is claimed about who moved it into staging/withdrawn-h11new/ -- the read cannot see that, and the log of the converge run never contains the strings h11new or withdrawn, so the fold has never listed the file. The whole staging/ subtree holds exactly that one file, which is what makes it residue rather than someone's working area. THE SUBTREE IS NOT SPARE SPACE, and a reader of the fold should know that: gunbc.fleet.site_pxe_edge_converge::site_pxe_edge_image_staging_root IS /srv/gunbc-site-pxe-edge/staging, and the placement leg fetches the installer image into it, verifies the digest there, hard-links the published copy out of it and removes the staged copy -- all inside one leg, which the run takes BEFORE the stale listing. So a path still sitting under staging/ when the listing is read is either hand-staged residue like this stanza or the corpse of a fetch this run already refused; that ordering is why the family can be owned whole, and it is pinned as far as it can be pinned in test.claim.fleet.site_pxe_edge_converge_witness::the_run_report_puts_the_placement_step_before_the_stale_listing. WHAT THIS ROW DOES NOT SAY: that any apply ran after this read; that the rollback-staged lines the same run logged (remove the unit, remove the config, apt-get remove dnsmasq-base) executed -- they are staged lines in a run whose conclusion was success; or that the empty directories are harmless, which is the question gunbc.integration_concern::h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model asks. A SECOND read-only listing at 2026-11-20T06:19:53Z finds the same state: the staging/ subtree still holds exactly that one directory and that one 450-byte file, and the empty directories under the served root are four -- this unit's seed directory, srv15's seed directory, http/seed/9c-6b-00-e7-ca-9c and tftp/grub/install. The third is not this unit's and was not emptied by that run -- it has stood empty since 2026-11-10 -- and it is named here because the fold the change asks for prunes any of these that it renders nothing into, inside the owned families only, which costs a directory the render re-creates the moment it has something to write there." as std.types.NonEmptyStr,
+  read_obligation: "the re-read that closes this row: the same read-only listing of /srv/gunbc-site-pxe-edge taken AFTER a fleet-converge dispatch that carries the ownership change, expecting no ac-1f-6b-e6-75-eb path anywhere under the edge root and no file under staging/; plus the dispatch receipt itself, which is the operator's to authorize and is not in this repository yet." as std.types.NonEmptyStr,
 }
 
 type H11sslUnit3BaseboardRowStanding {
-  owed_reads: List<NonEmptyStr>,
-  home: NonEmptyStr,
-  account: NonEmptyStr,
+  owed_reads: std.types.List<std.types.NonEmptyStr>,
+  home: std.types.NonEmptyStr,
+  account: std.types.NonEmptyStr,
 }
 
 data supermicro_h11ssl_unit3_baseboard_row_standing: H11sslUnit3BaseboardRowStanding = H11sslUnit3BaseboardRowStanding {
   owed_reads: [
-    "dmidecode -t baseboard on the installed OS: the product name, serial and firmware revisions the BOARD reports, which is what turns the operator's H11SSL-i / 2.0a / 1.52 reports into board-reported figures" as NonEmptyStr,
-    "ipmitool lan print IN BAND (local KCS) on the host, or over LAN only after the credential rotation -- never with the factory credential still in force. It gives the controller's own MAC and address, which is what a BmcEndpoint wants and what a neighbour table can never give. Redfish is out at family grain: extdeps.bmc.supermicro::supermicro_supported_protocols_floor lists Ipmi alone" as NonEmptyStr,
-    "ipmitool sel elist IN BAND (local KCS) on the host: the system event log, captured BEFORE anyone clears it. The operator has not cleared it (2026-11-16), and a cleared SEL cannot be recovered; it also carries this board's own power and boot history, which is the evidence that separates the dead-CMOS-battery confounder from a deliberate boot override. Its capture home is the per-unit manifest in gunbc.machine_intake.supermicro_bmc_reading -- beside supermicro_h11ssl_unit1_captures_2026_10_27 and supermicro_h11ssl_unit2_captures, where a unit3 manifest belongs" as NonEmptyStr,
-    "the fan duty read the cooling lane owns: the GetFanMode and GetZoneDuty operations of extdeps.bmc.supermicro_oem_fan, reached read-only through gunbc.machine_intake.fan_observe under the family authority gunbc.fleet.fleet_fan_converge_routes::fan_observation_authority_for_family(SupermicroAten). Read-only: nothing in this lane writes to this BMC" as NonEmptyStr,
+    "dmidecode -t baseboard on the installed OS: the product name, serial and firmware revisions the BOARD reports, which is what turns the operator's H11SSL-i / 2.0a / 1.52 reports into board-reported figures" as std.types.NonEmptyStr,
+    "ipmitool lan print IN BAND (local KCS) on the host, or over LAN only after the credential rotation -- never with the factory credential still in force. It gives the controller's own MAC and address, which is what a BmcEndpoint wants and what a neighbour table can never give. Redfish is out at family grain: extdeps.bmc.supermicro::supermicro_supported_protocols_floor lists Ipmi alone" as std.types.NonEmptyStr,
+    "ipmitool sel elist IN BAND (local KCS) on the host: the system event log, captured BEFORE anyone clears it. The operator has not cleared it (2026-11-16), and a cleared SEL cannot be recovered; it also carries this board's own power and boot history, which is the evidence that separates the dead-CMOS-battery confounder from a deliberate boot override. Its capture home is the per-unit manifest in gunbc.machine_intake.supermicro_bmc_reading -- beside supermicro_h11ssl_unit1_captures_2026_10_27 and supermicro_h11ssl_unit2_captures, where a unit3 manifest belongs" as std.types.NonEmptyStr,
+    "the fan duty read the cooling lane owns: the GetFanMode and GetZoneDuty operations of extdeps.bmc.supermicro_oem_fan, reached read-only through gunbc.machine_intake.fan_observe under the family authority gunbc.fleet.fleet_fan_converge_routes::fan_observation_authority_for_family(SupermicroAten). Read-only: nothing in this lane writes to this BMC" as std.types.NonEmptyStr,
   ],
-  home: "the row belongs in gunbc.fleet.fleet_intent beside host_021171_baseboard, not here: this module is receipts, that one is intent, and writing the row here would let a receipt masquerade as an intent row. IT IS NOW THERE -- supermicro_h11ssl_unit3_baseboard, at catalog grain, its BMC protocol taken from extdeps.bmc.supermicro::supermicro_supported_protocols_floor rather than assumed -- which is why the debt that remains is the board's OWN serial, not the row's existence." as NonEmptyStr,
-  account: "Held, not forgotten. Nothing about this board has been read OFF the board. The first of what this row owed is closed: the name -- the operator approved ken on 2026-11-16 and gunbc.hostname_allocation::fleet_machine_registry carries it with the allocator's ticket. The key moved too, by the operator's hand: three principals' keys now sit on the ubuntu account, on the operator's report, and the modeled route that can read the board is a fleet-converge dispatch as the fleet-automation principal (the register row gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat), which is why this host's identity row had to be minted first. What is still true is that no board-reported figure exists: everything this module says about BIOS, BMC firmware, the accelerators and the fans is the operator's report, typed as such, and the address this lane can reach is seen only in a neighbour table at a stale state. The CMOS battery item is the operator's physical task and can confound boot-related reads until it is done." as NonEmptyStr,
+  home: "the row belongs in gunbc.fleet.fleet_intent beside host_021171_baseboard, not here: this module is receipts, that one is intent, and writing the row here would let a receipt masquerade as an intent row. IT IS NOW THERE -- supermicro_h11ssl_unit3_baseboard, at catalog grain, its BMC protocol taken from extdeps.bmc.supermicro::supermicro_supported_protocols_floor rather than assumed -- which is why the debt that remains is the board's OWN serial, not the row's existence." as std.types.NonEmptyStr,
+  account: "Held, not forgotten. Nothing about this board has been read OFF the board. The first of what this row owed is closed: the name -- the operator approved ken on 2026-11-16 and gunbc.hostname_allocation::fleet_machine_registry carries it with the allocator's ticket. The key moved too, by the operator's hand: three principals' keys now sit on the ubuntu account, on the operator's report, and the modeled route that can read the board is a fleet-converge dispatch as the fleet-automation principal (the register row gunbc.integration_concern::h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat), which is why this host's identity row had to be minted first. What is still true is that no board-reported figure exists: everything this module says about BIOS, BMC firmware, the accelerators and the fans is the operator's report, typed as such, and the address this lane can reach is seen only in a neighbour table at a stale state. The CMOS battery item is the operator's physical task and can confound boot-related reads until it is done." as std.types.NonEmptyStr,
 }
 
-data supermicro_h11ssl_unit3_gpu_report: H11sslReportedFigure = H11sslReportedFigure {
-  value: "two Tesla T10 accelerators" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "CLOSED IN PART on 2026-11-18, and the part that closed contradicts the count this row reports: an admitted read-only session on the unit enumerated THREE driver-visible NVIDIA GPU functions -- 0000:01:00.0, 0000:81:00.0, 0000:c1:00.0 -- each with its own GPU UUID and card serial (artifacts/host-observations/ken-gpu-read-2026-11-18/gpu_identity_query.txt, pinned by SHA256SUMS there; typed in gunbc.fleet.gpu_device_observation). The unit's enumeration is carried by gunbc.integration_concern::h11ssl_unit3_three_gpu_functions_against_two_reported_cards; this row still reports two, because a report row describes its report. THE VENDOR:DEVICE PAIR IS READ, in the same session: with the domain-prefixed sysfs paths the three functions are vendor=0x10de device=0x1e37 class=0x030200 (artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read2.txt). An earlier attempt in that session used paths without the domain prefix and failed; both attempts are in the receipts. So the asset rows' binding to extdeps.gpu.nvidia_t10 stands on that read -- 1e37 is that catalog's pci_device_id -- and not on this report alone. THE COUNT CLOSED 2026-11-19 ON THE SOURCE'S OWN READ, relayed: three Tesla T10s, at PCI 01:00.0, 81:00.0 and c1:00.0, each capped at 100 W, all serving as one strata server on :18081 -- the same three bus ids the receipts enumerate, so no fourth card is claimed and the two-card figure in this row's value is the stale side of that fork. The relay carries no artifact of ours; the receipts are the part of that closure the fleet can execute against, and they are what the closing sighting cites. The physical slot each bus sits in stays UNREAD: no modeled route pairs a bus id to a slot on this platform, and the cooling lane's pairing claim waits on that route being built, not on a guess." as NonEmptyStr,
+data supermicro_h11ssl_unit3_gpu_report: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "two Tesla T10 accelerators" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "CLOSED IN PART on 2026-11-18, and the part that closed contradicts the count this row reports: an admitted read-only session on the unit enumerated THREE driver-visible NVIDIA GPU functions -- 0000:01:00.0, 0000:81:00.0, 0000:c1:00.0 -- each with its own GPU UUID and card serial (artifacts/host-observations/ken-gpu-read-2026-11-18/gpu_identity_query.txt, pinned by SHA256SUMS there; typed in gunbc.fleet.gpu_device_observation). The unit's enumeration is carried by gunbc.integration_concern::h11ssl_unit3_three_gpu_functions_against_two_reported_cards; this row still reports two, because a report row describes its report. THE VENDOR:DEVICE PAIR IS READ, in the same session: with the domain-prefixed sysfs paths the three functions are vendor=0x10de device=0x1e37 class=0x030200 (artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read2.txt). An earlier attempt in that session used paths without the domain prefix and failed; both attempts are in the receipts. So the asset rows' binding to extdeps.gpu.nvidia_t10 stands on that read -- 1e37 is that catalog's pci_device_id -- and not on this report alone. THE COUNT CLOSED 2026-11-19 ON THE SOURCE'S OWN READ, relayed: three Tesla T10s, at PCI 01:00.0, 81:00.0 and c1:00.0, each capped at 100 W, all serving as one strata server on :18081 -- the same three bus ids the receipts enumerate, so no fourth card is claimed and the two-card figure in this row's value is the stale side of that fork. The relay carries no artifact of ours; the receipts are the part of that closure the fleet can execute against, and they are what the closing sighting cites. The physical slot each bus sits in stays UNREAD: no modeled route pairs a bus id to a slot on this platform, and the cooling lane's pairing claim waits on that route being built, not on a guess." as std.types.NonEmptyStr,
   },
 }
 
-data supermicro_h11ssl_unit3_gpu_count_restated_by_operator_2026_11_19: H11sslReportedFigure = H11sslReportedFigure {
-  value: "three Tesla T10 accelerators -- PCI 01:00.0, 81:00.0, c1:00.0, each capped at 100 W -- serving as one ken-strata server on :18081" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "Relayed 2026-11-19 from the operator's own nvidia-smi session on the unit; no artifact of that session is in this repo, so the figure stays reported even though it agrees with the 2026-11-18 read receipts (three driver-visible functions at exactly these three bus ids, artifacts/host-observations/ken-gpu-read-2026-11-18/, pinned by SHA256SUMS there). Two things the relay does NOT settle are carried where they belong rather than here: whether 100 W bounds sustained or peak draw stays CappedQuantityUnstated at gunbc.serving.gpu_power_state_policy::ken_t10_cap_decision, and the bus-to-slot pairing stays UNREAD -- no modeled route pairs a PCI bus id to a physical slot on this platform." as NonEmptyStr,
+data supermicro_h11ssl_unit3_gpu_count_restated_by_operator_2026_11_19: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "three Tesla T10 accelerators -- PCI 01:00.0, 81:00.0, c1:00.0, each capped at 100 W -- serving as one ken-strata server on :18081" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "Relayed 2026-11-19 from the operator's own nvidia-smi session on the unit; no artifact of that session is in this repo, so the figure stays reported even though it agrees with the 2026-11-18 read receipts (three driver-visible functions at exactly these three bus ids, artifacts/host-observations/ken-gpu-read-2026-11-18/, pinned by SHA256SUMS there). Two things the relay does NOT settle are carried where they belong rather than here: whether 100 W bounds sustained or peak draw stays CappedQuantityUnstated at gunbc.serving.gpu_power_state_policy::ken_t10_cap_decision, and the bus-to-slot pairing stays UNREAD -- no modeled route pairs a PCI bus id to a physical slot on this platform." as std.types.NonEmptyStr,
   },
 }
 
-data supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported: H11sslReportedFigure =
-  H11sslReportedFigure {
-    value: "the two reported accelerators idle at 43-44 C, with a 100 W power cap applied at boot (operator report, 2026-11-17)" as NonEmptyStr,
-    standing: TranscribedUncited {
-      read_obligation: "THE POWER HALF READ 2026-11-18; THE THERMAL HALF STILL A REPORT. An admitted read-only session ran the driver's own query on the unit: each of the three functions reports min 100.00 W, max 150.00 W, default 150.00 W and current 100.00 W (artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read3.txt; typed in gunbc.fleet.gpu_device_observation; the operator's 100 W is carried as a cap intent at gunbc.serving.gpu_power_state_policy::ken_t10_cap_decision). So the 100 W cap is no longer a reported-only figure; 43-44 C still is -- no thermal sensor was read, and that half closes on an in-band sensor read in the arrival lane, which has not run here. What ALSO remains: the instrument gap this row named is real and unfixed -- the corpus has no modeled NVIDIA power-limit program row, only the control standing NvidiaSmiPowerLimit in gunbc.serving.gpu_power_state_policy and gunbc.fleet.gpu_device_observation -- so the read could be taken by a session but cannot yet be taken or applied BY THE CONVERGE. That gap is register row gunbc.integration_concern::h11ssl_unit3_t10_cap_applied_by_a_unit_the_model_cannot_express. Nothing in this row may be used as a thermal or power budget." as NonEmptyStr,
+data supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure =
+  gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+    value: "the two reported accelerators idle at 43-44 C, with a 100 W power cap applied at boot (operator report, 2026-11-17)" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited {
+      read_obligation: "THE POWER HALF READ 2026-11-18; THE THERMAL HALF STILL A REPORT. An admitted read-only session ran the driver's own query on the unit: each of the three functions reports min 100.00 W, max 150.00 W, default 150.00 W and current 100.00 W (artifacts/host-observations/ken-gpu-read-2026-11-18/unit_read3.txt; typed in gunbc.fleet.gpu_device_observation; the operator's 100 W is carried as a cap intent at gunbc.serving.gpu_power_state_policy::ken_t10_cap_decision). So the 100 W cap is no longer a reported-only figure; 43-44 C still is -- no thermal sensor was read, and that half closes on an in-band sensor read in the arrival lane, which has not run here. What ALSO remains: the instrument gap this row named is real and unfixed -- the corpus has no modeled NVIDIA power-limit program row, only the control standing NvidiaSmiPowerLimit in gunbc.serving.gpu_power_state_policy and gunbc.fleet.gpu_device_observation -- so the read could be taken by a session but cannot yet be taken or applied BY THE CONVERGE. That gap is register row gunbc.integration_concern::h11ssl_unit3_t10_cap_applied_by_a_unit_the_model_cannot_express. Nothing in this row may be used as a thermal or power budget." as std.types.NonEmptyStr,
     },
   }
 
 type H11sslUnit3PriorLifeSetting {
-  setting: NonEmptyStr,
-  standing: NonEmptyStr,
-  bears_on_row: DeclarationRef,
-  read_obligation: NonEmptyStr,
+  setting: std.types.NonEmptyStr,
+  standing: std.types.NonEmptyStr,
+  bears_on_row: std.decl_ref.DeclarationRef,
+  read_obligation: std.types.NonEmptyStr,
 }
 
 data supermicro_h11ssl_unit3_power_cap_setter_prior_life: H11sslUnit3PriorLifeSetting =
   H11sslUnit3PriorLifeSetting {
-    setting: "READ 2026-11-18: the at-boot setter is a hand-written systemd unit and script on the installed OS. /etc/systemd/system/t10-power-cap.service -- Description 'Cap every Tesla T10 (three on ken) at its minimum power limit', Type=oneshot, RemainAfterExit=yes, After=systemd-modules-load.service, WantedBy=multi-user.target, ExecStartPre=/sbin/modprobe nvidia, ExecStart=/usr/local/sbin/t10-power-cap.sh -- enabled, and `systemctl status` showed it active (exited) since 2026-11-17 22:43:09 with both processes exit 0. The script does NOT cap at a literal number: it reads each GPU's own minimum limit and sets that, reads it back, fails if the readback differs, and fails unless the enumeration count matches a hand-written EXPECT=3. Its header carries the operator's words that put it there -- 'operator 2026-11-15: lower their power as low as possible' -- and a second line asserts the unit's own GPU population: 'ken carries three Tesla T10s since 2026-11-17 (SLOT4 01:00.0, SLOT6 81:00.0, SLOT2 c1:00.0)'. Receipt: artifacts/host-observations/ken-gpu-read-2026-11-18/ (unit_read1.txt the unit listing and directory contents, unit_read2.txt the unit file, ken-strata.service's unit file and the sysfs reads, unit_read3.txt the script and the limits it leaves behind, SHA256SUMS pinning all of it)" as NonEmptyStr,
-    standing: "prior-life state FOUND, not state to keep. What survives the hand install is a decision for the routes that own a converged host, taken after a read; this row exists so the decision is made against a named unknown instead of against silence." as NonEmptyStr,
-    bears_on_row: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported"),
-    read_obligation: "THE ENUMERATION OWED HERE LANDED 2026-11-18 by exactly the route named (systemctl list-unit-files, the unit directory's contents, the unit file and the script -- receipts pinned by SHA256SUMS), and so did the dependency question: ken-strata.service declares Requires=t10-power-cap.service and After=network-online.target t10-power-cap.service, so a service on this machine HARD-DEPENDS on the cap unit having run (its ExecStart is an inference server bound to 0.0.0.0:18081; see supermicro_h11ssl_unit3_strata_service_prior_life). Removing the cap unit therefore does not just un-cap the cards -- it fails a dependent unit at boot. STILL OWED: the unit file's sha256 (the read cat'd it, never digested it), the cap unit's own journal claim lines (no journalctl of that unit was taken, and systemctl status warned that some journal files could not be opened), and whether the cap survives reinstallation. The standing is unchanged by all of this: prior life found, and no route has decided what runs on a converged host. Changing or removing what was found remains a privileged effect behind its own grant." as NonEmptyStr,
+    setting: "READ 2026-11-18: the at-boot setter is a hand-written systemd unit and script on the installed OS. /etc/systemd/system/t10-power-cap.service -- Description 'Cap every Tesla T10 (three on ken) at its minimum power limit', Type=oneshot, RemainAfterExit=yes, After=systemd-modules-load.service, WantedBy=multi-user.target, ExecStartPre=/sbin/modprobe nvidia, ExecStart=/usr/local/sbin/t10-power-cap.sh -- enabled, and `systemctl status` showed it active (exited) since 2026-11-17 22:43:09 with both processes exit 0. The script does NOT cap at a literal number: it reads each GPU's own minimum limit and sets that, reads it back, fails if the readback differs, and fails unless the enumeration count matches a hand-written EXPECT=3. Its header carries the operator's words that put it there -- 'operator 2026-11-15: lower their power as low as possible' -- and a second line asserts the unit's own GPU population: 'ken carries three Tesla T10s since 2026-11-17 (SLOT4 01:00.0, SLOT6 81:00.0, SLOT2 c1:00.0)'. Receipt: artifacts/host-observations/ken-gpu-read-2026-11-18/ (unit_read1.txt the unit listing and directory contents, unit_read2.txt the unit file, ken-strata.service's unit file and the sysfs reads, unit_read3.txt the script and the limits it leaves behind, SHA256SUMS pinning all of it)" as std.types.NonEmptyStr,
+    standing: "prior-life state FOUND, not state to keep. What survives the hand install is a decision for the routes that own a converged host, taken after a read; this row exists so the decision is made against a named unknown instead of against silence." as std.types.NonEmptyStr,
+    bears_on_row: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported"),
+    read_obligation: "THE ENUMERATION OWED HERE LANDED 2026-11-18 by exactly the route named (systemctl list-unit-files, the unit directory's contents, the unit file and the script -- receipts pinned by SHA256SUMS), and so did the dependency question: ken-strata.service declares Requires=t10-power-cap.service and After=network-online.target t10-power-cap.service, so a service on this machine HARD-DEPENDS on the cap unit having run (its ExecStart is an inference server bound to 0.0.0.0:18081; see supermicro_h11ssl_unit3_strata_service_prior_life). Removing the cap unit therefore does not just un-cap the cards -- it fails a dependent unit at boot. STILL OWED: the unit file's sha256 (the read cat'd it, never digested it), the cap unit's own journal claim lines (no journalctl of that unit was taken, and systemctl status warned that some journal files could not be opened), and whether the cap survives reinstallation. The standing is unchanged by all of this: prior life found, and no route has decided what runs on a converged host. Changing or removing what was found remains a privileged effect behind its own grant." as std.types.NonEmptyStr,
   }
 
 data supermicro_h11ssl_unit3_strata_service_prior_life: H11sslUnit3PriorLifeSetting =
   H11sslUnit3PriorLifeSetting {
-    setting: "READ 2026-11-18: /etc/systemd/system/ken-strata.service, enabled, active (running) since 2026-11-17 22:43:11, User=ubuntu, MemoryMax=112G with MemorySwapMax=2G, Restart=on-failure, TimeoutStartSec=420, ExecStart a python server that starts one strata engine over all three T10s bound to --host 0.0.0.0 --port 18081. Its [Unit] section carries Requires=t10-power-cap.service and After=network-online.target t10-power-cap.service -- the cap unit is not adjacent to this service, it is a hard requirement of it. Its journal tail shows it answering at 192.168.1.236:18081 -- the LAN address this repository does NOT yet attribute to this unit (supermicro_h11ssl_unit3_install_nic_address_standing), which is modeled as retired srv9's until the lease read lands. Receipt: unit_read2.txt (the unit file) and unit_read3.txt (the running status and journal lines) under artifacts/host-observations/ken-gpu-read-2026-11-18/." as NonEmptyStr,
+    setting: "READ 2026-11-18: /etc/systemd/system/ken-strata.service, enabled, active (running) since 2026-11-17 22:43:11, User=ubuntu, MemoryMax=112G with MemorySwapMax=2G, Restart=on-failure, TimeoutStartSec=420, ExecStart a python server that starts one strata engine over all three T10s bound to --host 0.0.0.0 --port 18081. Its [Unit] section carries Requires=t10-power-cap.service and After=network-online.target t10-power-cap.service -- the cap unit is not adjacent to this service, it is a hard requirement of it. Its journal tail shows it answering at 192.168.1.236:18081 -- the LAN address this repository does NOT yet attribute to this unit (supermicro_h11ssl_unit3_install_nic_address_standing), which is modeled as retired srv9's until the lease read lands. Receipt: unit_read2.txt (the unit file) and unit_read3.txt (the running status and journal lines) under artifacts/host-observations/ken-gpu-read-2026-11-18/." as std.types.NonEmptyStr,
     standing: "prior-life state FOUND, not state to keep, and not state to remove either: it is load-bearing for the cap question above, and it is a service bound to every interface on a machine whose address standing is unresolved. Whether it survives the hand install is a decision for the routes that own a converged host, made against this row.",
-    bears_on_row: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_power_cap_setter_prior_life"),
+    bears_on_row: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_power_cap_setter_prior_life"),
     read_obligation: "closed by the 2026-11-18 read for WHAT IS INSTALLED (unit file, dependency edges, enabled/active state, the port and bind address it reports for itself). Still owed: who authorized this service and with what grant, whether 0.0.0.0:18081 is intended on this network, and what its memory limit has to do with the host's -- none of that is established by the file or the status output, and none of it may be inferred from them.",
   }
 
-data supermicro_h11ssl_unit3_seen_host_key_fingerprint: H11sslReportedFigure = H11sslReportedFigure {
-  value: "ED25519 SHA256:rS86bHoHXcFgifCUhrKDi6+vmjgL8GVz+MhHkd/Pb0o seen at 192.168.1.236" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "the operator confirming the host key from the unit's own console (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub), after which the fleet's trust route -- not this row -- is where a confirmed key belongs." as NonEmptyStr,
+data supermicro_h11ssl_unit3_seen_host_key_fingerprint: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "ED25519 SHA256:rS86bHoHXcFgifCUhrKDi6+vmjgL8GVz+MhHkd/Pb0o seen at 192.168.1.236" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "the operator confirming the host key from the unit's own console (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub), after which the fleet's trust route -- not this row -- is where a confirmed key belongs." as std.types.NonEmptyStr,
   },
 }
 
-data supermicro_h11ssl_unit3_fan_zone_duty_needed_reported: H11sslReportedFigure = H11sslReportedFigure {
-  value: "fan zones A and B held at 100 duty by hand on 2026-11-16, because the reported Tesla T10 cards overheat and drop off the bus at the board's idle floor" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "the fan-mode read this board's profile defines -- mode and duty per zone, by the OEM fan command the fan lane carries -- taken with the ROTATED credential, never the factory one, and never written to by this lane. The idle floor beside it is the profile's figure, not this row's word." as NonEmptyStr,
+data supermicro_h11ssl_unit3_fan_zone_duty_needed_reported: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "fan zones A and B held at 100 duty by hand on 2026-11-16, because the reported Tesla T10 cards overheat and drop off the bus at the board's idle floor" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "the fan-mode read this board's profile defines -- mode and duty per zone, by the OEM fan command the fan lane carries -- taken with the ROTATED credential, never the factory one, and never written to by this lane. The idle floor beside it is the profile's figure, not this row's word." as std.types.NonEmptyStr,
   },
 }
 
-data supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported: H11sslReportedFigure = H11sslReportedFigure {
-  value: "20 duty -- the floor the hand setting reverts to on every power-off, as reported" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "the same fan-mode read taken once after a power cycle, against the board profile's idle-floor figure: the revert is what makes a hand setting unable to carry the cards, so a reading that only catches the setting while it still holds would misreport this unit." as NonEmptyStr,
+data supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "20 duty -- the floor the hand setting reverts to on every power-off, as reported" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "the same fan-mode read taken once after a power cycle, against the board profile's idle-floor figure: the revert is what makes a hand setting unable to carry the cards, so a reading that only catches the setting while it still holds would misreport this unit." as std.types.NonEmptyStr,
   },
 }
 
@@ -211,104 +197,104 @@ fn h11ssl_board_port_label_text(label: H11sslBoardPortLabel) -> String {
 
 type H11sslUnit3IpxeBootPathStanding
   = IpxeForcedBootObservedOnOtherPort {
-      selection_the_flag_asked_for: IpmiBootSelection,
-      selection_as_the_authority_renders_it: NonEmptyStr,
+      selection_the_flag_asked_for: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection,
+      selection_as_the_authority_renders_it: std.types.NonEmptyStr,
       board_port_the_pxe_attempt_landed_on: H11sslBoardPortLabel,
       board_port_the_install_needed: H11sslBoardPortLabel,
-      port_the_install_needed: Eui48Address,
-      route_that_reached_the_install_port: H11sslReportedFigure,
-      confounder_row: DeclarationRef,
-      read_obligation: NonEmptyStr,
+      port_the_install_needed: extdeps.network.mac.Eui48Address,
+      route_that_reached_the_install_port: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure,
+      confounder_row: std.decl_ref.DeclarationRef,
+      read_obligation: std.types.NonEmptyStr,
     }
-  | BootPathUnobserved { read_obligation: NonEmptyStr }
+  | BootPathUnobserved { read_obligation: std.types.NonEmptyStr }
 
 data supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing: H11sslUnit3IpxeBootPathStanding =
   IpxeForcedBootObservedOnOtherPort {
-    selection_the_flag_asked_for: uefi_once_boot_selection(device: IpmiBootPxe),
-    selection_as_the_authority_renders_it: ipmi_boot_selection_label(selection: uefi_once_boot_selection(device: IpmiBootPxe)),
+    selection_the_flag_asked_for: extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: extdeps.bmc.ipmi_boot_selection.IpmiBootPxe),
+    selection_as_the_authority_renders_it: extdeps.bmc.ipmi_boot_selection.ipmi_boot_selection_label(selection: extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: extdeps.bmc.ipmi_boot_selection.IpmiBootPxe)),
     board_port_the_pxe_attempt_landed_on: Lan1,
     board_port_the_install_needed: Lan2,
     port_the_install_needed: supermicro_h11ssl_unit3_install_nic_mac,
-    route_that_reached_the_install_port: H11sslReportedFigure {
-      value: "BIOS Boot Override (the firmware's one-shot boot menu), chosen by the operator by hand" as NonEmptyStr,
-      standing: TranscribedUncited {
-        read_obligation: "the same SOL transcript: the override entry the operator picked, and whether the board offers a persistent UEFI entry for the LAN2 port that survives a power cycle." as NonEmptyStr,
+    route_that_reached_the_install_port: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "BIOS Boot Override (the firmware's one-shot boot menu), chosen by the operator by hand" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited {
+        read_obligation: "the same SOL transcript: the override entry the operator picked, and whether the board offers a persistent UEFI entry for the LAN2 port that survives a power cycle." as std.types.NonEmptyStr,
       },
     },
-    confounder_row: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_cmos_battery_outstanding"),
-    read_obligation: "one capture settles the standing and the confounder together: `ipmitool chassis bootparam get 5` before and after a forced PXE, the SOL transcript of that attempt, the BIOS setup boot order, and the same read again after the CMOS battery is replaced." as NonEmptyStr,
+    confounder_row: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_cmos_battery_outstanding"),
+    read_obligation: "one capture settles the standing and the confounder together: `ipmitool chassis bootparam get 5` before and after a forced PXE, the SOL transcript of that attempt, the BIOS setup boot order, and the same read again after the CMOS battery is replaced." as std.types.NonEmptyStr,
   }
 
 type H11sslUnit3RotationRouteStanding
   = RotationRouteNotYetRunnable {
-      secret_name: NonEmptyStr,
-      secret_name_allocated_by: DeclarationRef,
-      route_blocked_on: DeclarationRef,
-      route_authority: DeclarationRef,
-      secret_ref_precedent: DeclarationRef,
-      gate_precedent: DeclarationRef,
-      secret_placement: NonEmptyStr,
-      who_owes_which_step: NonEmptyStr,
+      secret_name: std.types.NonEmptyStr,
+      secret_name_allocated_by: std.decl_ref.DeclarationRef,
+      route_blocked_on: std.decl_ref.DeclarationRef,
+      route_authority: std.decl_ref.DeclarationRef,
+      secret_ref_precedent: std.decl_ref.DeclarationRef,
+      gate_precedent: std.decl_ref.DeclarationRef,
+      secret_placement: std.types.NonEmptyStr,
+      who_owes_which_step: std.types.NonEmptyStr,
     }
-  | RotationRouteStandingCommitted { standing: NonEmptyStr }
+  | RotationRouteStandingCommitted { standing: std.types.NonEmptyStr }
 
 type H11sslUnit3BmcCredentialStanding
   = FactoryCredentialInForce {
-      attested_by: NonEmptyStr,
-      attested_at: Rfc3339Timestamp,
+      attested_by: std.types.NonEmptyStr,
+      attested_at: extdeps.time.rfc3339.Rfc3339Timestamp,
       rotation_route_standing: H11sslUnit3RotationRouteStanding,
-      read_obligation: NonEmptyStr,
+      read_obligation: std.types.NonEmptyStr,
     }
-  | RotatedCredentialObserved { observed_at: Rfc3339Timestamp }
+  | RotatedCredentialObserved { observed_at: extdeps.time.rfc3339.Rfc3339Timestamp }
 
 data supermicro_h11ssl_unit3_bmc_credential_standing: H11sslUnit3BmcCredentialStanding =
   FactoryCredentialInForce {
-    attested_by: "operator, relayed by smart-crane-730 in the task brief for this unit (2026-11-15)" as NonEmptyStr,
+    attested_by: "operator, relayed by smart-crane-730 in the task brief for this unit (2026-11-15)" as std.types.NonEmptyStr,
     attested_at: "2026-11-15T00:00:00Z",
     rotation_route_standing: RotationRouteNotYetRunnable {
-      secret_name: "bmc-ken-admin" as NonEmptyStr,
-      secret_name_allocated_by: decl_ref(module_path: "gunbc.hostname_allocation", decl_name: "fleet_machine_registry"),
-      route_blocked_on: decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "rotation_route_is_grounded"),
-      route_authority: decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "BmcRotationRouteStanding"),
-      secret_ref_precedent: decl_ref(module_path: "gunbc.secret_provision", decl_name: "host_021171_bmc_gunbc_secret_ref"),
-      gate_precedent: decl_ref(module_path: "gunbc.auth.arrival_federation_provision", decl_name: "arrival_environment_creation_frontier"),
-      secret_placement: "Secret Manager, gunbai-secrets project, added by stdin -- never argv, never logs" as NonEmptyStr,
-      who_owes_which_step: "the operator places the factory credential and creates the deployment environment; the rotation itself runs through the modeled BmcSecure route on the fleet runner, gated by that environment, the way srv15's arrival is gated. Nothing here may probe the factory credential to find out what it is." as NonEmptyStr,
+      secret_name: "bmc-ken-admin" as std.types.NonEmptyStr,
+      secret_name_allocated_by: std.decl_ref.decl_ref(module_path: "gunbc.hostname_allocation", decl_name: "fleet_machine_registry"),
+      route_blocked_on: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "rotation_route_is_grounded"),
+      route_authority: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "BmcRotationRouteStanding"),
+      secret_ref_precedent: std.decl_ref.decl_ref(module_path: "gunbc.secret_provision", decl_name: "host_021171_bmc_gunbc_secret_ref"),
+      gate_precedent: std.decl_ref.decl_ref(module_path: "gunbc.auth.github_environment_provision", decl_name: "provision_arrival_environment_wet"),
+      secret_placement: "Secret Manager, gunbai-secrets project, added by stdin -- never argv, never logs" as std.types.NonEmptyStr,
+      who_owes_which_step: "the operator places the factory credential and creates the deployment environment; the rotation itself runs through the modeled BmcSecure route on the fleet runner, gated by that environment, the way srv15's arrival is gated. Nothing here may probe the factory credential to find out what it is." as std.types.NonEmptyStr,
     },
-    read_obligation: "a read of the controller's own account state through the modeled access surface (Get User Access on the channel, and the firmware's factory-account row from gunbc.bmc.bmc_implementation_dispatch), never a login attempt with a published default password." as NonEmptyStr,
+    read_obligation: "a read of the controller's own account state through the modeled access surface (Get User Access on the channel, and the firmware's factory-account row from gunbc.bmc.bmc_implementation_dispatch), never a login attempt with a published default password." as std.types.NonEmptyStr,
   }
 
-data supermicro_h11ssl_unit3_bios_version: H11sslReportedFigure = H11sslReportedFigure {
-  value: "2.0a" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "the BIOS setup header read over the BMC's console (KVM+SOL), or `dmidecode -t bios` from the installed OS, on THIS controller. Redfish /redfish/v1/UpdateService/FirmwareInventory is NOT a route here: extdeps.bmc.supermicro::supermicro_supported_protocols_floor lists Ipmi as the only protocol this family serves unlicensed, and its Redfish root refuses with OemLicenseNotPassed." as NonEmptyStr,
+data supermicro_h11ssl_unit3_bios_version: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "2.0a" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "the BIOS setup header read over the BMC's console (KVM+SOL), or `dmidecode -t bios` from the installed OS, on THIS controller. Redfish /redfish/v1/UpdateService/FirmwareInventory is NOT a route here: extdeps.bmc.supermicro::supermicro_supported_protocols_floor lists Ipmi as the only protocol this family serves unlicensed, and its Redfish root refuses with OemLicenseNotPassed." as std.types.NonEmptyStr,
   },
 }
 
-data supermicro_h11ssl_unit3_bmc_firmware_version: H11sslReportedFigure = H11sslReportedFigure {
-  value: "1.52" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "`ipmitool mc info` (Firmware Revision) IN BAND over the host's local KCS interface, or over LAN only with the ROTATED secret, on THIS controller -- the BMC's own answer, which is also what a rotation route standing would need to be keyed to. Not over LAN with the factory credential, and not over Redfish Managers/v1/Managers/bmc on this family while its service root is licence-gated." as NonEmptyStr,
+data supermicro_h11ssl_unit3_bmc_firmware_version: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure = gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+  value: "1.52" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "`ipmitool mc info` (Firmware Revision) IN BAND over the host's local KCS interface, or over LAN only with the ROTATED secret, on THIS controller -- the BMC's own answer, which is also what a rotation route standing would need to be keyed to. Not over LAN with the factory credential, and not over Redfish Managers/v1/Managers/bmc on this family while its service root is licence-gated." as std.types.NonEmptyStr,
   },
 }
 
 type H11sslUnit3PhysicalMaintenanceItem {
-  item: NonEmptyStr,
-  owner: NonEmptyStr,
-  bears_on_row: DeclarationRef,
-  account: NonEmptyStr,
+  item: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  bears_on_row: std.decl_ref.DeclarationRef,
+  account: std.types.NonEmptyStr,
 }
 
 data supermicro_h11ssl_unit3_cmos_battery_outstanding: H11sslUnit3PhysicalMaintenanceItem =
   H11sslUnit3PhysicalMaintenanceItem {
-    item: "CMOS battery needs replacing on this unit (operator-reported, 2026-11-15)" as NonEmptyStr,
-    owner: "the operator: a physical action on the board, not an effect any converge run can produce" as NonEmptyStr,
-    bears_on_row: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing"),
-    account: "a dead CMOS battery resets BIOS boot order and UEFI entries, which is the open alternative explanation for the forced-PXE sighting. The boot-path standing names THIS row back as its confounder, so the two move together." as NonEmptyStr,
+    item: "CMOS battery needs replacing on this unit (operator-reported, 2026-11-15)" as std.types.NonEmptyStr,
+    owner: "the operator: a physical action on the board, not an effect any converge run can produce" as std.types.NonEmptyStr,
+    bears_on_row: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing"),
+    account: "a dead CMOS battery resets BIOS boot order and UEFI entries, which is the open alternative explanation for the forced-PXE sighting. The boot-path standing names THIS row back as its confounder, so the two move together." as std.types.NonEmptyStr,
   }
 
 fn unit3_bmc_address_is_not_the_install_nic_address(
-  bmc: Ipv4Address, nic: H11sslUnit3InstallNicAddressStanding,
+  bmc: extdeps.network.ipv4.Ipv4Address, nic: H11sslUnit3InstallNicAddressStanding,
 ) -> Bool {
   match nic {
     AddressSupersededByTailnetAnchor { address: a, superseded_by: _, account: _ } => !(a == bmc)
@@ -316,10 +302,10 @@ fn unit3_bmc_address_is_not_the_install_nic_address(
   }
 }
 
-fn unit3_install_nic_is_not_the_bmc_port(nic: Eui48Address, bmc_mac: Eui48Address) -> Bool {
+fn unit3_install_nic_is_not_the_bmc_port(nic: extdeps.network.mac.Eui48Address, bmc_mac: extdeps.network.mac.Eui48Address) -> Bool {
   !(nic == bmc_mac)
 }
 
-fn unit3_boot_path_cites_a_selectable_device(devices: List<IpmiBootDevice>) -> Bool {
-  any(devices, d => d == IpmiBootPxe)
+fn unit3_boot_path_cites_a_selectable_device(devices: std.types.List<extdeps.bmc.ipmi_boot_selection.IpmiBootDevice>) -> Bool {
+  any(devices, d => d == extdeps.bmc.ipmi_boot_selection.IpmiBootPxe)
 }

@@ -1,47 +1,35 @@
 module gunbc.host.boot_medium_reader_key_mint
 
-import std.types { Secret, String }
-import std.optional { Present, Absent }
-import extdeps.ssh.keys { ssh_public_key_line }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.host.fleet_keypair_mint {
-  FleetKeypairGeneration,
-  boot_medium_reader_keypair_mint_subject, fleet_keypair_generate_pair, fleet_keypair_store_verdict,
-  fleet_keypair_privkey_resource, fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
-  fleet_keypair_mint_receipt_text,
-}
-import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_key }
 
 fn boot_medium_reader_key_pinned_line() -> String? {
-  match boot_medium_reader_ssh_key {
-    Present { value: k } => Present { value: ssh_public_key_line(k: k) }
-    Absent => none
+  match gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_key {
+    std.optional.Present { value: k } => std.optional.Present { value: extdeps.ssh.keys.ssh_public_key_line(k: k) }
+    std.optional.Absent => none
   }
 }
 
-data boot_medium_reader_key_mint_receipt_path: String = boot_medium_reader_keypair_mint_subject.receipt_path
+data boot_medium_reader_key_mint_receipt_path: String = gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject.receipt_path
 
-fn boot_medium_reader_key_mint_wet() -> ProcessExit {
-  let verdict = fleet_keypair_mint_verdict(
+fn boot_medium_reader_key_mint_wet() -> std.process.ProcessExit {
+  let verdict = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: boot_medium_reader_key_pinned_line(),
-    generate: fn() { fleet_keypair_generate_pair(subject: boot_medium_reader_keypair_mint_subject) },
+    generate: fn() { gunbc.host.fleet_keypair_mint.fleet_keypair_generate_pair(subject: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject) },
     add: fn(pair) {
-      fleet_keypair_store_verdict(
-        project: boot_medium_reader_keypair_mint_subject.privkey_secret.project,
-        secret_id: boot_medium_reader_keypair_mint_subject.privkey_secret.secret,
-        resource: fleet_keypair_privkey_resource(subject: boot_medium_reader_keypair_mint_subject),
+      gunbc.host.fleet_keypair_mint.fleet_keypair_store_verdict(
+        project: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject.privkey_secret.project,
+        secret_id: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject.privkey_secret.secret,
+        resource: gunbc.host.fleet_keypair_mint.fleet_keypair_privkey_resource(subject: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject),
         pair: pair,
       )
     },
   )
-  let rendered = fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: verdict)
-  let written = Filesystem.Write(path: boot_medium_reader_key_mint_receipt_path, content: rendered)
+  let rendered = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject, v: verdict)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: boot_medium_reader_key_mint_receipt_path, content: rendered)
   if written.success == false {
-    exit_failure(reason: concat("boot medium reader key: the receipt could not be written: ", rendered))
-  } else if fleet_keypair_mint_verdict_holds(v: verdict) {
-    ExitSuccess
+    std.process.exit_failure(reason: concat("boot medium reader key: the receipt could not be written: ", rendered))
+  } else if gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: verdict) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("boot medium reader key mint did not hold:\n", rendered))
+    std.process.exit_failure(reason: concat("boot medium reader key mint did not hold:\n", rendered))
   }
 }

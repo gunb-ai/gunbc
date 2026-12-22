@@ -1,540 +1,395 @@
 module test.claim.serving_caller_backlog_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List, EpochSecs }
-import std.algebra { list_append }
-import product.capacity.lease { LeaseGrant, capacity_fence_scope }
-import std.durable_fence { Fence, FenceResource, FenceScope, fence_verdict, FenceForeignResource, FenceForeignScope }
-import std.nat { Nat }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count, cas_generation_first }
-import std.algebra { length, list_append }
-import std.measure { money_amount_micro }
-import extdeps.currency.currency { Usd }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.accounting.encumbrance { EncumbranceLedger }
-import product.fabric.budget { MoneyAccount, MoneyLease, money_fence_of }
-import product.fabric.demand { BudgetAccountId }
-import product.fabric.execution { ReservationRef }
-import gunbc.serving.caller_backlog {
-  LogicalWorkId,
-  caller_backlog_basis_refs,
-  CallerBacklogSnapshot,
-  CallerWorkRecord,
-  RecoveryEvent,
-  RecoveryProbe,
-  RecoveryRequest,
-  WorkWaiting,
-  WorkCompleted,
-  WorkCancelled,
-  WorkRecoveryBoundExceeded,
-  WaitingPersisted,
-  PersistIdempotent,
-  PersistRefusedTerminal,
-  PersistRefusedDuplicate,
-  OfferedAfterPersist,
-  OfferRefusedUnpersisted,
-  OfferRefusedPhase,
-  OfferRefusedDuplicate,
-  ResumedWaiting,
-  ResumedTerminal,
-  ResumeUnknownWork,
-  ResumeDuplicateWork,
-  AttemptCommitted,
-  AttemptFenceRefused,
-  AttemptNotWaiting,
-  AttemptUnknownWork,
-  AttemptDuplicate,
-  CancelledWaiting,
-  CancelAlreadyTerminal,
-  CancelUnknownWork,
-  CancelDuplicate,
-  RecoveryNoted,
-  RecoveryBoundExceeded,
-  RecoveryUnknownWork,
-  RecoveryAlreadyTerminal,
-  RecoveryDuplicate,
-  CallerRecordFound,
-  CallerRecordAbsent,
-  CallerRecordDuplicated,
-  RetryComeBack,
-  RetryTerminal,
-  empty_caller_backlog,
-  persist_waiting,
-  snapshot_after_persist,
-  offer_persisted,
-  encode_waiting,
-  decode_waiting,
-  recovery_bound_deficit,
-  WaitingWireEncoded,
-  WaitingWireUnencodable,
-  resume_from_snapshot,
-  view_after_controller_restart,
-  resume_after_restart,
-  waiting_survives_ready_supply,
-  apply_ready_supply,
-  apply_ready_supply_law,
-  offer_against_ready_supply,
-  KeepWaitingAcrossZeroSupply,
-  ExpireWaitingOnZeroSupply,
-  SupplyReady,
-  SupplyAbsentWaiting,
-  SupplyUnknownWork,
-  SupplyTerminal,
-  SupplyDuplicate,
-  commit_attempt,
-  snapshot_after_commit,
-  ComputeCellFence,
-  SeatLeaseFence,
-  DispatchTurnKey,
-  logical_work_id_of,
-  WorkIdDerived,
-  WorkIdKeyNotOctets,
-  cancel_work,
-  snapshot_after_cancel,
-  note_recovery,
-  snapshot_after_recovery,
-  caller_retry_disposition,
-  lookup_record,
-  persist_before_offer_basis,
-  retriable_refusal_basis,
-  stable_turn_identity_basis,
-  idempotent_retry_basis,
-  no_expiry_on_long_wait_basis,
-  durable_cancellation_basis,
-  no_double_execution_basis,
-  AttemptCommit,
-  rebind_reservation,
-  ReservationRebound,
-  RebindRefusedTerminal,
-  RebindUnknownWork,
-  RebindDuplicate,
-  RebindPredecessorMismatch,
-  SeatRef,
-  seat_refs_agree
-}
-import product.capacity.event_chain { PartitionId, EventId, ChainEvent, ChainEnvelope }
-import product.capacity.pool_events { PoolEvent, PoolAcquired, PoolReleased }
-import gunbc.harness.harness_seat {
-  HarnessCallerTurn, harness_caller_turn, harness_current_grant_in, harness_commit_fence,
-  HarnessCommitFenceReady, HarnessCommitGrantUnread, HarnessCommitClockUnread,
-  harness_grant_retired_in, HarnessSeatRefused,
-}
-import std.process { ProcessExit }
-import gunbc.harness.harness_cli { harness_durable_worker_cli, harness_bind_belt_seat }
-import gunbc.harness.harness_tool { ValidationNotOffered }
-import std.decl_ref { DeclarationRef }
-import std.optional { Present, Absent }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, census_exit }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  rows_all, row_count, row_located_blocking_eq, row_census_pair,
-  selector_located, selector_all_blocking, severity_blocking, cmp_at_least,
-  census_relation_count_delta, delta_cmp_at_most, measure_occurrences,
-}
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import std.algebra { fold_list }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { symbol_lexeme }
-import gunbc.serving.caller_retry_contract {
-  DurableRetryProperty, PersistBeforeOffer, RetriableRefusal, StableTurnIdentity, IdempotentRetryDuplicateSuppression,
-  NoExpiryOnLongWait, DurableCancellation, NoDoubleExecution, serving_route_caller_retry_rows, modeled_caller_retry_rows, modeled_caller_backlog,
-  DurableCallerBacklog, ExternalRetryObligation, CallerBacklogRosterMalformed, caller_backlog_standing,
-  RetryPropertyEstablished, RetryPropertyUnestablished, durable_retry_property_eq,
-}
-import gunbc.serving.router_realization {
-  MaintainAuthoritativeBindingLedger, ForbiddenInRealization, PermittedInRealization, router_capability_permission,
-}
 
-fn witness_cas_generation(n: Int) -> CasGeneration {
-  match cas_generation(n: n) {
-    Present { value: g } => g
-    Absent => cas_generation_first()
+fn witness_cas_generation(n: Int) -> std.durable_compare_and_set.CasGeneration {
+  match std.durable_compare_and_set.cas_generation(n: n) {
+    std.optional.Present { value: g } => g
+    std.optional.Absent => std.durable_compare_and_set.cas_generation_first()
   }
 }
 
-data work_a: LogicalWorkId = "logical-work-a" as LogicalWorkId
-data reservation_a: ReservationRef = "grant-work-a" as ReservationRef
+data work_a: gunbc.serving.caller_backlog.LogicalWorkId = "logical-work-a" as gunbc.serving.caller_backlog.LogicalWorkId
+data reservation_a: product.fabric.execution.ReservationRef = "grant-work-a" as product.fabric.execution.ReservationRef
 
-data seat_a: SeatRef? = Present { value: SeatRef { partition: "part-a" as PartitionId, reservation: reservation_a } }
+data seat_a: gunbc.serving.caller_backlog.SeatRef? = std.optional.Present { value: gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: reservation_a } }
 
-fn fenced_account(generation: Int) -> MoneyAccount {
-  MoneyAccount {
+fn fenced_account(generation: Int) -> product.fabric.budget.MoneyAccount {
+  product.fabric.budget.MoneyAccount {
     account: "caller-backlog",
-    currency: Usd,
-    ledger: EncumbranceLedger {
-      appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) },
+    currency: extdeps.currency.currency.Usd,
+    ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+      appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1000000) },
       entries: [],
     },
-    leases: [MoneyLease { reference: reservation_a, generation: witness_cas_generation(n: generation) }],
+    leases: [product.fabric.budget.MoneyLease { reference: reservation_a, generation: witness_cas_generation(n: generation) }],
   }
 }
 
 fn money_commit_fence(n: Int) -> AttemptFence {
   let a = fenced_account(generation: 2)
-  ComputeCellFence { account: a, fence: money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)) }
+  gunbc.serving.caller_backlog.ComputeCellFence { account: a, fence: product.fabric.budget.money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)) }
 }
 
 fn money_foreign_scope_fence(n: Int) -> AttemptFence {
   let a = fenced_account(generation: 2)
-  let money_res = money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)).resource
-  ComputeCellFence {
+  let money_res = product.fabric.budget.money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)).resource
+  gunbc.serving.caller_backlog.ComputeCellFence {
     account: a,
-    fence: Fence { counter_scope: "product.capacity.lease" as FenceScope, resource: money_res, generation: witness_cas_generation(n: n) },
+    fence: std.durable_fence.Fence { counter_scope: "product.capacity.lease" as std.durable_fence.FenceScope, resource: money_res, generation: witness_cas_generation(n: n) },
   }
 }
 
 test fn money_fence_from_a_foreign_counter_scope_cannot_commit() -> Bool {
   let waiting = persisted_waiting()
-  let same_scope = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 2), work: work_a)
-  let foreign = commit_attempt(snapshot: persisted_waiting(), fence: money_foreign_scope_fence(n: 2), work: work_a)
-  (match same_scope { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match foreign { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+  let same_scope = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 2), work: work_a)
+  let foreign = gunbc.serving.caller_backlog.commit_attempt(snapshot: persisted_waiting(), fence: money_foreign_scope_fence(n: 2), work: work_a)
+  (match same_scope { gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => true  gunbc.serving.caller_backlog.AttemptFenceRefused => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match foreign { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
 }
 
 test fn the_money_fence_resource_is_injective_over_account_and_reservation() -> Bool {
-  let gen = cas_generation_first()
-  let r1 = money_fence_of(account: "a|b" as BudgetAccountId, reference: "c" as ReservationRef, generation: gen)
-  let r2 = money_fence_of(account: "a" as BudgetAccountId, reference: "b|c" as ReservationRef, generation: gen)
+  let gen = std.durable_compare_and_set.cas_generation_first()
+  let r1 = product.fabric.budget.money_fence_of(account: "a|b" as product.fabric.demand.BudgetAccountId, reference: "c" as product.fabric.execution.ReservationRef, generation: gen)
+  let r2 = product.fabric.budget.money_fence_of(account: "a" as product.fabric.demand.BudgetAccountId, reference: "b|c" as product.fabric.execution.ReservationRef, generation: gen)
   let distinct_resources = (r1.resource as String) != (r2.resource as String)
-  let cross_is_foreign_resource = match fence_verdict(current: r1, presented: r2) {
-    FenceForeignResource { presented: _, current: _ } => true
-    FenceForeignScope { presented: _, current: _ } => false
+  let cross_is_foreign_resource = match std.durable_fence.fence_verdict(current: r1, presented: r2) {
+    std.durable_fence.FenceForeignResource { presented: _, current: _ } => true
+    std.durable_fence.FenceForeignScope { presented: _, current: _ } => false
     _ => false
   }
   distinct_resources && cross_is_foreign_resource
 }
 
-fn persisted_waiting() -> CallerBacklogSnapshot {
-  match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a) {
-    WaitingPersisted { record: r } => snapshot_after_persist(snapshot: empty_caller_backlog, standing: WaitingPersisted { record: r })
-    PersistIdempotent { record: r } => snapshot_after_persist(snapshot: empty_caller_backlog, standing: PersistIdempotent { record: r })
-    PersistRefusedTerminal { phase: _ } => empty_caller_backlog
-    PersistRefusedDuplicate => empty_caller_backlog
+fn persisted_waiting() -> gunbc.serving.caller_backlog.CallerBacklogSnapshot {
+  match gunbc.serving.caller_backlog.persist_waiting(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work_a, seat: seat_a) {
+    gunbc.serving.caller_backlog.WaitingPersisted { record: r } => gunbc.serving.caller_backlog.snapshot_after_persist(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, standing: gunbc.serving.caller_backlog.WaitingPersisted { record: r })
+    gunbc.serving.caller_backlog.PersistIdempotent { record: r } => gunbc.serving.caller_backlog.snapshot_after_persist(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, standing: gunbc.serving.caller_backlog.PersistIdempotent { record: r })
+    gunbc.serving.caller_backlog.PersistRefusedTerminal { phase: _ } => gunbc.serving.caller_backlog.empty_caller_backlog
+    gunbc.serving.caller_backlog.PersistRefusedDuplicate => gunbc.serving.caller_backlog.empty_caller_backlog
   }
 }
 
-fn is_waiting(s: CallerBacklogSnapshot) -> Bool {
-  match lookup_record(snapshot: s, work: work_a) {
-    CallerRecordAbsent => false
-    CallerRecordDuplicated => false
-    CallerRecordFound { record: r } =>
+fn is_waiting(s: gunbc.serving.caller_backlog.CallerBacklogSnapshot) -> Bool {
+  match gunbc.serving.caller_backlog.lookup_record(snapshot: s, work: work_a) {
+    gunbc.serving.caller_backlog.CallerRecordAbsent => false
+    gunbc.serving.caller_backlog.CallerRecordDuplicated => false
+    gunbc.serving.caller_backlog.CallerRecordFound { record: r } =>
       match r.phase {
-        WorkWaiting => true
-        WorkCompleted => false
-        WorkCancelled => false
-        WorkRecoveryBoundExceeded { deficit: _ } => false
+        gunbc.serving.caller_backlog.WorkWaiting => true
+        gunbc.serving.caller_backlog.WorkCompleted => false
+        gunbc.serving.caller_backlog.WorkCancelled => false
+        gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false
       }
   }
 }
 
 test fn w_persist_before_offer_and_duplicate_persist_is_one_waiting_record() -> Bool {
-  (match offer_persisted(snapshot: empty_caller_backlog, work: work_a) { OfferRefusedUnpersisted => true  OfferedAfterPersist { record: _ } => false  OfferRefusedPhase { phase: _ } => false  OfferRefusedDuplicate => false })
-    && (match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a) {
-      WaitingPersisted { record: r } =>
-        match offer_persisted(snapshot: snapshot_after_persist(snapshot: empty_caller_backlog, standing: WaitingPersisted { record: r }), work: work_a) {
-          OfferedAfterPersist { record: offered } => (offered.work as String) == (work_a as String)
-          OfferRefusedUnpersisted => false
-          OfferRefusedPhase { phase: _ } => false
-          OfferRefusedDuplicate => false
+  (match gunbc.serving.caller_backlog.offer_persisted(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work_a) { gunbc.serving.caller_backlog.OfferRefusedUnpersisted => true  gunbc.serving.caller_backlog.OfferedAfterPersist { record: _ } => false  gunbc.serving.caller_backlog.OfferRefusedPhase { phase: _ } => false  gunbc.serving.caller_backlog.OfferRefusedDuplicate => false })
+    && (match gunbc.serving.caller_backlog.persist_waiting(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: work_a, seat: seat_a) {
+      gunbc.serving.caller_backlog.WaitingPersisted { record: r } =>
+        match gunbc.serving.caller_backlog.offer_persisted(snapshot: gunbc.serving.caller_backlog.snapshot_after_persist(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, standing: (gunbc.serving.caller_backlog.WaitingPersisted { record: r })), work: work_a) {
+          gunbc.serving.caller_backlog.OfferedAfterPersist { record: offered } => (offered.work as String) == (work_a as String)
+          gunbc.serving.caller_backlog.OfferRefusedUnpersisted => false
+          gunbc.serving.caller_backlog.OfferRefusedPhase { phase: _ } => false
+          gunbc.serving.caller_backlog.OfferRefusedDuplicate => false
         }
-      PersistIdempotent { record: _ } => false
-      PersistRefusedTerminal { phase: _ } => false
-      PersistRefusedDuplicate => false
+      gunbc.serving.caller_backlog.PersistIdempotent { record: _ } => false
+      gunbc.serving.caller_backlog.PersistRefusedTerminal { phase: _ } => false
+      gunbc.serving.caller_backlog.PersistRefusedDuplicate => false
     })
-    && (match persist_waiting(snapshot: persisted_waiting(), work: work_a, seat: seat_a) {
-      PersistIdempotent { record: r } => (r.work as String) == (work_a as String) && is_waiting(s: persisted_waiting())
-      WaitingPersisted { record: _ } => false
-      PersistRefusedTerminal { phase: _ } => false
-      PersistRefusedDuplicate => false
+    && (match gunbc.serving.caller_backlog.persist_waiting(snapshot: persisted_waiting(), work: work_a, seat: seat_a) {
+      gunbc.serving.caller_backlog.PersistIdempotent { record: r } => (r.work as String) == (work_a as String) && is_waiting(s: persisted_waiting())
+      gunbc.serving.caller_backlog.WaitingPersisted { record: _ } => false
+      gunbc.serving.caller_backlog.PersistRefusedTerminal { phase: _ } => false
+      gunbc.serving.caller_backlog.PersistRefusedDuplicate => false
     })
 }
 
 test fn w_waiting_survives_ready_supply_drop_and_controller_restart_without_nudge() -> Bool {
   let durable = persisted_waiting()
-  let supplies = [2, 0, 1, 2] as List<Nat>
-  let after_supply = waiting_survives_ready_supply(snapshot: durable, work: work_a, supplies: supplies)
-  let view = view_after_controller_restart(durable: durable)
-  let after_zero = apply_ready_supply(snapshot: durable, work: work_a, ready: 0)
-  let expired = apply_ready_supply_law(
-    law: ExpireWaitingOnZeroSupply,
+  let supplies = [2, 0, 1, 2] as std.types.List<std.nat.Nat>
+  let after_supply = gunbc.serving.caller_backlog.waiting_survives_ready_supply(snapshot: durable, work: work_a, supplies: supplies)
+  let view = gunbc.serving.caller_backlog.view_after_controller_restart(durable: durable)
+  let after_zero = gunbc.serving.caller_backlog.apply_ready_supply(snapshot: durable, work: work_a, ready: 0)
+  let expired = gunbc.serving.caller_backlog.apply_ready_supply_law(
+    law: gunbc.serving.caller_backlog.ExpireWaitingOnZeroSupply,
     snapshot: durable,
     work: work_a,
     ready: 0,
   )
-  let kept = apply_ready_supply_law(
-    law: KeepWaitingAcrossZeroSupply,
+  let kept = gunbc.serving.caller_backlog.apply_ready_supply_law(
+    law: gunbc.serving.caller_backlog.KeepWaitingAcrossZeroSupply,
     snapshot: durable,
     work: work_a,
     ready: 0,
   )
-  (match after_supply { ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  ResumedTerminal { phase: _ } => false  ResumeUnknownWork => false  ResumeDuplicateWork => false })
+  (match after_supply { gunbc.serving.caller_backlog.ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  gunbc.serving.caller_backlog.ResumedTerminal { phase: _ } => false  gunbc.serving.caller_backlog.ResumeUnknownWork => false  gunbc.serving.caller_backlog.ResumeDuplicateWork => false })
     && is_waiting(s: after_zero)
-    && (match resume_from_snapshot(snapshot: expired, work: work_a) { ResumeUnknownWork => true  ResumedWaiting { record: _ } => false  ResumedTerminal { phase: _ } => false  ResumeDuplicateWork => false })
-    && (match resume_from_snapshot(snapshot: kept, work: work_a) { ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  ResumedTerminal { phase: _ } => false  ResumeUnknownWork => false  ResumeDuplicateWork => false })
-    && (match offer_against_ready_supply(snapshot: after_zero, work: work_a, ready: 0) { SupplyAbsentWaiting { record: r } => (r.work as String) == (work_a as String)  SupplyReady { record: _ } => false  SupplyUnknownWork => false  SupplyTerminal { phase: _ } => false  SupplyDuplicate => false })
-    && (match offer_against_ready_supply(snapshot: durable, work: work_a, ready: 2) { SupplyReady { record: r } => (r.work as String) == (work_a as String)  SupplyAbsentWaiting { record: _ } => false  SupplyUnknownWork => false  SupplyTerminal { phase: _ } => false  SupplyDuplicate => false })
-    && (match resume_from_snapshot(snapshot: view.memory, work: work_a) { ResumeUnknownWork => true  ResumedWaiting { record: _ } => false  ResumedTerminal { phase: _ } => false  ResumeDuplicateWork => false })
-    && (match resume_after_restart(view: view, work: work_a) { ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  ResumedTerminal { phase: _ } => false  ResumeUnknownWork => false  ResumeDuplicateWork => false })
+    && (match gunbc.serving.caller_backlog.resume_from_snapshot(snapshot: expired, work: work_a) { gunbc.serving.caller_backlog.ResumeUnknownWork => true  gunbc.serving.caller_backlog.ResumedWaiting { record: _ } => false  gunbc.serving.caller_backlog.ResumedTerminal { phase: _ } => false  gunbc.serving.caller_backlog.ResumeDuplicateWork => false })
+    && (match gunbc.serving.caller_backlog.resume_from_snapshot(snapshot: kept, work: work_a) { gunbc.serving.caller_backlog.ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  gunbc.serving.caller_backlog.ResumedTerminal { phase: _ } => false  gunbc.serving.caller_backlog.ResumeUnknownWork => false  gunbc.serving.caller_backlog.ResumeDuplicateWork => false })
+    && (match gunbc.serving.caller_backlog.offer_against_ready_supply(snapshot: after_zero, work: work_a, ready: 0) { gunbc.serving.caller_backlog.SupplyAbsentWaiting { record: r } => (r.work as String) == (work_a as String)  gunbc.serving.caller_backlog.SupplyReady { record: _ } => false  gunbc.serving.caller_backlog.SupplyUnknownWork => false  gunbc.serving.caller_backlog.SupplyTerminal { phase: _ } => false  gunbc.serving.caller_backlog.SupplyDuplicate => false })
+    && (match gunbc.serving.caller_backlog.offer_against_ready_supply(snapshot: durable, work: work_a, ready: 2) { gunbc.serving.caller_backlog.SupplyReady { record: r } => (r.work as String) == (work_a as String)  gunbc.serving.caller_backlog.SupplyAbsentWaiting { record: _ } => false  gunbc.serving.caller_backlog.SupplyUnknownWork => false  gunbc.serving.caller_backlog.SupplyTerminal { phase: _ } => false  gunbc.serving.caller_backlog.SupplyDuplicate => false })
+    && (match gunbc.serving.caller_backlog.resume_from_snapshot(snapshot: view.memory, work: work_a) { gunbc.serving.caller_backlog.ResumeUnknownWork => true  gunbc.serving.caller_backlog.ResumedWaiting { record: _ } => false  gunbc.serving.caller_backlog.ResumedTerminal { phase: _ } => false  gunbc.serving.caller_backlog.ResumeDuplicateWork => false })
+    && (match gunbc.serving.caller_backlog.resume_after_restart(view: view, work: work_a) { gunbc.serving.caller_backlog.ResumedWaiting { record: r } => (r.work as String) == (work_a as String)  gunbc.serving.caller_backlog.ResumedTerminal { phase: _ } => false  gunbc.serving.caller_backlog.ResumeUnknownWork => false  gunbc.serving.caller_backlog.ResumeDuplicateWork => false })
 }
 
 test fn w_stale_replica_generation_cannot_commit_and_completion_is_not_rerun() -> Bool {
   let waiting = persisted_waiting()
-  let stale = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 1), work: work_a)
-  let live = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 2), work: work_a)
-  let completed = snapshot_after_commit(snapshot: waiting, standing: live)
-  let again = commit_attempt(snapshot: completed, fence: money_commit_fence(n: 2), work: work_a)
-  (match stale { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match live { AttemptCommitted { record: r } => match r.phase { WorkCompleted => true  WorkWaiting => false  WorkCancelled => false  WorkRecoveryBoundExceeded { deficit: _ } => false }  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match again { AttemptNotWaiting { phase: p } => match p { WorkCompleted => true  WorkWaiting => false  WorkCancelled => false  WorkRecoveryBoundExceeded { deficit: _ } => false }  AttemptCommitted { record: _ } => false  AttemptFenceRefused => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+  let stale = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 1), work: work_a)
+  let live = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 2), work: work_a)
+  let completed = gunbc.serving.caller_backlog.snapshot_after_commit(snapshot: waiting, standing: live)
+  let again = gunbc.serving.caller_backlog.commit_attempt(snapshot: completed, fence: money_commit_fence(n: 2), work: work_a)
+  (match stale { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match live { gunbc.serving.caller_backlog.AttemptCommitted { record: r } => match r.phase { gunbc.serving.caller_backlog.WorkCompleted => true  gunbc.serving.caller_backlog.WorkWaiting => false  gunbc.serving.caller_backlog.WorkCancelled => false  gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false }  gunbc.serving.caller_backlog.AttemptFenceRefused => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match again { gunbc.serving.caller_backlog.AttemptNotWaiting { phase: p } => match p { gunbc.serving.caller_backlog.WorkCompleted => true  gunbc.serving.caller_backlog.WorkWaiting => false  gunbc.serving.caller_backlog.WorkCancelled => false  gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false }  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptFenceRefused => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
 }
 
 test fn w_probe_success_does_not_reset_request_failures_past_the_bound() -> Bool {
   let bound = 3
-  let after_probe = snapshot_after_recovery(
+  let after_probe = gunbc.serving.caller_backlog.snapshot_after_recovery(
     snapshot: persisted_waiting(),
-    standing: note_recovery(
+    standing: gunbc.serving.caller_backlog.note_recovery(
       snapshot: persisted_waiting(),
       work: work_a,
-      event: RecoveryEvent { kind: RecoveryProbe, succeeded: true },
+      event: gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryProbe, succeeded: true },
       bound: bound,
     ),
   )
-  let after_fail_1 = snapshot_after_recovery(
+  let after_fail_1 = gunbc.serving.caller_backlog.snapshot_after_recovery(
     snapshot: after_probe,
-    standing: note_recovery(
+    standing: gunbc.serving.caller_backlog.note_recovery(
       snapshot: after_probe,
       work: work_a,
-      event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+      event: gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false },
       bound: bound,
     ),
   )
-  let after_fail_2 = snapshot_after_recovery(
+  let after_fail_2 = gunbc.serving.caller_backlog.snapshot_after_recovery(
     snapshot: after_fail_1,
-    standing: note_recovery(
+    standing: gunbc.serving.caller_backlog.note_recovery(
       snapshot: after_fail_1,
       work: work_a,
-      event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+      event: gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false },
       bound: bound,
     ),
   )
   is_waiting(s: after_probe)
     && is_waiting(s: after_fail_1)
-    && (match lookup_record(snapshot: after_fail_2, work: work_a) {
-      CallerRecordAbsent => false
-      CallerRecordDuplicated => false
-      CallerRecordFound { record: r } =>
+    && (match gunbc.serving.caller_backlog.lookup_record(snapshot: after_fail_2, work: work_a) {
+      gunbc.serving.caller_backlog.CallerRecordAbsent => false
+      gunbc.serving.caller_backlog.CallerRecordDuplicated => false
+      gunbc.serving.caller_backlog.CallerRecordFound { record: r } =>
         match r.phase {
-          WorkRecoveryBoundExceeded { deficit: d } =>
+          gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: d } =>
             d.probes_succeeded == 1 && d.requests_failed == 2
-              && (match caller_retry_disposition(record: r) { RetryTerminal { work: w, cause: c } => (w as String) == (work_a as String) && string_contains(s: c as String, pattern: "requests failed")  RetryComeBack { work: _ } => false })
-          WorkWaiting => false
-          WorkCompleted => false
-          WorkCancelled => false
+              && (match gunbc.serving.caller_backlog.caller_retry_disposition(record: r) { gunbc.serving.caller_backlog.RetryTerminal { work: w, cause: c } => (w as String) == (work_a as String) && string_contains(s: c as String, pattern: "requests failed")  gunbc.serving.caller_backlog.RetryComeBack { work: _ } => false })
+          gunbc.serving.caller_backlog.WorkWaiting => false
+          gunbc.serving.caller_backlog.WorkCompleted => false
+          gunbc.serving.caller_backlog.WorkCancelled => false
         }
     })
 }
 
 test fn w_cancellation_is_terminal() -> Bool {
-  let cancelled = snapshot_after_cancel(
+  let cancelled = gunbc.serving.caller_backlog.snapshot_after_cancel(
     snapshot: persisted_waiting(),
-    standing: cancel_work(snapshot: persisted_waiting(), work: work_a),
+    standing: gunbc.serving.caller_backlog.cancel_work(snapshot: persisted_waiting(), work: work_a),
   )
-  (match cancel_work(snapshot: persisted_waiting(), work: work_a) {
-    CancelledWaiting { record: r } => match caller_retry_disposition(record: r) {
-      RetryTerminal { work: w, cause: c } => (w as String) == (work_a as String) && string_contains(s: c as String, pattern: "cancellation is terminal")
-      RetryComeBack { work: _ } => false
+  (match gunbc.serving.caller_backlog.cancel_work(snapshot: persisted_waiting(), work: work_a) {
+    gunbc.serving.caller_backlog.CancelledWaiting { record: r } => match gunbc.serving.caller_backlog.caller_retry_disposition(record: r) {
+      gunbc.serving.caller_backlog.RetryTerminal { work: w, cause: c } => (w as String) == (work_a as String) && string_contains(s: c as String, pattern: "cancellation is terminal")
+      gunbc.serving.caller_backlog.RetryComeBack { work: _ } => false
     }
-    CancelAlreadyTerminal { phase: _ } => false
-    CancelUnknownWork => false
-    CancelDuplicate => false
+    gunbc.serving.caller_backlog.CancelAlreadyTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.CancelUnknownWork => false
+    gunbc.serving.caller_backlog.CancelDuplicate => false
   })
-    && (match resume_from_snapshot(snapshot: cancelled, work: work_a) {
-      ResumedTerminal { phase: p } => match p { WorkCancelled => true  WorkWaiting => false  WorkCompleted => false  WorkRecoveryBoundExceeded { deficit: _ } => false }
-      ResumedWaiting { record: _ } => false
-      ResumeUnknownWork => false
-      ResumeDuplicateWork => false
+    && (match gunbc.serving.caller_backlog.resume_from_snapshot(snapshot: cancelled, work: work_a) {
+      gunbc.serving.caller_backlog.ResumedTerminal { phase: p } => match p { gunbc.serving.caller_backlog.WorkCancelled => true  gunbc.serving.caller_backlog.WorkWaiting => false  gunbc.serving.caller_backlog.WorkCompleted => false  gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false }
+      gunbc.serving.caller_backlog.ResumedWaiting { record: _ } => false
+      gunbc.serving.caller_backlog.ResumeUnknownWork => false
+      gunbc.serving.caller_backlog.ResumeDuplicateWork => false
     })
-    && (match persist_waiting(snapshot: cancelled, work: work_a, seat: seat_a) {
-      PersistRefusedTerminal { phase: p } => match p { WorkCancelled => true  WorkWaiting => false  WorkCompleted => false  WorkRecoveryBoundExceeded { deficit: _ } => false }
-      WaitingPersisted { record: _ } => false
-      PersistIdempotent { record: _ } => false
-      PersistRefusedDuplicate => false
+    && (match gunbc.serving.caller_backlog.persist_waiting(snapshot: cancelled, work: work_a, seat: seat_a) {
+      gunbc.serving.caller_backlog.PersistRefusedTerminal { phase: p } => match p { gunbc.serving.caller_backlog.WorkCancelled => true  gunbc.serving.caller_backlog.WorkWaiting => false  gunbc.serving.caller_backlog.WorkCompleted => false  gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: _ } => false }
+      gunbc.serving.caller_backlog.WaitingPersisted { record: _ } => false
+      gunbc.serving.caller_backlog.PersistIdempotent { record: _ } => false
+      gunbc.serving.caller_backlog.PersistRefusedDuplicate => false
     })
-    && (match lookup_record(snapshot: persisted_waiting(), work: work_a) {
-      CallerRecordFound { record: r } => match caller_retry_disposition(record: r) {
-        RetryComeBack { work: w } => (w as String) == (work_a as String)
-        RetryTerminal { work: _, cause: _ } => false
+    && (match gunbc.serving.caller_backlog.lookup_record(snapshot: persisted_waiting(), work: work_a) {
+      gunbc.serving.caller_backlog.CallerRecordFound { record: r } => match gunbc.serving.caller_backlog.caller_retry_disposition(record: r) {
+        gunbc.serving.caller_backlog.RetryComeBack { work: w } => (w as String) == (work_a as String)
+        gunbc.serving.caller_backlog.RetryTerminal { work: _, cause: _ } => false
       }
-      CallerRecordAbsent => false
-      CallerRecordDuplicated => false
+      gunbc.serving.caller_backlog.CallerRecordAbsent => false
+      gunbc.serving.caller_backlog.CallerRecordDuplicated => false
     })
 }
 
-fn established_basis(p: DurableRetryProperty) -> String {
-  match filter(modeled_caller_retry_rows, r => durable_retry_property_eq(a: r.property, b: p)).first() {
-    Absent => ""
-    Present { value: r } =>
+fn established_basis(p: gunbc.serving.caller_retry_contract.DurableRetryProperty) -> String {
+  match filter(gunbc.serving.caller_retry_contract.modeled_caller_retry_rows, r => gunbc.serving.caller_retry_contract.durable_retry_property_eq(a: r.property, b: p)).first() {
+    std.optional.Absent => ""
+    std.optional.Present { value: r } =>
       match r.standing {
-        RetryPropertyEstablished { basis: b } => b as String
-        RetryPropertyUnestablished { obligation: _ } => ""
+        gunbc.serving.caller_retry_contract.RetryPropertyEstablished { basis: b } => b as String
+        gunbc.serving.caller_retry_contract.RetryPropertyUnestablished { obligation: _ } => ""
       }
   }
 }
 
 test fn w_modeled_rows_are_durable_and_the_serving_route_is_not_and_has_no_router_queue() -> Bool {
-  (match modeled_caller_backlog() {
-    DurableCallerBacklog => true
-    ExternalRetryObligation { unmet: _ } => false
-    CallerBacklogRosterMalformed { duplicated: _ } => false
+  (match gunbc.serving.caller_retry_contract.modeled_caller_backlog() {
+    gunbc.serving.caller_retry_contract.DurableCallerBacklog => true
+    gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: _ } => false
+    gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: _ } => false
   })
-    && (match caller_backlog_standing(rows: serving_route_caller_retry_rows) {
-      DurableCallerBacklog => false
-      ExternalRetryObligation { unmet: us } => length(us) == 7
-      CallerBacklogRosterMalformed { duplicated: _ } => false
+    && (match gunbc.serving.caller_retry_contract.caller_backlog_standing(rows: gunbc.serving.caller_retry_contract.serving_route_caller_retry_rows) {
+      gunbc.serving.caller_retry_contract.DurableCallerBacklog => false
+      gunbc.serving.caller_retry_contract.ExternalRetryObligation { unmet: us } => std.algebra.length(us) == 7
+      gunbc.serving.caller_retry_contract.CallerBacklogRosterMalformed { duplicated: _ } => false
     })
-    && established_basis(p: PersistBeforeOffer) == (persist_before_offer_basis as String)
-    && established_basis(p: RetriableRefusal) == (retriable_refusal_basis as String)
-    && established_basis(p: StableTurnIdentity) == (stable_turn_identity_basis as String)
-    && established_basis(p: IdempotentRetryDuplicateSuppression) == (idempotent_retry_basis as String)
-    && established_basis(p: NoExpiryOnLongWait) == (no_expiry_on_long_wait_basis as String)
-    && established_basis(p: DurableCancellation) == (durable_cancellation_basis as String)
-    && established_basis(p: NoDoubleExecution) == (no_double_execution_basis as String)
-    && (match router_capability_permission(c: MaintainAuthoritativeBindingLedger) {
-      ForbiddenInRealization { because: _ } => true
-      PermittedInRealization => false
+    && established_basis(p: gunbc.serving.caller_retry_contract.PersistBeforeOffer) == (gunbc.serving.caller_backlog.persist_before_offer_basis as String)
+    && established_basis(p: gunbc.serving.caller_retry_contract.RetriableRefusal) == (gunbc.serving.caller_backlog.retriable_refusal_basis as String)
+    && established_basis(p: gunbc.serving.caller_retry_contract.StableTurnIdentity) == (gunbc.serving.caller_backlog.stable_turn_identity_basis as String)
+    && established_basis(p: gunbc.serving.caller_retry_contract.IdempotentRetryDuplicateSuppression) == (gunbc.serving.caller_backlog.idempotent_retry_basis as String)
+    && established_basis(p: gunbc.serving.caller_retry_contract.NoExpiryOnLongWait) == (gunbc.serving.caller_backlog.no_expiry_on_long_wait_basis as String)
+    && established_basis(p: gunbc.serving.caller_retry_contract.DurableCancellation) == (gunbc.serving.caller_backlog.durable_cancellation_basis as String)
+    && established_basis(p: gunbc.serving.caller_retry_contract.NoDoubleExecution) == (gunbc.serving.caller_backlog.no_double_execution_basis as String)
+    && (match gunbc.serving.router_realization.router_capability_permission(c: gunbc.serving.router_realization.MaintainAuthoritativeBindingLedger) {
+      gunbc.serving.router_realization.ForbiddenInRealization { because: _ } => true
+      gunbc.serving.router_realization.PermittedInRealization => false
     })
 }
 
 test fn w_encoded_waiting_roundtrips_recovery_history() -> Bool {
-  let recorded = CallerWorkRecord {
+  let recorded = gunbc.serving.caller_backlog.CallerWorkRecord {
     work: work_a,
     seat: seat_a,
-    phase: WorkWaiting,
+    phase: gunbc.serving.caller_backlog.WorkWaiting,
     recovery: [
-      RecoveryEvent { kind: RecoveryProbe, succeeded: true },
-      RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+      gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryProbe, succeeded: true },
+      gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false },
     ],
   }
-  match encode_waiting(record: recorded) {
-    WaitingWireUnencodable { reason: _ } => false
-    WaitingWireEncoded { payload: payload } =>
-      match decode_waiting(payload: payload) {
-        Absent => false
-        Present { value: back } =>
-          length(back.recovery) == 2
+  match gunbc.serving.caller_backlog.encode_waiting(record: recorded) {
+    gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+    gunbc.serving.caller_backlog.WaitingWireEncoded { payload: payload } =>
+      match gunbc.serving.caller_backlog.decode_waiting(payload: payload) {
+        std.optional.Absent => false
+        std.optional.Present { value: back } =>
+          std.algebra.length(back.recovery) == 2
             && (match back.recovery.first() {
-              Absent => false
-              Present { value: e } => match e.kind { RecoveryProbe => e.succeeded  RecoveryRequest => false }
+              std.optional.Absent => false
+              std.optional.Present { value: e } => match e.kind { gunbc.serving.caller_backlog.RecoveryProbe => e.succeeded  gunbc.serving.caller_backlog.RecoveryRequest => false }
             })
             && (match back.recovery.skip(n: 1).first() {
-              Absent => false
-              Present { value: e } => match e.kind { RecoveryRequest => !e.succeeded  RecoveryProbe => false }
+              std.optional.Absent => false
+              std.optional.Present { value: e } => match e.kind { gunbc.serving.caller_backlog.RecoveryRequest => !e.succeeded  gunbc.serving.caller_backlog.RecoveryProbe => false }
             })
       }
   }
 }
 
 test fn w_bound_deficit_decode_refuses_a_negative_count() -> Bool {
-  let negative_probes = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"recovery_bound_exceeded\",\"probes_succeeded\":-1,\"requests_failed\":2},\"recovery\":[]}" as NonEmptyStr
-  let negative_requests = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"recovery_bound_exceeded\",\"probes_succeeded\":1,\"requests_failed\":-2},\"recovery\":[]}" as NonEmptyStr
-  let zero = CallerWorkRecord {
+  let negative_probes = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"recovery_bound_exceeded\",\"probes_succeeded\":-1,\"requests_failed\":2},\"recovery\":[]}" as std.types.NonEmptyStr
+  let negative_requests = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"recovery_bound_exceeded\",\"probes_succeeded\":1,\"requests_failed\":-2},\"recovery\":[]}" as std.types.NonEmptyStr
+  let zero = gunbc.serving.caller_backlog.CallerWorkRecord {
     work: work_a,
     seat: seat_a,
-    phase: WorkRecoveryBoundExceeded { deficit: recovery_bound_deficit(events: [] as List<RecoveryEvent>) },
-    recovery: [] as List<RecoveryEvent>,
+    phase: gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: gunbc.serving.caller_backlog.recovery_bound_deficit(events: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent>) },
+    recovery: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent>,
   }
-  let nonnegative = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"recovery_bound_exceeded\",\"probes_succeeded\":1,\"requests_failed\":2},\"recovery\":[]}" as NonEmptyStr
-  (match decode_waiting(payload: nonnegative) { Absent => false  Present { value: _ } => true })
-    && (match decode_waiting(payload: negative_probes) { Absent => true  Present { value: _ } => false })
-    && (match decode_waiting(payload: negative_requests) { Absent => true  Present { value: _ } => false })
-    && (match encode_waiting(record: zero) {
-      WaitingWireUnencodable { reason: _ } => false
-      WaitingWireEncoded { payload: p } =>
-        match decode_waiting(payload: p) {
-          Absent => false
-          Present { value: back } =>
+  let nonnegative = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"recovery_bound_exceeded\",\"probes_succeeded\":1,\"requests_failed\":2},\"recovery\":[]}" as std.types.NonEmptyStr
+  (match gunbc.serving.caller_backlog.decode_waiting(payload: nonnegative) { std.optional.Absent => false  std.optional.Present { value: _ } => true })
+    && (match gunbc.serving.caller_backlog.decode_waiting(payload: negative_probes) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.serving.caller_backlog.decode_waiting(payload: negative_requests) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.serving.caller_backlog.encode_waiting(record: zero) {
+      gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+      gunbc.serving.caller_backlog.WaitingWireEncoded { payload: p } =>
+        match gunbc.serving.caller_backlog.decode_waiting(payload: p) {
+          std.optional.Absent => false
+          std.optional.Present { value: back } =>
             match back.phase {
-              WorkRecoveryBoundExceeded { deficit: d } => d.probes_succeeded == 0 && d.requests_failed == 0
-              WorkWaiting => false
-              WorkCompleted => false
-              WorkCancelled => false
+              gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: d } => d.probes_succeeded == 0 && d.requests_failed == 0
+              gunbc.serving.caller_backlog.WorkWaiting => false
+              gunbc.serving.caller_backlog.WorkCompleted => false
+              gunbc.serving.caller_backlog.WorkCancelled => false
             }
         }
     })
 }
 
 test fn w_tab_in_work_id_roundtrips_through_json() -> Bool {
-  let recorded = CallerWorkRecord {
-    work: "logical\twork" as LogicalWorkId,
+  let recorded = gunbc.serving.caller_backlog.CallerWorkRecord {
+    work: "logical\twork" as gunbc.serving.caller_backlog.LogicalWorkId,
     seat: seat_a,
-    phase: WorkWaiting,
-    recovery: [] as List<RecoveryEvent>,
+    phase: gunbc.serving.caller_backlog.WorkWaiting,
+    recovery: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent>,
   }
-  match encode_waiting(record: recorded) {
-    WaitingWireUnencodable { reason: _ } => false
-    WaitingWireEncoded { payload: payload } =>
-      match decode_waiting(payload: payload) {
-        Absent => false
-        Present { value: back } => (back.work as String) == "logical\twork"
+  match gunbc.serving.caller_backlog.encode_waiting(record: recorded) {
+    gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+    gunbc.serving.caller_backlog.WaitingWireEncoded { payload: payload } =>
+      match gunbc.serving.caller_backlog.decode_waiting(payload: payload) {
+        std.optional.Absent => false
+        std.optional.Present { value: back } => (back.work as String) == "logical\twork"
       }
   }
 }
 
 test fn w_tab_in_reservation_roundtrips_through_json() -> Bool {
-  let recorded = CallerWorkRecord {
+  let recorded = gunbc.serving.caller_backlog.CallerWorkRecord {
     work: work_a,
-    seat: Present { value: SeatRef { partition: "part-a" as PartitionId, reservation: "grant\twork" as ReservationRef } },
-    phase: WorkWaiting,
-    recovery: [] as List<RecoveryEvent>,
+    seat: std.optional.Present { value: gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: "grant\twork" as product.fabric.execution.ReservationRef } },
+    phase: gunbc.serving.caller_backlog.WorkWaiting,
+    recovery: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent>,
   }
-  match encode_waiting(record: recorded) {
-    WaitingWireUnencodable { reason: _ } => false
-    WaitingWireEncoded { payload: payload } =>
-      match decode_waiting(payload: payload) {
-        Absent => false
-        Present { value: back } => seat_reservation_text(seat: back.seat) == "grant\twork"
+  match gunbc.serving.caller_backlog.encode_waiting(record: recorded) {
+    gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+    gunbc.serving.caller_backlog.WaitingWireEncoded { payload: payload } =>
+      match gunbc.serving.caller_backlog.decode_waiting(payload: payload) {
+        std.optional.Absent => false
+        std.optional.Present { value: back } => seat_reservation_text(seat: back.seat) == "grant\twork"
       }
   }
 }
 
 test fn w_note_recovery_unknown_work_is_refused() -> Bool {
-  match note_recovery(
-    snapshot: empty_caller_backlog,
+  match gunbc.serving.caller_backlog.note_recovery(
+    snapshot: gunbc.serving.caller_backlog.empty_caller_backlog,
     work: work_a,
-    event: RecoveryEvent { kind: RecoveryRequest, succeeded: false },
+    event: (gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: false }),
     bound: 3,
   ) {
-    RecoveryUnknownWork => true
-    RecoveryNoted { record: _ } => false
-    RecoveryBoundExceeded { record: _ } => false
-    RecoveryAlreadyTerminal { phase: _ } => false
-    RecoveryDuplicate => false
+    gunbc.serving.caller_backlog.RecoveryUnknownWork => true
+    gunbc.serving.caller_backlog.RecoveryNoted { record: _ } => false
+    gunbc.serving.caller_backlog.RecoveryBoundExceeded { record: _ } => false
+    gunbc.serving.caller_backlog.RecoveryAlreadyTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.RecoveryDuplicate => false
   }
 }
 
 test fn w_duplicate_records_refuse_persist_and_do_not_revive() -> Bool {
-  let cancelled = snapshot_after_cancel(
+  let cancelled = gunbc.serving.caller_backlog.snapshot_after_cancel(
     snapshot: persisted_waiting(),
-    standing: cancel_work(snapshot: persisted_waiting(), work: work_a),
+    standing: gunbc.serving.caller_backlog.cancel_work(snapshot: persisted_waiting(), work: work_a),
   )
-  let dup = CallerBacklogSnapshot { records: concat(cancelled.records, cancelled.records) }
-  (match persist_waiting(snapshot: dup, work: work_a, seat: seat_a) {
-    PersistRefusedDuplicate => true
-    WaitingPersisted { record: _ } => false
-    PersistIdempotent { record: _ } => false
-    PersistRefusedTerminal { phase: _ } => false
+  let dup = gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: concat(cancelled.records, cancelled.records) }
+  (match gunbc.serving.caller_backlog.persist_waiting(snapshot: dup, work: work_a, seat: seat_a) {
+    gunbc.serving.caller_backlog.PersistRefusedDuplicate => true
+    gunbc.serving.caller_backlog.WaitingPersisted { record: _ } => false
+    gunbc.serving.caller_backlog.PersistIdempotent { record: _ } => false
+    gunbc.serving.caller_backlog.PersistRefusedTerminal { phase: _ } => false
   })
-    && (match lookup_record(snapshot: dup, work: work_a) {
-      CallerRecordDuplicated => true
-      CallerRecordFound { record: _ } => false
-      CallerRecordAbsent => false
+    && (match gunbc.serving.caller_backlog.lookup_record(snapshot: dup, work: work_a) {
+      gunbc.serving.caller_backlog.CallerRecordDuplicated => true
+      gunbc.serving.caller_backlog.CallerRecordFound { record: _ } => false
+      gunbc.serving.caller_backlog.CallerRecordAbsent => false
     })
-    && (match snapshot_after_persist(
+    && (match gunbc.serving.caller_backlog.snapshot_after_persist(
       snapshot: dup,
-      standing: persist_waiting(snapshot: dup, work: work_a, seat: seat_a),
+      standing: gunbc.serving.caller_backlog.persist_waiting(snapshot: dup, work: work_a, seat: seat_a),
     ) {
-      CallerBacklogSnapshot { records: rs } => length(rs) == 2
+      gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: rs } => std.algebra.length(rs) == 2
     })
 }
 
@@ -552,19 +407,19 @@ data rebind_bypass_source: String = "module test.probe.caller_backlog_rebind_byp
 
 data rebind_pure_control_source: String = "module test.probe.caller_backlog_rebind_pure_control\nimport gunbc.serving.caller_backlog { LogicalWorkId, SeatRef, CallerBacklogSnapshot, RebindStanding, rebind_reservation }\nfn pure(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, next: SeatRef) -> RebindStanding {\n  rebind_reservation(snapshot: snapshot, work: work, expected: none, next: next)\n}\n"
 
-test fn w_an_arbitrary_module_cannot_rebind_a_live_predecessor() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_subject_census(
+test fn w_an_arbitrary_module_cannot_rebind_a_live_predecessor() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
     source: rebind_bypass_source,
     wanted_class: "ConstructorCallAdmissionRefused",
     wanted_subject: "rebind_reservation_durable",
   ), holds: fn(n) { n == 1 }),
-    census_verdict(census: blocking_subject_census(
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
       source: rebind_pure_control_source,
       wanted_class: "ConstructorCallAdmissionRefused",
       wanted_subject: "rebind_reservation",
     ), holds: fn(n) { n == 0 }),
-    census_verdict(census: blocking_subject_census(
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
       source: derived_phase_bypass_source,
       wanted_class: "ConstructorCallAdmissionRefused",
       wanted_subject: "persist_derived_phase",
@@ -572,22 +427,22 @@ test fn w_an_arbitrary_module_cannot_rebind_a_live_predecessor() -> ProcessExit 
   ])
 }
 
-test fn w_foreign_module_cannot_publish_a_derived_phase() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(
+test fn w_foreign_module_cannot_publish_a_derived_phase() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
     source: derived_phase_bypass_source,
     wanted_class: "ConstructorCallAdmissionRefused",
     wanted_subject: "persist_derived_phase",
   ), holds: fn(n) { n == 1 }))
 }
 
-test fn w_foreign_module_cannot_publish_an_initial_record() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_subject_census(
+test fn w_foreign_module_cannot_publish_an_initial_record() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
     source: waiting_store_bypass_source,
     wanted_class: "ConstructorCallAdmissionRefused",
     wanted_subject: "persist_waiting_on_store",
   ), holds: fn(n) { n == 1 }),
-    census_verdict(census: blocking_subject_census(
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_subject_census(
       source: waiting_idempotent_bypass_source,
       wanted_class: "ConstructorCallAdmissionRefused",
       wanted_subject: "persist_waiting_idempotent_on_store",
@@ -595,22 +450,22 @@ test fn w_foreign_module_cannot_publish_an_initial_record() -> ProcessExit {
   ])
 }
 
-test data w_typed_waiting_persist_is_the_admitted_publication_path: CompileFixtureRow =
-  rows_all([
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: admitted_waiting_persist_source)),
+test data w_typed_waiting_persist_is_the_admitted_publication_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_waiting_persist_source)),
       diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "persist_waiting_on_store", k: 0),
-    row_count(
-      fixture: single_module_fixture(source: inline_fixture_module(content: waiting_store_bypass_source)),
-      selector: selector_located(
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: waiting_store_bypass_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
         diagnostic_class: "ConstructorCallAdmissionRefused",
         subject_name: "persist_waiting_on_store",
-        severity: severity_blocking()),
-      cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(source: inline_fixture_module(content: admitted_waiting_persist_source)),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_waiting_persist_source)),
       source_b: baseline_waiting_persist_source,
-      relation: census_relation_count_delta(selector_all_blocking(), delta_cmp_at_most(), 0, measure: measure_occurrences()))
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()))
   ])
 
 test fn w_typed_waiting_persist_home_binds_no_record_cas() -> Bool {
@@ -635,60 +490,60 @@ test fn w_typed_waiting_persist_home_binds_no_record_cas() -> Bool {
        ])
 }
 
-fn seat_grant_gen2() -> LeaseGrant {
-  LeaseGrant {
-    reference: "grant-work-a" as NonEmptyStr,
-    fence: Fence { counter_scope: capacity_fence_scope(), resource: "evt-1" as FenceResource, generation: witness_cas_generation(n: 2) },
+fn seat_grant_gen2() -> product.capacity.lease.LeaseGrant {
+  product.capacity.lease.LeaseGrant {
+    reference: "grant-work-a" as std.types.NonEmptyStr,
+    fence: std.durable_fence.Fence { counter_scope: product.capacity.lease.capacity_fence_scope(), resource: "evt-1" as std.durable_fence.FenceResource, generation: witness_cas_generation(n: 2) },
     granted_at: 0,
     maximum_duration_seconds: 60,
     expires_at: 60,
   }
 }
 
-fn seat_holder(generation: CasGeneration, grant: String) -> Fence {
-  Fence { counter_scope: capacity_fence_scope(), resource: grant as FenceResource, generation: generation }
+fn seat_holder(generation: std.durable_compare_and_set.CasGeneration, grant: String) -> std.durable_fence.Fence {
+  std.durable_fence.Fence { counter_scope: product.capacity.lease.capacity_fence_scope(), resource: grant as std.durable_fence.FenceResource, generation: generation }
 }
 
 test fn w_seat_lease_stale_generation_cannot_commit() -> Bool {
   let waiting = persisted_waiting()
   let grant = seat_grant_gen2()
-  let ahead = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 3), grant: "evt-1"), at: 10 }, work: work_a)
-  let foreign = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-other"), at: 10 }, work: work_a)
-  let expired = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 60 }, work: work_a)
-  let stale = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: cas_generation_first(), grant: "evt-1"), at: 10 }, work: work_a)
-  let live = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
-  (match ahead { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match foreign { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match expired { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match stale { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match live { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+  let ahead = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 3), grant: "evt-1"), at: 10 }, work: work_a)
+  let foreign = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-other"), at: 10 }, work: work_a)
+  let expired = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 60 }, work: work_a)
+  let stale = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_holder(generation: std.durable_compare_and_set.cas_generation_first(), grant: "evt-1"), at: 10 }, work: work_a)
+  let live = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  (match ahead { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match foreign { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match expired { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match stale { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match live { gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => true  gunbc.serving.caller_backlog.AttemptFenceRefused => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
 }
 
-fn seat_foreign_scope_holder(generation: CasGeneration, grant: String) -> Fence {
-  Fence { counter_scope: "product.fabric.budget" as FenceScope, resource: grant as FenceResource, generation: generation }
+fn seat_foreign_scope_holder(generation: std.durable_compare_and_set.CasGeneration, grant: String) -> std.durable_fence.Fence {
+  std.durable_fence.Fence { counter_scope: "product.fabric.budget" as std.durable_fence.FenceScope, resource: grant as std.durable_fence.FenceResource, generation: generation }
 }
 
 test fn w_seat_lease_foreign_counter_scope_cannot_commit() -> Bool {
   let waiting = persisted_waiting()
   let grant = seat_grant_gen2()
-  let live = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
-  let foreign_scope = commit_attempt(snapshot: waiting, fence: SeatLeaseFence { grant: grant, holder: seat_foreign_scope_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
-  (match live { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
-    && (match foreign_scope { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+  let live = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  let foreign_scope = gunbc.serving.caller_backlog.commit_attempt(snapshot: waiting, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: grant, holder: seat_foreign_scope_holder(generation: witness_cas_generation(n: 2), grant: "evt-1"), at: 10 }, work: work_a)
+  (match live { gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => true  gunbc.serving.caller_backlog.AttemptFenceRefused => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
+    && (match foreign_scope { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
 }
 
-fn derived_id_text(key: DispatchTurnKey) -> String {
-  match logical_work_id_of(key: key) {
-    WorkIdDerived { work: w } => w as String
-    WorkIdKeyNotOctets { observed: _ } => ""
+fn derived_id_text(key: gunbc.serving.caller_backlog.DispatchTurnKey) -> String {
+  match gunbc.serving.caller_backlog.logical_work_id_of(key: key) {
+    gunbc.serving.caller_backlog.WorkIdDerived { work: w } => w as String
+    gunbc.serving.caller_backlog.WorkIdKeyNotOctets { observed: _ } => ""
   }
 }
 
 test fn w_work_key_is_stable_across_process_attempts_and_ordinals_differ() -> Bool {
-  let k1 = DispatchTurnKey { dispatch_node: "node://session-7" as NonEmptyStr, ordinal: 1 }
-  let k1_again = DispatchTurnKey { dispatch_node: "node://session-7" as NonEmptyStr, ordinal: 1 }
-  let k2 = DispatchTurnKey { dispatch_node: "node://session-7" as NonEmptyStr, ordinal: 2 }
-  let other = DispatchTurnKey { dispatch_node: "node://session-8" as NonEmptyStr, ordinal: 1 }
+  let k1 = gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: "node://session-7" as std.types.NonEmptyStr, ordinal: 1 }
+  let k1_again = gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: "node://session-7" as std.types.NonEmptyStr, ordinal: 1 }
+  let k2 = gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: "node://session-7" as std.types.NonEmptyStr, ordinal: 2 }
+  let other = gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: "node://session-8" as std.types.NonEmptyStr, ordinal: 1 }
   derived_id_text(key: k1) != ""
     && derived_id_text(key: k1) == derived_id_text(key: k1_again)
     && derived_id_text(key: k1) != derived_id_text(key: k2)
@@ -698,146 +553,146 @@ test fn w_work_key_is_stable_across_process_attempts_and_ordinals_differ() -> Bo
 
 fn rebind_phase_is_terminal(s: RebindStanding) -> Bool {
   match s {
-    RebindRefusedTerminal { phase: _ } => true
-    ReservationRebound { record: _ } => false
-    RebindUnknownWork => false
-    RebindDuplicate => false
-    RebindPredecessorMismatch { held: _ } => false
+    gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => true
+    gunbc.serving.caller_backlog.ReservationRebound { record: _ } => false
+    gunbc.serving.caller_backlog.RebindUnknownWork => false
+    gunbc.serving.caller_backlog.RebindDuplicate => false
+    gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: _ } => false
   }
 }
 
 test fn w_rebind_after_cancel_refuses_and_never_revives() -> Bool {
-  let cancelled = snapshot_after_cancel(snapshot: persisted_waiting(), standing: cancel_work(snapshot: persisted_waiting(), work: work_a))
-  rebind_phase_is_terminal(s: rebind_reservation(snapshot: cancelled, work: work_a, expected: unplaced_seat(), next: SeatRef { partition: "part-a" as PartitionId, reservation: "grant-work-a-2" as ReservationRef }))
+  let cancelled = gunbc.serving.caller_backlog.snapshot_after_cancel(snapshot: persisted_waiting(), standing: gunbc.serving.caller_backlog.cancel_work(snapshot: persisted_waiting(), work: work_a))
+  rebind_phase_is_terminal(s: gunbc.serving.caller_backlog.rebind_reservation(snapshot: cancelled, work: work_a, expected: unplaced_seat(), next: gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: "grant-work-a-2" as product.fabric.execution.ReservationRef }))
     && !is_waiting(s: cancelled)
 }
 
 test fn w_commit_under_the_previous_reservation_after_a_rebind_refuses() -> Bool {
-  match rebind_reservation(snapshot: persisted_waiting(), work: work_a, expected: unplaced_seat(), next: SeatRef { partition: "part-a" as PartitionId, reservation: "grant-work-a-2" as ReservationRef }) {
-    ReservationRebound { record: r } => {
-      let rebound = snapshot_after_persist(snapshot: empty_caller_backlog, standing: WaitingPersisted { record: r })
-      let previous = commit_attempt(snapshot: rebound, fence: SeatLeaseFence { grant: seat_grant_gen2, holder: seat_holder(generation: 2, grant: "evt-1"), at: 10 }, work: work_a)
+  match gunbc.serving.caller_backlog.rebind_reservation(snapshot: persisted_waiting(), work: work_a, expected: unplaced_seat(), next: (gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: "grant-work-a-2" as product.fabric.execution.ReservationRef })) {
+    gunbc.serving.caller_backlog.ReservationRebound { record: r } => {
+      let rebound = gunbc.serving.caller_backlog.snapshot_after_persist(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, standing: gunbc.serving.caller_backlog.WaitingPersisted { record: r })
+      let previous = gunbc.serving.caller_backlog.commit_attempt(snapshot: rebound, fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: seat_grant_gen2, holder: seat_holder(generation: 2, grant: "evt-1"), at: 10 }, work: work_a)
       seat_reservation_text(seat: r.seat) == "grant-work-a-2"
-        && (match previous { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
+        && (match previous { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false })
     }
-    RebindRefusedTerminal { phase: _ } => false
-    RebindUnknownWork => false
-    RebindDuplicate => false
-    RebindPredecessorMismatch { held: _ } => false
+    gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.RebindUnknownWork => false
+    gunbc.serving.caller_backlog.RebindDuplicate => false
+    gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: _ } => false
   }
 }
 
-fn seat_event(id: String, at: EpochSecs, payload: PoolEvent) -> ChainEnvelope<PoolEvent> {
-  ChainEnvelope {
-    id: id as EventId,
-    event: ChainEvent { partition: "seat-partition" as PartitionId, parent: none, recorded_at: at, actor: "test" as NonEmptyStr, payload: payload },
+fn seat_event(id: String, at: std.types.EpochSecs, payload: product.capacity.pool_events.PoolEvent) -> product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent> {
+  product.capacity.event_chain.ChainEnvelope {
+    id: id as product.capacity.event_chain.EventId,
+    event: product.capacity.event_chain.ChainEvent { partition: "seat-partition" as product.capacity.event_chain.PartitionId, parent: none, recorded_at: at, actor: "test" as std.types.NonEmptyStr, payload: payload },
   }
 }
 
-data seat_chain: List<ChainEnvelope<PoolEvent>> = [
-  seat_event(id: "evt-a", at: 0, payload: PoolAcquired { reference: "seat-1" as NonEmptyStr, amount: 1, term_seconds: 60 }),
-  seat_event(id: "evt-r", at: 5, payload: PoolReleased { reference: "seat-1" as NonEmptyStr, reason: "done" as NonEmptyStr }),
-  seat_event(id: "evt-b", at: 10, payload: PoolAcquired { reference: "seat-2" as NonEmptyStr, amount: 1, term_seconds: 60 }),
+data seat_chain: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>> = [
+  seat_event(id: "evt-a", at: 0, payload: product.capacity.pool_events.PoolAcquired { reference: "seat-1" as std.types.NonEmptyStr, amount: 1, term_seconds: 60 }),
+  seat_event(id: "evt-r", at: 5, payload: product.capacity.pool_events.PoolReleased { reference: "seat-1" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr }),
+  seat_event(id: "evt-b", at: 10, payload: product.capacity.pool_events.PoolAcquired { reference: "seat-2" as std.types.NonEmptyStr, amount: 1, term_seconds: 60 }),
 ]
 
-fn unplaced_seat() -> SeatRef? { seat_a }
+fn unplaced_seat() -> gunbc.serving.caller_backlog.SeatRef? { seat_a }
 
-fn seat_reservation_text(seat: SeatRef?) -> String {
-  match seat { Absent => "<none>"  Present { value: held } => held.reservation as String }
+fn seat_reservation_text(seat: gunbc.serving.caller_backlog.SeatRef?) -> String {
+  match seat { std.optional.Absent => "<none>"  std.optional.Present { value: held } => held.reservation as String }
 }
 
-fn seat_partition_text(seat: SeatRef?) -> String {
-  match seat { Absent => "<none>"  Present { value: held } => held.partition as String }
+fn seat_partition_text(seat: gunbc.serving.caller_backlog.SeatRef?) -> String {
+  match seat { std.optional.Absent => "<none>"  std.optional.Present { value: held } => held.partition as String }
 }
 
-fn seat_rebound_to(reference: String) -> CallerBacklogSnapshot {
-  match rebind_reservation(snapshot: persisted_waiting(), work: work_a, expected: unplaced_seat(), next: SeatRef { partition: "part-a" as PartitionId, reservation: reference as ReservationRef }) {
-    ReservationRebound { record: r } => snapshot_after_persist(snapshot: empty_caller_backlog, standing: WaitingPersisted { record: r })
-    RebindRefusedTerminal { phase: _ } => empty_caller_backlog
-    RebindUnknownWork => empty_caller_backlog
-    RebindDuplicate => empty_caller_backlog
-    RebindPredecessorMismatch { held: _ } => empty_caller_backlog
+fn seat_rebound_to(reference: String) -> gunbc.serving.caller_backlog.CallerBacklogSnapshot {
+  match gunbc.serving.caller_backlog.rebind_reservation(snapshot: persisted_waiting(), work: work_a, expected: unplaced_seat(), next: (gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: reference as product.fabric.execution.ReservationRef })) {
+    gunbc.serving.caller_backlog.ReservationRebound { record: r } => gunbc.serving.caller_backlog.snapshot_after_persist(snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, standing: gunbc.serving.caller_backlog.WaitingPersisted { record: r })
+    gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => gunbc.serving.caller_backlog.empty_caller_backlog
+    gunbc.serving.caller_backlog.RebindUnknownWork => gunbc.serving.caller_backlog.empty_caller_backlog
+    gunbc.serving.caller_backlog.RebindDuplicate => gunbc.serving.caller_backlog.empty_caller_backlog
+    gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: _ } => gunbc.serving.caller_backlog.empty_caller_backlog
   }
 }
 
-fn fence_commit(current: LeaseGrant?, presented: Fence, at: EpochSecs?) -> AttemptCommit {
-  match harness_commit_fence(current: current, presented: presented, at: at) {
-    HarnessCommitFenceReady { fence: f } => commit_attempt(snapshot: seat_rebound_to(reference: "seat-2"), fence: f, work: work_a)
-    HarnessCommitGrantUnread => AttemptUnknownWork
-    HarnessCommitClockUnread => AttemptUnknownWork
+fn fence_commit(current: product.capacity.lease.LeaseGrant?, presented: std.durable_fence.Fence, at: std.types.EpochSecs?) -> gunbc.serving.caller_backlog.AttemptCommit {
+  match gunbc.harness.harness_seat.harness_commit_fence(current: current, presented: presented, at: at) {
+    gunbc.harness.harness_seat.HarnessCommitFenceReady { fence: f } => gunbc.serving.caller_backlog.commit_attempt(snapshot: seat_rebound_to(reference: "seat-2"), fence: f, work: work_a)
+    gunbc.harness.harness_seat.HarnessCommitGrantUnread => gunbc.serving.caller_backlog.AttemptUnknownWork
+    gunbc.harness.harness_seat.HarnessCommitClockUnread => gunbc.serving.caller_backlog.AttemptUnknownWork
   }
 }
 
-fn committed(s: AttemptCommit) -> Bool {
-  match s { AttemptCommitted { record: _ } => true  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false }
+fn committed(s: gunbc.serving.caller_backlog.AttemptCommit) -> Bool {
+  match s { gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => true  gunbc.serving.caller_backlog.AttemptFenceRefused => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false }
 }
 
-fn fence_refused(s: AttemptCommit) -> Bool {
-  match s { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false }
+fn fence_refused(s: gunbc.serving.caller_backlog.AttemptCommit) -> Bool {
+  match s { gunbc.serving.caller_backlog.AttemptFenceRefused => true  gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false  gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false  gunbc.serving.caller_backlog.AttemptUnknownWork => false  gunbc.serving.caller_backlog.AttemptDuplicate => false }
 }
 
 test fn w_old_holder_refuses_against_the_current_grant_read_from_the_chain() -> Bool {
-  let current = harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-  let old_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-a" as FenceResource, generation: 1 }
-  let live_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-b" as FenceResource, generation: 3 }
-  (match current { Present { value: g } => g.fence.generation == 3  Absent => false })
-    && fence_refused(s: fence_commit(current: current, presented: old_holder, at: Present { value: 20 }))
-    && committed(s: fence_commit(current: current, presented: live_holder, at: Present { value: 20 }))
+  let current = gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as std.types.NonEmptyStr)
+  let old_holder = std.durable_fence.Fence { counter_scope: product.capacity.lease.capacity_fence_scope(), resource: "evt-a" as std.durable_fence.FenceResource, generation: 1 }
+  let live_holder = std.durable_fence.Fence { counter_scope: product.capacity.lease.capacity_fence_scope(), resource: "evt-b" as std.durable_fence.FenceResource, generation: 3 }
+  (match current { std.optional.Present { value: g } => g.fence.generation == 3  std.optional.Absent => false })
+    && fence_refused(s: fence_commit(current: current, presented: old_holder, at: std.optional.Present { value: 20 }))
+    && committed(s: fence_commit(current: current, presented: live_holder, at: std.optional.Present { value: 20 }))
 }
 
 test fn w_an_unread_grant_or_clock_cannot_authorize_completion() -> Bool {
-  let current = harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-  let live_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-b" as FenceResource, generation: 3 }
-  (match harness_commit_fence(current: current, presented: live_holder, at: none) { HarnessCommitClockUnread => true  HarnessCommitGrantUnread => false  HarnessCommitFenceReady { fence: _ } => false })
-    && (match harness_commit_fence(current: harness_current_grant_in(oldest_first: seat_chain, reference: "seat-never" as NonEmptyStr), presented: live_holder, at: Present { value: 20 }) { HarnessCommitGrantUnread => true  HarnessCommitClockUnread => false  HarnessCommitFenceReady { fence: _ } => false })
+  let current = gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as std.types.NonEmptyStr)
+  let live_holder = std.durable_fence.Fence { counter_scope: product.capacity.lease.capacity_fence_scope(), resource: "evt-b" as std.durable_fence.FenceResource, generation: 3 }
+  (match gunbc.harness.harness_seat.harness_commit_fence(current: current, presented: live_holder, at: none) { gunbc.harness.harness_seat.HarnessCommitClockUnread => true  gunbc.harness.harness_seat.HarnessCommitGrantUnread => false  gunbc.harness.harness_seat.HarnessCommitFenceReady { fence: _ } => false })
+    && (match gunbc.harness.harness_seat.harness_commit_fence(current: gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: seat_chain, reference: "seat-never" as std.types.NonEmptyStr), presented: live_holder, at: (std.optional.Present { value: 20 })) { gunbc.harness.harness_seat.HarnessCommitGrantUnread => true  gunbc.harness.harness_seat.HarnessCommitClockUnread => false  gunbc.harness.harness_seat.HarnessCommitFenceReady { fence: _ } => false })
 }
 
 test fn w_completion_time_is_observed_not_copied_from_acquisition() -> Bool {
-  let current = harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-  let live_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-b" as FenceResource, generation: 3 }
-  committed(s: fence_commit(current: current, presented: live_holder, at: Present { value: 10 }))
-    && fence_refused(s: fence_commit(current: current, presented: live_holder, at: Present { value: 70 }))
+  let current = gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as std.types.NonEmptyStr)
+  let live_holder = std.durable_fence.Fence { counter_scope: product.capacity.lease.capacity_fence_scope(), resource: "evt-b" as std.durable_fence.FenceResource, generation: 3 }
+  committed(s: fence_commit(current: current, presented: live_holder, at: std.optional.Present { value: 10 }))
+    && fence_refused(s: fence_commit(current: current, presented: live_holder, at: std.optional.Present { value: 70 }))
 }
 
 test fn w_a_released_or_lapsed_grant_is_not_current() -> Bool {
-  let lapsed_chain = list_append(seat_chain, [seat_event(id: "evt-l", at: 20, payload: PoolLapsed)])
-  (match harness_current_grant_in(oldest_first: seat_chain, reference: "seat-1" as NonEmptyStr) { Present { value: _ } => false  Absent => true })
-    && (match harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr) { Present { value: _ } => true  Absent => false })
-    && (match harness_current_grant_in(oldest_first: lapsed_chain, reference: "seat-2" as NonEmptyStr) { Present { value: _ } => false  Absent => true })
+  let lapsed_chain = std.algebra.list_append(seat_chain, [seat_event(id: "evt-l", at: 20, payload: PoolLapsed)])
+  (match gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: seat_chain, reference: "seat-1" as std.types.NonEmptyStr) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as std.types.NonEmptyStr) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+    && (match gunbc.harness.harness_seat.harness_current_grant_in(oldest_first: lapsed_chain, reference: "seat-2" as std.types.NonEmptyStr) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn w_harness_caller_turn_refuses_empty_node_root_and_negative_ordinal() -> Bool {
-  (match harness_caller_turn(dispatch_node: "node://n", turn_ordinal: 2, state_root: "/r") { Present { value: _ } => true  Absent => false })
-    && (match harness_caller_turn(dispatch_node: "", turn_ordinal: 2, state_root: "/r") { Present { value: _ } => false  Absent => true })
-    && (match harness_caller_turn(dispatch_node: "node://n", turn_ordinal: 2, state_root: " ") { Present { value: _ } => false  Absent => true })
-    && (match harness_caller_turn(dispatch_node: "node://n", turn_ordinal: -1, state_root: "/r") { Present { value: _ } => false  Absent => true })
+  (match gunbc.harness.harness_seat.harness_caller_turn(dispatch_node: "node://n", turn_ordinal: 2, state_root: "/r") { std.optional.Present { value: _ } => true  std.optional.Absent => false })
+    && (match gunbc.harness.harness_seat.harness_caller_turn(dispatch_node: "", turn_ordinal: 2, state_root: "/r") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match gunbc.harness.harness_seat.harness_caller_turn(dispatch_node: "node://n", turn_ordinal: 2, state_root: " ") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match gunbc.harness.harness_seat.harness_caller_turn(dispatch_node: "node://n", turn_ordinal: -1, state_root: "/r") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn w_a_rebind_naming_a_stale_predecessor_refuses_with_the_held_reservation() -> Bool {
-  match rebind_reservation(snapshot: seat_rebound_to(reference: "seat-1"), work: work_a, expected: unplaced_seat(), next: SeatRef { partition: "part-a" as PartitionId, reservation: "seat-2" as ReservationRef }) {
-    RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "seat-1" && seat_partition_text(seat: h) == "part-a"
-    ReservationRebound { record: _ } => false
-    RebindRefusedTerminal { phase: _ } => false
-    RebindUnknownWork => false
-    RebindDuplicate => false
+  match gunbc.serving.caller_backlog.rebind_reservation(snapshot: seat_rebound_to(reference: "seat-1"), work: work_a, expected: unplaced_seat(), next: (gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: "seat-2" as product.fabric.execution.ReservationRef })) {
+    gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "seat-1" && seat_partition_text(seat: h) == "part-a"
+    gunbc.serving.caller_backlog.ReservationRebound { record: _ } => false
+    gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.RebindUnknownWork => false
+    gunbc.serving.caller_backlog.RebindDuplicate => false
   }
 }
 
 test fn w_a_seat_is_retired_only_once_acquired_and_no_longer_current() -> Bool {
-  !harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-    && harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-1" as NonEmptyStr)
-    && !harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-never" as NonEmptyStr)
+  !gunbc.harness.harness_seat.harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-2" as std.types.NonEmptyStr)
+    && gunbc.harness.harness_seat.harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-1" as std.types.NonEmptyStr)
+    && !gunbc.harness.harness_seat.harness_grant_retired_in(oldest_first: seat_chain, reference: "seat-never" as std.types.NonEmptyStr)
 }
 
-fn worker_with_turn(dispatch_node: String, turn_ordinal: Int, state_root: String) -> ProcessExit {
-  harness_durable_worker_cli(
+fn worker_with_turn(dispatch_node: String, turn_ordinal: Int, state_root: String) -> std.process.ProcessExit {
+  gunbc.harness.harness_cli.harness_durable_worker_cli(
     worktree: "/nonexistent/worktree", brief: "b", timeout_program: "timeout", request_scratch_path: "/nonexistent/req",
     events_path: "/nonexistent/events", repo_root: "/nonexistent/repo", gunbc_program: "gunbc", attempt_identity: "a",
     alignment_chain_fingerprint: "f", supervision_prompt: "p", supervision_dir: "/nonexistent/supervision", dispatch_node: dispatch_node, turn_ordinal: turn_ordinal, state_root: state_root,
   )
 }
 
-fn worker_refused_unoffered(e: ProcessExit) -> Bool {
+fn worker_refused_unoffered(e: std.process.ProcessExit) -> Bool {
   match e {
     ExitSuccess => false
     ExitFailure { code: c, reason: r } => c == 2 && string_contains(s: r, pattern: "no work was offered")
@@ -851,128 +706,128 @@ test fn w_the_worker_entry_refuses_a_malformed_belt_turn_before_offering_work() 
 }
 
 test fn w_a_durable_turn_placed_on_the_operator_endpoint_is_refused_before_work_is_offered() -> Bool {
-  match harness_caller_turn(dispatch_node: "node", turn_ordinal: 1, state_root: "/tmp/r") {
+  match gunbc.harness.harness_seat.harness_caller_turn(dispatch_node: "node", turn_ordinal: 1, state_root: "/tmp/r") {
     none => false
-    Present { value: t } =>
-      match harness_bind_belt_seat(role: "worker", system_prompt: "p", brief: "b", actor: "a" as NonEmptyStr, attempt: "k" as NonEmptyStr, turn: Present { value: t }, validation: ValidationNotOffered) {
-        HarnessSeatRefused { detail: d } => string_contains(s: d, pattern: "operator endpoint, which takes no seat")
+    std.optional.Present { value: t } =>
+      match gunbc.harness.harness_cli.harness_bind_belt_seat(role: "worker", system_prompt: "p", brief: "b", actor: "a" as std.types.NonEmptyStr, attempt: "k" as std.types.NonEmptyStr, turn: (std.optional.Present { value: t }), validation: gunbc.harness.harness_tool.ValidationNotOffered) {
+        gunbc.harness.harness_seat.HarnessSeatRefused { detail: d } => string_contains(s: d, pattern: "operator endpoint, which takes no seat")
         _ => false
       }
   }
 }
 
 test fn w_a_rebind_naming_the_right_reservation_in_the_wrong_partition_refuses() -> Bool {
-  match rebind_reservation(
+  match gunbc.serving.caller_backlog.rebind_reservation(
     snapshot: seat_rebound_to(reference: "seat-1"),
     work: work_a,
-    expected: Present { value: SeatRef { partition: "part-b" as PartitionId, reservation: "seat-1" as ReservationRef } },
-    next: SeatRef { partition: "part-b" as PartitionId, reservation: "seat-2" as ReservationRef },
+    expected: (std.optional.Present { value: (gunbc.serving.caller_backlog.SeatRef { partition: "part-b" as product.capacity.event_chain.PartitionId, reservation: "seat-1" as product.fabric.execution.ReservationRef }) }),
+    next: (gunbc.serving.caller_backlog.SeatRef { partition: "part-b" as product.capacity.event_chain.PartitionId, reservation: "seat-2" as product.fabric.execution.ReservationRef }),
   ) {
-    RebindPredecessorMismatch { held: h } => seat_partition_text(seat: h) == "part-a"
-    ReservationRebound { record: _ } => false
-    RebindRefusedTerminal { phase: _ } => false
-    RebindUnknownWork => false
-    RebindDuplicate => false
+    gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: h } => seat_partition_text(seat: h) == "part-a"
+    gunbc.serving.caller_backlog.ReservationRebound { record: _ } => false
+    gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.RebindUnknownWork => false
+    gunbc.serving.caller_backlog.RebindDuplicate => false
   }
-    && (match rebind_reservation(
+    && (match gunbc.serving.caller_backlog.rebind_reservation(
       snapshot: seat_rebound_to(reference: "seat-1"),
       work: work_a,
-      expected: Present { value: SeatRef { partition: "part-a" as PartitionId, reservation: "seat-1" as ReservationRef } },
-      next: SeatRef { partition: "part-b" as PartitionId, reservation: "seat-2" as ReservationRef },
+      expected: (std.optional.Present { value: (gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: "seat-1" as product.fabric.execution.ReservationRef }) }),
+      next: (gunbc.serving.caller_backlog.SeatRef { partition: "part-b" as product.capacity.event_chain.PartitionId, reservation: "seat-2" as product.fabric.execution.ReservationRef }),
     ) {
-      ReservationRebound { record: r } => seat_partition_text(seat: r.seat) == "part-b" && seat_reservation_text(seat: r.seat) == "seat-2"
-      RebindPredecessorMismatch { held: _ } => false
-      RebindRefusedTerminal { phase: _ } => false
-      RebindUnknownWork => false
-      RebindDuplicate => false
+      gunbc.serving.caller_backlog.ReservationRebound { record: r } => seat_partition_text(seat: r.seat) == "part-b" && seat_reservation_text(seat: r.seat) == "seat-2"
+      gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: _ } => false
+      gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+      gunbc.serving.caller_backlog.RebindUnknownWork => false
+      gunbc.serving.caller_backlog.RebindDuplicate => false
     })
 }
 
 test fn w_an_unplaced_record_is_claimed_only_by_a_rebind_expecting_no_seat() -> Bool {
-  let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
-  let next = SeatRef { partition: "part-a" as PartitionId, reservation: "seat-1" as ReservationRef }
-  (match rebind_reservation(snapshot: unplaced, work: work_a, expected: none, next: next) {
-    ReservationRebound { record: r } => seat_reservation_text(seat: r.seat) == "seat-1"
-    RebindPredecessorMismatch { held: _ } => false
-    RebindRefusedTerminal { phase: _ } => false
-    RebindUnknownWork => false
-    RebindDuplicate => false
+  let unplaced = gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [gunbc.serving.caller_backlog.CallerWorkRecord { work: work_a, seat: none, phase: gunbc.serving.caller_backlog.WorkWaiting, recovery: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent> }] }
+  let next = gunbc.serving.caller_backlog.SeatRef { partition: "part-a" as product.capacity.event_chain.PartitionId, reservation: "seat-1" as product.fabric.execution.ReservationRef }
+  (match gunbc.serving.caller_backlog.rebind_reservation(snapshot: unplaced, work: work_a, expected: none, next: next) {
+    gunbc.serving.caller_backlog.ReservationRebound { record: r } => seat_reservation_text(seat: r.seat) == "seat-1"
+    gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: _ } => false
+    gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+    gunbc.serving.caller_backlog.RebindUnknownWork => false
+    gunbc.serving.caller_backlog.RebindDuplicate => false
   })
-    && (match rebind_reservation(snapshot: unplaced, work: work_a, expected: seat_a, next: next) {
-      RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "<none>"
-      ReservationRebound { record: _ } => false
-      RebindRefusedTerminal { phase: _ } => false
-      RebindUnknownWork => false
-      RebindDuplicate => false
+    && (match gunbc.serving.caller_backlog.rebind_reservation(snapshot: unplaced, work: work_a, expected: seat_a, next: next) {
+      gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "<none>"
+      gunbc.serving.caller_backlog.ReservationRebound { record: _ } => false
+      gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+      gunbc.serving.caller_backlog.RebindUnknownWork => false
+      gunbc.serving.caller_backlog.RebindDuplicate => false
     })
-    && (match rebind_reservation(snapshot: persisted_waiting(), work: work_a, expected: none, next: next) {
-      RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "grant-work-a"
-      ReservationRebound { record: _ } => false
-      RebindRefusedTerminal { phase: _ } => false
-      RebindUnknownWork => false
-      RebindDuplicate => false
+    && (match gunbc.serving.caller_backlog.rebind_reservation(snapshot: persisted_waiting(), work: work_a, expected: none, next: next) {
+      gunbc.serving.caller_backlog.RebindPredecessorMismatch { held: h } => seat_reservation_text(seat: h) == "grant-work-a"
+      gunbc.serving.caller_backlog.ReservationRebound { record: _ } => false
+      gunbc.serving.caller_backlog.RebindRefusedTerminal { phase: _ } => false
+      gunbc.serving.caller_backlog.RebindUnknownWork => false
+      gunbc.serving.caller_backlog.RebindDuplicate => false
     })
 }
 
 test fn w_a_commit_against_an_unplaced_record_refuses_at_the_fence() -> Bool {
-  let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
-  match commit_attempt(snapshot: unplaced, fence: money_commit_fence(n: 2), work: work_a) {
-    AttemptFenceRefused => true
-    AttemptCommitted { record: _ } => false
-    AttemptNotWaiting { phase: _ } => false
-    AttemptUnknownWork => false
-    AttemptDuplicate => false
+  let unplaced = gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [gunbc.serving.caller_backlog.CallerWorkRecord { work: work_a, seat: none, phase: gunbc.serving.caller_backlog.WorkWaiting, recovery: [] as std.types.List<gunbc.serving.caller_backlog.RecoveryEvent> }] }
+  match gunbc.serving.caller_backlog.commit_attempt(snapshot: unplaced, fence: money_commit_fence(n: 2), work: work_a) {
+    gunbc.serving.caller_backlog.AttemptFenceRefused => true
+    gunbc.serving.caller_backlog.AttemptCommitted { record: _ } => false
+    gunbc.serving.caller_backlog.AttemptNotWaiting { phase: _ } => false
+    gunbc.serving.caller_backlog.AttemptUnknownWork => false
+    gunbc.serving.caller_backlog.AttemptDuplicate => false
   }
 }
 
 
 test fn a_pre_change_offer_record_roundtrips_and_ignores_the_legacy_generation_key() -> Bool {
-  let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
-  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 0, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
-  match decode_waiting(payload: reference) {
-    Absent => false
-    Present { value: rec } =>
-      match encode_waiting(record: rec) {
-        WaitingWireUnencodable { reason: _ } => false
-        WaitingWireEncoded { payload: e } => (e as String) == (reference as String)
+  let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as std.types.NonEmptyStr
+  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 0, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as std.types.NonEmptyStr
+  match gunbc.serving.caller_backlog.decode_waiting(payload: reference) {
+    std.optional.Absent => false
+    std.optional.Present { value: rec } =>
+      match gunbc.serving.caller_backlog.encode_waiting(record: rec) {
+        gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.WaitingWireEncoded { payload: e } => (e as String) == (reference as String)
       }
   }
-    && match decode_waiting(payload: legacy) {
-      Absent => false
-      Present { value: rec2 } =>
-        match encode_waiting(record: rec2) {
-          WaitingWireUnencodable { reason: _ } => false
-          WaitingWireEncoded { payload: e2 } => (e2 as String) == (reference as String)
+    && match gunbc.serving.caller_backlog.decode_waiting(payload: legacy) {
+      std.optional.Absent => false
+      std.optional.Present { value: rec2 } =>
+        match gunbc.serving.caller_backlog.encode_waiting(record: rec2) {
+          gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+          gunbc.serving.caller_backlog.WaitingWireEncoded { payload: e2 } => (e2 as String) == (reference as String)
         }
     }
 }
 
 test fn a_pre_change_committed_record_roundtrips_and_ignores_the_legacy_generation_key() -> Bool {
-  let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as NonEmptyStr
-  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 2, \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as NonEmptyStr
-  match decode_waiting(payload: reference) {
-    Absent => false
-    Present { value: rec } =>
-      match encode_waiting(record: rec) {
-        WaitingWireUnencodable { reason: _ } => false
-        WaitingWireEncoded { payload: e } => (e as String) == (reference as String)
+  let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as std.types.NonEmptyStr
+  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 2, \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as std.types.NonEmptyStr
+  match gunbc.serving.caller_backlog.decode_waiting(payload: reference) {
+    std.optional.Absent => false
+    std.optional.Present { value: rec } =>
+      match gunbc.serving.caller_backlog.encode_waiting(record: rec) {
+        gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+        gunbc.serving.caller_backlog.WaitingWireEncoded { payload: e } => (e as String) == (reference as String)
       }
   }
-    && match decode_waiting(payload: legacy) {
-      Absent => false
-      Present { value: rec2 } =>
-        match encode_waiting(record: rec2) {
-          WaitingWireUnencodable { reason: _ } => false
-          WaitingWireEncoded { payload: e2 } => (e2 as String) == (reference as String)
+    && match gunbc.serving.caller_backlog.decode_waiting(payload: legacy) {
+      std.optional.Absent => false
+      std.optional.Present { value: rec2 } =>
+        match gunbc.serving.caller_backlog.encode_waiting(record: rec2) {
+          gunbc.serving.caller_backlog.WaitingWireUnencodable { reason: _ } => false
+          gunbc.serving.caller_backlog.WaitingWireEncoded { payload: e2 } => (e2 as String) == (reference as String)
         }
     }
 }
 
 test fn a_legacy_negative_generation_key_is_tolerated_by_the_decoder() -> Bool {
-  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": -1, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
-  match decode_waiting(payload: legacy) {
-    Absent => false
-    Present { value: _ } => true
+  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": -1, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as std.types.NonEmptyStr
+  match gunbc.serving.caller_backlog.decode_waiting(payload: legacy) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
@@ -980,7 +835,7 @@ data caller_backlog_census_home: String = "gunbc.serving.caller_backlog"
 
 data harness_seat_census_home: String = "gunbc.harness.harness_seat"
 
-data caller_backlog_census_homes: List<String> = [
+data caller_backlog_census_homes: std.types.List<String> = [
   caller_backlog_census_home,
   harness_seat_census_home,
 ]
@@ -991,29 +846,29 @@ type CallerBindingObservation {
 }
 
 type CallerHomeRead
-  = CallerHomeFound { home: String, observations: List<CallerBindingObservation> }
+  = CallerHomeFound { home: String, observations: std.types.List<CallerBindingObservation> }
   | CallerHomeUnread { home: String, cause: String }
 
-data caller_no_observations: List<CallerBindingObservation> = []
+data caller_no_observations: std.types.List<CallerBindingObservation> = []
 
-data caller_no_home_reads: List<CallerHomeRead> = []
+data caller_no_home_reads: std.types.List<CallerHomeRead> = []
 
-fn caller_backlog_census_reads() -> List<CallerHomeRead> {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => map(
+fn caller_backlog_census_reads() -> std.types.List<CallerHomeRead> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => map(
       caller_backlog_census_homes,
-      home => match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => CallerHomeFound {
+      home => match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => CallerHomeFound {
           home: h,
           observations: map(
-            module_root_declaration_bindings(root: root),
-            binding => CallerBindingObservation { home: h, decl_name: symbol_lexeme(sym: binding.name) }
+            v2.compiler.lexical_scope.module_root_declaration_bindings(root: root),
+            binding => CallerBindingObservation { home: h, decl_name: v2.std.node.symbol_lexeme(sym: binding.name) }
           ),
         }
-        HomeModuleUnread { home: h, file: _, cause: cause } => CallerHomeUnread { home: h, cause: cause }
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: cause } => CallerHomeUnread { home: h, cause: cause }
       }
     )
-    Rejected { diagnostics: _ } => caller_no_home_reads
+    v2.std.diagnostic.Rejected { diagnostics: _ } => caller_no_home_reads
   }
 }
 
@@ -1024,8 +879,8 @@ fn caller_home_read_matches(read: CallerHomeRead, home: String) -> Bool {
   }
 }
 
-fn caller_home_read_of(reads: List<CallerHomeRead>, home: String) -> CallerHomeRead {
-  fold_list(
+fn caller_home_read_of(reads: std.types.List<CallerHomeRead>, home: String) -> CallerHomeRead {
+  std.algebra.fold_list(
     xs: reads,
     empty: CallerHomeUnread { home: home, cause: "the witness never read this home" },
     cons: fn(acc, read) { if caller_home_read_matches(read: read, home: home) { read } else { acc } }
@@ -1039,14 +894,14 @@ fn caller_home_read_is_found(read: CallerHomeRead) -> Bool {
   }
 }
 
-fn every_basis_names_a_live_declaration(reads: List<CallerHomeRead>) -> Bool {
-  all(caller_backlog_basis_refs, ref => match caller_home_read_of(reads: reads, home: ref.module_path) {
+fn every_basis_names_a_live_declaration(reads: std.types.List<CallerHomeRead>) -> Bool {
+  all(gunbc.serving.caller_backlog.caller_backlog_basis_refs, ref => match caller_home_read_of(reads: reads, home: ref.module_path) {
     CallerHomeFound { observations: observations } => any(observations, o => o.decl_name == ref.decl_name)
     CallerHomeUnread { home: _, cause: _ } => false
   })
 }
 
-fn the_census_home_binds_no_record_cas(reads: List<CallerHomeRead>) -> Bool {
+fn the_census_home_binds_no_record_cas(reads: std.types.List<CallerHomeRead>) -> Bool {
   match caller_home_read_of(reads: reads, home: caller_backlog_census_home) {
     CallerHomeFound { observations: observations } => !any(observations, o => o.decl_name == "persist_record_cas")
     CallerHomeUnread { home: _, cause: _ } => false

@@ -1,13 +1,8 @@
 module gunbc.serving.strata_parked_tier
 
-import std.measure { byte_size, ByteSize, byte_size_count }
-import gunbc.serving.serving_host_memory { ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, serving_reading_bytes_or_zero }
-import gunbc.serving.serving_layout { ServingLayoutResult, ServingLayoutConfigured }
-import gunbc.serving.serving_warm_admission { ServingWarmAdmission, WarmAdmit, WarmRungUnread, WarmRungRefused }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
 type ServingRungAdmissibility
-  = RungAdmissible { admission_standings: List<CitedFigureStanding> }
+  = RungAdmissible { admission_standings: List<extdeps.external_authority.CitedFigureStanding> }
   | RungRefused { why: StrataRungRefusal, reason: NonEmptyStr, cites: NonEmptyStr }
 
 type StrataRestoreSafety
@@ -25,12 +20,12 @@ fn strata_restore_unread(s: StrataRestoreSafety) -> Bool {
   match s { SafetyUnread { reason: _ } => true, _ => false }
 }
 
-fn strata_guard_standing(s: StrataRestoreSafety) -> List<CitedFigureStanding> {
+fn strata_guard_standing(s: StrataRestoreSafety) -> List<extdeps.external_authority.CitedFigureStanding> {
   match s {
-    SafetyEstablished { evidence: _ } => [] as List<CitedFigureStanding>
-    SafetyAssumed { reason: r } => [TranscribedUncited { read_obligation: r }]
-    SafetyViolated { reason: r } => [TranscribedUncited { read_obligation: r }]
-    SafetyUnread { reason: r } => [TranscribedUncited { read_obligation: r }]
+    SafetyEstablished { evidence: _ } => [] as List<extdeps.external_authority.CitedFigureStanding>
+    SafetyAssumed { reason: r } => [extdeps.external_authority.TranscribedUncited { read_obligation: r }]
+    SafetyViolated { reason: r } => [extdeps.external_authority.TranscribedUncited { read_obligation: r }]
+    SafetyUnread { reason: r } => [extdeps.external_authority.TranscribedUncited { read_obligation: r }]
   }
 }
 
@@ -38,7 +33,7 @@ type StrataRungRefusal
   = BatchDisablesSlotFiles { active_slots: Nat }
   | BudgetUndeclared { detail: NonEmptyStr }
   | FreeSpaceUnread { detail: NonEmptyStr }
-  | FreeSpaceBelowBudget { budget_bytes: ByteSize, free_bytes: ByteSize }
+  | FreeSpaceBelowBudget { budget_bytes: std.measure.ByteSize, free_bytes: std.measure.ByteSize }
   | ModelNotImmutable
   | EngineBuildChanged
   | LayoutRefused { detail: NonEmptyStr }
@@ -49,7 +44,7 @@ fn strata_refusal_text(r: StrataRungRefusal) -> NonEmptyStr {
     BatchDisablesSlotFiles { active_slots: n } => ("the replica runs " + to_string(n) + " active slots: Strata answers 501 'slot save/restore is not available with parallel requests' (serve/server.py:4091), so the router cannot park a conversation here") as NonEmptyStr
     BudgetUndeclared { detail: d } => ("the parked-conversation disk budget is not declared: " + to_string(d)) as NonEmptyStr
     FreeSpaceUnread { detail: d } => ("the host's free disk is unread, so it cannot be shown to admit the declared budget: " + to_string(d)) as NonEmptyStr
-    FreeSpaceBelowBudget { budget_bytes: b, free_bytes: f } => ("the declared disk budget of " + to_string(byte_size_count(b: b)) + " bytes does not fit the host: " + to_string(byte_size_count(b: f)) + " bytes free") as NonEmptyStr
+    FreeSpaceBelowBudget { budget_bytes: b, free_bytes: f } => ("the declared disk budget of " + to_string(std.measure.byte_size_count(b: b)) + " bytes does not fit the host: " + to_string(std.measure.byte_size_count(b: f)) + " bytes free") as NonEmptyStr
     ModelNotImmutable => "the model is not immutable while its files are retained, so every saved slot file becomes unrestorable (extdeps.strata.session_file: the save file holds offsets and fingerprints, not tensor data)" as NonEmptyStr
     EngineBuildChanged => "the engine build no longer matches the one that saved the files, so SessionFileIdentity (engine version, backend, KV format and residency, RoPE, control vectors) rejects the restore" as NonEmptyStr
     LayoutRefused { detail: d } => ("the replica's layout is refused, so its active-slot figure is unknown and its disk rung cannot be admitted: " + to_string(d)) as NonEmptyStr
@@ -70,7 +65,7 @@ fn strata_refusal_cites(r: StrataRungRefusal) -> NonEmptyStr {
   }
 }
 
-fn strata_slot_file_admissible(active_slots: Nat, budget: ServingMemoryReading, free: ServingMemoryReading, guard: StrataRestoreGuard) -> ServingRungAdmissibility {
+fn strata_slot_file_admissible(active_slots: Nat, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard) -> ServingRungAdmissibility {
   if active_slots > 1 {
     RungRefused { why: BatchDisablesSlotFiles { active_slots: active_slots }, reason: strata_refusal_text(r: BatchDisablesSlotFiles { active_slots: active_slots }), cites: strata_refusal_cites(r: BatchDisablesSlotFiles { active_slots: active_slots }) }
   } else if strata_restore_violated(s: guard.model_immutable) {
@@ -83,13 +78,13 @@ fn strata_slot_file_admissible(active_slots: Nat, budget: ServingMemoryReading, 
     RungRefused { why: RestoreSafetyUnread { which: "engine build match" }, reason: strata_refusal_text(r: RestoreSafetyUnread { which: "engine build match" }), cites: guard.cites }
   } else {
     match budget {
-      ServingMemoryUnread { reason: r } => RungRefused { why: BudgetUndeclared { detail: r }, reason: strata_refusal_text(r: BudgetUndeclared { detail: r }), cites: strata_refusal_cites(r: BudgetUndeclared { detail: r }) }
+      gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r } => RungRefused { why: BudgetUndeclared { detail: r }, reason: strata_refusal_text(r: BudgetUndeclared { detail: r }), cites: strata_refusal_cites(r: BudgetUndeclared { detail: r }) }
       _ =>
         match free {
-          ServingMemoryUnread { reason: r } => RungRefused { why: FreeSpaceUnread { detail: r }, reason: strata_refusal_text(r: FreeSpaceUnread { detail: r }), cites: strata_refusal_cites(r: FreeSpaceUnread { detail: r }) }
+          gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: r } => RungRefused { why: FreeSpaceUnread { detail: r }, reason: strata_refusal_text(r: FreeSpaceUnread { detail: r }), cites: strata_refusal_cites(r: FreeSpaceUnread { detail: r }) }
           _ =>
-            if byte_size_count(b: serving_reading_bytes_or_zero(r: budget)) > byte_size_count(b: serving_reading_bytes_or_zero(r: free)) {
-              RungRefused { why: FreeSpaceBelowBudget { budget_bytes: serving_reading_bytes_or_zero(r: budget), free_bytes: serving_reading_bytes_or_zero(r: free) }, reason: strata_refusal_text(r: FreeSpaceBelowBudget { budget_bytes: serving_reading_bytes_or_zero(r: budget), free_bytes: serving_reading_bytes_or_zero(r: free) }), cites: strata_refusal_cites(r: FreeSpaceBelowBudget { budget_bytes: serving_reading_bytes_or_zero(r: budget), free_bytes: serving_reading_bytes_or_zero(r: free) }) }
+            if std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: budget)) > std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: free)) {
+              RungRefused { why: FreeSpaceBelowBudget { budget_bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: budget), free_bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: free) }, reason: strata_refusal_text(r: FreeSpaceBelowBudget { budget_bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: budget), free_bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: free) }), cites: strata_refusal_cites(r: FreeSpaceBelowBudget { budget_bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: budget), free_bytes: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: free) }) }
             } else {
               RungAdmissible {
                 admission_standings: concat(
@@ -108,16 +103,16 @@ type StrataReplicaVerdict {
   admissibility: ServingRungAdmissibility
 }
 
-fn strata_replica_verdicts(l: ServingLayoutResult, budget: ServingMemoryReading, free: ServingMemoryReading, guard: StrataRestoreGuard) -> List<StrataReplicaVerdict> {
+fn strata_replica_verdicts(l: gunbc.serving.serving_layout.ServingLayoutResult, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard) -> List<StrataReplicaVerdict> {
   match l {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
       fold(rs, init: [] as List<StrataReplicaVerdict>, f: (acc, c) =>
         concat(acc, [StrataReplicaVerdict { group: c.group, admissibility: strata_slot_file_admissible(active_slots: c.active_slots, budget: budget, free: free, guard: guard) }]))
     ServingLayoutRefused { refusal: _ } => [] as List<StrataReplicaVerdict>
   }
 }
 
-fn strata_replica_verdict_for(l: ServingLayoutResult, budget: ServingMemoryReading, free: ServingMemoryReading, guard: StrataRestoreGuard, group: NonEmptyStr) -> ServingRungAdmissibility {
+fn strata_replica_verdict_for(l: gunbc.serving.serving_layout.ServingLayoutResult, budget: gunbc.serving.serving_host_memory.ServingMemoryReading, free: gunbc.serving.serving_host_memory.ServingMemoryReading, guard: StrataRestoreGuard, group: NonEmptyStr) -> ServingRungAdmissibility {
   match filter(strata_replica_verdicts(l, budget, free, guard), v => (v.group as String) == (group as String)) |> first() {
     Present { value: v } => v.admissibility
     Absent => RungRefused {
@@ -128,13 +123,13 @@ fn strata_replica_verdict_for(l: ServingLayoutResult, budget: ServingMemoryReadi
   }
 }
 
-fn strata_warm_admission(v: ServingRungAdmissibility) -> ServingWarmAdmission {
+fn strata_warm_admission(v: ServingRungAdmissibility) -> gunbc.serving.serving_warm_admission.ServingWarmAdmission {
   match v {
-    RungAdmissible { admission_standings: a } => WarmAdmit { admission_standings: a }
+    RungAdmissible { admission_standings: a } => gunbc.serving.serving_warm_admission.WarmAdmit { admission_standings: a }
     RungRefused { why: w, reason: r, cites: c } => match w {
-      BudgetUndeclared { detail: _ } => WarmRungUnread { reason: r }
-      FreeSpaceUnread { detail: _ } => WarmRungUnread { reason: r }
-      _ => WarmRungRefused { reason: r, cites: c }
+      BudgetUndeclared { detail: _ } => gunbc.serving.serving_warm_admission.WarmRungUnread { reason: r }
+      FreeSpaceUnread { detail: _ } => gunbc.serving.serving_warm_admission.WarmRungUnread { reason: r }
+      _ => gunbc.serving.serving_warm_admission.WarmRungRefused { reason: r, cites: c }
     }
   }
 }

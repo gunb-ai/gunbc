@@ -1,17 +1,11 @@
 module v2.test.compiler.pipeline.lower_stage
 
-import v2.compiler.translate { translate }
-import v2.extdeps.languages.rust_emit_small { rust_emit_small_add_translate_target }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { well_formed }
-import v2.test.claim.manual.rust_add_emit_translate { rust_add_inferred_tree }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn pipeline_lower_add_fixture_relationship_green() -> Bool {
-  match translate(tree: rust_add_inferred_tree, target: rust_emit_small_add_translate_target()) {
-    Accepted { value: emitted, diagnostics: _ } => well_formed(n: emitted)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.translate.translate(tree: v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_tree, target: v2.extdeps.languages.rust_emit_small.rust_emit_small_add_translate_target()) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => v2.std.node.well_formed(n: emitted)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

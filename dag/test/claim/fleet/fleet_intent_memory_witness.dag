@@ -1,288 +1,229 @@
 module test.claim.fleet.fleet_intent_memory_witness
 
-import std.algebra { length }
-import extdeps.cpu.amd { epyc_7702p_catalog }
-import std.measure {
-  byte_size_count,
-  gibibyte,
-  gibibyte_to_byte_size,
-  Gibibyte,
-  byte_size,
-}
-import gunbc.fleet.fleet_intent {
-  srv1_host,
-  srv2_host,
-  srv3_host,
-  srv1_memory_population,
-  srv2_memory_population,
-  srv3_memory_population,
-  srv1_memory_population_observation_2026_07_16_note,
-  srv2_memory_population_observation_note,
-  srv3_memory_population_observation_2026_08_22_note,
-  srv4_memory_population,
-  srv4_memory_population_observation_note,
-  srv4_host,
-  compute_host_ram_bytes_total,
-  HostRamRead,
-  HostRamMeasured,
-  HostRamCensusUnread,
-  compute_host_cpu_threads,
-  CpuThreadRead,
-  CpuThreadsMeasured,
-  CpuThreadsCensusUnread,
-  compute_host_primary_cpu,
-  PrimaryCpuMeasured,
-  PrimaryCpuAbsentFromSurvey,
-  PrimaryCpuCensusUnread,
-  host_hardware_census_of,
-  HostHardwareCensus,
-  ProcessorAxis,
-  ProcessorsUnread,
-  ProcessorsSurveyed,
-  MemoryAxis,
-  MemoryUnread,
-  MemorySurveyed,
-  supermicro_h11ssl_unit3_host,
-  ComputeHost,
-  fleet_host_memory_nominal_vs_usable_note,
-}
-import gunbc.ci.ci_fleet { gunbc_ci_host, gunbc_ci_host_memory_deferral_note, mtcollins1_runner_host }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
-import product.host_identity { host_identity_eq }
-import extdeps.memory {
-  host_memory_population_nominal_bytes,
-  memory_population_row_bytes,
-}
-import extdeps.memory.sk_hynix { hma82gr7afr4n_vk_catalog }
-import extdeps.memory.samsung { m393a8g40d40_crb0q_catalog }
-import extdeps.memory.types { MemoryPopulationRow, HostMemoryPopulation, dram_module_is_realizable }
-import extdeps.memory.jedec { ddr4_generation_catalog }
-import extdeps.bmc.redfish { redfish_memory_summary_from_gib }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data srv3_bmc_observed_total_gib: Gibibyte = gibibyte(512)
+data srv3_bmc_observed_total_gib: std.measure.Gibibyte = std.measure.gibibyte(512)
 
-data srv4_bmc_observed_total_gib: Gibibyte = gibibyte(512)
+data srv4_bmc_observed_total_gib: std.measure.Gibibyte = std.measure.gibibyte(512)
 
-data srv1_operator_relayed_total_gib: Gibibyte = gibibyte(512)
+data srv1_operator_relayed_total_gib: std.measure.Gibibyte = std.measure.gibibyte(512)
 
-data srv2_bmc_observed_total_gib: Gibibyte = gibibyte(128)
+data srv2_bmc_observed_total_gib: std.measure.Gibibyte = std.measure.gibibyte(128)
 
 test fn srv3_population_matches_bmc_memory_summary() -> Bool {
-  let nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv3_memory_population))
-  let bmc = byte_size_count(
-    redfish_memory_summary_from_gib(total_gib: srv3_bmc_observed_total_gib).total_memory_bytes
+  let nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv3_memory_population))
+  let bmc = std.measure.byte_size_count(
+    extdeps.bmc.redfish.redfish_memory_summary_from_gib(total_gib: srv3_bmc_observed_total_gib).total_memory_bytes
   )
   nominal == bmc
 }
 
 test fn srv3_host_memory_derives_from_cited_population() -> Bool {
-  let nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv3_memory_population))
-  match compute_host_ram_bytes_total(host: srv3_host) {
-    HostRamCensusUnread { host: _ } => false
-    HostRamMeasured { bytes: host_ram } => byte_size_count(b: host_ram) == nominal && length(xs: srv3_host.memory) == 1
+  let nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv3_memory_population))
+  match gunbc.fleet.fleet_intent.compute_host_ram_bytes_total(host: gunbc.fleet.fleet_intent.srv3_host) {
+    gunbc.fleet.fleet_intent.HostRamCensusUnread { host: _ } => false
+    gunbc.fleet.fleet_intent.HostRamMeasured { bytes: host_ram } => std.measure.byte_size_count(b: host_ram) == nominal && std.algebra.length(xs: gunbc.fleet.fleet_intent.srv3_host.memory) == 1
   }
 }
 
 test fn srv3_observed_catalog_rows_are_jedec_realizable() -> Bool {
-  dram_module_is_realizable(module: m393a8g40d40_crb0q_catalog, jedec: ddr4_generation_catalog)
+  extdeps.memory.types.dram_module_is_realizable(module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, jedec: extdeps.memory.jedec.ddr4_generation_catalog)
 }
 
 test fn srv3_population_row_bytes_match_stick_capacity() -> Bool {
-  let eight_sticks = byte_size_count(
-    memory_population_row_bytes(
-      row: MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 8 }
+  let eight_sticks = std.measure.byte_size_count(
+    extdeps.memory.memory_population_row_bytes(
+      row: extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 }
     )
   )
-  eight_sticks == 8 * byte_size_count(m393a8g40d40_crb0q_catalog.capacity_bytes)
+  eight_sticks == 8 * std.measure.byte_size_count(extdeps.memory.samsung.m393a8g40d40_crb0q_catalog.capacity_bytes)
 }
 
 test fn red_wrong_stick_count_changes_nominal_total() -> Bool {
-  let wrong = HostMemoryPopulation {
+  let wrong = extdeps.memory.types.HostMemoryPopulation {
     rows: [
-      MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 7 },
+      extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 7 },
     ],
   }
-  let wrong_total = byte_size_count(host_memory_population_nominal_bytes(pop: wrong))
-  let observed_total = byte_size_count(host_memory_population_nominal_bytes(pop: srv3_memory_population))
+  let wrong_total = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: wrong))
+  let observed_total = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv3_memory_population))
   wrong_total != observed_total
 }
 
 test fn srv2_population_matches_bmc_memory_summary() -> Bool {
-  let srv2_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv2_memory_population))
-  let srv2_bmc = byte_size_count(
-    redfish_memory_summary_from_gib(total_gib: srv2_bmc_observed_total_gib).total_memory_bytes
+  let srv2_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv2_memory_population))
+  let srv2_bmc = std.measure.byte_size_count(
+    extdeps.bmc.redfish.redfish_memory_summary_from_gib(total_gib: srv2_bmc_observed_total_gib).total_memory_bytes
   )
   srv2_nominal == srv2_bmc
 }
 
 test fn srv1_population_matches_the_operator_relayed_total() -> Bool {
-  let srv1_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv1_memory_population))
-  let relayed = byte_size_count(gibibyte_to_byte_size(g: srv1_operator_relayed_total_gib))
+  let srv1_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv1_memory_population))
+  let relayed = std.measure.byte_size_count(std.measure.gibibyte_to_byte_size(g: srv1_operator_relayed_total_gib))
   srv1_nominal == relayed
 }
 
 test fn srv1_srv2_host_memory_derives_from_cited_population() -> Bool {
-  let srv1_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv1_memory_population))
-  let srv2_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv2_memory_population))
-  match measured_host_ram(host: srv1_host) {
-    HostRamCensusUnread { host: _ } => false
-    HostRamMeasured { bytes: srv1_ram } =>
-      match measured_host_ram(host: srv2_host) {
-        HostRamCensusUnread { host: _ } => false
-        HostRamMeasured { bytes: srv2_ram } =>
-          byte_size_count(b: srv1_ram) == srv1_nominal && length(xs: srv1_host.memory) == 1
-            && byte_size_count(b: srv2_ram) == srv2_nominal && length(xs: srv2_host.memory) == 1
+  let srv1_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv1_memory_population))
+  let srv2_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv2_memory_population))
+  match measured_host_ram(host: gunbc.fleet.fleet_intent.srv1_host) {
+    gunbc.fleet.fleet_intent.HostRamCensusUnread { host: _ } => false
+    gunbc.fleet.fleet_intent.HostRamMeasured { bytes: srv1_ram } =>
+      match measured_host_ram(host: gunbc.fleet.fleet_intent.srv2_host) {
+        gunbc.fleet.fleet_intent.HostRamCensusUnread { host: _ } => false
+        gunbc.fleet.fleet_intent.HostRamMeasured { bytes: srv2_ram } =>
+          std.measure.byte_size_count(b: srv1_ram) == srv1_nominal && std.algebra.length(xs: gunbc.fleet.fleet_intent.srv1_host.memory) == 1
+            && std.measure.byte_size_count(b: srv2_ram) == srv2_nominal && std.algebra.length(xs: gunbc.fleet.fleet_intent.srv2_host.memory) == 1
       }
   }
 }
 
-fn measured_host_ram(host: ComputeHost) -> HostRamRead {
-  compute_host_ram_bytes_total(host: host)
+fn measured_host_ram(host: gunbc.fleet.fleet_intent.ComputeHost) -> gunbc.fleet.fleet_intent.HostRamRead {
+  gunbc.fleet.fleet_intent.compute_host_ram_bytes_total(host: host)
 }
 
 test fn red_srv1_seven_stick_population_differs_from_observed() -> Bool {
-  let wrong = HostMemoryPopulation {
+  let wrong = extdeps.memory.types.HostMemoryPopulation {
     rows: [
-      MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 7 },
+      extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 7 },
     ],
   }
-  let wrong_total = byte_size_count(host_memory_population_nominal_bytes(pop: wrong))
-  let observed_total = byte_size_count(host_memory_population_nominal_bytes(pop: srv1_memory_population))
+  let wrong_total = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: wrong))
+  let observed_total = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv1_memory_population))
   wrong_total != observed_total
 }
 
 test fn srv1_srv2_observation_notes_record_raw_redfish_fields() -> Bool {
-  string_contains(s: srv1_memory_population_observation_2026_07_16_note, pattern: "HMA82GR7AFR4N-VK RankCount=1")
-    && string_contains(s: srv1_memory_population_observation_2026_07_16_note, pattern: "192.168.1.183")
-    && string_contains(s: srv1_memory_population_observation_2026_07_16_note, pattern: "(×8)")
-    && string_contains(s: srv2_memory_population_observation_note, pattern: "HMA82GR7AFR4N-VK RankCount=1")
-    && string_contains(s: srv2_memory_population_observation_note, pattern: "192.168.1.184")
-    && string_contains(s: srv2_memory_population_observation_note, pattern: "(×8)")
+  string_contains(s: gunbc.fleet.fleet_intent.srv1_memory_population_observation_2026_07_16_note, pattern: "HMA82GR7AFR4N-VK RankCount=1")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv1_memory_population_observation_2026_07_16_note, pattern: "192.168.1.183")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv1_memory_population_observation_2026_07_16_note, pattern: "(×8)")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv2_memory_population_observation_note, pattern: "HMA82GR7AFR4N-VK RankCount=1")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv2_memory_population_observation_note, pattern: "192.168.1.184")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv2_memory_population_observation_note, pattern: "(×8)")
 }
 
 test fn nominal_population_and_os_usable_budget_are_distinct_facts() -> Bool {
-  let nominal_128gib = byte_size_count(gibibyte_to_byte_size(g: gibibyte(128)))
-  let usable_125gib = byte_size_count(byte_size(134217728000))
+  let nominal_128gib = std.measure.byte_size_count(std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(128)))
+  let usable_125gib = std.measure.byte_size_count(std.measure.byte_size(134217728000))
   nominal_128gib != usable_125gib
-    && host_ram_equals(host: gunbc_ci_host, expected: usable_125gib)
-    && string_contains(s: fleet_host_memory_nominal_vs_usable_note, pattern: "125 GiB")
-    && string_contains(s: gunbc_ci_host_memory_deferral_note, pattern: "MemTotal-shaped")
+    && host_ram_equals(host: gunbc.ci.ci_fleet.gunbc_ci_host, expected: usable_125gib)
+    && string_contains(s: gunbc.fleet.fleet_intent.fleet_host_memory_nominal_vs_usable_note, pattern: "125 GiB")
+    && string_contains(s: gunbc.ci.ci_fleet.gunbc_ci_host_memory_deferral_note, pattern: "MemTotal-shaped")
 }
 
 test fn srv3_observation_note_records_raw_redfish_fields() -> Bool {
-  string_contains(s: srv3_memory_population_observation_2026_08_22_note, pattern: "M393A8G40D40-CRB")
-    && string_contains(s: srv3_memory_population_observation_2026_08_22_note, pattern: "TotalSystemMemoryGiB=512")
-    && string_contains(s: srv3_memory_population_observation_2026_08_22_note, pattern: "OperatingSpeedMhz=2133")
+  string_contains(s: gunbc.fleet.fleet_intent.srv3_memory_population_observation_2026_08_22_note, pattern: "M393A8G40D40-CRB")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv3_memory_population_observation_2026_08_22_note, pattern: "TotalSystemMemoryGiB=512")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv3_memory_population_observation_2026_08_22_note, pattern: "OperatingSpeedMhz=2133")
 }
 
 test fn upgraded_and_legacy_hosts_carry_different_populations() -> Bool {
-  let srv1_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv1_memory_population))
-  let srv2_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv2_memory_population))
-  let srv3_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv3_memory_population))
-  let srv4_nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv4_memory_population))
+  let srv1_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv1_memory_population))
+  let srv2_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv2_memory_population))
+  let srv3_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv3_memory_population))
+  let srv4_nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv4_memory_population))
   srv1_nominal == srv3_nominal && srv3_nominal == srv4_nominal && srv2_nominal != srv3_nominal
 }
 
 test fn srv4_population_matches_bmc_memory_summary() -> Bool {
-  let nominal = byte_size_count(host_memory_population_nominal_bytes(pop: srv4_memory_population))
-  let bmc = byte_size_count(
-    redfish_memory_summary_from_gib(total_gib: srv4_bmc_observed_total_gib).total_memory_bytes
+  let nominal = std.measure.byte_size_count(extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv4_memory_population))
+  let bmc = std.measure.byte_size_count(
+    extdeps.bmc.redfish.redfish_memory_summary_from_gib(total_gib: srv4_bmc_observed_total_gib).total_memory_bytes
   )
-  nominal == bmc && host_ram_equals(host: srv4_host, expected: nominal)
+  nominal == bmc && host_ram_equals(host: gunbc.fleet.fleet_intent.srv4_host, expected: nominal)
 }
 
-fn host_ram_equals(host: ComputeHost, expected: Nat) -> Bool {
-  match compute_host_ram_bytes_total(host: host) {
-    HostRamCensusUnread { host: _ } => false
-    HostRamMeasured { bytes: b } => byte_size_count(b: b) == expected
+fn host_ram_equals(host: gunbc.fleet.fleet_intent.ComputeHost, expected: Nat) -> Bool {
+  match gunbc.fleet.fleet_intent.compute_host_ram_bytes_total(host: host) {
+    gunbc.fleet.fleet_intent.HostRamCensusUnread { host: _ } => false
+    gunbc.fleet.fleet_intent.HostRamMeasured { bytes: b } => std.measure.byte_size_count(b: b) == expected
   }
 }
 
 test fn srv4_observation_note_records_the_read_that_retired_the_deferral() -> Bool {
-  string_contains(s: srv4_memory_population_observation_note, pattern: "M393A8G40D40-CRB")
-    && string_contains(s: srv4_memory_population_observation_note, pattern: "TotalSystemMemoryGiB=512")
+  string_contains(s: gunbc.fleet.fleet_intent.srv4_memory_population_observation_note, pattern: "M393A8G40D40-CRB")
+    && string_contains(s: gunbc.fleet.fleet_intent.srv4_memory_population_observation_note, pattern: "TotalSystemMemoryGiB=512")
 }
 
 test fn unsurveyed_census_refuses_the_host_ram_read() -> Bool {
-  match compute_host_ram_bytes_total(host: supermicro_h11ssl_unit3_host) {
-    HostRamCensusUnread { host: unread_host } => host_identity_eq(a: unread_host, b: operator_host_e2d4b7)
-    HostRamMeasured { bytes: measured } => false
+  match gunbc.fleet.fleet_intent.compute_host_ram_bytes_total(host: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host) {
+    gunbc.fleet.fleet_intent.HostRamCensusUnread { host: unread_host } => product.host_identity.host_identity_eq(a: unread_host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
+    gunbc.fleet.fleet_intent.HostRamMeasured { bytes: measured } => false
   }
 }
 
-fn processor_axis_unread_host() -> ComputeHost {
-  ComputeHost {
-    identity: supermicro_h11ssl_unit3_host.identity,
-    baseboard: supermicro_h11ssl_unit3_host.baseboard,
+fn processor_axis_unread_host() -> gunbc.fleet.fleet_intent.ComputeHost {
+  gunbc.fleet.fleet_intent.ComputeHost {
+    identity: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host.identity,
+    baseboard: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host.baseboard,
     processors: [],
-    memory: supermicro_h11ssl_unit3_host.memory,
-    storage: supermicro_h11ssl_unit3_host.storage,
-    network_interfaces: supermicro_h11ssl_unit3_host.network_interfaces,
+    memory: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host.memory,
+    storage: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host.storage,
+    network_interfaces: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host.network_interfaces,
   }
 }
 
 test fn unsurveyed_census_refuses_threads_and_primary_cpu() -> Bool {
-  let census = host_hardware_census_of(host: processor_axis_unread_host())
+  let census = gunbc.fleet.fleet_intent.host_hardware_census_of(host: processor_axis_unread_host())
   match census.processors {
-    ProcessorsUnread =>
-      match compute_host_cpu_threads(host: processor_axis_unread_host()) {
-        CpuThreadsCensusUnread { host: _ } =>
-          match compute_host_primary_cpu(host: processor_axis_unread_host()) {
-            PrimaryCpuCensusUnread { host: _ } => true
-            PrimaryCpuAbsentFromSurvey { host: _ } => false
-            PrimaryCpuMeasured { cpu: _ } => false
+    gunbc.fleet.fleet_intent.ProcessorsUnread =>
+      match gunbc.fleet.fleet_intent.compute_host_cpu_threads(host: processor_axis_unread_host()) {
+        gunbc.fleet.fleet_intent.CpuThreadsCensusUnread { host: _ } =>
+          match gunbc.fleet.fleet_intent.compute_host_primary_cpu(host: processor_axis_unread_host()) {
+            gunbc.fleet.fleet_intent.PrimaryCpuCensusUnread { host: _ } => true
+            gunbc.fleet.fleet_intent.PrimaryCpuAbsentFromSurvey { host: _ } => false
+            gunbc.fleet.fleet_intent.PrimaryCpuMeasured { cpu: _ } => false
           }
-        CpuThreadsMeasured { threads: _ } => false
+        gunbc.fleet.fleet_intent.CpuThreadsMeasured { threads: _ } => false
       }
-    ProcessorsSurveyed { rows: _ } => false
+    gunbc.fleet.fleet_intent.ProcessorsSurveyed { rows: _ } => false
   }
 }
 
 test fn ken_processor_axis_reads_one_epyc_7702p_while_memory_stays_unread() -> Bool {
-  match compute_host_primary_cpu(host: supermicro_h11ssl_unit3_host) {
-    PrimaryCpuMeasured { cpu: c } =>
-      c.catalog == epyc_7702p_catalog
-        && match compute_host_cpu_threads(host: supermicro_h11ssl_unit3_host) {
-             CpuThreadsMeasured { threads: t } => t == epyc_7702p_catalog.threads
-             CpuThreadsCensusUnread { host: _ } => false
+  match gunbc.fleet.fleet_intent.compute_host_primary_cpu(host: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host) {
+    gunbc.fleet.fleet_intent.PrimaryCpuMeasured { cpu: c } =>
+      c.catalog == extdeps.cpu.amd.epyc_7702p_catalog
+        && match gunbc.fleet.fleet_intent.compute_host_cpu_threads(host: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host) {
+             gunbc.fleet.fleet_intent.CpuThreadsMeasured { threads: t } => t == extdeps.cpu.amd.epyc_7702p_catalog.threads
+             gunbc.fleet.fleet_intent.CpuThreadsCensusUnread { host: _ } => false
            }
-        && match host_hardware_census_of(host: supermicro_h11ssl_unit3_host).memory {
-             MemoryUnread => true
-             MemorySurveyed { rows: _ } => false
+        && match gunbc.fleet.fleet_intent.host_hardware_census_of(host: gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host).memory {
+             gunbc.fleet.fleet_intent.MemoryUnread => true
+             gunbc.fleet.fleet_intent.MemorySurveyed { rows: _ } => false
            }
-    PrimaryCpuAbsentFromSurvey { host: _ } => false
-    PrimaryCpuCensusUnread { host: _ } => false
+    gunbc.fleet.fleet_intent.PrimaryCpuAbsentFromSurvey { host: _ } => false
+    gunbc.fleet.fleet_intent.PrimaryCpuCensusUnread { host: _ } => false
   }
 }
 
 test fn mtcollins1_memory_axis_is_unread_and_its_ram_read_refuses() -> Bool {
-  let census = host_hardware_census_of(host: mtcollins1_runner_host)
+  let census = gunbc.fleet.fleet_intent.host_hardware_census_of(host: gunbc.ci.ci_fleet.mtcollins1_runner_host)
   match census.memory {
-    MemoryUnread =>
+    gunbc.fleet.fleet_intent.MemoryUnread =>
       match census.processors {
-        ProcessorsSurveyed { rows: _ } =>
-          match compute_host_ram_bytes_total(host: mtcollins1_runner_host) {
-            HostRamCensusUnread { host: _ } => true
-            HostRamMeasured { bytes: _ } => false
+        gunbc.fleet.fleet_intent.ProcessorsSurveyed { rows: _ } =>
+          match gunbc.fleet.fleet_intent.compute_host_ram_bytes_total(host: gunbc.ci.ci_fleet.mtcollins1_runner_host) {
+            gunbc.fleet.fleet_intent.HostRamCensusUnread { host: _ } => true
+            gunbc.fleet.fleet_intent.HostRamMeasured { bytes: _ } => false
           }
-        ProcessorsUnread => false
+        gunbc.fleet.fleet_intent.ProcessorsUnread => false
       }
-    MemorySurveyed { rows: _ } => false
+    gunbc.fleet.fleet_intent.MemorySurveyed { rows: _ } => false
   }
 }
 
 test fn srv1_memory_axis_is_surveyed_and_answers_a_measured_total() -> Bool {
-  let nominal = byte_size_count(b: host_memory_population_nominal_bytes(pop: srv1_memory_population))
-  let census = host_hardware_census_of(host: srv1_host)
+  let nominal = std.measure.byte_size_count(b: extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.fleet.fleet_intent.srv1_memory_population))
+  let census = gunbc.fleet.fleet_intent.host_hardware_census_of(host: gunbc.fleet.fleet_intent.srv1_host)
   match census.memory {
-    MemorySurveyed { rows: rows } =>
-      match compute_host_ram_bytes_total(host: srv1_host) {
-        HostRamMeasured { bytes: measured } => byte_size_count(b: measured) == nominal && length(xs: rows) > 0
-        HostRamCensusUnread { host: _ } => false
+    gunbc.fleet.fleet_intent.MemorySurveyed { rows: rows } =>
+      match gunbc.fleet.fleet_intent.compute_host_ram_bytes_total(host: gunbc.fleet.fleet_intent.srv1_host) {
+        gunbc.fleet.fleet_intent.HostRamMeasured { bytes: measured } => std.measure.byte_size_count(b: measured) == nominal && std.algebra.length(xs: rows) > 0
+        gunbc.fleet.fleet_intent.HostRamCensusUnread { host: _ } => false
       }
-    MemoryUnread => false
+    gunbc.fleet.fleet_intent.MemoryUnread => false
   }
 }

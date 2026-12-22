@@ -1,99 +1,17 @@
 module v2.test.claim.execution.emit_host_field_access_equals_eval
 
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_host {
-  emit_host_octets_byte_string,
-  run_test_claim_emit_vs_eval
-}
-import v2.compiler.eval {
-  EvalContext,
-  TestClaimEvalSubject,
-  TestClaimRun,
-  eval_context_with_semantics,
-  eval_test_claim_subject
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.extdeps.languages.dag {
-  dag_field_access_arrow_with_body_fixture,
-  dag_field_access_body_fixture,
-  dag_type_atom_node
-}
-import v2.extdeps.languages.rust { rust_emit_host_runtime_primitive_type_node }
-import v2.extdeps.languages.rust_fixtures { rust_field_access_target_model_staging }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import v2.std.cardinality { RankingComponent }
-import std.algebra { length, list_at_optional }
 
-import std.optional {
-  Optional,
-  Absent,
-  Present,
-  optional_present,
-  optional_absent
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { positional_child_target_nodes,
-  Atom,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  NotADeclaration
-}
-import v2.std.runtime {
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  MatchInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter
-}
-import v2.std.verdict { verdict_establishes_divergence, verdict_establishes_equivalence }
-import v2.std.verification {
-  EqualsClaim,
-  Integration,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier3,
-  manual_claim_anchor
-}
-import v2.std.witness { Holds, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data emit_field_eval_subgraph_node: Node = dag_field_access_body_fixture
+data emit_field_eval_subgraph_node: v2.std.node.Node = v2.extdeps.languages.dag.dag_field_access_body_fixture
 
-fn emit_field_eval_facts_with_descent(node: Node, descent_symbol: Symbol) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn emit_field_eval_facts_with_descent(node: v2.std.node.Node, descent_symbol: v2.std.node.Symbol) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
-    algebra: rust_emit_host_runtime_primitive_type_node(),
-    descent: Holds {
+    algebra: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node(),
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
         strictly_decreasing: v2.std.cardinality.RankingComponent { measured: descent_symbol }
@@ -102,209 +20,209 @@ fn emit_field_eval_facts_with_descent(node: Node, descent_symbol: Symbol) -> Inf
   )
 }
 
-fn emit_field_eval_generic_facts(node: Node) -> InferredFacts {
+fn emit_field_eval_generic_facts(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
   emit_field_eval_facts_with_descent(
     node: node,
     descent_symbol: ^emit_field_eval_generic_descent
   )
 }
 
-fn emit_field_eval_composed_facts(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: emit_field_eval_generic_facts(node: key))
+fn emit_field_eval_composed_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: emit_field_eval_generic_facts(node: key))
 }
 
-fn emit_field_eval_alt_descent_composed_facts(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: emit_field_eval_facts_with_descent(
+fn emit_field_eval_alt_descent_composed_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: emit_field_eval_facts_with_descent(
     node: key,
     descent_symbol: ^emit_field_eval_alt_descent
   ))
 }
 
-fn rust_field_access_emit_host_wrong_field_body() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
+fn rust_field_access_emit_host_wrong_field_body() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge {
-        label: Positional,
-        target: dag_type_atom_node(identity: ^dag_token_dot),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_dot),
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: dag_type_atom_node(identity: ^dag_binding_param_r),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_param_r),
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Positional,
-        target: dag_type_atom_node(identity: ^dag_binding_pick_lit_one),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_pick_lit_one),
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn emit_field_eval_producer_tree() -> Outcome<InferredTree> {
-  outcome_accepted(
-    value: InferredTree {
-      root: dag_field_access_arrow_with_body_fixture,
+fn emit_field_eval_producer_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.outcome_accepted(
+    value: v2.compiler.inferred_tree.InferredTree {
+      root: v2.extdeps.languages.dag.dag_field_access_arrow_with_body_fixture,
       facts: PartialFunction { lookup: emit_field_eval_composed_facts }
     }
   )
 }
 
-fn emit_field_eval_alt_descent_producer_tree() -> Outcome<InferredTree> {
-  outcome_accepted(
-    value: InferredTree {
-      root: dag_field_access_arrow_with_body_fixture,
+fn emit_field_eval_alt_descent_producer_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  v2.std.diagnostic.outcome_accepted(
+    value: v2.compiler.inferred_tree.InferredTree {
+      root: v2.extdeps.languages.dag.dag_field_access_arrow_with_body_fixture,
       facts: PartialFunction { lookup: emit_field_eval_alt_descent_composed_facts }
     }
   )
 }
 
-fn emit_field_eval_octet_value(n: Int) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: rust_emit_host_runtime_primitive_type_node(),
-      bytes: emit_host_octets_byte_string(octets: [0, n, 0, 0, 0])
+fn emit_field_eval_octet_value(n: Int) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.extdeps.languages.rust.rust_emit_host_runtime_primitive_type_node(),
+      bytes: v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, n, 0, 0, 0])
     }
   }
 }
 
-fn emit_field_eval_diagnostic(reason: Symbol, node: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_field_eval_diagnostic(reason: v2.std.node.Symbol, node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn emit_field_eval_field_index_from_transform(node: Node) -> Outcome<Int> {
-  match list_at_optional(xs: positional_child_target_nodes(node: node), index: 2) {
-    Present { value: field_node } =>
+fn emit_field_eval_field_index_from_transform(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Int> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 2) {
+    std.optional.Present { value: field_node } =>
       match field_node.kind {
-        TypeNode { connective: Atom { identity: id } } =>
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
           if id == ^dag_binding_rec_v {
-            outcome_accepted(0)
+            v2.std.diagnostic.outcome_accepted(0)
           } else if id == ^dag_binding_pick_lit_one {
-            outcome_accepted(1)
+            v2.std.diagnostic.outcome_accepted(1)
           } else {
-            outcome_rejected(
+            v2.std.diagnostic.outcome_rejected(
               d: emit_field_eval_diagnostic(reason: ^emit_field_eval_field_miss, node: node)
             )
           }
         _ =>
-          outcome_rejected(
+          v2.std.diagnostic.outcome_rejected(
             d: emit_field_eval_diagnostic(reason: ^emit_field_eval_field_miss, node: node)
           )
       }
-    Absent =>
-      outcome_rejected(
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
         d: emit_field_eval_diagnostic(reason: ^emit_field_eval_field_miss, node: node)
       )
   }
 }
 
 fn emit_field_eval_call_primitive(
-  node: Node,
-  args: List<RuntimeValue>,
-  _env: EvaluationEnvironment
-) -> Outcome<RuntimeValue> {
+  node: v2.std.node.Node,
+  args: std.types.List<v2.std.runtime.RuntimeValue>,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match emit_field_eval_field_index_from_transform(node: node) {
-    Accepted { value: field_index, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: field_index, diagnostics: _ } =>
       if field_index == 0 {
-        if length(xs: args) == 2 {
-          match list_at_optional(xs: args, index: 0) {
-            Present { value: base } =>
-              outcome_accepted(value: base)
-            Absent =>
-              outcome_rejected(
+        if std.algebra.length(xs: args) == 2 {
+          match std.algebra.list_at_optional(xs: args, index: 0) {
+            std.optional.Present { value: base } =>
+              v2.std.diagnostic.outcome_accepted(value: base)
+            std.optional.Absent =>
+              v2.std.diagnostic.outcome_rejected(
                 d: emit_field_eval_diagnostic(reason: ^emit_field_eval_args_bad, node: node)
               )
           }
         } else {
-          outcome_rejected(
+          v2.std.diagnostic.outcome_rejected(
             d: emit_field_eval_diagnostic(reason: ^emit_field_eval_args_bad, node: node)
           )
         }
       } else {
-        outcome_accepted(value: emit_field_eval_octet_value(n: 0))
+        v2.std.diagnostic.outcome_accepted(value: emit_field_eval_octet_value(n: 0))
       }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn emit_field_eval_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
+fn emit_field_eval_allocate_literal(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match node.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if id == ^dag_binding_param_r {
-        outcome_accepted(value: emit_field_eval_octet_value(n: 9))
+        v2.std.diagnostic.outcome_accepted(value: emit_field_eval_octet_value(n: 9))
       } else if id == ^dag_binding_rec_v {
-        outcome_accepted(value: emit_field_eval_octet_value(n: 0))
+        v2.std.diagnostic.outcome_accepted(value: emit_field_eval_octet_value(n: 0))
       } else if id == ^dag_binding_pick_lit_one {
-        outcome_accepted(value: emit_field_eval_octet_value(n: 1))
+        v2.std.diagnostic.outcome_accepted(value: emit_field_eval_octet_value(n: 1))
       } else {
-        outcome_rejected(
+        v2.std.diagnostic.outcome_rejected(
           d: emit_field_eval_diagnostic(reason: ^emit_field_eval_literal_miss, node: node)
         )
       }
     _ =>
-      outcome_rejected(
+      v2.std.diagnostic.outcome_rejected(
         d: emit_field_eval_diagnostic(reason: ^emit_field_eval_literal_miss, node: node)
       )
   }
 }
 
 fn emit_field_eval_choose_branch(
-  node: Node,
-  _value: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Optional<Node>> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _value: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_rejected(
     d: emit_field_eval_diagnostic(reason: ^emit_field_eval_branch_miss, node: node)
   )
 }
 
 fn emit_field_eval_step_loop(
-  node: Node,
-  _env: EvaluationEnvironment
-) -> Outcome<ControlTransfer> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.outcome_rejected(
     d: emit_field_eval_diagnostic(reason: ^emit_field_eval_loop_miss, node: node)
   )
 }
 
 fn emit_field_eval_bind_value(
-  _key: EnvironmentBindingKey,
-  _value: RuntimeValue,
-  env: EvaluationEnvironment
-) -> Outcome<EvaluationEnvironment> {
-  outcome_accepted(value: env)
+  _key: v2.std.runtime.EnvironmentBindingKey,
+  _value: v2.std.runtime.RuntimeValue,
+  env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationEnvironment> {
+  v2.std.diagnostic.outcome_accepted(value: env)
 }
 
 fn emit_field_eval_choose_arm(
-  node: Node,
-  _scrutinee: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Node> {
-  outcome_rejected(
+  node: v2.std.node.Node,
+  _scrutinee: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_rejected(
     d: emit_field_eval_diagnostic(reason: ^emit_field_eval_match_miss, node: node)
   )
 }
 
-fn emit_field_eval_interpretation() -> InterpretationAlgebra {
-  InterpretationAlgebra {
-    value: ValueInterpreter { allocate_literal: emit_field_eval_allocate_literal, identity: ^emit_field_eval_allocate_literal },
-    transform: TransformInterpreter { call_primitive: emit_field_eval_call_primitive, identity: ^emit_field_eval_call_primitive },
-    branch: BranchInterpreter { choose_branch: emit_field_eval_choose_branch, identity: ^emit_field_eval_choose_branch },
-    loop: LoopInterpreter { step_loop: emit_field_eval_step_loop, identity: ^emit_field_eval_step_loop },
-    bind: BindInterpreter { bind_value: emit_field_eval_bind_value, identity: ^emit_field_eval_bind_value },
-    match: MatchInterpreter { choose_arm: emit_field_eval_choose_arm, identity: ^emit_field_eval_choose_arm }
+fn emit_field_eval_interpretation() -> v2.std.runtime.InterpretationAlgebra {
+  v2.std.runtime.InterpretationAlgebra {
+    value: v2.std.runtime.ValueInterpreter { allocate_literal: emit_field_eval_allocate_literal, identity: ^emit_field_eval_allocate_literal },
+    transform: v2.std.runtime.TransformInterpreter { call_primitive: emit_field_eval_call_primitive, identity: ^emit_field_eval_call_primitive },
+    branch: v2.std.runtime.BranchInterpreter { choose_branch: emit_field_eval_choose_branch, identity: ^emit_field_eval_choose_branch },
+    loop: v2.std.runtime.LoopInterpreter { step_loop: emit_field_eval_step_loop, identity: ^emit_field_eval_step_loop },
+    bind: v2.std.runtime.BindInterpreter { bind_value: emit_field_eval_bind_value, identity: ^emit_field_eval_bind_value },
+    match: v2.std.runtime.MatchInterpreter { choose_arm: emit_field_eval_choose_arm, identity: ^emit_field_eval_choose_arm }
   }
 }
 
-fn emit_field_eval_structure_witness() -> InterpretationStructureWitness {
-  InterpretationStructureWitness {
+fn emit_field_eval_structure_witness() -> v2.std.runtime.InterpretationStructureWitness {
+  v2.std.runtime.InterpretationStructureWitness {
     allocate_literal: ^emit_field_eval_allocate_literal,
     call_primitive: ^emit_field_eval_call_primitive,
     choose_branch: ^emit_field_eval_choose_branch,
@@ -314,26 +232,26 @@ fn emit_field_eval_structure_witness() -> InterpretationStructureWitness {
   }
 }
 
-fn emit_field_eval_context() -> EvalContext {
-  eval_context_with_semantics(
+fn emit_field_eval_context() -> v2.compiler.eval.EvalContext {
+  v2.compiler.eval.eval_context_with_semantics(
     runtime_identity: ^emit_field_eval_interpretation_pin,
     interpretation: emit_field_eval_interpretation(),
     structure_witness: emit_field_eval_structure_witness()
   )
 }
 
-fn emit_field_eval_claim(rhs_result_node: Node) -> TestClaim {
-  EqualsClaim {
+fn emit_field_eval_claim(rhs_result_node: v2.std.node.Node) -> v2.std.verification.TestClaim {
+  v2.std.verification.EqualsClaim {
     label: "S2 F4: rust emit(field-access-fn) host-run == eval(field-access-body) via shared octet codec",
-    anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+    anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
     lhs: rhs_result_node,
     rhs: rhs_result_node,
-    classification: TestClassification { tier: Tier3, layer: Integration }
+    classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier3, layer: v2.std.verification.Integration }
   }
 }
 
-fn emit_field_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
-  eval_test_claim_subject(
+fn emit_field_eval_subject(tree: v2.compiler.inferred_tree.InferredTree) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
+  v2.compiler.eval.eval_test_claim_subject(
     claim: emit_field_eval_claim(rhs_result_node: emit_field_eval_subgraph_node),
     context: emit_field_eval_context(),
     tree: tree,
@@ -341,8 +259,8 @@ fn emit_field_eval_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
   )
 }
 
-fn emit_field_eval_wrong_fixture_subject(tree: InferredTree) -> TestClaimEvalSubject<Node> {
-  eval_test_claim_subject(
+fn emit_field_eval_wrong_fixture_subject(tree: v2.compiler.inferred_tree.InferredTree) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
+  v2.compiler.eval.eval_test_claim_subject(
     claim: emit_field_eval_claim(rhs_result_node: rust_field_access_emit_host_wrong_field_body()),
     context: emit_field_eval_context(),
     tree: tree,
@@ -350,44 +268,44 @@ fn emit_field_eval_wrong_fixture_subject(tree: InferredTree) -> TestClaimEvalSub
   )
 }
 
-fn emit_field_eval_run(tree: InferredTree) -> TestClaimRun<Node, RuntimeValue> {
-  run_test_claim_emit_vs_eval(
+fn emit_field_eval_run(tree: v2.compiler.inferred_tree.InferredTree) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
+  v2.compiler.emit_host.run_test_claim_emit_vs_eval(
     subject: emit_field_eval_subject(tree: tree),
-    target: rust_field_access_target_model_staging()
+    target: v2.extdeps.languages.rust_fixtures.rust_field_access_target_model_staging()
   )
 }
 
-fn emit_field_eval_verdict_is_pass(run: TestClaimRun<Node, RuntimeValue>) -> Bool {
-  verdict_establishes_equivalence(v: run.verdict)
+fn emit_field_eval_verdict_is_pass(run: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>) -> Bool {
+  v2.std.verdict.verdict_establishes_equivalence(v: run.verdict)
 }
 
-fn emit_field_eval_verdict_is_semantic_mismatch(run: TestClaimRun<Node, RuntimeValue>) -> Bool {
-  verdict_establishes_divergence(v: run.verdict)
+fn emit_field_eval_verdict_is_semantic_mismatch(run: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>) -> Bool {
+  v2.std.verdict.verdict_establishes_divergence(v: run.verdict)
 }
 
 test fn emit_host_field_access_equals_eval_holds() -> Bool {
   match emit_field_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       emit_field_eval_verdict_is_pass(run: emit_field_eval_run(tree: tree))
         && match emit_field_eval_alt_descent_producer_tree() {
-          Accepted { value: alt, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted { value: alt, diagnostics: _ } =>
             emit_field_eval_verdict_is_pass(run: emit_field_eval_run(tree: alt))
-          Rejected { diagnostics: _ } => false
+          v2.std.diagnostic.Rejected { diagnostics: _ } => false
         }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn emit_host_field_access_wrong_fixture_refuses_holds() -> Bool {
   match emit_field_eval_producer_tree() {
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       emit_field_eval_verdict_is_semantic_mismatch(
-        run: run_test_claim_emit_vs_eval(
+        run: v2.compiler.emit_host.run_test_claim_emit_vs_eval(
           subject: emit_field_eval_wrong_fixture_subject(tree: tree),
-          target: rust_field_access_target_model_staging()
+          target: v2.extdeps.languages.rust_fixtures.rust_field_access_target_model_staging()
         )
       )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

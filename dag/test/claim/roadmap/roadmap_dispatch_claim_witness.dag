@@ -1,109 +1,14 @@
 module test.claim.roadmap.roadmap_dispatch_claim_witness
 
-import std.types { Bool, Int, String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import extdeps.shell
-import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_parse_label, fabric_workflow_principal }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.planning.piece { MintedIdentity, minted }
-import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, ClaimGrain, Pathless, AtPath, LeafPath,
-  RoadmapNode, DerivableLine, Dispatchable, PrsMerged,
-}
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_alignment { AlignmentBinding }
-import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, OperatorOrder, AutomaticReady }
-import gunbc.dispatch_attempt_launch { DispatchExecutorOrigin, RealExecutorOrigin, SnapshotFreeLaunch, CodexWithoutSnapshot, HarnessWithoutSnapshot }
-import gunbc.dispatch_attempt { DispatchAttempt }
-import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
-import gunbc.roadmap.roadmap_attempt_continuation { Resume, ContinuationPlan }
-import gunbc.roadmap.roadmap_belt_actuate { belt_continuation_decision_for_instance, belt_continuation_decision_word }
-import gunbc.roadmap.roadmap_belt_actuate { belt_workflow_attempts_observe_for_instance, WorkflowAttemptsObserved, WorkflowAttemptsRefused, belt_prior_worker_terminal_reading }
-import gunbc.roadmap.roadmap_provider_events { provider_execution_state_label, provider_execution_detail }
-import gunbc.worker_lifecycle { worker_process_evidence_label }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated, Claimed,
-  RoadmapEventKind, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse,
-}
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read,
-  EventsRead, EventsReadRefused, CarrierClosed, roadmap_event_wire_text,
-  RoadmapEventAppend, EventAppended, EventAlreadyPresent, EventAppendRefused,
-  roadmap_operation_identity_valid, roadmap_result_authority_of_record, ResultAuthorityEstablished, ResultAuthorityRefused,
-}
-import gunbc.roadmap.roadmap_issue_command { CreateComment, AssignIssue, IssueCommandSubject, issue_command_apply }
-import gunbc.roadmap.roadmap_attempt_state_store {
-  attempt_append_log_host_create, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists,
-  attempt_log_member_text,
-}
-import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
-  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
-  AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
-  attempt_request_binding_read_for_instance, attempt_request_binding_create_for_instance,
-}
-import gunbc.roadmap.roadmap_attempt_request_binding {
-  AttemptLaunchRequest, LaunchAutonomous,
-  attempt_request_binding_commit_for_instance,
-  dispatch_claim_open_for_instance, DispatchClaimHeld, DispatchClaimRefused,
-  dispatch_claim_principals, dispatch_claim_return_to, dispatch_claim_operation_identity,
-}
-import gunbc.roadmap.roadmap_result_returned {
-  result_return_precheck, ResultReturnPrecheck, ResultPrecheckSettled, ResultPrecheckOwed,
-  ResultReturnOutcome, ResultReturnNoRequest,
-}
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptDirectoryRoot, attempt_state_directory_text,
-  attempt_state_read_at, AttemptStateMember, AttemptWorkerEvents,
-  attempt_state_listing, AttemptStateListing, AttemptStateListingRead, AttemptStateListingUnreadable,
-  AttemptDirectoryWorker, AttemptDirectoryWire, AttemptDirectoryPublication,
-  AttemptDirectoryVerification, AttemptDirectoryReview, AttemptDirectoryAudit,
-  AttemptKeyRecord, AttemptAlignmentBinding, AttemptProcessFingerprint, AttemptEnvironmentAdmission,
-  AttemptLaunchIdentity, AttemptValidationReceipt, AttemptOracleIdentity, AttemptOracleRevision, AttemptSpawnOrigin,
-  AttemptOraclePinRefused, AttemptRequestBindingFile,
-}
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadRefused, FilesystemReadSucceeded, filesystem_read_outcome }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_dispatch_leaf_declaration_parse,
-  belt_attempt_state_initialize_for_instance, AttemptStateInitialization, AttemptStateInitialized, AttemptStateInitializationFailed,
-  belt_exec_steps, BeltExecStep, ExecStepsOk, ExecStepFailed,
-  belt_actuate_spawn_exec_modeled, BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted, SpawnLaunchPending,
-  belt_actuate_spawn_for_instance,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator { ExecutorDefault }
-import gunbc.roadmap.roadmap_operator_order { FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptOrdered, FirstAttemptUnordered, FirstAttemptUnreadable, FirstAttemptNotObserved }
-import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_first_standing_for_instance, attempt_identity_slots_path }
-import gunbc.roadmap.roadmap_belt_actuate { belt_dispatch_attempt_identity_mint, DispatchAttemptMinted, DispatchAttemptIdentityRefused }
-import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_slots_path, attempt_identity_listing, AttemptIdentityListingRead, AttemptIdentityListingUnreadable }
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_dispatch_attempt_state_root }
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_dispatch_worktree_root }
-import std.host_text { replace }
-import gunbc.roadmap.roadmap_attempt_state_store { attempt_state_create_new_at }
-import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch }
-import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, attempt_state_prepare_argvs_for_instance, attempt_current_pointer_argv_for_instance, dispatch_branch_name }
-import gunbc.roadmap.roadmap_dispatch_environment { dispatch_environment_admission_json, EnvironmentAdmitted }
-import gunbc.roadmap.roadmap_attempt_state_store { attempt_state_write_at }
-import gunbc.roadmap.roadmap_belt_actuate { belt_commit_outcome_persist, BeltCommitOutcome, CommitSkipped, CommitFailed }
-import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
-import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_identity }
-import gunbc.roadmap.roadmap_serve { serve_dispatch_claim_declaration, ServeDispatchClaimDeclaration, ServeDispatchLeafDeclared, ServeDispatchLeafMalformed, ServeDispatchLeafRefused }
-import test.claim.roadmap.roadmap_event_carrier_fixture {
-  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
-  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
-  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
-}
-import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn item() -> RoadmapNodeId { "emitter-produces-main-rs" as NonEmptyStr as RoadmapNodeId }
+fn item() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "emitter-produces-main-rs" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn item_identity() -> MintedIdentity {
-  match plan_roadmap_node_identity(node: item()) {
-    Present { value: identity } => identity
-    Absent => minted(s: "rn_unminted_emitter-produces-main-rs")
+fn item_identity() -> gunbc.planning.piece.MintedIdentity {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: item()) {
+    std.optional.Present { value: identity } => identity
+    std.optional.Absent => gunbc.planning.piece.minted(s: "rn_unminted_emitter-produces-main-rs")
   }
 }
 
@@ -111,10 +16,10 @@ fn attempt_key() -> String { "9f3c1a7e5b2d8046" }
 
 fn recorded_at() -> String { "2026-12-11T00:00:00Z" }
 
-fn declared_leaf_grain() -> ClaimGrain {
-  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
-    Parsed { grain } => grain
-    Malformed { field: _, why: _ } => Pathless
+fn declared_leaf_grain() -> gunbc.roadmap.roadmap_model.ClaimGrain {
+  match gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => grain
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => gunbc.roadmap.roadmap_model.Pathless
   }
 }
 
@@ -124,17 +29,17 @@ fn no_record_attempt_key() -> String { "5c2a9e70d1b34f86" }
 
 fn unreadable_record_attempt_key() -> String { "8b6f41d2c0a79e35" }
 
-fn other_leaf_grain_value() -> ClaimGrain {
-  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
-    Parsed { grain } => grain
-    Malformed { field: _, why: _ } => Pathless
+fn other_leaf_grain_value() -> gunbc.roadmap.roadmap_model.ClaimGrain {
+  match gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => grain
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => gunbc.roadmap.roadmap_model.Pathless
   }
 }
 
-fn other_leaf_grain() -> ClaimGrain? {
-  match roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
-    Parsed { grain } => Present { value: grain }
-    Malformed { field: _, why: _ } => none
+fn other_leaf_grain() -> gunbc.roadmap.roadmap_model.ClaimGrain? {
+  match gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: item_identity(), leaf_stage: "1", leaf_piece: "0", leaf_member: "0") {
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => std.optional.Present { value: grain }
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => none
   }
 }
 
@@ -143,67 +48,67 @@ type DispatchRun {
   torn_down: Bool,
 }
 
-fn with_dispatch_scenario(template: String, body: fn(HostDashboardInstance) -> Bool) -> DispatchRun {
-  match roadmap_event_carrier_run_scoped(
-    template: template as NonEmptyStr,
+fn with_dispatch_scenario(template: String, body: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool) -> DispatchRun {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: template as std.types.NonEmptyStr,
     body: fn(scratch) { scenario_judgement(body: body, scratch: scratch) }) {
-    RoadmapCarrierScopedMintRefused { detail: d } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the scratch carrier could not be minted: " + d, false)
       DispatchRun { judged: false, torn_down: true }
     }
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
       DispatchRun { judged: judged, torn_down: torn_down }
   }
 }
 
-fn scenario_judgement(body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
-  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+fn scenario_judgement(body: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } =>
       claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
-    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
       body(with_attempt_directory(instance: provisioned))
   }
 }
 
-fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
-  let _made = shell.Mkdir.Parents(
-    path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: attempt_key(), directory: AttemptDirectoryRoot) as FilePath)
+fn with_attempt_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let _made = extdeps.shell.shell.Mkdir.Parents(
+    path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: attempt_key(), directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as std.types.FilePath)
   instance
 }
 
 type LogSnapshot
-  = Observed { events: Int, ids_joined: String, envelopes: List<RoadmapEventEnvelope> }
+  = Observed { events: Int, ids_joined: String, envelopes: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> }
   | Unreadable { step: String, reason: String }
 
-fn read_log(instance: HostDashboardInstance) -> LogSnapshot {
-  match roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), identity: item_identity()) {
-    CarrierClosed { result: EventsRead { identity: _, envelopes: envelopes }, close: _ } => Observed {
+fn read_log(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> LogSnapshot {
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance), identity: item_identity()) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes: envelopes }, close: _ } => Observed {
       events: count(envelopes),
       ids_joined: join(map(envelopes, e => e.id as String), "|"),
       envelopes: envelopes,
     }
-    CarrierClosed { result: EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
+    gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step: step, reason: reason }, close: _ } =>
       Unreadable { step: step, reason: reason }
   }
 }
 
-fn claimed_count(envelopes: List<RoadmapEventEnvelope>) -> Int {
+fn claimed_count(envelopes: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Int {
   count(filter(xs: envelopes, predicate: fn(e) {
     match e.event.kind {
-      Claimed { assignee: _, return_to: _, grain: _ } => true
+      gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => true
       _ => false
     }
   }))
 }
 
-fn first_claimed_grain_words(envelopes: List<RoadmapEventEnvelope>) -> String {
+fn first_claimed_grain_words(envelopes: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
   match envelopes.first() {
-    Absent => "no event on the log"
-    Present { value: env } => match env.event.kind {
-      Claimed { assignee: _, return_to: _, grain: grain } => match grain {
-        Pathless => "Pathless"
-        AtPath { path } => join([
+    std.optional.Absent => "no event on the log"
+    std.optional.Present { value: env } => match env.event.kind {
+      gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: grain } => match grain {
+        gunbc.roadmap.roadmap_model.Pathless => "Pathless"
+        gunbc.roadmap.roadmap_model.AtPath { path } => join([
           "AtPath ", (path.identity as String), " ",
           to_string(value: path.stage), "/", to_string(value: path.piece), "/", to_string(value: path.member),
         ], "")
@@ -213,60 +118,60 @@ fn first_claimed_grain_words(envelopes: List<RoadmapEventEnvelope>) -> String {
   }
 }
 
-fn event_kind_word(kind: RoadmapEventKind) -> String {
+fn event_kind_word(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> String {
   match kind {
-    Claimed { assignee: _, return_to: _, grain: _ } => "Claimed"
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => "Claimed"
     _ => "some other kind"
   }
 }
 
-fn fabric_words() -> String { principal_ref_label(p: fabric_workflow_principal) }
+fn fabric_words() -> String { gunbc.principal_projection.principal_ref_label(p: gunbc.principal_projection.fabric_workflow_principal) }
 
-fn cause_words(cause: LaunchCause) -> String {
-  principal_ref_label(p: dispatch_claim_return_to(cause: cause).principal_ref())
+fn cause_words(cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause) -> String {
+  gunbc.principal_projection.principal_ref_label(p: gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_return_to(cause: cause).principal_ref())
 }
 
-fn dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> AttemptRequestBindingCommit {
-  attempt_request_binding_commit_for_instance(
+fn dispatch(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, grain: gunbc.roadmap.roadmap_model.ClaimGrain, key: String) -> gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingCommit {
+  gunbc.roadmap.roadmap_attempt_request_binding.attempt_request_binding_commit_for_instance(
     instance: instance, node_id: item(), identity: item_identity(), attempt_key: key,
-    request: LaunchAutonomous { grain: grain }, cause: cause, recorded_at: recorded_at(),
+    request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: grain }, cause: cause, recorded_at: recorded_at(),
   )
 }
 
-fn settlement(instance: HostDashboardInstance, key: String) -> ResultReturnPrecheck {
+fn settlement(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> gunbc.roadmap.roadmap_result_returned.ResultReturnPrecheck {
   match read_log(instance: instance) {
-    Observed { events: _, ids_joined: _, envelopes: envelopes } => result_return_precheck(
+    Observed { events: _, ids_joined: _, envelopes: envelopes } => gunbc.roadmap.roadmap_result_returned.result_return_precheck(
       identity: item_identity(),
       attempt_key: key,
-      binding: attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
+      binding: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
       envelopes: envelopes,
     )
-    Unreadable { step: step, reason: reason } => claim("the log could not be read (" + step + ": " + reason + ")", false) ?? ResultPrecheckSettled {
-      outcome: ResultReturnNoRequest { node_id: item_identity() as String, attempt_key: key, reason: "the log could not be read" },
+    Unreadable { step: step, reason: reason } => claim("the log could not be read (" + step + ": " + reason + ")", false) ?? gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled {
+      outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: item_identity() as String, attempt_key: key, reason: "the log could not be read" },
     }
   }
 }
 
 test fn an_automatic_dispatch_that_declares_no_leaf_fails_closed_and_opens_nothing() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_no_leaf.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: Pathless, key: attempt_key()) {
-      RequestBindingCommitRefused { step, detail } =>
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: gunbc.roadmap.roadmap_model.Pathless, key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the launch refused at the grain guard; the step was " + step, step == "dispatch-claim-grain")
           && claim("the refusal is the guard's own reason, and it says a claim must name a leaf; it said: " + detail,
-               string_contains(s: detail, pattern: "must name a leaf"))
+               std.algebra.string_contains(s: detail, pattern: "must name a leaf"))
           && match read_log(instance: instance) {
                Observed { events: events, ids_joined: _, envelopes: _ } =>
                  claim("no claim reached the ledger -- the log holds " + to_string(value: events) + " event(s)", events == 0)
                Unreadable { step: step2, reason: reason2 } =>
                  claim("the ledger could not be read to prove the refusal wrote nothing (" + step2 + ": " + reason2 + ")", false)
              }
-          && match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-               RequestBindingAbsent => claim("no request record was written: a launch that could not open its claim left no attempt behind", true)
-               RequestBindingRead { binding: _ } => claim("a request record was written although the claim was refused -- the launch half-committed", false)
-               RequestBindingUnreadable { reason: reason } =>
+          && match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => claim("no request record was written: a launch that could not open its claim left no attempt behind", true)
+               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: _ } => claim("a request record was written although the claim was refused -- the launch half-committed", false)
+               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: reason } =>
                  claim("the request record exists but cannot be read (" + reason + ") -- a refused launch left a corrupt record", false)
              }
-      RequestBindingCommitted { binding } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding } =>
         claim("THE LAUNCH COMMITTED AN UNCLAIMED ATTEMPT (" + binding_words(binding: binding) + ") -- a decomposed item dispatched with no declared leaf must fail closed", false)
     }
   })
@@ -275,35 +180,35 @@ test fn an_automatic_dispatch_that_declares_no_leaf_fails_closed_and_opens_nothi
 
 test fn an_automatic_dispatch_that_declares_its_leaf_opens_one_claim_and_binds_its_attempt_to_it() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_one_claim.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding } => match binding {
-        RequestClaimBound { claim: claim_id } => match read_log(instance: instance) {
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding } => match binding {
+        gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: claim_id } => match read_log(instance: instance) {
           Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
             claim("the dispatch left exactly one event on the ledger, it left " + to_string(value: events), events == 1)
               && claim("and that one event is a Claimed", claimed_count(envelopes: envelopes) == 1)
               && claim("the bound id is the event on the ledger, not an id the launch invented",
-                   string_contains(s: ids_joined, pattern: claim_id as String))
+                   std.algebra.string_contains(s: ids_joined, pattern: claim_id as String))
               && claim("the claim names the leaf the dispatch declared, found: " + first_claimed_grain_words(envelopes: envelopes),
-                   string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: join(["AtPath ", item_identity() as String, " 0/0/0"], "")))
+                   std.algebra.string_contains(s: first_claimed_grain_words(envelopes: envelopes), pattern: join(["AtPath ", item_identity() as String, " 0/0/0"], "")))
               && claimed_principal_facts(envelopes: envelopes)
           Unreadable { step: step, reason: reason } =>
             claim("the ledger could not be read after the dispatch (" + step + ": " + reason + ")", false)
         }
-        RequestAutonomous =>
+        gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous =>
           claim("THE ATTEMPT bound RequestAutonomous -- an automatic dispatch that declared its leaf must bind the claim it opened", false)
       }
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the dispatch of the declared leaf 0/0/0 refused at " + step + ": " + detail + " -- the guard admits it", false)
     }
   })
   run.judged && run.torn_down
 }
 
-fn claimed_principal_facts(envelopes: List<RoadmapEventEnvelope>) -> Bool {
+fn claimed_principal_facts(envelopes: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
   match envelopes.first() {
-    Absent => claim("the log is empty where the claim should be", false)
-    Present { value: env } => match env.event.kind {
-      Claimed { assignee, return_to, grain: _ } =>
+    std.optional.Absent => claim("the log is empty where the claim should be", false)
+    std.optional.Present { value: env } => match env.event.kind {
+      gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to, grain: _ } =>
         claim("the claim was authored by the workflow principal", principal_words(p: env.event.author) == fabric_words())
           && claim("the claim is assigned to the workflow principal", principal_words(p: assignee) == fabric_words())
           && claim("the result answers the launch's cause (Operator), found: " + principal_words(p: return_to),
@@ -315,84 +220,84 @@ fn claimed_principal_facts(envelopes: List<RoadmapEventEnvelope>) -> Bool {
 
 test fn a_replayed_dispatch_opens_no_second_claim_even_after_the_head_moved() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding: first_binding } =>
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: first_binding } =>
         match first_binding {
-          RequestClaimBound { claim: first_claim } =>
+          gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: first_claim } =>
             match move_the_head(instance: instance) {
-              Absent => claim("the unrelated append that was meant to move the head did not land", false)
-              Present { value: _ } => match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-                RequestBindingCommitted { binding: replay_binding } =>
+              std.optional.Absent => claim("the unrelated append that was meant to move the head did not land", false)
+              std.optional.Present { value: _ } => match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+                gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: replay_binding } =>
                   match replay_binding {
-                    RequestClaimBound { claim: replay_claim } =>
+                    gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: replay_claim } =>
                       claim("the replay answered with the first claim's own id", (replay_claim as String) == (first_claim as String))
                         && match read_log(instance: instance) {
                              Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
                                claim("the replay opened no second claim: exactly one Claimed remains", claimed_count(envelopes: envelopes) == 1)
                                  && claim("the log grew only by the unrelated comment, to " + to_string(value: events) + " events", events == 2)
-                                 && claim("and the claim on it is still the first one", string_contains(s: ids_joined, pattern: first_claim as String))
+                                 && claim("and the claim on it is still the first one", std.algebra.string_contains(s: ids_joined, pattern: first_claim as String))
                              Unreadable { step: step, reason: reason } =>
                                claim("the ledger could not be read after the replay (" + step + ": " + reason + ")", false)
                            }
-                    RequestAutonomous => claim("the replay answered as an unclaimed attempt", false)
+                    gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => claim("the replay answered as an unclaimed attempt", false)
                   }
-                RequestBindingCommitRefused { step, detail } =>
+                gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
                   claim("the replay refused at " + step + ": " + detail + " -- the durable record was meant to answer it", false)
               }
             }
-          RequestAutonomous => claim("the first dispatch bound RequestAutonomous", false)
+          gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => claim("the first dispatch bound RequestAutonomous", false)
         }
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the first dispatch refused at " + step + ": " + detail + " -- the replay cannot be judged without it", false)
     }
   })
   run.judged && run.torn_down
 }
 
-fn move_the_head(instance: HostDashboardInstance) -> RoadmapEventId? {
-  let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
+fn move_the_head(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_log.RoadmapEventId? {
+  let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
   let expected = match read_log(instance: instance) {
     Observed { events: _, ids_joined: _, envelopes: envelopes } => match envelopes.first() {
-      Present { value: env } => Present { value: env.id }
-      Absent => none
+      std.optional.Present { value: env } => std.optional.Present { value: env.id }
+      std.optional.Absent => none
     }
     Unreadable { step: _, reason: _ } => none
   }
-  match issue_command_apply(
+  match gunbc.roadmap.roadmap_issue_command.issue_command_apply(
     layout: layout,
-    command: CreateComment {
-      subject: IssueCommandSubject { identity: item_identity(), author: dispatch_claim_principals(cause: Operator).actor, operation: "witness-unrelated-comment" as NonEmptyStr, expected: expected },
-      body: "an unrelated act, appended to move the head between a dispatch and its replay" as NonEmptyStr,
-    },
+    command: (gunbc.roadmap.roadmap_issue_command.CreateComment {
+      subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject { identity: item_identity(), author: gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.Operator).actor, operation: "witness-unrelated-comment" as std.types.NonEmptyStr, expected: expected }),
+      body: "an unrelated act, appended to move the head between a dispatch and its replay" as std.types.NonEmptyStr,
+    }),
     recorded_at: recorded_at(),
   ).result {
-    EventAppended { id, published_as: _ } => Present { value: id }
+    gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => std.optional.Present { value: id }
     _ => none
   }
 }
 
 test fn a_dispatch_replayed_before_its_record_lands_is_answered_with_the_first_claim() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_crash.XXXXXX", fn(instance) {
-    let principals = dispatch_claim_principals(cause: Timer)
-    match dispatch_claim_open_for_instance(
+    let principals = gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
+    match gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_open_for_instance(
       instance: instance, node_id: item(), attempt_key: attempt_key(),
       grain: declared_leaf_grain(), principals: principals, recorded_at: recorded_at(),
     ) {
-      DispatchClaimHeld { claim: first_claim, opened: first_opened } =>
+      gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimHeld { claim: first_claim, opened: first_opened } =>
         claim("the first open committed a new claim", first_opened)
-          && match dispatch_claim_open_for_instance(
+          && match gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_open_for_instance(
                instance: instance, node_id: item(), attempt_key: attempt_key(),
                grain: declared_leaf_grain(), principals: principals, recorded_at: recorded_at(),
              ) {
-               DispatchClaimHeld { claim: replay_claim, opened: replay_opened } =>
+               gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimHeld { claim: replay_claim, opened: replay_opened } =>
                  claim("the replay was answered with the first claim's own id, not a new one", (replay_claim as String) == (first_claim as String))
                    && claim("and the replay opened nothing new", !replay_opened)
-                   && match attempt_request_binding_create_for_instance(
+                   && match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_create_for_instance(
                         instance: instance, node_id: item_identity(), attempt_key: attempt_key(),
-                        binding: RequestClaimBound { claim: first_claim },
+                        binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: first_claim }),
                       ) {
-                        RequestBindingCommitted { binding: committed } => match committed {
-                          RequestClaimBound { claim: bound } =>
+                        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: committed } => match committed {
+                          gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: bound } =>
                             claim("the attempt binds the one claim the ledger holds", (bound as String) == (first_claim as String))
                               && match read_log(instance: instance) {
                                    Observed { events: events, ids_joined: _, envelopes: envelopes } =>
@@ -401,15 +306,15 @@ test fn a_dispatch_replayed_before_its_record_lands_is_answered_with_the_first_c
                                    Unreadable { step: step, reason: reason } =>
                                      claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                                  }
-                          RequestAutonomous => claim("the attempt bound RequestAutonomous after a claim was opened", false)
+                          gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => claim("the attempt bound RequestAutonomous after a claim was opened", false)
                         }
-                        RequestBindingCommitRefused { step, detail } =>
+                        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
                           claim("the record could not be written after the claim was opened (" + step + ": " + detail + ")", false)
                       }
-               DispatchClaimRefused { step: step, reason: reason } =>
+               gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimRefused { step: step, reason: reason } =>
                  claim("the replay refused at " + step + ": " + reason + " -- the operation key was meant to answer it", false)
              }
-      DispatchClaimRefused { step: step, reason: reason } =>
+      gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimRefused { step: step, reason: reason } =>
         claim("the first open refused at " + step + ": " + reason + " -- the crash window cannot be judged without it", false)
     }
   })
@@ -418,19 +323,19 @@ test fn a_dispatch_replayed_before_its_record_lands_is_answered_with_the_first_c
 
 test fn an_attempt_under_its_dispatch_claim_owes_its_result_under_that_claim() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_settle_owed.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding: RequestClaimBound { claim: claim_id } } =>
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: claim_id } } =>
         match settlement(instance: instance, key: attempt_key()) {
-          ResultPrecheckOwed { binding } =>
+          gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding } =>
             claim("the settlement asks for the result under the claim the dispatch opened",
                  (binding.claim as String) == (claim_id as String))
               && claim("and it names THIS attempt", (binding.attempt as String) == attempt_key())
-          ResultPrecheckSettled { outcome } =>
+          gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome } =>
             claim("THE SETTLEMENT CALLED THE SILENCE AN OUTCOME (" + outcome_words(outcome: outcome) + ") -- a claimed attempt's result is owed", false)
         }
-      RequestBindingCommitted { binding: RequestAutonomous } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous } =>
         claim("the dispatch bound RequestAutonomous, so the settlement cannot be judged under a claim", false)
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the dispatch refused at " + step + ": " + detail + " -- the settlement cannot be judged without it", false)
     }
   })
@@ -439,21 +344,21 @@ test fn an_attempt_under_its_dispatch_claim_owes_its_result_under_that_claim() -
 
 test fn an_attempt_with_no_claim_still_settles_as_the_logs_silence() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_settled_quiet.XXXXXX", fn(instance) {
-    match attempt_request_binding_create_for_instance(
-      instance: instance, node_id: item_identity(), attempt_key: attempt_key(), binding: RequestAutonomous,
+    match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_create_for_instance(
+      instance: instance, node_id: item_identity(), attempt_key: attempt_key(), binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous,
     ) {
-      RequestBindingCommitted { binding: _ } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: _ } =>
         match settlement(instance: instance, key: attempt_key()) {
-          ResultPrecheckSettled { outcome } => match outcome {
-            ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason: _ } =>
+          gunbc.roadmap.roadmap_result_returned.ResultPrecheckSettled { outcome } => match outcome {
+            gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id: node_id, attempt_key: key, reason: _ } =>
               claim("the unclaimed attempt settles quiet, naming itself",
                    node_id == (item_identity() as String) && key == attempt_key())
             _ => claim("the unclaimed attempt settled as something else: " + outcome_words(outcome: outcome), false)
           }
-          ResultPrecheckOwed { binding: _ } =>
+          gunbc.roadmap.roadmap_result_returned.ResultPrecheckOwed { binding: _ } =>
             claim("the unclaimed attempt was OWED a result -- the quiet arm must be what an unclaimed attempt reaches", false)
         }
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the pre-change binding could not be planted (" + step + ": " + detail + ")", false)
     }
   })
@@ -462,29 +367,29 @@ test fn an_attempt_with_no_claim_still_settles_as_the_logs_silence() -> Bool {
 
 test fn the_bound_result_authority_is_established_from_the_record_the_dispatch_wrote() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_result_authority.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding: RequestClaimBound { claim: claim_id } } =>
-        match roadmap_result_authority_of_record(
-          identity: item_identity(), node: item(), attempt: attempt_key(),
-          record: attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()),
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: claim_id } } =>
+        match gunbc.roadmap.roadmap_event_carrier.roadmap_result_authority_of_record(
+          identity: item_identity(), attempt: attempt_key(),
+          record: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()),
         ) {
-          ResultAuthorityEstablished { binding } =>
+          gunbc.roadmap.roadmap_event_carrier.ResultAuthorityEstablished { binding } =>
             claim("the carrier's bound result append derives the claim from the record the dispatch wrote",
                  (binding.claim as String) == (claim_id as String))
-          ResultAuthorityRefused { step: step, reason: reason } =>
+          gunbc.roadmap.roadmap_event_carrier.ResultAuthorityRefused { step: step, reason: reason } =>
             claim("the result authority refused at " + step + ": " + reason + " -- the record names a claim on this issue's log", false)
         }
-      RequestBindingCommitted { binding: RequestAutonomous } => claim("the dispatch bound RequestAutonomous", false)
-      RequestBindingCommitRefused { step, detail } => claim("the dispatch refused at " + step + ": " + detail, false)
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous } => claim("the dispatch bound RequestAutonomous", false)
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } => claim("the dispatch refused at " + step + ": " + detail, false)
     }
   })
   run.judged && run.torn_down
 }
 
 test fn the_principals_an_automatic_dispatch_declares_are_its_cause_projected_into_the_workflows_namespace() -> Bool {
-  let operator = dispatch_claim_principals(cause: Operator)
-  let timer = dispatch_claim_principals(cause: Timer)
-  let order = dispatch_claim_principals(cause: OperatorOrder { order_id: "order-2026-12-11-001" as NonEmptyStr })
+  let operator = gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.Operator)
+  let timer = gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
+  let order = gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "order-2026-12-11-001" as std.types.NonEmptyStr })
   claim("an operator's dispatch answers the operator", principal_words(p: operator.return_to) == "principal:gunbc/workflows/operator")
     && claim("the timer's dispatch answers the timer", principal_words(p: timer.return_to) == "principal:gunbc/workflows/timer")
     && claim("an order's dispatch answers the workflow's operator_order cause, named by its kind",
@@ -499,59 +404,59 @@ test fn the_principals_an_automatic_dispatch_declares_are_its_cause_projected_in
 }
 
 test fn the_operation_identity_is_one_per_launch_decision_and_carrier_legal() -> Bool {
-  let first = dispatch_claim_operation_identity(attempt_key: attempt_key())
-  let second = dispatch_claim_operation_identity(attempt_key: other_attempt_key())
+  let first = gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_operation_identity(attempt_key: attempt_key())
+  let second = gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_operation_identity(attempt_key: other_attempt_key())
   claim("the identity names the operation and the attempt it belongs to", first == "dispatch-claim-" + attempt_key())
     && claim("a different attempt of the same item is a different launch decision", first != second)
     && claim("and both are legal operation identities at the carrier that keys receipts by them",
-         roadmap_operation_identity_valid(operation: first) && roadmap_operation_identity_valid(operation: second))
+         gunbc.roadmap.roadmap_event_carrier.roadmap_operation_identity_valid(operation: first) && gunbc.roadmap.roadmap_event_carrier.roadmap_operation_identity_valid(operation: second))
 }
 
 test fn the_cli_declares_the_leaf_it_is_given_and_refuses_a_malformed_one() -> Bool {
-  let declared = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/0/0")
-  let undeclared = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "")
-  let short = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/1")
-  let not_a_number = belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/x/0")
+  let declared = gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/0/0")
+  let undeclared = gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "")
+  let short = gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/1")
+  let not_a_number = gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_leaf_declaration_parse(node_id: item(), declaration: "0/x/0")
   match declared {
-    Parsed { grain } => claim("the CLI declares the leaf it was handed",
-         match grain { AtPath { path } => path.identity == item_identity() _ => false })
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => claim("the CLI declares the leaf it was handed",
+         match grain { gunbc.roadmap.roadmap_model.AtPath { path } => path.identity == item_identity() _ => false })
           && match undeclared {
-               Parsed { grain: un } => claim("an unset declaration is NO leaf declared, which is the guard's to judge",
-                    match un { Pathless => true _ => false })
-                 Malformed { field: field, why: _ } => claim("an unset declaration was refused as malformed at " + field, false)
+               gunbc.roadmap.roadmap_event_log.Parsed { grain: un } => claim("an unset declaration is NO leaf declared, which is the guard's to judge",
+                    match un { gunbc.roadmap.roadmap_model.Pathless => true _ => false })
+                 gunbc.roadmap.roadmap_event_log.Malformed { field: field, why: _ } => claim("an unset declaration was refused as malformed at " + field, false)
                }
           && match short {
-               Malformed { field, why } => claim("a two-coordinate spelling is the caller's error, refused at the CLI naming what it was given (" + field + ": " + why + ")",
-                    string_contains(s: field, pattern: "GUNBC_BELT_LEAF") && string_contains(s: why, pattern: "three coordinates"))
-               Parsed { grain: _ } => claim("a two-coordinate spelling was accepted as a declaration", false)
+               gunbc.roadmap.roadmap_event_log.Malformed { field, why } => claim("a two-coordinate spelling is the caller's error, refused at the CLI naming what it was given (" + field + ": " + why + ")",
+                    std.algebra.string_contains(s: field, pattern: "GUNBC_BELT_LEAF") && std.algebra.string_contains(s: why, pattern: "three coordinates"))
+               gunbc.roadmap.roadmap_event_log.Parsed { grain: _ } => claim("a two-coordinate spelling was accepted as a declaration", false)
              }
           && match not_a_number {
-               Malformed { field, why } => claim("a non-decimal coordinate is refused by the one parser, naming the field (" + field + ": " + why + ")",
+               gunbc.roadmap.roadmap_event_log.Malformed { field, why } => claim("a non-decimal coordinate is refused by the one parser, naming the field (" + field + ": " + why + ")",
                     field == "leaf_piece")
-               Parsed { grain: _ } => claim("a non-decimal coordinate was accepted", false)
+               gunbc.roadmap.roadmap_event_log.Parsed { grain: _ } => claim("a non-decimal coordinate was accepted", false)
              }
-    Malformed { field: field, why: why } => claim("the real leaf 0/0/0 was refused as malformed at " + field + ": " + why, false)
+    gunbc.roadmap.roadmap_event_log.Malformed { field: field, why: why } => claim("the real leaf 0/0/0 was refused as malformed at " + field + ": " + why, false)
   }
 }
 
 test fn the_dispatch_route_declares_only_what_the_grain_guard_admits() -> Bool {
-  match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
-    ServeDispatchLeafDeclared { grain } => claim("the decomposition's own leaf is declared and admitted",
-         match grain { AtPath { path } => path.piece == 0 _ => false })
-      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "", leaf_piece: "", leaf_member: "") {
-           ServeDispatchLeafRefused { reason } => claim("a dispatch that declares no leaf of a decomposed item is refused with the guard's reason: " + reason,
-                string_contains(s: reason, pattern: "must name a leaf"))
-             ServeDispatchLeafDeclared { grain: _ } => claim("a dispatch that declares no leaf of a decomposed item was allowed to launch", false)
-             ServeDispatchLeafMalformed { field: f, why: w } => claim("a blank declaration was refused as malformed at " + f + ": " + w, false)
+  match gunbc.roadmap.roadmap_serve.serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+    gunbc.roadmap.roadmap_serve.ServeDispatchLeafDeclared { grain } => claim("the decomposition's own leaf is declared and admitted",
+         match grain { gunbc.roadmap.roadmap_model.AtPath { path } => path.piece == 0 _ => false })
+      && match gunbc.roadmap.roadmap_serve.serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "", leaf_piece: "", leaf_member: "") {
+           gunbc.roadmap.roadmap_serve.ServeDispatchLeafRefused { reason } => claim("a dispatch that declares no leaf of a decomposed item is refused with the guard's reason: " + reason,
+                std.algebra.string_contains(s: reason, pattern: "must name a leaf"))
+             gunbc.roadmap.roadmap_serve.ServeDispatchLeafDeclared { grain: _ } => claim("a dispatch that declares no leaf of a decomposed item was allowed to launch", false)
+             gunbc.roadmap.roadmap_serve.ServeDispatchLeafMalformed { field: f, why: w } => claim("a blank declaration was refused as malformed at " + f + ": " + w, false)
            }
-      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "1", leaf_piece: "0", leaf_member: "4") {
-           ServeDispatchLeafRefused { reason } => claim("a well-formed out-of-range coordinate the decomposition does not hold is refused: " + reason,
-                string_contains(s: reason, pattern: "not a leaf"))
-             ServeDispatchLeafDeclared { grain: _ } => claim("a path the decomposition does not have was admitted", false)
-             ServeDispatchLeafMalformed { field: f, why: w } => claim("a planted path was refused as malformed at " + f + ": " + w, false)
+      && match gunbc.roadmap.roadmap_serve.serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "1", leaf_piece: "0", leaf_member: "4") {
+           gunbc.roadmap.roadmap_serve.ServeDispatchLeafRefused { reason } => claim("a well-formed out-of-range coordinate the decomposition does not hold is refused: " + reason,
+                std.algebra.string_contains(s: reason, pattern: "not a leaf"))
+             gunbc.roadmap.roadmap_serve.ServeDispatchLeafDeclared { grain: _ } => claim("a path the decomposition does not have was admitted", false)
+             gunbc.roadmap.roadmap_serve.ServeDispatchLeafMalformed { field: f, why: w } => claim("a planted path was refused as malformed at " + f + ": " + w, false)
            }
-      && match serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "a", leaf_piece: "0", leaf_member: "0") {
-           ServeDispatchLeafMalformed { field, why } => claim("a malformed coordinate is the caller's bad request, named by field (" + field + ": " + why + ")",
+      && match gunbc.roadmap.roadmap_serve.serve_dispatch_claim_declaration(node_id: item() as String, leaf_stage: "a", leaf_piece: "0", leaf_member: "0") {
+           gunbc.roadmap.roadmap_serve.ServeDispatchLeafMalformed { field, why } => claim("a malformed coordinate is the caller's bad request, named by field (" + field + ": " + why + ")",
                 field == "leaf_stage")
              _ => claim("a malformed coordinate reached the guard instead of the request's own refusal", false)
            }
@@ -559,146 +464,146 @@ test fn the_dispatch_route_declares_only_what_the_grain_guard_admits() -> Bool {
   }
 }
 
-fn principal_words(p: EventPrincipal) -> String {
+fn principal_words(p: gunbc.roadmap.roadmap_event_log.EventPrincipal) -> String {
   match p {
-    EventPrincipalAuthenticated { ref: r } => principal_ref_label(p: r)
+    gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: r } => gunbc.principal_projection.principal_ref_label(p: r)
     _ => "a legacy principal"
   }
 }
 
-fn round_trips(p: EventPrincipal) -> Bool {
+fn round_trips(p: gunbc.roadmap.roadmap_event_log.EventPrincipal) -> Bool {
   match p {
-    EventPrincipalAuthenticated { ref: r } => match principal_ref_parse_label(s: principal_ref_label(p: r)) {
-      Present { value: back } => (principal_ref_label(p: back) == principal_ref_label(p: r))
-      Absent => false
+    gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: r } => match gunbc.principal_projection.principal_ref_parse_label(s: gunbc.principal_projection.principal_ref_label(p: r)) {
+      std.optional.Present { value: back } => (gunbc.principal_projection.principal_ref_label(p: back) == gunbc.principal_projection.principal_ref_label(p: r))
+      std.optional.Absent => false
     }
     _ => false
   }
 }
 
-fn binding_words(binding: AttemptRequestBinding) -> String {
+fn binding_words(binding: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBinding) -> String {
   match binding {
-    RequestClaimBound { claim } => join(["bound to claim ", claim as String], "")
-    RequestAutonomous => "autonomous: no request, no claim"
+    gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } => join(["bound to claim ", claim as String], "")
+    gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => "autonomous: no request, no claim"
   }
 }
 
-fn outcome_words(outcome: ResultReturnOutcome) -> String {
+fn outcome_words(outcome: gunbc.roadmap.roadmap_result_returned.ResultReturnOutcome) -> String {
   match outcome {
-    ResultReturnNoRequest { node_id, attempt_key: _, reason } => join(["ResultReturnNoRequest(", reason, ")"], "")
+    gunbc.roadmap.roadmap_result_returned.ResultReturnNoRequest { node_id, attempt_key: _, reason } => join(["ResultReturnNoRequest(", reason, ")"], "")
     _ => "another settlement"
   }
 }
 
-fn item_node() -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as MintedIdentity,
+fn item_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as gunbc.planning.piece.MintedIdentity,
     node: item(),
-    line: DerivableLine { prs: [1], title: "emitter-produces-main-rs", description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: "emitter-produces-main-rs", description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
     parent: none,
   }
 }
 
-fn stage_attempt(instance: HostDashboardInstance, key: String, cause: LaunchCause, grain: ClaimGrain) -> AttemptStateInitialization {
-  belt_attempt_state_initialize_for_instance(
+fn stage_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialization {
+  gunbc.roadmap.roadmap_belt_actuate.belt_attempt_state_initialize_for_instance(
     instance: instance,
     node: item_node(),
     attempt_key: key,
     admission_receipt: "witness-admission-receipt",
-    launch: launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady),
-    binding: AlignmentBinding { attempt_identity: "witness-attempt-" + key, fingerprint: "witness-fingerprint" },
-    request: LaunchAutonomous { grain: grain },
-    process_fingerprint: "witness-process-fingerprint" as NonEmptyStr,
-    executor: RealExecutorOrigin,
+    launch: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady),
+    binding: gunbc.roadmap.roadmap_alignment.AlignmentBinding { attempt_identity: "witness-attempt-" + key, fingerprint: "witness-fingerprint" },
+    request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: grain },
+    process_fingerprint: "witness-process-fingerprint" as std.types.NonEmptyStr,
+    executor: gunbc.dispatch_attempt_launch.RealExecutorOrigin,
     probed_at: recorded_at(),
   )
 }
 
-fn with_stage_ready_scenario(template: String, key: String, body: fn(HostDashboardInstance) -> Bool) -> DispatchRun {
-  match roadmap_event_carrier_run_scoped(
-    template: template as NonEmptyStr,
+fn with_stage_ready_scenario(template: String, key: String, body: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool) -> DispatchRun {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: template as std.types.NonEmptyStr,
     body: fn(scratch) { stage_ready_scenario_judgement(key: key, body: body, scratch: scratch) }) {
-    RoadmapCarrierScopedMintRefused { detail: d } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: d } => {
       let _unjudged = claim("the scratch carrier could not be minted: " + d, false)
       DispatchRun { judged: false, torn_down: true }
     }
-    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
       DispatchRun { judged: judged, torn_down: torn_down }
   }
 }
 
-fn stage_ready_scenario_judgement(key: String, body: fn(HostDashboardInstance) -> Bool, scratch: RoadmapEventCarrierScratch) -> Bool {
-  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
-  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
-    RoadmapEventCarrierRefused { step: step, detail: detail } =>
+fn stage_ready_scenario_judgement(key: String, body: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool, scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: step, detail: detail } =>
       claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
-    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
       if stage_worktree_head(instance: provisioned, key: key) { body(provisioned) } else { false }
   }
 }
 
-fn stage_worktree_head(instance: HostDashboardInstance, key: String) -> Bool {
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key)
-  let _made = shell.Mkdir.Parents(path: worktree as FilePath)
-  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
-    argv => BeltExecStep { step: "scratch-attempt-state-prepare", command: argv })
-  match belt_exec_steps(steps: concat([
-    BeltExecStep { step: "scratch-worktree-init", command: HostExecArgv { program: "git", args: ["init", "--quiet", worktree] } },
-    BeltExecStep {
+fn stage_worktree_head(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  let worktree = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key)
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: worktree as std.types.FilePath)
+  let provision = map(gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
+    argv => gunbc.roadmap.roadmap_belt_actuate.BeltExecStep { step: "scratch-attempt-state-prepare", command: argv })
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec_steps(steps: concat([
+    (gunbc.roadmap.roadmap_belt_actuate.BeltExecStep { step: "scratch-worktree-init", command: (gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv { program: "git", args: ["init", "--quiet", worktree] }) }),
+    (gunbc.roadmap.roadmap_belt_actuate.BeltExecStep {
       step: "scratch-worktree-commit",
-      command: HostExecArgv { program: "git", args: [
+      command: (gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv { program: "git", args: [
         "-C", worktree, "-c", "user.email=witness@gunbc.invalid", "-c", "user.name=witness",
         "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "--no-verify", "-m", "the attempt's base",
-      ] },
-    },
+      ] }),
+    }),
   ], provision), workdir: worktree) {
-    ExecStepsOk => true
-    ExecStepFailed { step, detail } => claim("the scratch worktree could not be given an observable HEAD at " + step + ": " + detail, false)
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepsOk => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepFailed { step, detail } => claim("the scratch worktree could not be given an observable HEAD at " + step + ": " + detail, false)
   }
 }
 
-fn attempt_record(instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> String? {
-  match attempt_state_read_at(instance: instance, node: item_identity() as String, attempt_key: key, member: member) {
-    FilesystemReadSucceeded { content } => Present { value: content }
-    FilesystemReadRefused { error: _ } => none
+fn attempt_record(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember) -> String? {
+  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: instance, node: item_identity() as String, attempt_key: key, member: member) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => std.optional.Present { value: content }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => none
   }
 }
 
-fn absent_record_claim(what: String, instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> Bool {
+fn absent_record_claim(what: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember) -> Bool {
   match attempt_record(instance: instance, key: key, member: member) {
-    Present { value: content } => claim(what + " WAS written for a launch the guard refuses -- content: " + content, false)
-    Absent => claim(what + " was not written", true)
+    std.optional.Present { value: content } => claim(what + " WAS written for a launch the guard refuses -- content: " + content, false)
+    std.optional.Absent => claim(what + " was not written", true)
   }
 }
 
-fn attempt_resources_absent(instance: HostDashboardInstance, key: String) -> Bool {
-  match attempt_state_listing(
-    path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
+fn attempt_resources_absent(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_listing(
+    path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as String,
     what: "the refused attempt's state directory",
   ) {
-    AttemptStateListingRead { entries } =>
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptStateListingRead { entries } =>
       claim("the refused launch wrote no attempt record into the provisioned directory, which lists: [" + entries + "]",
-        !string_contains(s: entries, pattern: "attempt-key")
-          && !string_contains(s: entries, pattern: "alignment-binding")
-          && !string_contains(s: entries, pattern: "request-binding"))
-    AttemptStateListingUnreadable { detail } =>
+        !std.algebra.string_contains(s: entries, pattern: "attempt-key")
+          && !std.algebra.string_contains(s: entries, pattern: "alignment-binding")
+          && !std.algebra.string_contains(s: entries, pattern: "request-binding"))
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptStateListingUnreadable { detail } =>
       claim("the attempt-state directory the actuator provisions is not even there: " + detail, false)
   }
-    && absent_record_claim("the attempt's key record", instance, key, AttemptKeyRecord)
-    && absent_record_claim("the attempt's alignment binding", instance, key, AttemptAlignmentBinding)
-    && absent_record_claim("the attempt's process fingerprint", instance, key, AttemptProcessFingerprint)
-    && absent_record_claim("the attempt's environment admission", instance, key, AttemptEnvironmentAdmission)
-    && absent_record_claim("the attempt's launch identity", instance, key, AttemptLaunchIdentity)
-    && absent_record_claim("the attempt's validation receipt", instance, key, AttemptValidationReceipt)
-    && absent_record_claim("the attempt's oracle pin (identity)", instance, key, AttemptOracleIdentity)
-    && absent_record_claim("the attempt's oracle pin (revision)", instance, key, AttemptOracleRevision)
-    && absent_record_claim("the attempt's oracle-pin record", instance, key, AttemptOraclePinRefused)
-    && absent_record_claim("the attempt's spawn origin", instance, key, AttemptSpawnOrigin)
-    && absent_record_claim("the attempt's request binding", instance, key, AttemptRequestBindingFile)
+    && absent_record_claim("the attempt's key record", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptKeyRecord)
+    && absent_record_claim("the attempt's alignment binding", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptAlignmentBinding)
+    && absent_record_claim("the attempt's process fingerprint", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptProcessFingerprint)
+    && absent_record_claim("the attempt's environment admission", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptEnvironmentAdmission)
+    && absent_record_claim("the attempt's launch identity", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity)
+    && absent_record_claim("the attempt's validation receipt", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptValidationReceipt)
+    && absent_record_claim("the attempt's oracle pin (identity)", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptOracleIdentity)
+    && absent_record_claim("the attempt's oracle pin (revision)", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptOracleRevision)
+    && absent_record_claim("the attempt's oracle-pin record", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptOraclePinRefused)
+    && absent_record_claim("the attempt's spawn origin", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnOrigin)
+    && absent_record_claim("the attempt's request binding", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile)
     && match read_log(instance: instance) {
          Observed { events: events, ids_joined: _, envelopes: envelopes } =>
            claim("no Claimed reached the ledger; the log holds " + to_string(value: events) + " event(s)", events == 0)
@@ -710,20 +615,20 @@ fn attempt_resources_absent(instance: HostDashboardInstance, key: String) -> Boo
 
 test fn an_identical_replay_through_the_commit_is_answered_with_the_original_claim_and_appends_nothing() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay_identical.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding: first_binding } => match first_binding {
-        RequestClaimBound { claim: first_claim } =>
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: first_binding } => match first_binding {
+        gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: first_claim } =>
           match match read_log(instance: instance) {
             Observed { events: before, ids_joined: _, envelopes: _ } => before
             Unreadable { step: _, reason: _ } => -1
           } {
-            before => match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-              RequestBindingCommitted { binding: replay_binding } => match replay_binding {
-                RequestClaimBound { claim: replay_claim } =>
+            before => match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+              gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: replay_binding } => match replay_binding {
+                gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: replay_claim } =>
                   claim("the replay answered with the first claim's own id", (replay_claim as String) == (first_claim as String))
                     && claim("the record still binds that one claim",
-                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                           RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
+                         match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                           gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
                            _ => false
                          })
                     && match read_log(instance: instance) {
@@ -733,15 +638,15 @@ test fn an_identical_replay_through_the_commit_is_answered_with_the_original_cla
                          Unreadable { step: step, reason: reason } =>
                            claim("the ledger could not be read after the replay (" + step + ": " + reason + ")", false)
                        }
-                RequestAutonomous => claim("the replay answered as an unclaimed attempt", false)
+                gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => claim("the replay answered as an unclaimed attempt", false)
               }
-              RequestBindingCommitRefused { step, detail } =>
+              gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
                 claim("the identical replay refused at " + step + ": " + detail + " -- an identical command must be answered with its own claim", false)
             }
           }
-        RequestAutonomous => claim("the first dispatch bound RequestAutonomous", false)
+        gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => claim("the first dispatch bound RequestAutonomous", false)
       }
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the first dispatch refused at " + step + ": " + detail + " -- the replay cannot be judged without it", false)
     }
   })
@@ -750,35 +655,35 @@ test fn an_identical_replay_through_the_commit_is_answered_with_the_original_cla
 
 test fn a_replay_declaring_a_different_leaf_under_the_same_attempt_identity_is_refused() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay_other_leaf.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding: RequestClaimBound { claim: first_claim } } =>
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: first_claim } } =>
         match other_leaf_grain() {
-          Absent => claim("1/0/0 is a well-formed leaf coordinate, so the parser must parse it", false)
-          Present { value: other } => match dispatch(instance: instance, cause: Operator, grain: other, key: attempt_key()) {
-            RequestBindingCommitted { binding: served } =>
+          std.optional.Absent => claim("1/0/0 is a well-formed leaf coordinate, so the parser must parse it", false)
+          std.optional.Present { value: other } => match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: other, key: attempt_key()) {
+            gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: served } =>
               claim("the same attempt key was served a binding for a DIFFERENT declared leaf (" + binding_words(binding: served) + ") -- the record answered where the carrier must", false)
-            RequestBindingCommitRefused { step, detail } =>
+            gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
               claim("the replay declaring a leaf the item does not have is refused, never served the first claim; step was " + step,
                    step == "dispatch-claim-grain" || step == "dispatch-claim-operation-conflict")
                 && claim("and it says so in the guard's or the carrier's own words: " + detail,
-                   string_contains(s: detail, pattern: "not a leaf the item")
-                     || string_contains(s: detail, pattern: "operation identity already belongs to another"))
+                   std.algebra.string_contains(s: detail, pattern: "not a leaf the item")
+                     || std.algebra.string_contains(s: detail, pattern: "operation identity already belongs to another"))
                 && claim("the first claim is still the only claim on the ledger",
                    match read_log(instance: instance) {
                      Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
-                       claimed_count(envelopes: envelopes) == 1 && events == 1 && string_contains(s: ids_joined, pattern: first_claim as String)
+                       claimed_count(envelopes: envelopes) == 1 && events == 1 && std.algebra.string_contains(s: ids_joined, pattern: first_claim as String)
                      Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                    })
                 && claim("and the attempt still binds the claim its own first dispatch opened",
-                   match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                     RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
+                   match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                     gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
                      _ => false
                    })
           }
         }
-      RequestBindingCommitted { binding: other } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: other } =>
         claim("the first dispatch bound " + binding_words(binding: other) + " instead of its claim", false)
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the first dispatch refused at " + step + ": " + detail + " -- the conflict cannot be judged without it", false)
     }
   })
@@ -787,38 +692,38 @@ test fn a_replay_declaring_a_different_leaf_under_the_same_attempt_identity_is_r
 
 test fn a_replay_answering_a_different_cause_under_the_same_attempt_identity_is_refused() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_replay_other_cause.XXXXXX", fn(instance) {
-    match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-      RequestBindingCommitted { binding: RequestClaimBound { claim: first_claim } } =>
-        match dispatch(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
-          RequestBindingCommitted { binding: served } =>
+    match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: first_claim } } =>
+        match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+          gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: served } =>
             claim("the same attempt key was served a binding under a DIFFERENT cause (" + binding_words(binding: served) + ") -- return_to must not be rewritable by a replay", false)
-          RequestBindingCommitRefused { step, detail } =>
+          gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
             claim("the conflicting replay is refused by the carrier's conflict authority, step was " + step,
                  step == "dispatch-claim-operation-conflict")
               && claim("the refusal names the identity it protects: " + detail,
-                 string_contains(s: detail, pattern: "operation identity already belongs to another"))
+                 std.algebra.string_contains(s: detail, pattern: "operation identity already belongs to another"))
               && claim("the claim on the ledger still answers the cause that opened it -- the operator's",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } =>
                      claimed_count(envelopes: envelopes) == 1
                        && match envelopes.first() {
-                            Present { value: env } => match env.event.kind {
-                              Claimed { assignee: _, return_to: return_to, grain: _ } => principal_words(p: return_to) == "principal:gunbc/workflows/operator"
+                            std.optional.Present { value: env } => match env.event.kind {
+                              gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: return_to, grain: _ } => principal_words(p: return_to) == "principal:gunbc/workflows/operator"
                               _ => false
                             }
-                            Absent => false
+                            std.optional.Absent => false
                           }
                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                  })
               && claim("and the attempt still binds the first claim, not a second one",
-                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                   RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
+                 match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                   gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } => (claim as String) == (first_claim as String)
                    _ => false
                  })
         }
-      RequestBindingCommitted { binding: other } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: other } =>
         claim("the first dispatch bound " + binding_words(binding: other) + " instead of its claim", false)
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the first dispatch refused at " + step + ": " + detail, false)
     }
   })
@@ -827,29 +732,29 @@ test fn a_replay_answering_a_different_cause_under_the_same_attempt_identity_is_
 
 test fn a_historical_autonomous_binding_cannot_authorize_a_new_unclaimed_dispatch() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_autonomous_replay.XXXXXX", fn(instance) {
-    match attempt_request_binding_create_for_instance(
-      instance: instance, node_id: item_identity(), attempt_key: attempt_key(), binding: RequestAutonomous,
+    match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_create_for_instance(
+      instance: instance, node_id: item_identity(), attempt_key: attempt_key(), binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous,
     ) {
-      RequestBindingCommitted { binding: _ } =>
-        match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-          RequestBindingCommitted { binding: served } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: _ } =>
+        match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+          gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: served } =>
             claim("a dispatch was authorized by a historical autonomous record (" + binding_words(binding: served) + ") -- a readable record is not an admission", false)
-          RequestBindingCommitRefused { step, detail } =>
+          gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
             claim("the dispatch is refused by the binding authority, step was " + step, step == "request-binding-authority")
               && claim("and the refusal says why, in the record's own terms: " + detail,
-                 string_contains(s: detail, pattern: "binds no claim"))
+                 std.algebra.string_contains(s: detail, pattern: "binds no claim"))
               && claim("no claim was opened while a dispatch that owed one stood refused",
                  match read_log(instance: instance) {
                    Observed { events: events, ids_joined: _, envelopes: envelopes } => events == 0 && claimed_count(envelopes: envelopes) == 0
                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                  })
               && claim("and the attempt's record still says what it said -- the refusal rewrites no history",
-                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                   RequestBindingRead { binding: RequestAutonomous } => true
+                 match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                   gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous } => true
                    _ => false
                  })
         }
-      RequestBindingCommitRefused { step, detail } =>
+      gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
         claim("the historical record could not be planted (" + step + ": " + detail + ")", false)
     }
   })
@@ -858,11 +763,11 @@ test fn a_historical_autonomous_binding_cannot_authorize_a_new_unclaimed_dispatc
 
 test fn a_pathless_dispatch_of_a_decomposed_item_refuses_at_the_grain_guard_before_staging() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_refused.XXXXXX", attempt_key(), fn(instance) {
-    match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
-      AttemptStateInitializationFailed { step, detail } =>
+    match stage_attempt(instance: instance, key: attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
         claim("the production initialization route refuses at the grain guard, step was " + step, step == "dispatch-claim-grain")
-          && claim("and it says nothing was staged: " + detail, string_contains(s: detail, pattern: "nothing was staged"))
-      AttemptStateInitialized =>
+          && claim("and it says nothing was staged: " + detail, std.algebra.string_contains(s: detail, pattern: "nothing was staged"))
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized =>
         claim("the route INITIALIZED an attempt for a decomposed item dispatched with no leaf -- the timer's ordinary dispatch staged a half-attempt", false)
     }
   })
@@ -871,9 +776,9 @@ test fn a_pathless_dispatch_of_a_decomposed_item_refuses_at_the_grain_guard_befo
 
 test fn a_refused_automatic_dispatch_leaves_no_attempt_resource_behind_it() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_absent.XXXXXX", attempt_key(), fn(instance) {
-    match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
-      AttemptStateInitializationFailed { step: _, detail: _ } => attempt_resources_absent(instance: instance, key: attempt_key())
-      AttemptStateInitialized => claim("a refused dispatch materialized the attempt", false)
+    match stage_attempt(instance: instance, key: attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step: _, detail: _ } => attempt_resources_absent(instance: instance, key: attempt_key())
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized => claim("a refused dispatch materialized the attempt", false)
     }
   })
   run.judged && run.torn_down
@@ -881,10 +786,10 @@ test fn a_refused_automatic_dispatch_leaves_no_attempt_resource_behind_it() -> B
 
 test fn a_declared_leaf_stages_the_whole_attempt_through_the_production_route() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_staged.XXXXXX", attempt_key(), fn(instance) {
-    match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: declared_leaf_grain()) {
-      AttemptStateInitializationFailed { step, detail } =>
+    match stage_attempt(instance: instance, key: attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain()) {
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
         claim("the route refused a dispatch that DECLARED the item's own leaf 0/0/0, at " + step + ": " + detail + " -- without this row the absence above would prove nothing", false)
-      AttemptStateInitialized =>
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized =>
         claim("with the leaf declared the same route passes the guard and materializes the attempt", true)
           && attempt_resources_present(instance: instance, key: attempt_key())
     }
@@ -895,29 +800,29 @@ test fn a_declared_leaf_stages_the_whole_attempt_through_the_production_route() 
 test fn the_production_route_recovers_an_interrupted_claim_commit_with_the_original_claim() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_recover.XXXXXX", other_attempt_key(), fn(instance) {
     match crash_window(instance: instance) {
-      Absent => claim("the crash window could not be set up (the claim was never appended, or its record already exists)", false)
-      Present { value: appended } => match worker_log_text(instance: instance) {
-        Absent => claim("the crash window left no worker event log, so it is not the state production re-entry meets", false)
-        Present { value: events_before } => match stage_attempt(instance: instance, key: other_attempt_key(), cause: Timer, grain: declared_leaf_grain()) {
-        AttemptStateInitializationFailed { step, detail } =>
+      std.optional.Absent => claim("the crash window could not be set up (the claim was never appended, or its record already exists)", false)
+      std.optional.Present { value: appended } => match worker_log_text(instance: instance) {
+        std.optional.Absent => claim("the crash window left no worker event log, so it is not the state production re-entry meets", false)
+        std.optional.Present { value: events_before } => match stage_attempt(instance: instance, key: other_attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain()) {
+        gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
           claim("the production route refused to recover the attempt at " + step + ": " + detail
                 + " -- an attempt interrupted after its claim append comes back through this route with its worker event log already present", false)
-        AttemptStateInitialized =>
+        gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized =>
           claim("the full production route recovered the interrupted commit", true)
             && claim("and it found the worker event log ESTABLISHED -- neither deleted nor overwritten, the same member it was interrupted with",
                  match worker_log_text(instance: instance) {
-                   Present { value: events_after } => events_after == events_before
-                   Absent => false
+                   std.optional.Present { value: events_after } => events_after == events_before
+                   std.optional.Absent => false
                  })
             && claim("and the record it wrote binds the claim the interrupted attempt appended, not a new one",
-               match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: other_attempt_key()) {
-                 RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (appended as String)
+               match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: other_attempt_key()) {
+                 gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } => (claim as String) == (appended as String)
                  _ => false
                })
             && claim("with exactly one Claimed on the ledger and nothing else appended",
                match read_log(instance: instance) {
                  Observed { events: events, ids_joined: ids_joined, envelopes: envelopes } =>
-                   claimed_count(envelopes: envelopes) == 1 && events == 1 && string_contains(s: ids_joined, pattern: appended as String)
+                   claimed_count(envelopes: envelopes) == 1 && events == 1 && std.algebra.string_contains(s: ids_joined, pattern: appended as String)
                  Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                })
         }
@@ -930,118 +835,118 @@ test fn the_production_route_recovers_an_interrupted_claim_commit_with_the_origi
 test fn the_recovered_attempt_is_fully_materialized_by_the_production_route() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_stage_recover_materialized.XXXXXX", other_attempt_key(), fn(instance) {
     match crash_window(instance: instance) {
-      Absent => claim("the crash window could not be set up", false)
-      Present { value: _ } => match stage_attempt(instance: instance, key: other_attempt_key(), cause: Timer, grain: declared_leaf_grain()) {
-        AttemptStateInitializationFailed { step, detail } =>
+      std.optional.Absent => claim("the crash window could not be set up", false)
+      std.optional.Present { value: _ } => match stage_attempt(instance: instance, key: other_attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain()) {
+        gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
           claim("the production route refused the recovery at " + step + ": " + detail, false)
-        AttemptStateInitialized => attempt_resources_present(instance: instance, key: other_attempt_key())
+        gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized => attempt_resources_present(instance: instance, key: other_attempt_key())
       }
     }
   })
   run.judged && run.torn_down
 }
 
-fn crash_window(instance: HostDashboardInstance) -> RoadmapEventId? {
-  match dispatch_claim_open_for_instance(
+fn crash_window(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_log.RoadmapEventId? {
+  match gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_open_for_instance(
     instance: instance, node_id: item(), attempt_key: other_attempt_key(),
-    grain: declared_leaf_grain(), principals: dispatch_claim_principals(cause: Timer), recorded_at: recorded_at(),
+    grain: declared_leaf_grain(), principals: gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.Timer), recorded_at: recorded_at(),
   ) {
-    DispatchClaimHeld { claim: appended, opened: opened } =>
+    gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimHeld { claim: appended, opened: opened } =>
       if !opened {
         none
       } else {
-        match attempt_append_log_host_create(
-          instance: instance, node: item_identity() as String, attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
+        match gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_host_create(
+          instance: instance, node: item_identity() as String, attempt_key: other_attempt_key(), member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents,
         ) {
-          AttemptAppendLogCreated { path: _, created_mode: _ } =>
-            match attempt_record(instance: instance, key: other_attempt_key(), member: AttemptRequestBindingFile) {
-              Absent => Present { value: appended }
-              Present { value: _ } => none
+          gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogCreated { path: _, created_mode: _ } =>
+            match attempt_record(instance: instance, key: other_attempt_key(), member: gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile) {
+              std.optional.Absent => std.optional.Present { value: appended }
+              std.optional.Present { value: _ } => none
             }
           _ => none
         }
       }
-    DispatchClaimRefused { step: _, reason: _ } => none
+    gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimRefused { step: _, reason: _ } => none
   }
 }
 
-fn worker_log_text(instance: HostDashboardInstance) -> String? {
-  let read = Filesystem.Read(
-    path: attempt_log_member_text(
-      instance: instance, node_id: item_identity(), attempt_key: other_attempt_key(), member: AttemptWorkerEvents,
+fn worker_log_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String? {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(
+      instance: instance, node_id: item_identity(), attempt_key: other_attempt_key(), member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents,
     ),
   )
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadSucceeded { content } => Present { value: content }
-    FilesystemReadRefused { error: _ } => none
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => std.optional.Present { value: content }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => none
   }
 }
 
-fn attempt_resources_present(instance: HostDashboardInstance, key: String) -> Bool {
-  match attempt_state_listing(
-    path: attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: key, directory: AttemptDirectoryRoot) as String,
+fn attempt_resources_present(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_listing(
+    path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: item_identity(), attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as String,
     what: "the staged attempt's state directory",
   ) {
-    AttemptStateListingRead { entries } =>
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptStateListingRead { entries } =>
       claim("the provisioned directory now carries the attempt's records; it lists: [" + entries + "]",
-        string_contains(s: entries, pattern: "attempt-key")
-          && string_contains(s: entries, pattern: "alignment-binding")
-          && string_contains(s: entries, pattern: "request-binding"))
-    AttemptStateListingUnreadable { detail } =>
+        std.algebra.string_contains(s: entries, pattern: "attempt-key")
+          && std.algebra.string_contains(s: entries, pattern: "alignment-binding")
+          && std.algebra.string_contains(s: entries, pattern: "request-binding"))
+    gunbc.roadmap.roadmap_attempt_state_store.AttemptStateListingUnreadable { detail } =>
       claim("the attempt-state directory was NOT created even though the route reported the attempt materialized: " + detail, false)
   }
-    && present_record_claim("the attempt's key record", instance, key, AttemptKeyRecord)
-    && present_record_claim("the attempt's alignment binding", instance, key, AttemptAlignmentBinding)
-    && present_record_claim("the attempt's process fingerprint", instance, key, AttemptProcessFingerprint)
-    && present_record_claim("the attempt's environment admission", instance, key, AttemptEnvironmentAdmission)
-    && present_record_claim("the attempt's launch identity", instance, key, AttemptLaunchIdentity)
-    && present_record_claim("the attempt's validation receipt", instance, key, AttemptValidationReceipt)
-    && present_record_claim("the attempt's oracle-pin record", instance, key, AttemptOraclePinRefused)
-    && present_record_claim("the attempt's spawn origin", instance, key, AttemptSpawnOrigin)
-    && present_record_claim("the attempt's request binding", instance, key, AttemptRequestBindingFile)
+    && present_record_claim("the attempt's key record", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptKeyRecord)
+    && present_record_claim("the attempt's alignment binding", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptAlignmentBinding)
+    && present_record_claim("the attempt's process fingerprint", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptProcessFingerprint)
+    && present_record_claim("the attempt's environment admission", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptEnvironmentAdmission)
+    && present_record_claim("the attempt's launch identity", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity)
+    && present_record_claim("the attempt's validation receipt", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptValidationReceipt)
+    && present_record_claim("the attempt's oracle-pin record", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptOraclePinRefused)
+    && present_record_claim("the attempt's spawn origin", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnOrigin)
+    && present_record_claim("the attempt's request binding", instance, key, gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile)
 }
 
-fn present_record_claim(what: String, instance: HostDashboardInstance, key: String, member: AttemptStateMember) -> Bool {
+fn present_record_claim(what: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember) -> Bool {
   match attempt_record(instance: instance, key: key, member: member) {
-    Present { value: _ } => claim(what + " was written by the completed route", true)
-    Absent => claim(what + " is MISSING although the route reported the attempt materialized", false)
+    std.optional.Present { value: _ } => claim(what + " was written by the completed route", true)
+    std.optional.Absent => claim(what + " is MISSING although the route reported the attempt materialized", false)
   }
 }
 
 test fn a_claim_this_dispatch_never_opened_is_refused_without_appending_anything() -> Bool {
   let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_no_receipt.XXXXXX", fn(instance) {
-    match issue_command_apply(
-      layout: roadmap_event_carrier_layout_for_instance(instance: instance),
-      command: AssignIssue {
-        subject: IssueCommandSubject {
+    match gunbc.roadmap.roadmap_issue_command.issue_command_apply(
+      layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance),
+      command: (gunbc.roadmap.roadmap_issue_command.AssignIssue {
+        subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
           identity: item_identity(), author: assignment_principal(),
-          operation: "assign-witness-claim" as NonEmptyStr, expected: none,
-        },
+          operation: "assign-witness-claim" as std.types.NonEmptyStr, expected: none,
+        }),
         assignee: assignment_principal(), return_to: assignment_principal(), grain: declared_leaf_grain(),
-      },
+      }),
       recorded_at: recorded_at(),
     ) {
-      CarrierClosed { result: EventAppended { id: assigned, published_as: _ }, close: _ } =>
-        match attempt_request_binding_create_for_instance(
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: assigned, published_as: _ }, close: _ } =>
+        match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_create_for_instance(
           instance: instance,
           node_id: item_identity(),
           attempt_key: attempt_key(),
-          binding: RequestClaimBound { claim: assigned },
+          binding: (gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: assigned }),
         ) {
-          RequestBindingCommitted { binding: _ } => match read_log(instance: instance) {
+          gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: _ } => match read_log(instance: instance) {
             Observed { events: before, ids_joined: ids_before, envelopes: envelopes } =>
               if claimed_count(envelopes: envelopes) != 1 {
                 claim("the witness could not plant an assigned claim on the ledger", false)
               } else {
-                match dispatch(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
-                  RequestBindingCommitted { binding: served } =>
+                match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+                  gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: served } =>
                     claim("a claim this dispatch never opened was served to it as its binding (" + binding_words(binding: served)
                           + ") -- no receipt of its own operation answered for it", false)
-                  RequestBindingCommitRefused { step, detail } =>
+                  gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
                     claim("a claim no receipt of this dispatch's operation answers is refused, never adopted (step " + step + ")",
                          step == "request-binding-authority")
                       && claim("and the refusal says the operation never ran: " + detail,
-                         string_contains(s: detail, pattern: "no receipt") || string_contains(s: detail, pattern: "never ran"))
+                         std.algebra.string_contains(s: detail, pattern: "no receipt") || std.algebra.string_contains(s: detail, pattern: "never ran"))
                       && match read_log(instance: instance) {
                            Observed { events: after, ids_joined: ids_after, envelopes: envelopes_after } =>
                              claim("the refused validation APPENDED NOTHING: " + to_string(value: before)
@@ -1056,46 +961,46 @@ test fn a_claim_this_dispatch_never_opened_is_refused_without_appending_anything
             Unreadable { step: step, reason: reason } =>
               claim("the ledger could not be read after the assignment was planted (" + step + ": " + reason + ")", false)
           }
-          RequestBindingCommitRefused { step, detail } =>
+          gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
             claim("the assigned claim could not be planted in the attempt's record (" + step + ": " + detail + ")", false)
         }
-      CarrierClosed { result: EventAlreadyPresent { id: _ }, close: _ } =>
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: _ }, close: _ } =>
         claim("the assignment the witness plants was already on the ledger", false)
-      CarrierClosed { result: EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step: step, reason: reason }, close: _ } =>
         claim("the assignment the witness plants was refused (" + step + ": " + reason + ")", false)
     }
   })
   run.judged && run.torn_down
 }
 
-fn assignment_principal() -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr,
-    namespace: "accounts" as NonEmptyStr,
-    subject: "keen-badger-866-assignment-witness" as NonEmptyStr,
+fn assignment_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr,
+    namespace: "accounts" as std.types.NonEmptyStr,
+    subject: "keen-badger-866-assignment-witness" as std.types.NonEmptyStr,
   } }
 }
 
 test fn the_timer_resumes_an_established_attempt_under_its_original_binding() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_timer_resume.XXXXXX", attempt_key(), fn(instance) {
-    match stage_attempt(instance: instance, key: attempt_key(), cause: Operator, grain: declared_leaf_grain()) {
-      AttemptStateInitializationFailed { step, detail } =>
+    match stage_attempt(instance: instance, key: attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain()) {
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
         claim("the fresh dispatch refused at " + step + ": " + detail + " -- the resume cannot be judged without it", false)
-      AttemptStateInitialized => match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-        RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
-          match stage_attempt(instance: instance, key: attempt_key(), cause: Timer, grain: Pathless) {
-            AttemptStateInitializationFailed { step, detail } =>
+      gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized => match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: bound } } =>
+          match stage_attempt(instance: instance, key: attempt_key(), cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
+            gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
               claim("the timer's resume of an attempt it already bound was refused at " + step + ": " + detail
                     + " -- the ruling paused FRESH dispatch of a decomposed item, not the continuation of work already admitted", false)
-            AttemptStateInitialized =>
+            gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized =>
               claim("the resume was admitted: a continuation brings no leaf to declare and needs none", true)
                 && claim("and it is served the SAME claim the fresh dispatch opened, not a second one",
-                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                       RequestBindingRead { binding: RequestClaimBound { claim } } => (claim as String) == (bound as String)
-                       RequestBindingRead { binding: other } =>
+                     match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } } => (claim as String) == (bound as String)
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: other } =>
                          claim("the resume rewrote the binding to " + binding_words(binding: other), false)
-                       RequestBindingAbsent => claim("the resume left the attempt with no request record", false)
-                       RequestBindingUnreadable { reason } => claim("the request record could not be read after the resume (" + reason + ")", false)
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => claim("the resume left the attempt with no request record", false)
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } => claim("the request record could not be read after the resume (" + reason + ")", false)
                      })
                 && claim("and the ledger still holds exactly the one claim the fresh dispatch opened",
                      match read_log(instance: instance) {
@@ -1103,67 +1008,67 @@ test fn the_timer_resumes_an_established_attempt_under_its_original_binding() ->
                        Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                      })
           }
-        RequestBindingRead { binding: other } =>
+        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: other } =>
           claim("the fresh dispatch bound " + binding_words(binding: other) + ", so there is nothing to resume", false)
-        RequestBindingAbsent => claim("the fresh dispatch left no request record to resume", false)
-        RequestBindingUnreadable { reason } => claim("the fresh dispatch's record could not be read (" + reason + ")", false)
+        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => claim("the fresh dispatch left no request record to resume", false)
+        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } => claim("the fresh dispatch's record could not be read (" + reason + ")", false)
       }
     }
   })
   run.judged && run.torn_down
 }
 
-fn resume_route(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain, key: String) -> BeltSpawnOutcome {
-  let attempt = DispatchAttempt { instance: instance, node: item_node(), attempt_key: key }
-  let launch = launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady)
-  match fx_prepared_launch(
+fn resume_route(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, grain: gunbc.roadmap.roadmap_model.ClaimGrain, key: String) -> gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome {
+  let attempt = gunbc.dispatch_attempt.DispatchAttempt { instance: instance, node: item_node(), attempt_key: key }
+  let launch = test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)
+  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
     requested: attempt,
-    launch: SnapshotFreeLaunch { attempt: attempt, executor: HarnessWithoutSnapshot },
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.HarnessWithoutSnapshot }),
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
-    none => SpawnFailed {
+    none => gunbc.roadmap.roadmap_belt_actuate.SpawnFailed {
       node_id: item_identity() as String, step: "fixture-preparation",
       detail: "the fixture launch was not prepared, so the resume cannot be judged at all",
       provider: "codex", launch: launch,
     }
-    Present { value: prepared } => belt_actuate_spawn_exec_modeled(
+    std.optional.Present { value: prepared } => gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_exec_modeled(
       probed_at: recorded_at(),
-      workdir: dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
+      workdir: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
       admission_receipt: "witness-admission-receipt",
       provider_wire_label: "codex",
       launch: launch,
       prepared: prepared,
-      request: LaunchAutonomous { grain: grain },
-      decision: Resume { reason: "the worker is still resumable", attempt_key: key, ordinal: 2, causes: ["witness-resume"] },
+      request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: grain },
+      decision: gunbc.roadmap.roadmap_attempt_continuation.Resume { reason: "the worker is still resumable", attempt_key: key, ordinal: 2, causes: ["witness-resume"] },
     )
   }
 }
 
-fn spawn_step(outcome: BeltSpawnOutcome) -> String {
+fn spawn_step(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> String {
   match outcome {
-    SpawnFailed { node_id: _, step: step, detail: _, provider: _, launch: _ } => step
-    Spawned { node_id: _, session_name: _, provider: _, launch: _ } => "spawned"
-    SpawnNotAdmitted { node_id: _, refusal: _ } => "not-admitted"
-    SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => "launch-pending"
+    gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step: step, detail: _, provider: _, launch: _ } => step
+    gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: _, session_name: _, provider: _, launch: _ } => "spawned"
+    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: _ } => "not-admitted"
+    gunbc.roadmap.roadmap_belt_actuate.SpawnLaunchPending { node_id: _, session_name: _, provider: _, launch: _, entry: _ } => "launch-pending"
   }
 }
 
-fn spawn_words(outcome: BeltSpawnOutcome) -> String {
+fn spawn_words(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> String {
   match outcome {
-    SpawnFailed { node_id: _, step: step, detail: detail, provider: _, launch: _ } => step + ": " + detail
-    Spawned { node_id: _, session_name: name, provider: _, launch: _ } => "spawned as " + name
-    SpawnNotAdmitted { node_id: _, refusal: _ } => "not admitted"
-    SpawnLaunchPending { node_id: _, session_name: name, provider: _, launch: _, entry: _ } => "launch pending as " + name
+    gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step: step, detail: detail, provider: _, launch: _ } => step + ": " + detail
+    gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: _, session_name: name, provider: _, launch: _ } => "spawned as " + name
+    gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal: _ } => "not admitted"
+    gunbc.roadmap.roadmap_belt_actuate.SpawnLaunchPending { node_id: _, session_name: name, provider: _, launch: _, entry: _ } => "launch pending as " + name
   }
 }
 
-fn bound_attempt(instance: HostDashboardInstance) -> Bool {
-  match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
-    RequestBindingCommitted { binding: RequestClaimBound { claim: _ } } => true
-    RequestBindingCommitted { binding: other } =>
+fn bound_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: _ } } => true
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: other } =>
       claim("the fresh dispatch bound " + binding_words(binding: other) + ", so there is no claim-bound attempt to resume", false)
-    RequestBindingCommitRefused { step, detail } =>
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
       claim("the fresh dispatch refused at " + step + ": " + detail + " -- the resume cannot be judged without it", false)
   }
 }
@@ -1173,9 +1078,9 @@ test fn a_resume_declaring_a_leaf_the_attempt_never_owned_is_refused_on_the_real
     if !bound_attempt(instance: instance) { false }
     else {
       match other_leaf_grain() {
-        Absent => claim("1/0/0 is a well-formed leaf coordinate, so the parser must parse it", false)
-        Present { value: other } =>
-          match resume_route(instance: instance, cause: Operator, grain: other, key: attempt_key()) {
+        std.optional.Absent => claim("1/0/0 is a well-formed leaf coordinate, so the parser must parse it", false)
+        std.optional.Present { value: other } =>
+          match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: other, key: attempt_key()) {
             outcome =>
               claim("the resume declaring a leaf this attempt never owned is refused, never admitted (it answered "
                     + spawn_words(outcome: outcome) + ")", spawn_step(outcome: outcome) == "dispatch-claim-operation-conflict")
@@ -1185,12 +1090,12 @@ test fn a_resume_declaring_a_leaf_the_attempt_never_owned_is_refused_on_the_real
                        Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                      })
                 && claim("and the attempt still binds the claim its own dispatch opened -- the check wrote nothing",
-                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                       RequestBindingRead { binding: RequestClaimBound { claim: _ } } => true
-                       RequestBindingRead { binding: other } =>
+                     match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: _ } } => true
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: other } =>
                          claim("the refused resume rewrote the binding to " + binding_words(binding: other), false)
-                       RequestBindingAbsent => claim("the refused resume left the attempt with no request record", false)
-                       RequestBindingUnreadable { reason } => claim("the request record could not be read after the refusal (" + reason + ")", false)
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => claim("the refused resume left the attempt with no request record", false)
+                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } => claim("the request record could not be read after the refusal (" + reason + ")", false)
                      })
           }
       }
@@ -1203,12 +1108,12 @@ test fn a_resume_declaring_the_very_leaf_the_attempt_was_bound_to_proceeds_on_th
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_same_leaf.XXXXXX", attempt_key(), fn(instance) {
     if !bound_attempt(instance: instance) { false }
     else {
-      match resume_route(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: attempt_key()) {
+      match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: attempt_key()) {
         outcome =>
           claim("the resume declaring the leaf the attempt was bound to was admitted (it answered "
                 + spawn_words(outcome: outcome) + ")",
                 spawn_step(outcome: outcome) == "not-admitted"
-                  && !string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+                  && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
             && claim("and it was admitted WITHOUT a claim being opened -- one claim, the attempt's own",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
@@ -1224,12 +1129,12 @@ test fn a_pathless_resume_of_a_bound_attempt_proceeds_on_the_real_resume_route()
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_pathless.XXXXXX", attempt_key(), fn(instance) {
     if !bound_attempt(instance: instance) { false }
     else {
-      match resume_route(instance: instance, cause: Timer, grain: Pathless, key: attempt_key()) {
+      match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless, key: attempt_key()) {
         outcome =>
           claim("the timer's pathless resume of an attempt it already bound was admitted (it answered "
                 + spawn_words(outcome: outcome) + ")",
                 spawn_step(outcome: outcome) == "not-admitted"
-                  && !string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
+                  && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "the operation identity"))
             && claim("and the attempt is served the same single claim, never a second one",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
@@ -1245,22 +1150,22 @@ test fn a_resume_repeating_the_bound_leaf_under_another_cause_is_refused_on_the_
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_other_cause.XXXXXX", attempt_key(), fn(instance) {
     if !bound_attempt(instance: instance) { false }
     else {
-      match resume_route(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+      match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: attempt_key()) {
         outcome =>
           claim("a resume repeating the bound leaf under the timer's cause after an operator's dispatch is refused (it answered "
                 + spawn_words(outcome: outcome) + ")", spawn_step(outcome: outcome) == "dispatch-claim-operation-conflict")
             && claim("and the refusal is the carrier's own: " + spawn_words(outcome: outcome),
-                 string_contains(s: spawn_words(outcome: outcome), pattern: "operation identity already belongs to another"))
+                 std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "operation identity already belongs to another"))
             && claim("while the claim on the ledger still answers the cause that opened it",
                  match read_log(instance: instance) {
                    Observed { events: _, ids_joined: _, envelopes: envelopes } =>
                      claimed_count(envelopes: envelopes) == 1
                        && match envelopes.first() {
-                            Present { value: env } => match env.event.kind {
-                              Claimed { assignee: _, return_to: return_to, grain: _ } => principal_words(p: return_to) == "principal:gunbc/workflows/operator"
+                            std.optional.Present { value: env } => match env.event.kind {
+                              gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: return_to, grain: _ } => principal_words(p: return_to) == "principal:gunbc/workflows/operator"
                               _ => false
                             }
-                            Absent => false
+                            std.optional.Absent => false
                           }
                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                  })
@@ -1272,45 +1177,45 @@ test fn a_resume_repeating_the_bound_leaf_under_another_cause_is_refused_on_the_
 
 
 
-fn fresh_dispatch(instance: HostDashboardInstance, cause: LaunchCause, grain: ClaimGrain) -> BeltSpawnOutcome {
-  belt_actuate_spawn_for_instance(
+fn fresh_dispatch(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome {
+  gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_for_instance(
     instance: instance,
     node: item_node(),
     probed_at: recorded_at(),
-    launch: launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: AutomaticReady),
-    request: LaunchAutonomous { grain: grain },
-    executor: ExecutorDefault,
+    launch: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_identity(node_id: item_identity() as String, cause: cause, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady),
+    request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: grain },
+    executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
   )
 }
 
-fn standing_word(s: FirstAttemptStanding) -> String {
+fn standing_word(s: gunbc.roadmap.roadmap_operator_order.FirstAttemptStanding) -> String {
   match s {
-    FirstAttemptUnminted => "unminted"
-    FirstAttemptOrdered { order_id } => "ordered by operator order " + (order_id as String)
-    FirstAttemptUnordered => "minted without an order"
-    FirstAttemptUnreadable { detail } => "unreadable: " + (detail as String)
-    FirstAttemptNotObserved => "not observed"
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptUnminted => "unminted"
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptOrdered { order_id } => "ordered by operator order " + (order_id as String)
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptUnordered => "minted without an order"
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptUnreadable { detail } => "unreadable: " + (detail as String)
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved => "not observed"
   }
 }
 
-fn first_attempt_unminted(instance: HostDashboardInstance) -> Bool {
-  match attempt_identity_first_standing_for_instance(instance: instance, node_id: item_identity() as String) {
-    FirstAttemptUnminted => true
+fn first_attempt_unminted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_first_standing_for_instance(instance: instance, node_id: item_identity() as String) {
+    gunbc.roadmap.roadmap_operator_order.FirstAttemptUnminted => true
     other => claim("the refused launch left the item's first attempt " + standing_word(s: other), false)
   }
 }
 
-fn binding_is_absent(instance: HostDashboardInstance, key: String) -> Bool {
-  match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) {
-    RequestBindingAbsent => true
-    RequestBindingRead { binding: binding } =>
+fn binding_is_absent(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) {
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => true
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: binding } =>
       claim("the refused launch left a request record on the attempt: " + binding_words(binding: binding), false)
-    RequestBindingUnreadable { reason } =>
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } =>
       claim("the refused launch left a request record that cannot be read: " + reason, false)
   }
 }
 
-fn ledger_holds_no_claim(instance: HostDashboardInstance) -> Bool {
+fn ledger_holds_no_claim(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   match read_log(instance: instance) {
     Observed { events: _, ids_joined: _, envelopes: envelopes } =>
       claim("the refused launch opened no claim on the ledger", claimed_count(envelopes: envelopes) == 0)
@@ -1320,15 +1225,15 @@ fn ledger_holds_no_claim(instance: HostDashboardInstance) -> Bool {
 
 test fn an_operator_order_for_a_decomposed_item_is_refused_by_the_grain_law_before_its_slot_is_claimed() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_order_grain.XXXXXX", attempt_key(), fn(instance) {
-    let _store = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: instance) as String as FilePath)
-    match fresh_dispatch(instance: instance, cause: OperatorOrder { order_id: "witness-order-grain" as NonEmptyStr }, grain: Pathless) {
+    let _store = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as String as std.types.FilePath)
+    match fresh_dispatch(instance: instance, cause: (gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "witness-order-grain" as std.types.NonEmptyStr }), grain: gunbc.roadmap.roadmap_model.Pathless) {
       outcome =>
         claim("the order's pathless dispatch of a decomposed item answers at the grain law, in the guard's own words (it answered "
               + spawn_words(outcome: outcome) + ")",
               spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                && string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+                && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
           && claim("and the refusal says for itself that nothing was written: " + spawn_words(outcome: outcome),
-               string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged"))
+               std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged"))
           && claim("and it refused at the guard, not at a placement grant -- no session was ever taken",
                spawn_step(outcome: outcome) != "not-admitted" && spawn_step(outcome: outcome) != "spawned")
           && claim("and the order's ONE first-attempt slot is unclaimed, so the order stands unused",
@@ -1343,15 +1248,15 @@ test fn an_operator_order_for_a_decomposed_item_is_refused_by_the_grain_law_befo
 
 test fn the_timers_fresh_dispatch_of_a_decomposed_item_is_refused_by_the_grain_law_before_anything_is_written() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_timer_grain.XXXXXX", attempt_key(), fn(instance) {
-    let _store = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: instance) as String as FilePath)
-    match fresh_dispatch(instance: instance, cause: Timer, grain: Pathless) {
+    let _store = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as String as std.types.FilePath)
+    match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
       outcome =>
         claim("the timer's pathless dispatch of a decomposed item answers at the grain law (it answered "
               + spawn_words(outcome: outcome) + ")",
               spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                && string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+                && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
           && claim("and nothing was minted, selected, placed or staged",
-               string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged"))
+               std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged"))
           && claim("and no attempt identity was claimed", first_attempt_unminted(instance: instance))
           && ledger_holds_no_claim(instance: instance)
           && claim("and no request record was written", binding_is_absent(instance: instance, key: attempt_key()))
@@ -1362,12 +1267,12 @@ test fn the_timers_fresh_dispatch_of_a_decomposed_item_is_refused_by_the_grain_l
 
 test fn an_order_that_declares_the_items_own_leaf_is_admitted_by_the_grain_law_on_the_fresh_route() -> Bool {
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_order_admitted.XXXXXX", attempt_key(), fn(instance) {
-    let _store = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: instance) as String as FilePath)
-    match fresh_dispatch(instance: instance, cause: OperatorOrder { order_id: "witness-order-admitted" as NonEmptyStr }, grain: declared_leaf_grain()) {
+    let _store = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as String as std.types.FilePath)
+    match fresh_dispatch(instance: instance, cause: (gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "witness-order-admitted" as std.types.NonEmptyStr }), grain: declared_leaf_grain()) {
       outcome =>
         claim("the order declaring the leaf 0/0/0 is never refused by the grain law (it answered " + spawn_words(outcome: outcome) + ")",
              spawn_step(outcome: outcome) != "dispatch-claim-grain"
-               && !string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+               && !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
           && claim("and a launch the guard admits leaves no first-attempt slot behind either -- the mint is still the order arm's own, below",
                first_attempt_unminted(instance: instance))
     }
@@ -1381,28 +1286,28 @@ test fn a_resume_declaring_a_leaf_is_answered_by_its_request_record_bound_absent
     else if !stage_worktree_head(instance: instance, key: no_record_attempt_key()) { false }
     else if !stage_worktree_head(instance: instance, key: unreadable_record_attempt_key()) { false }
     else {
-      let _planted = attempt_state_create_new_at(
+      let _planted = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_create_new_at(
         instance: instance, node: item_identity() as String, attempt_key: unreadable_record_attempt_key(),
-        member: AttemptRequestBindingFile, content: "the witness wrote bytes that are not a binding")
-      match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: unreadable_record_attempt_key()) {
-        RequestBindingUnreadable { reason } =>
-          match resume_route(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: attempt_key()) {
+        member: gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile, content: "the witness wrote bytes that are not a binding")
+      match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: unreadable_record_attempt_key()) {
+        gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } =>
+          match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: attempt_key()) {
             bound_outcome =>
               claim("a BOUND attempt's resume declaring a leaf under another cause is refused by the carrier (it answered "
                     + spawn_words(outcome: bound_outcome) + ")",
                     spawn_step(outcome: bound_outcome) == "dispatch-claim-operation-conflict")
-                && match resume_route(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: no_record_attempt_key()) {
+                && match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: no_record_attempt_key()) {
                      absent_outcome =>
                        claim("the SAME resume on an attempt with NO request record is refused AT THE RECORD, before the placement (it answered "
                              + spawn_words(outcome: absent_outcome) + ")",
                              spawn_step(outcome: absent_outcome) == "dispatch-claim-binding-absent"
-                               && string_contains(s: spawn_words(outcome: absent_outcome), pattern: "no request record"))
-                         && match resume_route(instance: instance, cause: Timer, grain: declared_leaf_grain(), key: unreadable_record_attempt_key()) {
+                               && std.algebra.string_contains(s: spawn_words(outcome: absent_outcome), pattern: "no request record"))
+                         && match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: declared_leaf_grain(), key: unreadable_record_attempt_key()) {
                               unreadable_outcome =>
                                 claim("the SAME resume on an attempt whose record cannot be READ is refused AT THE READ, carrying the cause the reader found (it answered "
                                       + spawn_words(outcome: unreadable_outcome) + ")",
                                       spawn_step(outcome: unreadable_outcome) == "dispatch-claim-binding-unreadable"
-                                        && string_contains(s: spawn_words(outcome: unreadable_outcome), pattern: reason))
+                                        && std.algebra.string_contains(s: spawn_words(outcome: unreadable_outcome), pattern: reason))
                                 && claim("and each of the three answers at its own step, so none of them is the route's own placement refusal",
                                      spawn_step(outcome: bound_outcome) == "dispatch-claim-operation-conflict"
                                        && spawn_step(outcome: absent_outcome) == "dispatch-claim-binding-absent"
@@ -1413,12 +1318,12 @@ test fn a_resume_declaring_a_leaf_is_answered_by_its_request_record_bound_absent
                                        Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                                      })
                                 && claim("and the three records are as they were: bound, absent and unreadable",
-                                     match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
-                                       RequestBindingRead { binding: RequestClaimBound { claim: _ } } =>
-                                         match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: no_record_attempt_key()) {
-                                           RequestBindingAbsent =>
-                                             match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: unreadable_record_attempt_key()) {
-                                               RequestBindingUnreadable { reason: _ } => true
+                                     match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: attempt_key()) {
+                                       gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: _ } } =>
+                                         match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: no_record_attempt_key()) {
+                                           gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent =>
+                                             match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: unreadable_record_attempt_key()) {
+                                               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason: _ } => true
                                                other => claim("the planted record changed under the refused resume: " + binding_or_not(read: other), false)
                                              }
                                            other => claim("the record-less attempt gained a record: " + binding_or_not(read: other), false)
@@ -1436,11 +1341,11 @@ test fn a_resume_declaring_a_leaf_is_answered_by_its_request_record_bound_absent
   run.judged && run.torn_down
 }
 
-fn binding_or_not(read: AttemptRequestBindingRead) -> String {
+fn binding_or_not(read: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingRead) -> String {
   match read {
-    RequestBindingRead { binding: binding } => "it reads as " + binding_words(binding: binding)
-    RequestBindingAbsent => "it is absent"
-    RequestBindingUnreadable { reason } => "it is unreadable: " + reason
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: binding } => "it reads as " + binding_words(binding: binding)
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent => "it is absent"
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUnreadable { reason } => "it is unreadable: " + reason
   }
 }
 
@@ -1448,12 +1353,12 @@ test fn a_pathless_resume_of_an_attempt_with_no_request_record_still_answers_at_
   let run = with_stage_ready_scenario("/tmp/gunbc_dispatch_claim_resume_wake.XXXXXX", attempt_key(), fn(instance) {
     if !stage_worktree_head(instance: instance, key: no_record_attempt_key()) { false }
     else {
-      match resume_route(instance: instance, cause: Timer, grain: Pathless, key: no_record_attempt_key()) {
+      match resume_route(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless, key: no_record_attempt_key()) {
         outcome =>
           claim("the wake of a record-less attempt is answered by the grain law, not by the record check (it answered "
                 + spawn_words(outcome: outcome) + ")",
                 spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                  && string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+                  && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
             && claim("and it opened no claim", ledger_holds_no_claim(instance: instance))
       }
     }
@@ -1466,49 +1371,49 @@ type PriorLineage
   = LineageSeeded { key: String }
   | LineageRefused { detail: String }
 
-fn lineage_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
-  match belt_exec_steps(steps: [BeltExecStep { step: "lineage-git", command: HostExecArgv { program: "git", args: args } }], workdir: instance.repo_root as String) {
-    ExecStepsOk => true
-    ExecStepFailed { step, detail } => claim("the prior lineage's git step " + step + " refused: " + detail, false)
+fn lineage_git(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, args: List<String>) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec_steps(steps: [(gunbc.roadmap.roadmap_belt_actuate.BeltExecStep { step: "lineage-git", command: (gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv { program: "git", args: args }) })], workdir: instance.repo_root as String) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepsOk => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepFailed { step, detail } => claim("the prior lineage's git step " + step + " refused: " + detail, false)
   }
 }
 
-fn lineage_repo(instance: HostDashboardInstance, key: String) -> Bool {
+fn lineage_repo(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
   lineage_git(instance: instance, args: ["init", "--quiet", instance.repo_root as String])
     && lineage_git(instance: instance, args: [
          "-c", "user.email=witness@gunbc.invalid", "-c", "user.name=witness",
          "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "--no-verify", "-m", "the lineage's base",
        ])
-    && lineage_git(instance: instance, args: ["update-ref", "refs/heads/" + dispatch_branch_name(node_id: item_identity(), attempt_key: key), "HEAD"])
+    && lineage_git(instance: instance, args: ["update-ref", "refs/heads/" + gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: item_identity(), attempt_key: key), "HEAD"])
 }
 
-fn lineage_worktree(instance: HostDashboardInstance, key: String) -> Bool {
-  let _root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_worktree_root(instance: instance) as FilePath)
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key)
-  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
-    argv => BeltExecStep { step: "lineage-attempt-state-prepare", command: argv })
-  match belt_exec_steps(steps: concat([
-    BeltExecStep {
+fn lineage_worktree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  let _root = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: instance) as std.types.FilePath)
+  let worktree = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key)
+  let provision = map(gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
+    argv => gunbc.roadmap.roadmap_belt_actuate.BeltExecStep { step: "lineage-attempt-state-prepare", command: argv })
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec_steps(steps: concat([
+    (gunbc.roadmap.roadmap_belt_actuate.BeltExecStep {
       step: "lineage-worktree-add",
-      command: HostExecArgv { program: "git", args: [
+      command: (gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv { program: "git", args: [
         "-C", instance.repo_root as String, "worktree", "add", "--force", "--quiet",
-        worktree, dispatch_branch_name(node_id: item_identity(), attempt_key: key),
-      ] },
-    },
+        worktree, gunbc.roadmap.roadmap_dispatch_actuator.dispatch_branch_name(node_id: item_identity(), attempt_key: key),
+      ] }),
+    }),
   ], provision), workdir: instance.repo_root as String) {
-    ExecStepsOk => true
-    ExecStepFailed { step, detail } => claim("the prior attempt's linked worktree could not be added at " + step + ": " + detail, false)
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepsOk => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepFailed { step, detail } => claim("the prior attempt's linked worktree could not be added at " + step + ": " + detail, false)
   }
 }
 
-fn lineage_records(instance: HostDashboardInstance, key: String) -> Bool {
-  match stage_attempt(instance: instance, key: key, cause: Operator, grain: declared_leaf_grain()) {
-    AttemptStateInitialized =>
-      match dispatch_claim_open_for_instance(
+fn lineage_records(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match stage_attempt(instance: instance, key: key, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain()) {
+    gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitialized =>
+      match gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_open_for_instance(
         instance: instance, node_id: item(), attempt_key: key,
-        grain: declared_leaf_grain(), principals: dispatch_claim_principals(cause: Operator), recorded_at: recorded_at(),
+        grain: declared_leaf_grain(), principals: gunbc.roadmap.roadmap_attempt_request_binding.dispatch_claim_principals(cause: gunbc.roadmap.roadmap_spawn_mode.Operator), recorded_at: recorded_at(),
       ) {
-        DispatchClaimHeld { claim: _, opened: _ } =>
+        gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimHeld { claim: _, opened: _ } =>
           if !lineage_admission_receipt(instance: instance, key: key) {
             claim("the prior attempt's admission receipt is not one the provider can read back as an admission", false)
           } else if !lineage_commit_record(instance: instance, key: key) {
@@ -1516,29 +1421,29 @@ fn lineage_records(instance: HostDashboardInstance, key: String) -> Bool {
           } else if !lineage_current_pointer(instance: instance, key: key) {
             claim("the prior attempt's records were written but its current-attempt pointer is not the store's reading", false)
           } else {
-            match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: key) {
-            RequestBindingCommitted { binding: RequestClaimBound { claim: _ } } => true
-            RequestBindingCommitted { binding: other } =>
-              claim("the prior attempt's record binds " + binding_or_not(read: RequestBindingRead { binding: other }) + ", not a claim", false)
-            RequestBindingCommitRefused { step, detail } =>
+            match dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain(), key: key) {
+            gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: _ } } => true
+            gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: other } =>
+              claim("the prior attempt's record binds " + binding_or_not(read: gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: other }) + ", not a claim", false)
+            gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step, detail } =>
               claim("the prior attempt's binding commit refused at " + step + ": " + detail, false)
             }
           }
-        DispatchClaimRefused { step, reason } =>
+        gunbc.roadmap.roadmap_attempt_request_binding.DispatchClaimRefused { step, reason } =>
           claim("the prior attempt's own claim could not be opened at " + step + ": " + reason, false)
       }
-    AttemptStateInitializationFailed { step, detail } =>
+    gunbc.roadmap.roadmap_belt_actuate.AttemptStateInitializationFailed { step, detail } =>
       claim("the prior attempt's records refused at " + step + ": " + detail, false)
   }
 }
 
-fn lineage_admission_receipt(instance: HostDashboardInstance, key: String) -> Bool {
-  match attempt_state_write_at(
-    instance: instance, node: item_identity() as String, attempt_key: key, member: AttemptEnvironmentAdmission,
-    content: dispatch_environment_admission_json(admission: EnvironmentAdmitted {
+fn lineage_admission_receipt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
+    instance: instance, node: item_identity() as String, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptEnvironmentAdmission,
+    content: gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_admission_json(admission: (gunbc.roadmap.roadmap_dispatch_environment.EnvironmentAdmitted {
       receipts: [],
       validation_summary: "the witness lineage's environment was admitted",
-    }),
+    })),
   ) {
     FilesystemWritten { path: _ } => true
     FilesystemWriteRefused { path: _, error: e } =>
@@ -1546,82 +1451,82 @@ fn lineage_admission_receipt(instance: HostDashboardInstance, key: String) -> Bo
   }
 }
 
-fn lineage_commit_record(instance: HostDashboardInstance, key: String) -> Bool {
-  match belt_commit_outcome_persist(
+fn lineage_commit_record(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_persist(
     instance: instance, node_id: item_identity() as String, attempt_key: key,
-    outcome: CommitSkipped { node_id: item_identity() as String, reason: "the witness lineage's worker handed in no change" },
+    outcome: (gunbc.roadmap.roadmap_belt_actuate.CommitSkipped { node_id: item_identity() as String, reason: "the witness lineage's worker handed in no change" }),
   ) {
-    CommitSkipped { node_id: _, reason: _ } => true
-    CommitFailed { node_id: _, detail: detail } =>
+    gunbc.roadmap.roadmap_belt_actuate.CommitSkipped { node_id: _, reason: _ } => true
+    gunbc.roadmap.roadmap_belt_actuate.CommitFailed { node_id: _, detail: detail } =>
       claim("the prior attempt's commit step could not settle its head: " + detail, false)
     _ => claim("the prior attempt's commit step settled its head with an outcome that leaves the capture owed", false)
   }
 }
 
-fn lineage_current_pointer(instance: HostDashboardInstance, key: String) -> Bool {
-  match belt_exec_steps(steps: [BeltExecStep {
+fn lineage_current_pointer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_exec_steps(steps: [(gunbc.roadmap.roadmap_belt_actuate.BeltExecStep {
     step: "lineage-current-pointer",
-    command: attempt_current_pointer_argv_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
-  }], workdir: instance.repo_root as String) {
-    ExecStepsOk => true
-    ExecStepFailed { step, detail } => claim("the prior attempt's current-attempt pointer could not be published at " + step + ": " + detail, false)
+    command: gunbc.roadmap.roadmap_dispatch_actuator.attempt_current_pointer_argv_for_instance(instance: instance, node_id: item_identity(), attempt_key: key),
+  })], workdir: instance.repo_root as String) {
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepsOk => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepFailed { step, detail } => claim("the prior attempt's current-attempt pointer could not be published at " + step + ": " + detail, false)
   }
 }
 
-fn seed_continued_lineage(instance: HostDashboardInstance, reap_worktree: Bool, worker_stream: String) -> PriorLineage {
-  let _parent = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance) as FilePath)
-  let _slots = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: instance) as FilePath)
-  match belt_dispatch_attempt_identity_mint(instance: instance, node_id: item_identity(), minted_at: recorded_at()) {
-    DispatchAttemptMinted { attempt_key: key, ordinal: _ } =>
+fn seed_continued_lineage(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, reap_worktree: Bool, worker_stream: String) -> PriorLineage {
+  let _parent = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as std.types.FilePath)
+  let _slots = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as std.types.FilePath)
+  match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_attempt_identity_mint(instance: instance, node_id: item_identity(), minted_at: recorded_at()) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptMinted { attempt_key: key, ordinal: _ } =>
       if !lineage_repo(instance: instance, key: key) {
         LineageRefused { detail: "the prior attempt's dispatch ref could not be planted in the instance's repo" }
       } else if !lineage_worktree(instance: instance, key: key) {
         LineageRefused { detail: "the prior attempt's linked worktree could not be added" }
       } else if !lineage_records(instance: instance, key: key) {
         LineageRefused { detail: "the prior attempt's own records could not be staged" }
-      } else if worker_stream != "" && Filesystem.Write(
-            path: attempt_log_member_text(instance: instance, node_id: item_identity(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
+      } else if worker_stream != "" && extdeps.filesystem.filesystem_io.Filesystem.Write(
+            path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: item_identity(), attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents) as std.types.FilePath,
             content: worker_stream).success {
         if reap_worktree {
-          let _gone = shell.Remove.RecursiveForce(
-            path: dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) as FilePath)
+          let _gone = extdeps.shell.shell.Remove.RecursiveForce(
+            path: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) as std.types.FilePath)
           LineageSeeded { key: key }
         } else {
           LineageSeeded { key: key }
         }
       } else if worker_stream != "" {
-        if Filesystem.Write(
-            path: attempt_log_member_text(instance: instance, node_id: item_identity(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
+        if extdeps.filesystem.filesystem_io.Filesystem.Write(
+            path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: item_identity(), attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents) as std.types.FilePath,
             content: worker_stream).success {
           LineageSeeded { key: key }
         } else {
           LineageRefused { detail: "the prior attempt's worker event log could not be given its content" }
         }
       } else if reap_worktree {
-        let _gone = shell.Remove.RecursiveForce(
-          path: dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) as FilePath)
+        let _gone = extdeps.shell.shell.Remove.RecursiveForce(
+          path: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: item_identity(), attempt_key: key) as std.types.FilePath)
         LineageSeeded { key: key }
       } else {
-        match attempt_append_log_host_create(
-          instance: instance, node: item_identity() as String, attempt_key: key, member: AttemptWorkerEvents) {
-          AttemptAppendLogCreated { path: _, created_mode: _ } => LineageSeeded { key: key }
-          AttemptAppendLogAlreadyExists { path: _ } => LineageSeeded { key: key }
+        match gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_host_create(
+          instance: instance, node: item_identity() as String, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents) {
+          gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogCreated { path: _, created_mode: _ } => LineageSeeded { key: key }
+          gunbc.roadmap.roadmap_attempt_state_store.AttemptAppendLogAlreadyExists { path: _ } => LineageSeeded { key: key }
           _ => LineageRefused { detail: "the prior attempt's worker event log could not be created" }
         }
       }
-    DispatchAttemptIdentityRefused { detail } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptIdentityRefused { detail } =>
       LineageRefused { detail: join(["the prior attempt's identity mint refused: ", detail], "") }
   }
 }
 
-fn lineage_decision_word(instance: HostDashboardInstance) -> String {
-  belt_continuation_decision_word(decision: belt_continuation_decision_for_instance(instance: instance, node_id: item_identity()))
+fn lineage_decision_word(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  gunbc.roadmap.roadmap_belt_actuate.belt_continuation_decision_word(decision: gunbc.roadmap.roadmap_belt_actuate.belt_continuation_decision_for_instance(instance: instance, node_id: item_identity()))
 }
 
-fn identity_ordinals_listed(instance: HostDashboardInstance) -> String? {
-  match attempt_identity_listing(root: attempt_identity_slots_path(instance: instance) as String, what: "the attempt identity store") {
-    AttemptIdentityListingRead { entries } => Present { value: entries }
-    AttemptIdentityListingUnreadable { detail: _ } => Absent
+fn identity_ordinals_listed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String? {
+  match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_listing(root: gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_slots_path(instance: instance) as String, what: "the attempt identity store") {
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityListingRead { entries } => std.optional.Present { value: entries }
+    gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityListingUnreadable { detail: _ } => std.optional.Absent
   }
 }
 
@@ -1633,22 +1538,22 @@ test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before
               + lineage_decision_word(instance: instance) + "')",
               lineage_decision_word(instance: instance) == "next-attempt")
           && match identity_ordinals_listed(instance: instance) {
-               Absent => claim("the attempt identity store could not be listed before the dispatch, so the ordinal it holds is unknown", false)
-               Present { value: before } =>
+               std.optional.Absent => claim("the attempt identity store could not be listed before the dispatch, so the ordinal it holds is unknown", false)
+               std.optional.Present { value: before } =>
                  claim("the prior attempt's own ordinal stands claimed in the store before the dispatch: [" + before + "]",
-                       string_contains(s: before, pattern: item() as String))
-                   && match fresh_dispatch(instance: instance, cause: Operator, grain: Pathless) {
+                       std.algebra.string_contains(s: before, pattern: item() as String))
+                   && match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: gunbc.roadmap.roadmap_model.Pathless) {
                         outcome =>
                           claim("the continued lineage's pathless dispatch is refused by the grain law, at the head of the route (it answered "
                                 + spawn_words(outcome: outcome) + ")",
                                 spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                                  && string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
+                                  && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
                             && claim("and the refusal is the grain law's own, naming the leaf the dispatch failed to declare: "
                                      + spawn_words(outcome: outcome),
-                                 string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+                                 std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
                             && match identity_ordinals_listed(instance: instance) {
-                                 Absent => claim("the attempt identity store could not be listed after the refusal", false)
-                                 Present { value: after } =>
+                                 std.optional.Absent => claim("the attempt identity store could not be listed after the refusal", false)
+                                 std.optional.Present { value: after } =>
                                    claim("and NO ADDITIONAL ordinal was claimed by the refused launch: before [" + before + "] after [" + after + "]",
                                          after == before)
                                }
@@ -1658,8 +1563,8 @@ test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before
                                    Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
                                  })
                             && claim("and the prior attempt's request record is as its own dispatch left it",
-                                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: prior) {
-                                   RequestBindingRead { binding: RequestClaimBound { claim: _ } } => true
+                                 match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_read_for_instance(instance: instance, node_id: item_identity(), attempt_key: prior) {
+                                   gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: _ } } => true
                                    other => claim("the refused launch changed the prior attempt's record: " + binding_or_not(read: other), false)
                                  })
                       }
@@ -1677,11 +1582,11 @@ test fn a_continued_lineage_dispatched_with_the_leaf_it_declares_is_admitted_pas
         claim("the route's own continuation decision for this item is a NEXT ATTEMPT (it read '"
               + lineage_decision_word(instance: instance) + "')",
               lineage_decision_word(instance: instance) == "next-attempt")
-          && match fresh_dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain()) {
+          && match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Operator, grain: declared_leaf_grain()) {
                outcome =>
                  claim("the declared-leaf dispatch is NOT refused by the early grain law (it answered " + spawn_words(outcome: outcome) + ")",
                        !(spawn_step(outcome: outcome) == "dispatch-claim-grain"
-                           && string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch")))
+                           && std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch")))
                    && claim("and what refuses it is a step BELOW the guard, not the guard itself",
                         spawn_step(outcome: outcome) != "dispatch-claim-grain")
              }
@@ -1699,16 +1604,16 @@ test fn a_same_key_continuation_is_never_judged_by_the_early_grain_law() -> Bool
               + lineage_decision_word(instance: instance) + "')",
               lineage_decision_word(instance: instance) == "restore")
           && match identity_ordinals_listed(instance: instance) {
-               Absent => claim("the attempt identity store could not be listed before the resume", false)
-               Present { value: before } =>
-                 match fresh_dispatch(instance: instance, cause: Timer, grain: Pathless) {
+               std.optional.Absent => claim("the attempt identity store could not be listed before the resume", false)
+               std.optional.Present { value: before } =>
+                 match fresh_dispatch(instance: instance, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, grain: gunbc.roadmap.roadmap_model.Pathless) {
                    outcome =>
                      claim("a pathless wake of the same-key continuation is not refused by the early grain law (it answered "
                            + spawn_words(outcome: outcome) + ")",
-                           !string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
+                           !std.algebra.string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
                        && match identity_ordinals_listed(instance: instance) {
-                            Absent => claim("the attempt identity store could not be listed after the wake", false)
-                            Present { value: after } =>
+                            std.optional.Absent => claim("the attempt identity store could not be listed after the wake", false)
+                            std.optional.Present { value: after } =>
                               claim("and it claimed no ordinal either: before [" + before + "] after [" + after + "]", after == before)
                           }
                  }

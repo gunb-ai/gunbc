@@ -1,8 +1,5 @@
 module gunbc.emit_subject_identity
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import v2.std.resolution_policy { NameResolutionPolicy, ImportScoped, NamespaceOnlyY }
-import std.materialization_ladder { string_list_contains }
 
 type EmitSubjectKind
   = ModuleClosure
@@ -17,17 +14,17 @@ fn emit_subject_kind_text(kind: EmitSubjectKind) -> String {
   }
 }
 
-fn name_resolution_policy_text(policy: NameResolutionPolicy) -> String {
+fn name_resolution_policy_text(policy: v2.std.resolution_policy.NameResolutionPolicy) -> String {
   match policy {
-    ImportScoped => "import-scoped"
-    NamespaceOnlyY => "namespace-only"
+    v2.std.resolution_policy.ImportScoped => "import-scoped"
+    v2.std.resolution_policy.NamespaceOnlyY => "namespace-only"
   }
 }
 
 type EmitSubjectKey {
   root: String
   kind: EmitSubjectKind
-  resolution_policy: NameResolutionPolicy
+  resolution_policy: v2.std.resolution_policy.NameResolutionPolicy
 }
 
 fn emit_subject_key_text(key: EmitSubjectKey) -> String {
@@ -87,7 +84,7 @@ fn members_outside(inner: List<String>, outer: List<String>) -> List<String> {
   fold(
     inner,
     init: [],
-    f: (acc, m) => if string_list_contains(xs: outer, wanted: m) { acc } else { concat(acc, [m]) }
+    f: (acc, m) => if std.materialization_ladder.string_list_contains(xs: outer, wanted: m) { acc } else { concat(acc, [m]) }
   )
 }
 
@@ -148,7 +145,7 @@ type EmitSubjectMatrix
   = SubjectMatrix { keys: List<EmitSubjectKey> }
   | SubjectMatrixRefused { cause: String }
 
-fn emit_subject_matrix(roots: List<String>, policy: NameResolutionPolicy) -> EmitSubjectMatrix {
+fn emit_subject_matrix(roots: List<String>, policy: v2.std.resolution_policy.NameResolutionPolicy) -> EmitSubjectMatrix {
   if count(roots) == 0 {
     SubjectMatrixRefused { cause: "no roots — an empty inventory would make every subject vacuously absent rather than unmeasured" }
   } else {
@@ -169,7 +166,7 @@ fn emit_subject_matrix(roots: List<String>, policy: NameResolutionPolicy) -> Emi
 }
 
 fn subject_key_roster_contains(roster: List<EmitSubjectKey>, key: EmitSubjectKey) -> Bool {
-  string_list_contains(
+  std.materialization_ladder.string_list_contains(
     xs: map(roster, k => emit_subject_key_text(key: k)),
     wanted: emit_subject_key_text(key: key)
   )

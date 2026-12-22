@@ -1,24 +1,19 @@
 module extdeps.nvidia.cuda_toolkit_release
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.cuda_toolkit_release",
       decl_name: "CudaToolkitDriverRequirement",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -26,30 +21,30 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type CudaToolkitDriverRequirement {
-  toolkit_major: Nat
-  min_driver_major: Nat
-  standing: CitedFigureStanding
+  toolkit_major: std.nat.Nat
+  min_driver_major: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data cuda_13_0_driver_requirement: CudaToolkitDriverRequirement = CudaToolkitDriverRequirement {
   toolkit_major: 13,
   min_driver_major: 580,
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
-data cuda_12_0_release_notes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cuda_12_0_release_notes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/cuda/archive/12.0.0/cuda-toolkit-release-notes/index.html"
   }
 }
 
 type CudaToolkitArchitectureFloor {
-  toolkit_major: Nat
-  minimum_compute_capability_major: Nat
-  minimum_compute_capability_minor: Nat
-  removed_as_stated: NonEmptyStr
-  standing: CitedFigureStanding
+  toolkit_major: std.nat.Nat
+  minimum_compute_capability_major: std.nat.Nat
+  minimum_compute_capability_minor: std.nat.Nat
+  removed_as_stated: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data cuda_12_architecture_floor: CudaToolkitArchitectureFloor = CudaToolkitArchitectureFloor {
@@ -57,7 +52,7 @@ data cuda_12_architecture_floor: CudaToolkitArchitectureFloor = CudaToolkitArchi
   minimum_compute_capability_major: 5,
   minimum_compute_capability_minor: 0,
   removed_as_stated: "Kepler architecture support is removed from CUDA 12.0. Support for the following compute capabilities is removed for all libraries: sm_35 (Kepler) sm_37 (Kepler)",
-  standing: CitedToAuthority { authority: cuda_12_0_release_notes_authority },
+  standing: extdeps.external_authority.CitedToAuthority { authority: cuda_12_0_release_notes_authority },
 }
 
 data cuda_13_architecture_floor: CudaToolkitArchitectureFloor = CudaToolkitArchitectureFloor {
@@ -65,12 +60,12 @@ data cuda_13_architecture_floor: CudaToolkitArchitectureFloor = CudaToolkitArchi
   minimum_compute_capability_major: 7,
   minimum_compute_capability_minor: 5,
   removed_as_stated: "Removed support for Maxwell, Pascal, and Volta GPUs, corresponding to compute capabilities earlier than Turing.",
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
-data cuda_architecture_floors: List<CudaToolkitArchitectureFloor> = [cuda_13_architecture_floor, cuda_12_architecture_floor]
+data cuda_architecture_floors: std.types.List<CudaToolkitArchitectureFloor> = [cuda_13_architecture_floor, cuda_12_architecture_floor]
 
-fn cuda_toolkit_targets_capability(floor: CudaToolkitArchitectureFloor, major: Nat, minor: Nat) -> Bool {
+fn cuda_toolkit_targets_capability(floor: CudaToolkitArchitectureFloor, major: std.nat.Nat, minor: std.nat.Nat) -> Bool {
   major > floor.minimum_compute_capability_major
     || (major == floor.minimum_compute_capability_major && minor >= floor.minimum_compute_capability_minor)
 }

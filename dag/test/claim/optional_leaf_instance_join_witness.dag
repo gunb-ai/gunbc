@@ -1,31 +1,24 @@
 module test.claim.optional_leaf_instance_join_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq,
-}
-import std.process { ProcessExit }
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data optional_join_accept_source: String = "module probe_optjoin_same_payload\nimport std.optional { Optional }\nfn wrapped() -> Optional<Int> {\n  Absent\n}\nfn pick(b: Bool) -> Int? {\n  let r: Int? = if b { Absent } else { wrapped() }\n  r\n}\n"
 data optional_join_refuse_source: String = "module probe_optjoin_other_payload\nimport std.optional { Optional }\nfn wrapped() -> Optional<String> {\n  Absent\n}\nfn pick(b: Bool) -> Int? {\n  let r: Int? = if b { Absent } else { wrapped() }\n  r\n}\n"
 
-test data an_optional_leaf_joins_the_optional_instance_at_the_same_payload_and_only_that: CompileFixtureRow =
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: optional_join_refuse_source)),
+test data an_optional_leaf_joins_the_optional_instance_at_the_same_payload_and_only_that: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: optional_join_refuse_source)),
     source_b: optional_join_accept_source,
-    relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
   )
 
 data optional_nullary_accept_source: String = "module probe_nullary_optional_arm\nfn pick() -> Int? {\n  Absent\n}\n"
 data optional_nullary_refuse_source: String = "module probe_nullary_user_arm\ntype Color = Red | Green\nfn pick() -> Color? {\n  Red\n}\n"
 
-test data only_the_optionals_own_nullary_arm_adopts_an_optional_expectation: CompileFixtureRow =
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: optional_nullary_refuse_source)),
+test data only_the_optionals_own_nullary_arm_adopts_an_optional_expectation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: optional_nullary_refuse_source)),
     source_b: optional_nullary_accept_source,
-    relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
   )

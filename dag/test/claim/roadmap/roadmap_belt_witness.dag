@@ -1,153 +1,148 @@
 module test.claim.roadmap.roadmap_belt_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId,
-  RoadmapNode,
-  PrsMerged,
-  Dispatchable,
-}
-import gunbc.roadmap.roadmap_status { DerivableLine }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_spawner { SpawnFrontier }
-import gunbc.roadmap.roadmap_belt {
-  BeltCapacity,
-  BeltReconcile,
-  belt_reconcile,
-  belt_reconcile_upsert_count,
-  belt_reconcile_teardown_count,
-  belt_reconcile_refusal_count,
-  belt_member_ids,
-  belt_reconcile_status_json,
-}
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchLiveSession, dispatch_provider_instance_for_kind }
-import gunbc.worker_lifecycle { worker_observation_without_provider_probe }
-import std.upsert_decision {
-  ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused
-}
-import std.types { String, Int, List, Bool }
 
-fn roadmap_belt_nid(s: String) -> RoadmapNodeId { s }
+fn roadmap_belt_nid(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s }
 
-fn ready_node(id: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_P2E65A1P1148Z5Y175QT" as MintedIdentity,
+fn belt_fixture_identity(id: String) -> gunbc.planning.piece.MintedIdentity {
+  "rnfx_BELT_{id}" as gunbc.planning.piece.MintedIdentity
+}
+
+fn ready_node(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: belt_fixture_identity(id: id),
     node: roadmap_belt_nid(s: id),
-    line: DerivableLine { prs: [1], title: id, description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: id, description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
     parent: none,
   }
 }
 
-fn frontier_ready(ids: List<String>) -> SpawnFrontier {
-  SpawnFrontier { ready: map(ids, id => ready_node(id: id)), upcoming: [] }
+fn frontier_ready(ids: std.types.List<String>) -> gunbc.roadmap.roadmap_spawner.SpawnFrontier {
+  gunbc.roadmap.roadmap_spawner.SpawnFrontier { ready: map(ids, id => ready_node(id: id)), upcoming: [] }
 }
 
-fn cap(n: Int) -> BeltCapacity { BeltCapacity { max_concurrent: n } }
+fn cap(n: Int) -> gunbc.roadmap.roadmap_belt.BeltCapacity { gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: n } }
 
-fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSession {
-  DispatchLiveSession {
-    session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+fn live_session(node_id: String, verdict: std.upsert_decision.ObservationVerdict) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
+  gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
+    session_name: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_name(node_id: belt_fixture_identity(id: node_id)),
+    node_id: belt_fixture_identity(id: node_id),
     windows: 1,
     lease_verdict: verdict,
-    worker: worker_observation_without_provider_probe(
-      instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+    worker: gunbc.worker_lifecycle.worker_observation_without_provider_probe(
+      instance: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
     ),
   }
 }
 
-fn spawns_node(r: BeltReconcile, id: String) -> Bool {
-  any(belt_member_ids(ms: r.upserts), x => x == id)
+fn spawns_node(r: gunbc.roadmap.roadmap_belt.BeltReconcile, id: String) -> Bool {
+  any(gunbc.roadmap.roadmap_belt.belt_member_ids(ms: r.upserts), x => x == belt_fixture_identity(id: id) as String)
 }
 
-fn tears_down_node(r: BeltReconcile, id: String) -> Bool {
-  any(belt_member_ids(ms: r.teardowns), x => x == id)
+fn tears_down_node(r: gunbc.roadmap.roadmap_belt.BeltReconcile, id: String) -> Bool {
+  any(gunbc.roadmap.roadmap_belt.belt_member_ids(ms: r.teardowns), x => x == belt_fixture_identity(id: id) as String)
 }
 
 test fn witness_reconcile_spawns_ready_missing_session() -> Bool {
   let f = frontier_ready(ids: ["a", "b"])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [], cap: cap(n: 3))
-  belt_reconcile_upsert_count(r: r) == 2
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 2
     && spawns_node(r: r, id: "a")
     && spawns_node(r: r, id: "b")
-    && belt_reconcile_teardown_count(r: r) == 0
-    && belt_reconcile_refusal_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 0
 }
 
 test fn witness_reconcile_noop_when_ready_and_live() -> Bool {
   let f = frontier_ready(ids: ["a"])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [live_session(node_id: "a", verdict: Converged)], cap: cap(n: 3))
-  belt_reconcile_upsert_count(r: r) == 0
-    && belt_reconcile_teardown_count(r: r) == 0
-    && belt_reconcile_refusal_count(r: r) == 0
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [live_session(node_id: "a", verdict: std.upsert_decision.Converged)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 0
 }
 
 test fn witness_reconcile_reaps_owned_done_session() -> Bool {
   let f = frontier_ready(ids: ["a"])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: Converged)], cap: cap(n: 3))
-  belt_reconcile_teardown_count(r: r) == 1
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.Converged)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 1
     && tears_down_node(r: r, id: "z")
-    && belt_reconcile_upsert_count(r: r) == 1
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 1
     && spawns_node(r: r, id: "a")
-    && belt_reconcile_refusal_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 0
 }
 
 test fn witness_reconcile_reaps_drifted_owned_session() -> Bool {
   let f = frontier_ready(ids: [])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: Drifted)], cap: cap(n: 3))
-  belt_reconcile_teardown_count(r: r) == 1 && tears_down_node(r: r, id: "z")
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.Drifted)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 1 && tears_down_node(r: r, id: "z")
 }
 
 test fn witness_r5_refuses_foreign_teardown() -> Bool {
   let f = frontier_ready(ids: ["a"])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: Conflict)], cap: cap(n: 3))
-  belt_reconcile_teardown_count(r: r) == 0
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.Conflict)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 0
     && !tears_down_node(r: r, id: "z")
-    && belt_reconcile_refusal_count(r: r) == 1
-    && belt_reconcile_upsert_count(r: r) == 1
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 1
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 1
 }
 
 test fn witness_r5_refuses_nameonly_teardown() -> Bool {
   let f = frontier_ready(ids: [])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: UnknownRefused)], cap: cap(n: 3))
-  belt_reconcile_teardown_count(r: r) == 0 && belt_reconcile_refusal_count(r: r) == 1
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.UnknownRefused)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 0 && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 1
 }
 
 test fn witness_reconcile_returns_every_upsert_regardless_of_capacity() -> Bool {
   let f = frontier_ready(ids: ["a", "b", "c"])
-  let r = belt_reconcile(state: AutomaticReady, frontier: f, live: [], cap: cap(n: 1))
-  belt_reconcile_upsert_count(r: r) == 3 && spawns_node(r: r, id: "c")
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [], cap: cap(n: 1))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 3 && spawns_node(r: r, id: "c")
 }
 
 test fn witness_reconcile_manual_ready_still_reaps_and_plans() -> Bool {
   let f = frontier_ready(ids: ["a"])
-  let r = belt_reconcile(state: ManualReady, frontier: f, live: [live_session(node_id: "z", verdict: Converged)], cap: cap(n: 3))
-  belt_reconcile_teardown_count(r: r) == 1
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.ManualReady, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.Converged)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 1
     && tears_down_node(r: r, id: "z")
-    && belt_reconcile_upsert_count(r: r) == 1
-    && spawn_mode_label(m: r.mode) == "manual_ready"
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 1
+    && gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: r.mode) == "manual_ready"
 }
 
 test fn witness_reconcile_paused_no_actions() -> Bool {
   let f = frontier_ready(ids: ["a", "b"])
-  let r = belt_reconcile(state: Paused, frontier: f, live: [live_session(node_id: "z", verdict: Converged)], cap: cap(n: 3))
-  belt_reconcile_upsert_count(r: r) == 0
-    && belt_reconcile_teardown_count(r: r) == 0
-    && belt_reconcile_refusal_count(r: r) == 0
+  let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.Paused, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.Converged)], cap: cap(n: 3))
+  gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 0
+    && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 0
 }
 
 test fn witness_reconcile_status_json_shape() -> Bool {
   let f = frontier_ready(ids: ["a"])
-  let j = belt_reconcile_status_json(state: AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: Conflict)], cap: cap(n: 3))
+  let j = gunbc.roadmap.roadmap_belt.belt_reconcile_status_json(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: f, live: [live_session(node_id: "z", verdict: std.upsert_decision.Conflict)], cap: cap(n: 3))
   string_contains(s: j, pattern: "roadmap-belt-reconcile/v1")
     && string_contains(s: j, pattern: "would_teardown")
     && string_contains(s: j, pattern: "refusal_count")
     && string_contains(s: j, pattern: "upserts")
     && !string_contains(s: j, pattern: "deferred")
+}
+
+test fn witness_reconcile_pairs_a_ready_item_with_the_session_its_launch_named() -> Bool {
+  let node = ready_node(id: "a")
+  let entry = extdeps.tmux.TmuxLsEntry { session_name: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_name(node_id: node.identity), windows: 1 }
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_entries_addressed(entries: [entry]) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntriesRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntriesAddressed { sessions } => {
+      let live = sessions |> map(s => gunbc.roadmap.roadmap_dispatch_actuator.dispatch_live_session_row_for_scope(
+        session: s,
+        scope: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_process_fingerprint(node_id: s.node_id, process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint),
+        instance: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+      ))
+      let r = gunbc.roadmap.roadmap_belt.belt_reconcile(state: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier { ready: [node], upcoming: [] }, live: live, cap: cap(n: 3))
+      gunbc.roadmap.roadmap_belt.belt_reconcile_upsert_count(r: r) == 0
+        && gunbc.roadmap.roadmap_belt.belt_reconcile_teardown_count(r: r) == 0
+        && gunbc.roadmap.roadmap_belt.belt_reconcile_refusal_count(r: r) == 0
+    }
+  }
 }

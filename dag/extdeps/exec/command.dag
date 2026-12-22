@@ -1,41 +1,21 @@
 module extdeps.exec.command
-import std.optional { Absent, Optional, Present }
 
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program, uncataloged_program }
 
-import std.types { NonEmptyStr, String, List }
-import std.algebra { Cons, Empty }
-import std.operation_argv { ArgvMaterialized, ArgvMaterializationRefused, OperationInputBinding, operation_argv_cause_label, shell_materialize_operation_argv }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import std.env_binding { EnvBinding }
-import extdeps.tools.env { env_path_resolved_program, env_prefixed_args, env_absolute_program, env_ignore_environment_flag, env_chdir_flag }
-import gunbc.remote_shell_command {
-  RemoteExecCommandInterpretation,
-  RemoteExecCommandOutcome,
-  RemoteExecCommandBuilt,
-  RemoteExecCommandRefused,
-  RemoteExecCommandRefusalCause,
-  remote_exec_command_rendered,
-  remote_exec_command_string,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/ssh.1.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.exec.command",
       decl_name: "ArgvCommand",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -43,11 +23,11 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type ArgvCommand sole_constructor {
-  program: ProgramIdentity
-  arguments: List<String>
+  program: extdeps.exec.program.ProgramIdentity
+  arguments: std.types.List<String>
 }
 
-fn argv_command(program: ProgramIdentity, arguments: List<String>) -> ArgvCommand
+fn argv_command(program: extdeps.exec.program.ProgramIdentity, arguments: std.types.List<String>) -> ArgvCommand
   admit_callers: [
     decl_ref(module_path: "extdeps.access.posix_acl", decl_name: "setfacl_modify_user_grant_command"),
     decl_ref(module_path: "extdeps.access.posix_acl", decl_name: "getfacl_numeric_command"),
@@ -442,12 +422,12 @@ fn operation_row_argv_command(
   path: String,
   service: String,
   operation: String,
-  binds: List<OperationInputBinding>,
+  binds: std.types.List<std.operation_argv.OperationInputBinding>,
 ) -> OperationRowArgvCommand {
-  match shell_materialize_operation_argv(path, service, operation, binds) {
-    ArgvMaterialized { argv: materialized } =>
+  match std.operation_argv.shell_materialize_operation_argv(path, service, operation, binds) {
+    std.operation_argv.ArgvMaterialized { argv: materialized } =>
       match materialized {
-        Cons { head: head, tail: tail } =>
+        std.algebra.Cons { head: head, tail: tail } =>
           if head == "" {
             OperationRowArgvCommandRefused {
               cause: concat("operation row ", service, " ", operation, " materialized an empty token in its executable position"),
@@ -455,45 +435,45 @@ fn operation_row_argv_command(
           } else {
             OperationRowArgvCommandReady {
               command: argv_command(
-                program: uncataloged_program(invocation: head as NonEmptyStr),
+                program: extdeps.exec.program.uncataloged_program(invocation: head as std.types.NonEmptyStr),
                 arguments: tail,
               ),
             }
           }
-        Empty =>
+        std.algebra.Empty =>
           OperationRowArgvCommandRefused {
             cause: concat("operation row ", service, " ", operation, " materialized an empty argv"),
           }
       }
-    ArgvMaterializationRefused { at: _, cause: c } =>
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: c } =>
       OperationRowArgvCommandRefused {
-        cause: concat("operation row ", service, " ", operation, " refused materialization: ", operation_argv_cause_label(cause: c)),
+        cause: concat("operation row ", service, " ", operation, " refused materialization: ", std.operation_argv.operation_argv_cause_label(cause: c)),
       }
   }
 }
 
-fn argv_words(command: ArgvCommand) -> List<String> {
+fn argv_words(command: ArgvCommand) -> std.types.List<String> {
   append([command.program.invocation as String], items: command.arguments)
 }
 
 type CommandTransport
   = LocalExec
-  | SshExec { ssh_target: NonEmptyStr, interpretation: RemoteExecCommandInterpretation }
+  | SshExec { ssh_target: std.types.NonEmptyStr, interpretation: gunbc.remote_shell_command.RemoteExecCommandInterpretation }
 
-data sshpass_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data sshpass_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "sourceforge.net/projects/sshpass/"
   }
 }
 
-fn sshpass_program() -> ProgramIdentity = cataloged_program(invocation: "sshpass")
+fn sshpass_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "sshpass")
 
-fn ssh_host_key_override_opts() -> List<String> {
+fn ssh_host_key_override_opts() -> std.types.List<String> {
   ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
 }
 
-fn scp_command(local_path: NonEmptyStr, remote_target: NonEmptyStr) -> ArgvCommand {
+fn scp_command(local_path: std.types.NonEmptyStr, remote_target: std.types.NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: sshpass_program(),
     arguments: append(
@@ -508,16 +488,16 @@ fn scp_command(local_path: NonEmptyStr, remote_target: NonEmptyStr) -> ArgvComma
 
 type CommandOverTransportOutcome
   = CommandOverTransportBuilt { command: ArgvCommand }
-  | CommandOverTransportRefused { cause: RemoteExecCommandRefusalCause }
+  | CommandOverTransportRefused { cause: gunbc.remote_shell_command.RemoteExecCommandRefusalCause }
 
 fn command_over_transport(command: ArgvCommand, transport: CommandTransport) -> CommandOverTransportOutcome {
   match transport {
     LocalExec => CommandOverTransportBuilt { command: command }
     SshExec { ssh_target: t, interpretation: interp } =>
-      match remote_exec_command_string(argv: map(argv_words(command: command), a => a as NonEmptyStr), interpretation: interp) {
-        RemoteExecCommandRefused { cause: c } => CommandOverTransportRefused { cause: c }
-        RemoteExecCommandBuilt { command: sealed } =>
-          let s = remote_exec_command_rendered(command: sealed)
+      match gunbc.remote_shell_command.remote_exec_command_string(argv: map(argv_words(command: command), a => a as std.types.NonEmptyStr), interpretation: interp) {
+        gunbc.remote_shell_command.RemoteExecCommandRefused { cause: c } => CommandOverTransportRefused { cause: c }
+        gunbc.remote_shell_command.RemoteExecCommandBuilt { command: sealed } =>
+          let s = gunbc.remote_shell_command.remote_exec_command_rendered(command: sealed)
           CommandOverTransportBuilt {
             command: argv_command(
               program: sshpass_program(),
@@ -532,7 +512,7 @@ fn command_over_transport(command: ArgvCommand, transport: CommandTransport) -> 
 }
 
 fn shell_quote(arg: String) -> String {
-  posix_single_quote(spelling: arg)
+  extdeps.posix.shell_command_language.posix_single_quote(spelling: arg)
 }
 
 fn shell_command_render(command: ArgvCommand) -> String {
@@ -542,26 +522,26 @@ fn shell_command_render(command: ArgvCommand) -> String {
 data program_spelling_is_an_observation_claim: String = "WHICH SPELLING OF A PROGRAM A BUILDER CARRIES IS A CLAIM, AND THE TWO FORMS ANSWER DIFFERENT QUESTIONS (still-seal-394, 2026-08-22 -- recorded here once rather than repeated at every row it governs). An ABSOLUTE PATH is a claim that this repository has OBSERVED the target's filesystem, and where that claim is true it is the STRONGER form and the one to prefer: it is what a sudoers NOPASSWD rule can name and what a preflight can test for. extdeps.tools.mkdir, extdeps.tools.chmod, extdeps.tools.stat, extdeps.tools.id, extdeps.tools.chown and extdeps.sudo.elevation carry absolute paths for exactly that reason, each with a consumer that needs the path. PATH RESOLUTION is correct where the host is UNOBSERVED -- a BMC, a fleet member, a runner image nobody has read -- because there an absolute path fabricates a host fact (gunbc.design_argument::fail_closed), and it is what the hand-spelled call sites this seal converted were already doing. THE RULE IS NOT 'BARE IS THE SAFE DEFAULT', and an earlier revision of this lane got that backwards in both directions within one afternoon: nine new rows were first written with invented absolute paths on the reasoning that a bare name declines to say which binary, then reverted wholesale on the reasoning that PATH is safer. Neither is the rule. Each row states which question it answers, and a row is only as good as the observation behind it. THE COUNTER-EXAMPLE THAT MAKES THIS LOAD-BEARING, and it is why a wrong absolute path is not merely cosmetic: gunbc.roadmap.roadmap_dashboard_instance_apply carried /usr/bin/chmod both as the program its install step execs and in the required-executable roster its preflight tests, while extdeps.tools.chmod records /bin/chmod for the same fleet -- so the preflight gated a path no sanctioned caller runs, and passed only because those hosts are usrmerged. NEXT-RUNG TRIGGER for every PATH-resolved row this lane landed: a real filesystem observation of the target -- a preflight receipt or a provisioning fact naming the binary -- at which point that row becomes an absolute path with the observation as its citation, and the class climbs from 'we did not look' to 'we looked and this is where it is'."
 
 fn env_cleared_command(command: ArgvCommand) -> ArgvCommand {
-  argv_command(program: env_absolute_program(), arguments: concat([env_ignore_environment_flag as String], argv_words(command: command)))
+  argv_command(program: extdeps.tools.env.env_absolute_program(), arguments: concat([extdeps.tools.env.env_ignore_environment_flag as String], argv_words(command: command)))
 }
 
-fn env_cleared_command_in(directory: String, bindings: List<EnvBinding>, command: ArgvCommand) -> ArgvCommand {
+fn env_cleared_command_in(directory: String, bindings: std.types.List<std.env_binding.EnvBinding>, command: ArgvCommand) -> ArgvCommand {
   argv_command(
-    program: env_absolute_program(),
-    arguments: concat([env_ignore_environment_flag as String, env_chdir_flag as String, directory], env_prefixed_args(bindings: bindings, command_argv: argv_words(command: command))),
+    program: extdeps.tools.env.env_absolute_program(),
+    arguments: concat([extdeps.tools.env.env_ignore_environment_flag as String, extdeps.tools.env.env_chdir_flag as String, directory], extdeps.tools.env.env_prefixed_args(bindings: bindings, command_argv: argv_words(command: command))),
   )
 }
 
-fn env_prefixed_command_in(directory: String, bindings: List<EnvBinding>, command: ArgvCommand) -> ArgvCommand {
+fn env_prefixed_command_in(directory: String, bindings: std.types.List<std.env_binding.EnvBinding>, command: ArgvCommand) -> ArgvCommand {
   argv_command(
-    program: env_path_resolved_program(),
-    arguments: concat([env_chdir_flag as String, directory], env_prefixed_args(bindings: bindings, command_argv: argv_words(command: command))),
+    program: extdeps.tools.env.env_path_resolved_program(),
+    arguments: concat([extdeps.tools.env.env_chdir_flag as String, directory], extdeps.tools.env.env_prefixed_args(bindings: bindings, command_argv: argv_words(command: command))),
   )
 }
 
-fn env_prefixed_command(bindings: List<EnvBinding>, command: ArgvCommand) -> ArgvCommand {
+fn env_prefixed_command(bindings: std.types.List<std.env_binding.EnvBinding>, command: ArgvCommand) -> ArgvCommand {
   argv_command(
-    program: env_path_resolved_program(),
-    arguments: env_prefixed_args(bindings: bindings, command_argv: argv_words(command: command)),
+    program: extdeps.tools.env.env_path_resolved_program(),
+    arguments: extdeps.tools.env.env_prefixed_args(bindings: bindings, command_argv: argv_words(command: command)),
   )
 }

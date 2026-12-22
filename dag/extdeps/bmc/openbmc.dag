@@ -1,37 +1,31 @@
 module extdeps.bmc.openbmc
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.endpoint { BmcProtocol, Redfish, Ipmi }
-import std.credentials { FactoryLogin }
-import std.types { List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openbmc/openbmc"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.openbmc",
       decl_name: "openbmc_factory_login",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data openbmc_factory_login: FactoryLogin = FactoryLogin {
+data openbmc_factory_login: std.credentials.FactoryLogin = std.credentials.FactoryLogin {
   username: "root",
   published_password: "0penBmc",
 }
 
-data openbmc_supported_protocols: List<BmcProtocol> = [Redfish, Ipmi]
+data openbmc_supported_protocols: std.types.List<extdeps.bmc.endpoint.BmcProtocol> = [extdeps.bmc.endpoint.Redfish, extdeps.bmc.endpoint.Ipmi]
 
 type RedfishHostStorageVisibility =
     HostStorageEnumerable

@@ -1,57 +1,51 @@
 module extdeps.printing.fdm
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Millimeter, millimeter_count, Micrometer, micrometer_count, Celsius, celsius_count }
 
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
-import std.measure {Megapascal,KilogramPerCubicMetre}
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Fused_filament_fabrication"
   }
 }
 
-type NozzleDiameter sole_constructor { value: Micrometer }
+type NozzleDiameter sole_constructor { value: std.measure.Micrometer }
 
-fn nozzle_diameter(value: Micrometer) -> NozzleDiameter {
+fn nozzle_diameter(value: std.measure.Micrometer) -> NozzleDiameter {
   NozzleDiameter { value: value }
 }
 
-fn nozzle_diameter_value(n: NozzleDiameter) -> Micrometer { n.value }
+fn nozzle_diameter_value(n: NozzleDiameter) -> std.measure.Micrometer { n.value }
 
-type FilamentDiameter sole_constructor { value: Micrometer }
+type FilamentDiameter sole_constructor { value: std.measure.Micrometer }
 
-fn filament_diameter(value: Micrometer) -> FilamentDiameter {
+fn filament_diameter(value: std.measure.Micrometer) -> FilamentDiameter {
   FilamentDiameter { value: value }
 }
 
-fn filament_diameter_value(f: FilamentDiameter) -> Micrometer { f.value }
+fn filament_diameter_value(f: FilamentDiameter) -> std.measure.Micrometer { f.value }
 
 type BuildEnvelope sole_constructor {
-  x: Millimeter
-  y: Millimeter
-  z: Millimeter
+  x: std.measure.Millimeter
+  y: std.measure.Millimeter
+  z: std.measure.Millimeter
 }
 
-fn build_envelope(x: Millimeter, y: Millimeter, z: Millimeter) -> BuildEnvelope {
+fn build_envelope(x: std.measure.Millimeter, y: std.measure.Millimeter, z: std.measure.Millimeter) -> BuildEnvelope {
   BuildEnvelope { x: x, y: y, z: z }
 }
 
-fn build_envelope_x(e: BuildEnvelope) -> Millimeter { e.x }
-fn build_envelope_y(e: BuildEnvelope) -> Millimeter { e.y }
-fn build_envelope_z(e: BuildEnvelope) -> Millimeter { e.z }
+fn build_envelope_x(e: BuildEnvelope) -> std.measure.Millimeter { e.x }
+fn build_envelope_y(e: BuildEnvelope) -> std.measure.Millimeter { e.y }
+fn build_envelope_z(e: BuildEnvelope) -> std.measure.Millimeter { e.z }
 
 type PartExtent sole_constructor {
-  x: Millimeter
-  y: Millimeter
-  z: Millimeter
+  x: std.measure.Millimeter
+  y: std.measure.Millimeter
+  z: std.measure.Millimeter
 }
 
-fn part_extent(x: Millimeter, y: Millimeter, z: Millimeter) -> PartExtent {
+fn part_extent(x: std.measure.Millimeter, y: std.measure.Millimeter, z: std.measure.Millimeter) -> PartExtent {
   PartExtent { x: x, y: y, z: z }
 }
 
@@ -62,19 +56,19 @@ type EnvelopeAxis
 
 type AxisExceedance sole_constructor {
   axis: EnvelopeAxis
-  part: Millimeter
-  envelope: Millimeter
+  part: std.measure.Millimeter
+  envelope: std.measure.Millimeter
 }
 
 type EnvelopeFit
   = PartFits
   | PartExceedsEnvelope {
       first: AxisExceedance
-      rest: List<AxisExceedance>
+      rest: std.types.List<AxisExceedance>
     }
 
-fn axis_exceedance(axis: EnvelopeAxis, part: Millimeter, envelope: Millimeter) -> List<AxisExceedance> {
-  match millimeter_count(m: part) <= millimeter_count(m: envelope) {
+fn axis_exceedance(axis: EnvelopeAxis, part: std.measure.Millimeter, envelope: std.measure.Millimeter) -> std.types.List<AxisExceedance> {
+  match std.measure.millimeter_count(m: part) <= std.measure.millimeter_count(m: envelope) {
     true => []
     false => [AxisExceedance { axis: axis, part: part, envelope: envelope }]
   }
@@ -115,7 +109,7 @@ type FilamentMaterial
   | Pet
   | FiberReinforcedPolymer
 
-fn filament_material_abbreviation(m: FilamentMaterial) -> NonEmptyStr {
+fn filament_material_abbreviation(m: FilamentMaterial) -> std.types.NonEmptyStr {
   match m {
     Pla => "PLA"
     Petg => "PETG"
@@ -142,7 +136,7 @@ type MaterialKeyedScan<V> sole_constructor {
 }
 
 fn material_keyed_scan<R, V>(
-  rows: List<R>,
+  rows: std.types.List<R>,
   material: FilamentMaterial,
   key: fn(R) -> FilamentMaterial,
   value: fn(R) -> V,
@@ -178,7 +172,7 @@ type FeedPathSuitabilityLookup
   = FeedPathResolved { suitability: FeedPathSuitability }
   | FeedPathRowsConflict { material: FilamentMaterial, count: Int }
 
-fn feed_path_suitability(rows: List<FeedPathSuitabilityRow>, material: FilamentMaterial) -> FeedPathSuitabilityLookup {
+fn feed_path_suitability(rows: std.types.List<FeedPathSuitabilityRow>, material: FilamentMaterial) -> FeedPathSuitabilityLookup {
   let scan = material_keyed_scan(
     rows: rows,
     material: material,
@@ -210,7 +204,7 @@ type MaterialSuitabilityLookup
   = SuitabilityResolved { suitability: MaterialSuitability }
   | SuitabilityRowsConflict { material: FilamentMaterial, count: Int }
 
-fn material_suitability(rows: List<MaterialSuitabilityRow>, material: FilamentMaterial) -> MaterialSuitabilityLookup {
+fn material_suitability(rows: std.types.List<MaterialSuitabilityRow>, material: FilamentMaterial) -> MaterialSuitabilityLookup {
   let scan = material_keyed_scan(
     rows: rows,
     material: material,
@@ -226,12 +220,12 @@ fn material_suitability(rows: List<MaterialSuitabilityRow>, material: FilamentMa
 }
 
 type FilamentTechnicalDataSheetRow {
-  product_label: NonEmptyStr
+  product_label: std.types.NonEmptyStr
   material: FilamentMaterial
-  density: KilogramPerCubicMetre
-  heat_deflection_at_0_45_mpa: Celsius
-  tensile_strength: Megapascal
-  bending_strength: Megapascal
-  bending_modulus: Megapascal
-  standing: CitedFigureStanding
+  density: std.measure.KilogramPerCubicMetre
+  heat_deflection_at_0_45_mpa: std.measure.Celsius
+  tensile_strength: std.measure.Megapascal
+  bending_strength: std.measure.Megapascal
+  bending_modulus: std.measure.Megapascal
+  standing: extdeps.external_authority.CitedFigureStanding
 }

@@ -1,101 +1,73 @@
 module v2.std.grounding
 
-import v2.std.witness { map_get_checked }
-import std.types { Map }
-import std.algebra { empty_map, map_insert }
-import v2.std.compilers.target_model { FunctionBoundarySite, TargetModel }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  Outcome,
-  Rejected,
-  Unavailable,
-  UserInputBoundary,
-  invariant_port_locus,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.model_core {
-  ModelCoreFactAxisEncoding,
-  ModelCoreFactAxisOverflowDisposition,
-  ModelCoreFactAxisRange,
-  ModelCoreFactAxisSignedness,
-  ModelCoreFactAxisSurfaceSpelling,
-  ModelCoreFactAxisWidth,
-  ModelCorePrimitiveFactAxis,
-  PrimitiveFactBundle
-}
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Present }
 
 type PerLanguageFactBundleKey {
-  subject_carrier: Node
-  target: TargetModel
-  fact_axis: ModelCorePrimitiveFactAxis
+  subject_carrier: v2.std.node.Node
+  target: v2.std.compilers.target_model.TargetModel
+  fact_axis: v2.std.model_core.ModelCorePrimitiveFactAxis
 }
 
 type PerLanguageFactBundleEntry {
   key: PerLanguageFactBundleKey
-  fact_value: Node
+  fact_value: v2.std.node.Node
 }
 
 type PerLanguageFactBundleRegistry {
-  by_key: Map<PerLanguageFactBundleKey, Node>
+  by_key: std.types.Map<PerLanguageFactBundleKey, v2.std.node.Node>
 }
 
 type PerLanguageFactBundleSpecFactsFoldState {
-  spec_facts: Map<Symbol, Node>
+  spec_facts: std.types.Map<v2.std.node.Symbol, v2.std.node.Node>
   saw_fact: Bool
 }
 
 fn empty_per_language_fact_bundle_registry() -> PerLanguageFactBundleRegistry {
-  PerLanguageFactBundleRegistry { by_key: empty_map() }
+  PerLanguageFactBundleRegistry { by_key: std.algebra.empty_map() }
 }
 
-fn per_language_fact_bundle_duplicate_key_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn per_language_fact_bundle_duplicate_key_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^per_language_fact_bundle_duplicate_key_reason,
-    at: invariant_port_locus(
+    at: v2.std.diagnostic.invariant_port_locus(
       port: ^per_language_fact_bundle_insert_port,
       invariant: ^per_language_fact_bundle_duplicate_key_reason
     ),
-    correction: Unavailable { reason: UserInputBoundary }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
-fn per_language_fact_bundle_ungrounded_subject_diagnostic(subject_carrier: Node) -> Diagnostic {
-  Diagnostic {
+fn per_language_fact_bundle_ungrounded_subject_diagnostic(subject_carrier: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^per_language_fact_bundle_ungrounded_subject_reason,
-    at: node_locus(node: subject_carrier),
-    correction: Unavailable { reason: UserInputBoundary }
+    at: v2.std.diagnostic.node_locus(node: subject_carrier),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
 fn insert_per_language_fact_bundle_entry(
   registry: PerLanguageFactBundleRegistry,
   key: PerLanguageFactBundleKey,
-  fact_value: Node
-) -> Outcome<PerLanguageFactBundleRegistry> {
-  match map_get_checked(m: registry.by_key, key: key) {
-    Accepted { value: opt, diagnostics: _ } => match opt {
-      Present { value: _ } =>
-        outcome_rejected(d: per_language_fact_bundle_duplicate_key_diagnostic())
-      Absent =>
-        outcome_accepted(
+  fact_value: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<PerLanguageFactBundleRegistry> {
+  match v2.std.witness.map_get_checked(m: registry.by_key, key: key) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+      std.optional.Present { value: _ } =>
+        v2.std.diagnostic.outcome_rejected(d: per_language_fact_bundle_duplicate_key_diagnostic())
+      std.optional.Absent =>
+        v2.std.diagnostic.outcome_accepted(
           value: PerLanguageFactBundleRegistry {
-            by_key: map_insert(m: registry.by_key, key: key, value: fact_value)
+            by_key: std.algebra.map_insert(m: registry.by_key, key: key, value: fact_value)
           }
         )
     }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
 fn per_language_fact_bundle_subject_axis_key(
-  subject_carrier: Node,
-  target: TargetModel,
-  fact_axis: ModelCorePrimitiveFactAxis
+  subject_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  fact_axis: v2.std.model_core.ModelCorePrimitiveFactAxis
 ) -> PerLanguageFactBundleKey {
   PerLanguageFactBundleKey {
     subject_carrier: subject_carrier,
@@ -107,11 +79,11 @@ fn per_language_fact_bundle_subject_axis_key(
 fn per_language_fact_bundle_insert_subject_axis(
   registry: PerLanguageFactBundleRegistry,
   state: PerLanguageFactBundleSpecFactsFoldState,
-  subject_carrier: Node,
-  target: TargetModel,
-  fact_axis: ModelCorePrimitiveFactAxis
-) -> Outcome<PerLanguageFactBundleSpecFactsFoldState> {
-  match map_get_checked(
+  subject_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  fact_axis: v2.std.model_core.ModelCorePrimitiveFactAxis
+) -> v2.std.diagnostic.Outcome<PerLanguageFactBundleSpecFactsFoldState> {
+  match v2.std.witness.map_get_checked(
     m: registry.by_key,
     key: per_language_fact_bundle_subject_axis_key(
       subject_carrier: subject_carrier,
@@ -119,11 +91,11 @@ fn per_language_fact_bundle_insert_subject_axis(
       fact_axis: fact_axis
     )
   ) {
-    Accepted { value: opt, diagnostics: _ } => match opt {
-      Present { value: fact_value } =>
-        outcome_accepted(
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+      std.optional.Present { value: fact_value } =>
+        v2.std.diagnostic.outcome_accepted(
           value: PerLanguageFactBundleSpecFactsFoldState {
-            spec_facts: map_insert(
+            spec_facts: std.algebra.map_insert(
               m: state.spec_facts,
               key: discriminant(v: fact_axis),
               value: fact_value
@@ -131,22 +103,22 @@ fn per_language_fact_bundle_insert_subject_axis(
             saw_fact: true
           }
         )
-      Absent =>
-        outcome_accepted(value: state)
+      std.optional.Absent =>
+        v2.std.diagnostic.outcome_accepted(value: state)
     }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
 fn per_language_fact_bundle_spec_facts_after_axis(
-  acc: Outcome<PerLanguageFactBundleSpecFactsFoldState>,
+  acc: v2.std.diagnostic.Outcome<PerLanguageFactBundleSpecFactsFoldState>,
   registry: PerLanguageFactBundleRegistry,
-  subject_carrier: Node,
-  target: TargetModel,
-  fact_axis: ModelCorePrimitiveFactAxis
-) -> Outcome<PerLanguageFactBundleSpecFactsFoldState> {
+  subject_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  fact_axis: v2.std.model_core.ModelCorePrimitiveFactAxis
+) -> v2.std.diagnostic.Outcome<PerLanguageFactBundleSpecFactsFoldState> {
   match acc {
-    Accepted { value: state, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: state, diagnostics: _ } =>
       per_language_fact_bundle_insert_subject_axis(
         registry: registry,
         state: state,
@@ -154,101 +126,101 @@ fn per_language_fact_bundle_spec_facts_after_axis(
         target: target,
         fact_axis: fact_axis
       )
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
 fn per_language_fact_bundle_spec_facts_state_for_subject(
   registry: PerLanguageFactBundleRegistry,
-  subject_carrier: Node,
-  target: TargetModel
-) -> Outcome<PerLanguageFactBundleSpecFactsFoldState> {
+  subject_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<PerLanguageFactBundleSpecFactsFoldState> {
   let width = per_language_fact_bundle_insert_subject_axis(
     registry: registry,
     state: PerLanguageFactBundleSpecFactsFoldState {
-      spec_facts: empty_map(),
+      spec_facts: std.algebra.empty_map(),
       saw_fact: false
     },
     subject_carrier: subject_carrier,
     target: target,
-    fact_axis: ModelCoreFactAxisWidth {}
+    fact_axis: v2.std.model_core.ModelCoreFactAxisWidth {}
   )
   let signedness = per_language_fact_bundle_spec_facts_after_axis(
     acc: width,
     registry: registry,
     subject_carrier: subject_carrier,
     target: target,
-    fact_axis: ModelCoreFactAxisSignedness {}
+    fact_axis: v2.std.model_core.ModelCoreFactAxisSignedness {}
   )
   let range = per_language_fact_bundle_spec_facts_after_axis(
     acc: signedness,
     registry: registry,
     subject_carrier: subject_carrier,
     target: target,
-    fact_axis: ModelCoreFactAxisRange {}
+    fact_axis: v2.std.model_core.ModelCoreFactAxisRange {}
   )
   let encoding = per_language_fact_bundle_spec_facts_after_axis(
     acc: range,
     registry: registry,
     subject_carrier: subject_carrier,
     target: target,
-    fact_axis: ModelCoreFactAxisEncoding {}
+    fact_axis: v2.std.model_core.ModelCoreFactAxisEncoding {}
   )
   let surface = per_language_fact_bundle_spec_facts_after_axis(
     acc: encoding,
     registry: registry,
     subject_carrier: subject_carrier,
     target: target,
-    fact_axis: ModelCoreFactAxisSurfaceSpelling {}
+    fact_axis: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}
   )
   per_language_fact_bundle_spec_facts_after_axis(
     acc: surface,
     registry: registry,
     subject_carrier: subject_carrier,
     target: target,
-    fact_axis: ModelCoreFactAxisOverflowDisposition {}
+    fact_axis: v2.std.model_core.ModelCoreFactAxisOverflowDisposition {}
   )
 }
 
 fn per_language_fact_bundle_spec_facts_for_subject(
   registry: PerLanguageFactBundleRegistry,
-  subject_carrier: Node,
-  target: TargetModel
-) -> Outcome<Map<Symbol, Node>> {
+  subject_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<std.types.Map<v2.std.node.Symbol, v2.std.node.Node>> {
   match per_language_fact_bundle_spec_facts_state_for_subject(
     registry: registry,
     subject_carrier: subject_carrier,
     target: target
   ) {
-    Accepted { value: state, diagnostics: d } => match state.saw_fact {
+    v2.std.diagnostic.Accepted { value: state, diagnostics: d } => match state.saw_fact {
       true =>
-        Accepted { value: state.spec_facts, diagnostics: d }
+        v2.std.diagnostic.Accepted { value: state.spec_facts, diagnostics: d }
       false =>
-        outcome_rejected(d: per_language_fact_bundle_ungrounded_subject_diagnostic(subject_carrier: subject_carrier))
+        v2.std.diagnostic.outcome_rejected(d: per_language_fact_bundle_ungrounded_subject_diagnostic(subject_carrier: subject_carrier))
     }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
 fn primitive_fact_bundle_for_subject(
   registry: PerLanguageFactBundleRegistry,
-  subject_carrier: Node,
-  target: TargetModel
-) -> Outcome<PrimitiveFactBundle> {
+  subject_carrier: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.model_core.PrimitiveFactBundle> {
   match per_language_fact_bundle_spec_facts_for_subject(
     registry: registry,
     subject_carrier: subject_carrier,
     target: target
   ) {
-    Accepted { value: spec_facts, diagnostics: d } =>
-      Accepted {
-        value: PrimitiveFactBundle {
+    v2.std.diagnostic.Accepted { value: spec_facts, diagnostics: d } =>
+      v2.std.diagnostic.Accepted {
+        value: v2.std.model_core.PrimitiveFactBundle {
           substrate_carrier: subject_carrier,
           spec_facts: spec_facts
         },
         diagnostics: d
       }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
@@ -260,16 +232,16 @@ fn hollow_alias_governance_bar() -> HollowAliasGovernanceBar {
 }
 
 type GroundingEvidenceSchema
-  = Sg1Evidence { source_carrier: Node }
-  | Sg1bEvidence { source_carrier: Node, boundary_site: FunctionBoundarySite }
-  | Sg2Evidence { source_carrier: Node }
-  | Sg5Evidence { source_carrier: Node }
+  = Sg1Evidence { source_carrier: v2.std.node.Node }
+  | Sg1bEvidence { source_carrier: v2.std.node.Node, boundary_site: v2.std.compilers.target_model.FunctionBoundarySite }
+  | Sg2Evidence { source_carrier: v2.std.node.Node }
+  | Sg5Evidence { source_carrier: v2.std.node.Node }
 
 type PerTargetGroundingReceipt {
   host_run: v2.std.host_run.EmitHostRunReceipt
 }
 
-fn per_target_grounding_receipt_target(receipt: PerTargetGroundingReceipt) -> TargetModel {
+fn per_target_grounding_receipt_target(receipt: PerTargetGroundingReceipt) -> v2.std.compilers.target_model.TargetModel {
   receipt.host_run.target
 }
 
@@ -283,7 +255,7 @@ type PerTargetTestClaimReceipt {
   verdict_tally: v2.std.verdict.VerdictTally
 }
 
-fn per_target_testclaim_receipt_target(receipt: PerTargetTestClaimReceipt) -> TargetModel {
+fn per_target_testclaim_receipt_target(receipt: PerTargetTestClaimReceipt) -> v2.std.compilers.target_model.TargetModel {
   receipt.host_run.target
 }
 

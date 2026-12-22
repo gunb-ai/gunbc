@@ -1,214 +1,189 @@
 module test.claim.serving.serving_provision_derivation_witness
 
-import std.types { String, NonEmptyStr, Bool }
-import std.optional { Present, Absent }
-import std.content_hash { Sha256Digest }
-import std.decl_ref { decl_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.ninfer.ninfer_serve { ninfer_serve_launch_argv }
-import gunbc.harness.operator_pod_launch { operator_pod_ninfer_launch, operator_pod_listen_port }
-import gunbc.serving.rented_ninfer_source { ninfer_serve_81c8ce09_sm120_release, rented_weights_source, rented_qwen3_8_27b_nvfp4_weights_placement }
-import gunbc.serving.serving_artifact_placement { ServingStoreRoots, ServingLinkAbsent }
-import gunbc.serving.serving_launch {
-  ServingServeNotListening, ServingServeKeyUnbound, serving_startup_program, serving_startup_program_text,
-}
-import gunbc.serving.serving_provision_derivation {
-  ServingProvisionDerived, ServingProvisionDerivedVllm, ServingProvisionRefusedStartSource, ServingProvisionRefusedVllmDeployment, ServingProvisionRefusedNoServedModelId,
-  serving_provision_derive,
-}
-import std.algebra { length }
-import product.fabric.serving_recipe {
-  ServingRecipe, ServingModelArtifact, ServingStartRoute, WeightsNamedUnpinned, WeightsPinnedAtHub, StartFromHubPinned, StartRouteUnread, StartFromObjectStoreObserved,
-  SettingOperatorPolicy, serving_recipe_qwen3_8_27b_nvfp4_ninfer, serving_recipe_flash_next_lab_vllm,
-}
-import extdeps.vllm.local_inference_lab_build { local_inference_lab_vllm_image }
-import gunbc.serving.srv1_serving_launch { srv1_serving_image }
-import extdeps.local_inference_lab.qwen3_8_flash_next { qwen3_8_flash_next_manifest, qwen3_8_flash_next_pins_cohere }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data w_roots: ServingStoreRoots = ServingStoreRoots {
-  root: "/root/serve/store" as NonEmptyStr,
-  model_link: "/root/serve/model/model.ninfer" as NonEmptyStr,
-  serve_log: "/root/serve/serve.log" as NonEmptyStr,
+data w_roots: gunbc.serving.serving_artifact_placement.ServingStoreRoots = gunbc.serving.serving_artifact_placement.ServingStoreRoots {
+  root: "/root/serve/store" as std.types.NonEmptyStr,
+  model_link: "/root/serve/model/model.ninfer" as std.types.NonEmptyStr,
+  serve_log: "/root/serve/serve.log" as std.types.NonEmptyStr,
 }
 
-data w_pinned_digest: Sha256Digest = Sha256Digest { hex: "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82" }
+data w_pinned_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { hex: "74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82" }
 
-fn qwen_with_start(start: ServingStartRoute) -> ServingRecipe {
-  ServingRecipe {
-    id: serving_recipe_qwen3_8_27b_nvfp4_ninfer.id,
-    model: serving_recipe_qwen3_8_27b_nvfp4_ninfer.model,
-    engine: serving_recipe_qwen3_8_27b_nvfp4_ninfer.engine,
-    catalog_unit: serving_recipe_qwen3_8_27b_nvfp4_ninfer.catalog_unit,
-    published_tcp_port: serving_recipe_qwen3_8_27b_nvfp4_ninfer.published_tcp_port,
-    cards: serving_recipe_qwen3_8_27b_nvfp4_ninfer.cards,
-    driver_floor: serving_recipe_qwen3_8_27b_nvfp4_ninfer.driver_floor,
-    disk: serving_recipe_qwen3_8_27b_nvfp4_ninfer.disk,
-    cache: serving_recipe_qwen3_8_27b_nvfp4_ninfer.cache,
+fn qwen_with_start(start: product.fabric.serving_recipe.ServingStartRoute) -> product.fabric.serving_recipe.ServingRecipe {
+  product.fabric.serving_recipe.ServingRecipe {
+    id: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.id,
+    model: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.model,
+    engine: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.engine,
+    catalog_unit: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.catalog_unit,
+    published_tcp_port: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.published_tcp_port,
+    cards: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.cards,
+    driver_floor: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.driver_floor,
+    disk: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.disk,
+    cache: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.cache,
     start: start,
-    throughput: serving_recipe_qwen3_8_27b_nvfp4_ninfer.throughput,
-    settings: serving_recipe_qwen3_8_27b_nvfp4_ninfer.settings,
+    throughput: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.throughput,
+    settings: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.settings,
   }
 }
 
-fn qwen_with_model(model: ServingModelArtifact) -> ServingRecipe {
-  ServingRecipe {
-    id: serving_recipe_qwen3_8_27b_nvfp4_ninfer.id,
+fn qwen_with_model(model: product.fabric.serving_recipe.ServingModelArtifact) -> product.fabric.serving_recipe.ServingRecipe {
+  product.fabric.serving_recipe.ServingRecipe {
+    id: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.id,
     model: model,
-    engine: serving_recipe_qwen3_8_27b_nvfp4_ninfer.engine,
-    catalog_unit: serving_recipe_qwen3_8_27b_nvfp4_ninfer.catalog_unit,
-    published_tcp_port: serving_recipe_qwen3_8_27b_nvfp4_ninfer.published_tcp_port,
-    cards: serving_recipe_qwen3_8_27b_nvfp4_ninfer.cards,
-    driver_floor: serving_recipe_qwen3_8_27b_nvfp4_ninfer.driver_floor,
-    disk: serving_recipe_qwen3_8_27b_nvfp4_ninfer.disk,
-    cache: serving_recipe_qwen3_8_27b_nvfp4_ninfer.cache,
-    start: serving_recipe_qwen3_8_27b_nvfp4_ninfer.start,
-    throughput: serving_recipe_qwen3_8_27b_nvfp4_ninfer.throughput,
-    settings: serving_recipe_qwen3_8_27b_nvfp4_ninfer.settings,
+    engine: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.engine,
+    catalog_unit: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.catalog_unit,
+    published_tcp_port: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.published_tcp_port,
+    cards: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.cards,
+    driver_floor: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.driver_floor,
+    disk: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.disk,
+    cache: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.cache,
+    start: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.start,
+    throughput: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.throughput,
+    settings: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.settings,
   }
 }
 
 test fn the_qwen_ninfer_recipe_derives_the_pinned_s3c_inputs() -> Bool {
-  match serving_provision_derive(recipe: serving_recipe_qwen3_8_27b_nvfp4_ninfer) {
-    ServingProvisionDerived { inputs: i } =>
-      (i.engine.release_name as String) == (ninfer_serve_81c8ce09_sm120_release.release_name as String)
-        && (i.engine.binary.sha256.hex as String) == (ninfer_serve_81c8ce09_sm120_release.binary.sha256.hex as String)
-        && (i.engine.rev_file.sha256.hex as String) == (ninfer_serve_81c8ce09_sm120_release.rev_file.sha256.hex as String)
+  match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionDerived { inputs: i } =>
+      (i.engine.release_name as String) == (gunbc.serving.rented_ninfer_source.ninfer_serve_81c8ce09_sm120_release.release_name as String)
+        && (i.engine.binary.sha256.hex as String) == (gunbc.serving.rented_ninfer_source.ninfer_serve_81c8ce09_sm120_release.binary.sha256.hex as String)
+        && (i.engine.rev_file.sha256.hex as String) == (gunbc.serving.rented_ninfer_source.ninfer_serve_81c8ce09_sm120_release.rev_file.sha256.hex as String)
         && (i.digest.hex as String) == (w_pinned_digest.hex as String)
-        && (i.source.locator.key as String) == (rented_weights_source(placement: rented_qwen3_8_27b_nvfp4_weights_placement).locator.key as String)
-        && (i.launch.model_id as String) == (operator_pod_ninfer_launch.model_id as String)
-        && i.listen_port == operator_pod_listen_port
+        && (i.source.locator.key as String) == (gunbc.serving.rented_ninfer_source.rented_weights_source(placement: gunbc.serving.rented_ninfer_source.rented_qwen3_8_27b_nvfp4_weights_placement).locator.key as String)
+        && (i.launch.model_id as String) == (gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch.model_id as String)
+        && i.listen_port == gunbc.harness.operator_pod_launch.operator_pod_listen_port
     _ => false
   }
 }
 
 test fn the_derived_inputs_drive_the_s3c_program_to_the_hand_pinned_receipt() -> Bool {
-  match serving_provision_derive(recipe: serving_recipe_qwen3_8_27b_nvfp4_ninfer) {
-    ServingProvisionDerived { inputs: i } => {
-      let derived = serving_startup_program(
-        roots: w_roots, digest: i.digest, link: ServingLinkAbsent,
-        launch: i.launch, launch_argv: ninfer_serve_launch_argv(launch: i.launch, model_path: "/root/serve/model/model.ninfer" as NonEmptyStr, listen_port: i.listen_port),
-        reading: ServingServeNotListening, key: ServingServeKeyUnbound { grant_name: "serve-api-key" as NonEmptyStr },
+  match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionDerived { inputs: i } => {
+      let derived = gunbc.serving.serving_launch.serving_startup_program(
+        roots: w_roots, digest: i.digest, link: gunbc.serving.serving_artifact_placement.ServingLinkAbsent,
+        launch: i.launch, launch_argv: extdeps.ninfer.ninfer_serve.ninfer_serve_launch_argv(launch: i.launch, model_path: "/root/serve/model/model.ninfer" as std.types.NonEmptyStr, listen_port: i.listen_port),
+        reading: gunbc.serving.serving_launch.ServingServeNotListening, key: gunbc.serving.serving_launch.ServingServeKeyUnbound { grant_name: "serve-api-key" as std.types.NonEmptyStr },
       )
-      let pinned = serving_startup_program(
-        roots: w_roots, digest: w_pinned_digest, link: ServingLinkAbsent,
-        launch: operator_pod_ninfer_launch, launch_argv: ninfer_serve_launch_argv(launch: operator_pod_ninfer_launch, model_path: "/root/serve/model/model.ninfer" as NonEmptyStr, listen_port: operator_pod_listen_port),
-        reading: ServingServeNotListening, key: ServingServeKeyUnbound { grant_name: "serve-api-key" as NonEmptyStr },
+      let pinned = gunbc.serving.serving_launch.serving_startup_program(
+        roots: w_roots, digest: w_pinned_digest, link: gunbc.serving.serving_artifact_placement.ServingLinkAbsent,
+        launch: gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch, launch_argv: extdeps.ninfer.ninfer_serve.ninfer_serve_launch_argv(launch: gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch, model_path: "/root/serve/model/model.ninfer" as std.types.NonEmptyStr, listen_port: gunbc.harness.operator_pod_launch.operator_pod_listen_port),
+        reading: gunbc.serving.serving_launch.ServingServeNotListening, key: gunbc.serving.serving_launch.ServingServeKeyUnbound { grant_name: "serve-api-key" as std.types.NonEmptyStr },
       )
-      serving_startup_program_text(program: derived) == serving_startup_program_text(program: pinned)
+      gunbc.serving.serving_launch.serving_startup_program_text(program: derived) == gunbc.serving.serving_launch.serving_startup_program_text(program: pinned)
     }
     _ => false
   }
 }
 
 test fn the_launch_model_id_follows_the_recipe() -> Bool {
-  let other = qwen_with_model(model: ServingModelArtifact { source: serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.source, served_model_id: Present { value: "other-id" as NonEmptyStr } })
-  (match serving_provision_derive(recipe: other) {
-    ServingProvisionDerived { inputs: i } => (i.launch.model_id as String) == "other-id"
+  let other = qwen_with_model(model: product.fabric.serving_recipe.ServingModelArtifact { source: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.source, served_model_id: std.optional.Present { value: "other-id" as std.types.NonEmptyStr } })
+  (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: other) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionDerived { inputs: i } => (i.launch.model_id as String) == "other-id"
     _ => false
   })
-    && (match serving_provision_derive(recipe: qwen_with_model(model: ServingModelArtifact { source: serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.source, served_model_id: Absent })) {
-      ServingProvisionRefusedNoServedModelId => true
+    && (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: qwen_with_model(model: (product.fabric.serving_recipe.ServingModelArtifact { source: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.source, served_model_id: std.optional.Absent }))) {
+      gunbc.serving.serving_provision_derivation.ServingProvisionRefusedNoServedModelId => true
       _ => false
     })
 }
 
 test fn a_vllm_recipe_derives_from_the_modeled_launch_and_never_falls_back() -> Bool {
-  match serving_provision_derive(recipe: serving_recipe_flash_next_lab_vllm) {
-    ServingProvisionDerivedVllm { inputs: i } =>
-      (i.image.digest_sha256 as String) == (srv1_serving_image().digest_sha256 as String)
-        && (i.image.digest_sha256 as String) != (local_inference_lab_vllm_image.digest_sha256 as String)
+  match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionDerivedVllm { inputs: i } =>
+      (i.image.digest_sha256 as String) == (gunbc.serving.srv1_serving_launch.srv1_serving_image().digest_sha256 as String)
+        && (i.image.digest_sha256 as String) != (extdeps.vllm.local_inference_lab_build.local_inference_lab_vllm_image.digest_sha256 as String)
         && (i.image.base.digest_sha256 as String) == (i.build.image.digest_sha256 as String)
-        && (i.weights.revision as String) == (qwen3_8_flash_next_manifest.revision as String)
-        && i.listen_port == serving_recipe_flash_next_lab_vllm.published_tcp_port
-        && (match i.launch.engine.max_model_len { Present { value: n } => n == serving_fleet_context_cap _ => false })
-        && (match i.launch.engine.kv_cache_dtype { Absent => true, _ => false })
-        && (match i.launch.engine.served_model_name { Absent => true, _ => false })
-        && length(xs: i.weights_digests) == 37
-        && qwen3_8_flash_next_pins_cohere()
+        && (i.weights.revision as String) == (extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_manifest.revision as String)
+        && i.listen_port == product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm.published_tcp_port
+        && (match i.launch.engine.max_model_len { std.optional.Present { value: n } => n == gunbc.serving.serving_context_cap.serving_fleet_context_cap _ => false })
+        && (match i.launch.engine.kv_cache_dtype { std.optional.Absent => true, _ => false })
+        && (match i.launch.engine.served_model_name { std.optional.Absent => true, _ => false })
+        && std.algebra.length(xs: i.weights_digests) == 37
+        && extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pins_cohere()
     _ => false
   }
 }
 
 test fn a_second_vllm_recipe_does_not_borrow_srv1_s_launch() -> Bool {
-  let flash = serving_recipe_flash_next_lab_vllm
-  let other_host = ServingRecipe {
-    id: decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_a_second_vllm_deployment"),
+  let flash = product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm
+  let other_host = product.fabric.serving_recipe.ServingRecipe {
+    id: std.decl_ref.decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_a_second_vllm_deployment"),
     model: flash.model, engine: flash.engine, catalog_unit: flash.catalog_unit,
     published_tcp_port: flash.published_tcp_port, cards: flash.cards, driver_floor: flash.driver_floor,
     disk: flash.disk, cache: flash.cache, settings: flash.settings,
     start: flash.start, throughput: flash.throughput,
   }
-  match serving_provision_derive(recipe: other_host) {
-    ServingProvisionRefusedVllmDeployment { cause: c } => (c as String) != ""
+  match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: other_host) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionRefusedVllmDeployment { cause: c } => (c as String) != ""
     _ => false
   }
 }
 
 test fn a_vllm_recipe_on_an_unread_or_observed_start_refuses_with_its_cause() -> Bool {
-  let flash = serving_recipe_flash_next_lab_vllm
-  let observed = ServingRecipe {
+  let flash = product.fabric.serving_recipe.serving_recipe_flash_next_lab_vllm
+  let observed = product.fabric.serving_recipe.ServingRecipe {
     id: flash.id, model: flash.model, engine: flash.engine, catalog_unit: flash.catalog_unit,
     published_tcp_port: flash.published_tcp_port, cards: flash.cards, driver_floor: flash.driver_floor,
     disk: flash.disk, cache: flash.cache, settings: flash.settings,
-    start: StartFromObjectStoreObserved { store: "r2://weights" as NonEmptyStr, hub_fallback: true, standing: SettingOperatorPolicy { ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_first_recipe_is_flash_next") } },
+    start: product.fabric.serving_recipe.StartFromObjectStoreObserved { store: "r2://weights" as std.types.NonEmptyStr, hub_fallback: true, standing: product.fabric.serving_recipe.SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_first_recipe_is_flash_next") } },
     throughput: flash.throughput,
   }
-  let unpinned = ServingRecipe {
+  let unpinned = product.fabric.serving_recipe.ServingRecipe {
     id: flash.id,
-    model: ServingModelArtifact { source: WeightsNamedUnpinned { weights: "unpinned" as NonEmptyStr, quantization: Absent }, served_model_id: flash.model.served_model_id },
+    model: product.fabric.serving_recipe.ServingModelArtifact { source: product.fabric.serving_recipe.WeightsNamedUnpinned { weights: "unpinned" as std.types.NonEmptyStr, quantization: std.optional.Absent }, served_model_id: flash.model.served_model_id },
     engine: flash.engine, catalog_unit: flash.catalog_unit,
     published_tcp_port: flash.published_tcp_port, cards: flash.cards, driver_floor: flash.driver_floor,
     disk: flash.disk, cache: flash.cache, settings: flash.settings,
     start: flash.start, throughput: flash.throughput,
   }
-  (match serving_provision_derive(recipe: observed) {
-    ServingProvisionRefusedStartSource { cause: _ } => true
+  (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: observed) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
     _ => false
   })
-    && (match serving_provision_derive(recipe: unpinned) {
-      ServingProvisionRefusedStartSource { cause: _ } => true
+    && (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: unpinned) {
+      gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
       _ => false
     })
 }
 
 test fn a_hub_pinned_start_or_source_refuses_the_ninfer_leg_typed() -> Bool {
-  (match serving_provision_derive(recipe: qwen_with_start(start: StartFromHubPinned {
+  (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: qwen_with_start(start: (product.fabric.serving_recipe.StartFromHubPinned {
     hub_fallback: false,
-    standing: SettingOperatorPolicy { ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
-  })) {
-    ServingProvisionRefusedStartSource { cause: _ } => true
+    standing: (product.fabric.serving_recipe.SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") }),
+  }))) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
     _ => false
   })
-    && (match serving_provision_derive(recipe: qwen_with_model(model: ServingModelArtifact {
-      source: WeightsPinnedAtHub { checkpoint: qwen3_8_flash_next_manifest, quantization: Present { value: "nvfp4" as NonEmptyStr } },
-      served_model_id: serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.served_model_id,
-    })) {
-      ServingProvisionRefusedStartSource { cause: _ } => true
+    && (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: qwen_with_model(model: (product.fabric.serving_recipe.ServingModelArtifact {
+      source: (product.fabric.serving_recipe.WeightsPinnedAtHub { checkpoint: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_manifest, quantization: (std.optional.Present { value: "nvfp4" as std.types.NonEmptyStr }) }),
+      served_model_id: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.served_model_id,
+    }))) {
+      gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
       _ => false
     })
 }
 
 test fn an_unread_or_unplaced_start_source_refuses_typed() -> Bool {
-  (match serving_provision_derive(recipe: qwen_with_start(start: StartRouteUnread { read_obligation: "read the route" as NonEmptyStr })) {
-    ServingProvisionRefusedStartSource { cause: _ } => true
+  (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: qwen_with_start(start: (product.fabric.serving_recipe.StartRouteUnread { read_obligation: "read the route" as std.types.NonEmptyStr }))) {
+    gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
     _ => false
   })
-    && (match serving_provision_derive(recipe: qwen_with_start(start: StartFromObjectStoreObserved {
-      store: "models" as NonEmptyStr,
+    && (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: qwen_with_start(start: (product.fabric.serving_recipe.StartFromObjectStoreObserved {
+      store: "models" as std.types.NonEmptyStr,
       hub_fallback: false,
-      standing: SettingOperatorPolicy { ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
-    })) {
-      ServingProvisionRefusedStartSource { cause: _ } => true
+      standing: (product.fabric.serving_recipe.SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") }),
+    }))) {
+      gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
       _ => false
     })
-    && (match serving_provision_derive(recipe: qwen_with_model(model: ServingModelArtifact {
-      source: WeightsNamedUnpinned { weights: "qwen" as NonEmptyStr, quantization: Absent },
-      served_model_id: serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.served_model_id,
-    })) {
-      ServingProvisionRefusedStartSource { cause: _ } => true
+    && (match gunbc.serving.serving_provision_derivation.serving_provision_derive(recipe: qwen_with_model(model: (product.fabric.serving_recipe.ServingModelArtifact {
+      source: (product.fabric.serving_recipe.WeightsNamedUnpinned { weights: "qwen" as std.types.NonEmptyStr, quantization: std.optional.Absent }),
+      served_model_id: product.fabric.serving_recipe.serving_recipe_qwen3_8_27b_nvfp4_ninfer.model.served_model_id,
+    }))) {
+      gunbc.serving.serving_provision_derivation.ServingProvisionRefusedStartSource { cause: _ } => true
       _ => false
     })
 }

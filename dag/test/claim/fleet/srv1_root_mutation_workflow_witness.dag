@@ -1,95 +1,47 @@
 module test.claim.fleet.srv1_root_mutation_workflow_witness
 
-import gunbc.fleet.srv1_root_mutation_approval_step { gunbc_ci_srv1_root_mutation_approval_invoke }
-import std.types { Bool, Int, NonEmptyStr, String, List, Timestamp }
-import std.algebra { string_contains, list_map }
-import v2.std.diagnostic { Outcome, outcome_accepted_value }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.scoped_authorization { AuthorizationRequest, AuthorizationScope }
-import gunbc.fleet.fleet_workflow_steps {
-  gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes,
-  gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes,
-  gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count,
-}
-import extdeps.github.actions { Job, Step, RunStep, UsesStep }
-import extdeps.languages.yaml.types { YamlKeyValue, YamlString }
-import gunbc.auth.approval_decision_store { request_revision_of }
-import gunbc.auth.approval_request_client { PollApproved, PollDenied, PollExpired }
-import gunbc.auth.approval_gate { approval_gate_from_poll, GateAdmitted, GateRefused, ApprovalDenied, ApprovalExpired, approval_request_window, approval_expires_at }
-import std.measure { second_count, minute_count }
-import std.integer { nat_to_int }
-import extdeps.github.actions { max_job_timeout_minutes }
-import gunbc.fleet.srv1_root_mutation_approval_run {
-  srv1_root_mutation_inheritance, Srv1InheritedGrantAdmitted, Srv1InheritedGrantRefused,
-  microvm_controller_install_root_scopes, srv1_root_write_scope,
-  srv1_root_mutation_request, srv1_root_mutation_escalation_id, srv1_root_mutation_after_gate,
-  srv1_root_mutation_approved_scopes, Srv1RootMutationApproval, Srv1RootMutationSelect, srv1_root_mutation_approval_artifact_glob, srv1_root_mutation_approval_receipt_path,
-  srv1_root_mutation_mode_env,
-  srv1_root_mutation_poll_cadence, srv1_root_mutation_poll_tick_budget,
-  srv1_root_mutation_prelude_allowance,
-  srv1_root_mutation_step_margin, srv1_root_mutation_approval_step_timeout_minutes,
-  srv1_root_mutation_approval_window,
-}
-import gunbc.auth.privileged_effect_registry { srv1_root_mutation_approval_root, srv1_root_mutation_approval_row, privileged_effect_registry }
-import gunbc.auth.authorization_pattern_selection { EntailedByApprovedConvergence }
-import std.decl_ref { declaration_ref_display_key }
-import gunbc.fleet.srv1_root_mutation_mode {
-  Srv1RootMutationMode, srv1_root_mutation_mode_wire, srv1_root_mutation_mode_job_id,
-  srv1_root_mutation_modes,
-}
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_dashboard_deploy_job, fleet_converge_approval_broker_dark_install_job, fleet_converge_microvm_controller_install_job,
-  fleet_converge_dashboard_deploy_selected_inputs, fleet_converge_microvm_controller_install_selected_inputs,
-  fleet_converge_approval_broker_dark_install_selected_inputs,
-  fleet_converge_approval_ntfy_retire_job, fleet_converge_approval_ntfy_retire_selected_inputs,
-  fleet_converge_deployment_retraction_job,
-  fleet_converge_workflow_mode_wire, fleet_converge_printer_job, Srv1RootMutation, fleet_converge_mode_job_id,
-}
-import gunbc.live_deploy.apply { live_deploy_desired_apply_selection, DesiredApplySelection, DesiredApplySelected, DesiredApplyRefused, ci_deploy_srv1_access }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id }
 
 test fn the_generator_delegates_the_family_wire_and_job_names() -> Bool {
-  all(srv1_root_mutation_modes, m =>
-    fleet_converge_workflow_mode_wire(mode: Srv1RootMutation(m)) == srv1_root_mutation_mode_wire(mode: m)
-      && (fleet_converge_mode_job_id(mode: Srv1RootMutation(m)) as String) == srv1_root_mutation_mode_job_id(mode: m))
+  all(gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_modes, m =>
+    gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(m)) == gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_wire(mode: m)
+      && (gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(m)) as String) == gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_job_id(mode: m))
 }
 
-fn job_binds_its_mode_at_job_level(o: Outcome<Job>) -> Bool {
-  match outcome_accepted_value(o) {
-    Present { value: j } =>
+fn job_binds_its_mode_at_job_level(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(o) {
+    std.optional.Present { value: j } =>
   match j.env {
-    Absent => false
-    Present { value: kvs } => any(kvs, e => match e {
-      YamlKeyValue { key: k, value: YamlString { value: v } } => k == srv1_root_mutation_mode_env
+    std.optional.Absent => false
+    std.optional.Present { value: kvs } => any(kvs, e => match e {
+      extdeps.languages.yaml.types.YamlKeyValue { key: k, value: extdeps.languages.yaml.types.YamlString { value: v } } => k == gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_mode_env
         && v == "${{ github.event.inputs.mode }}"
       _ => false
     })
   }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn every_root_mutation_job_hands_its_mode_to_every_step() -> Bool {
-  job_binds_its_mode_at_job_level(o: fleet_converge_dashboard_deploy_job())
-    && job_binds_its_mode_at_job_level(o: fleet_converge_approval_broker_dark_install_job())
-    && job_binds_its_mode_at_job_level(o: fleet_converge_microvm_controller_install_job())
-    && job_binds_its_mode_at_job_level(o: fleet_converge_approval_ntfy_retire_job())
+  job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job())
+    && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
+    && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job())
+    && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job())
     && job_binds_its_mode_at_job_level(o: fleet_converge_deployment_retraction_job())
-    && !job_binds_its_mode_at_job_level(o: fleet_converge_printer_job())
+    && !job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_printer_job())
 }
 
-fn step_id_of(st: Step) -> String {
+fn step_id_of(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: _, id: Present { value: i }, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
-    UsesStep { name: _, id: Present { value: i }, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
+    extdeps.github.actions.RunStep { name: _, id: std.optional.Present { value: i }, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
+    extdeps.github.actions.UsesStep { name: _, id: std.optional.Present { value: i }, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => i
     _ => ""
   }
 }
 
-fn gated_before(o: Outcome<Job>, root_step: String) -> Bool {
-  match outcome_accepted_value(o) {
-    Present { value: j } =>
+fn gated_before(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>, root_step: String) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(o) {
+    std.optional.Present { value: j } =>
   let reached = fold(j.steps, init: 0, f: fn(at, st) {
     let id = step_id_of(st: st)
     if at < 0 { at }
@@ -99,128 +51,128 @@ fn gated_before(o: Outcome<Job>, root_step: String) -> Bool {
     else { at }
   })
   reached == 3
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn every_srv1_root_mutation_job_runs_the_gate_before_its_root_step() -> Bool {
-  gated_before(o: fleet_converge_dashboard_deploy_job(), root_step: "dashboard_deploy")
-    && gated_before(o: fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
-    && gated_before(o: fleet_converge_microvm_controller_install_job(), root_step: "microvm_controller_install")
-    && gated_before(o: fleet_converge_approval_ntfy_retire_job(), root_step: "approval_ntfy_retire")
+  gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), root_step: "dashboard_deploy")
+    && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
+    && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), root_step: "microvm_controller_install")
+    && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), root_step: "approval_ntfy_retire")
     && gated_before(o: fleet_converge_deployment_retraction_job(), root_step: "deployment_retraction")
 }
 
-fn kv_strings(kvs: List<YamlKeyValue>?) -> List<String> {
+fn kv_strings(kvs: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?) -> std.types.List<String> {
   match kvs {
-    Absent => []
-    Present { value: xs } => fold(xs, init: [], f: fn(acc, e) {
+    std.optional.Absent => []
+    std.optional.Present { value: xs } => fold(xs, init: [], f: fn(acc, e) {
       match e.value {
-        YamlString { value: v } => concat(acc, [v])
+        extdeps.languages.yaml.types.YamlString { value: v } => concat(acc, [v])
         _ => acc
       }
     })
   }
 }
 
-fn step_input_strings(st: Step) -> List<String> {
+fn step_input_strings(st: extdeps.github.actions.Step) -> std.types.List<String> {
   match st {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => kv_strings(kvs: e)
-    UsesStep { name: _, id: _, uses: _, with: w, env: e, if_condition: _, continue_on_error: _, timeout_minutes: _ } => concat(kv_strings(kvs: w), kv_strings(kvs: e))
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => kv_strings(kvs: e)
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: e, if_condition: _, continue_on_error: _, timeout_minutes: _ } => concat(kv_strings(kvs: w), kv_strings(kvs: e))
   }
 }
 
-fn later_inputs_are_selected(o: Outcome<Job>, selects: List<String>) -> Bool {
-  match outcome_accepted_value(o) {
-    Present { value: j } =>
+fn later_inputs_are_selected(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>, selects: std.types.List<String>) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(o) {
+    std.optional.Present { value: j } =>
   let bound = concat(selects, ["host", "mode"])
   let after = fold(j.steps, init: [], f: fn(acc, st) {
     if step_id_of(st: st) == "srv1_root_mutation_approval" { [st] } else if acc == [] { acc } else { concat(acc, [st]) }
   })
   after != []
     && all(after.skip(n: 1), st => all(step_input_strings(st: st), v =>
-      !string_contains(s: v, pattern: "inputs.")
-        || any(bound, n => string_contains(s: v, pattern: join(["inputs.", n, " "], "")))))
-    Absent => false
+      !std.algebra.string_contains(s: v, pattern: "inputs.")
+        || any(bound, n => std.algebra.string_contains(s: v, pattern: join(["inputs.", n, " "], "")))))
+    std.optional.Absent => false
   }
 }
 
 test fn every_input_a_root_step_consumes_is_in_the_approved_selection() -> Bool {
-  later_inputs_are_selected(o: fleet_converge_dashboard_deploy_job(), selects: fleet_converge_dashboard_deploy_selected_inputs)
-    && later_inputs_are_selected(o: fleet_converge_microvm_controller_install_job(), selects: fleet_converge_microvm_controller_install_selected_inputs)
-    && later_inputs_are_selected(o: fleet_converge_approval_broker_dark_install_job(), selects: fleet_converge_approval_broker_dark_install_selected_inputs)
-    && later_inputs_are_selected(o: fleet_converge_approval_ntfy_retire_job(), selects: fleet_converge_approval_ntfy_retire_selected_inputs)
-    && !later_inputs_are_selected(o: fleet_converge_dashboard_deploy_job(), selects: ["plan_workflow_run_id"])
+  later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_selected_inputs)
+    && later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_selected_inputs)
+    && later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_selected_inputs)
+    && later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_selected_inputs)
+    && !later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), selects: ["plan_workflow_run_id"])
 }
 
-fn job_admits_srv1_only(o: Outcome<Job>) -> Bool {
-  match outcome_accepted_value(o) {
-    Present { value: j } =>
+fn job_admits_srv1_only(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(o) {
+    std.optional.Present { value: j } =>
   match j.if_condition {
-    Absent => false
-    Present { value: c } => string_contains(s: c, pattern: "github.event.inputs.host == 'srv1'")
+    std.optional.Absent => false
+    std.optional.Present { value: c } => std.algebra.string_contains(s: c, pattern: "github.event.inputs.host == 'srv1'")
   }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_non_srv1_dispatch_never_reaches_the_credential_steps() -> Bool {
-  job_admits_srv1_only(o: fleet_converge_dashboard_deploy_job())
-    && job_admits_srv1_only(o: fleet_converge_approval_broker_dark_install_job())
-    && job_admits_srv1_only(o: fleet_converge_microvm_controller_install_job())
-    && job_admits_srv1_only(o: fleet_converge_approval_ntfy_retire_job())
+  job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job())
+    && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
+    && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job())
+    && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job())
     && job_admits_srv1_only(o: fleet_converge_deployment_retraction_job())
 }
 
-fn has_step_id(o: Outcome<Job>, id: String) -> Bool {
+fn has_step_id(o: Outcome<extdeps.github.actions.Job>, id: String) -> Bool {
   match outcome_accepted_value(o) {
-    Present { value: j } => fold(j.steps, init: false, f: fn(found, st) { found || step_id_of(st: st) == id })
-    Absent => false
+    std.optional.Present { value: j } => fold(j.steps, init: false, f: fn(found, st) { found || step_id_of(st: st) == id })
+    std.optional.Absent => false
   }
 }
 
-fn step_with_has_value(o: Outcome<Job>, id: String, value: String) -> Bool {
+fn step_with_has_value(o: Outcome<extdeps.github.actions.Job>, id: String, value: String) -> Bool {
   match outcome_accepted_value(o) {
-    Present { value: j } => fold(j.steps, init: false, f: fn(found, st) {
+    std.optional.Present { value: j } => fold(j.steps, init: false, f: fn(found, st) {
       if found { true }
       else if step_id_of(st: st) != id { false }
       else {
         match st {
-          UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+          extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
             any(kv_strings(kvs: w), s => s == value)
           _ => false
         }
       }
     })
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn receiptless_retraction_skips_the_plan_verifier_plan_modes_keep_it() -> Bool {
   !has_step_id(o: fleet_converge_deployment_retraction_job(), id: "checkout_verify")
-    && has_step_id(o: fleet_converge_dashboard_deploy_job(), id: "checkout_verify")
+    && has_step_id(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), id: "checkout_verify")
 }
 
 test fn retraction_upload_tolerates_empty_success_deploy_upload_does_not() -> Bool {
   step_with_has_value(o: fleet_converge_deployment_retraction_job(), id: "retraction_receipt_upload", value: "warn")
-    && !step_with_has_value(o: fleet_converge_dashboard_deploy_job(), id: "dashboard_receipt_upload", value: "warn")
+    && !step_with_has_value(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), id: "dashboard_receipt_upload", value: "warn")
 }
 
-fn step_name_of(st: Step) -> String {
+fn step_name_of(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: Present { value: n }, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
-    UsesStep { name: Present { value: n }, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
+    extdeps.github.actions.RunStep { name: std.optional.Present { value: n }, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
+    extdeps.github.actions.UsesStep { name: std.optional.Present { value: n }, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => n
     _ => ""
   }
 }
 
-fn is_key_step(st: Step) -> Bool { string_contains(s: step_name_of(st: st), pattern: "Materialize fleet key in-run") }
+fn is_key_step(st: extdeps.github.actions.Step) -> Bool { std.algebra.string_contains(s: step_name_of(st: st), pattern: "Materialize fleet key in-run") }
 
-fn is_key_cleanup_step(st: Step) -> Bool { string_contains(s: step_name_of(st: st), pattern: "kill the in-run ssh-agent") }
+fn is_key_cleanup_step(st: extdeps.github.actions.Step) -> Bool { std.algebra.string_contains(s: step_name_of(st: st), pattern: "kill the in-run ssh-agent") }
 
 test fn the_controller_install_holds_the_fleet_key_only_after_its_approval() -> Bool {
-  match outcome_accepted_value(fleet_converge_microvm_controller_install_job()) {
-    Present { value: j } =>
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) {
+    std.optional.Present { value: j } =>
   let reached = fold(j.steps, init: 0, f: fn(at, st) {
     if at < 0 { at }
     else if step_id_of(st: st) == "srv1_root_mutation_approval" { if at == 0 { 1 } else { at } }
@@ -230,30 +182,30 @@ test fn the_controller_install_holds_the_fleet_key_only_after_its_approval() -> 
     else { at }
   })
   reached == 4
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn the_three_root_mutation_carrying_job_backstops_stay_inside_the_platform_ceiling() -> Bool {
-  let deploy_minutes = gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes()
-  let controller_minutes = gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes()
-  let dark_install_minutes = nat_to_int(n: gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count())
+  let deploy_minutes = gunbc.fleet.fleet_workflow_steps.gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes()
+  let controller_minutes = gunbc.fleet.fleet_workflow_steps.gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes()
+  let dark_install_minutes = std.integer.nat_to_int(n: gunbc.fleet.fleet_workflow_steps.gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count())
   deploy_minutes > 0
-    && deploy_minutes <= max_job_timeout_minutes
+    && deploy_minutes <= extdeps.github.actions.max_job_timeout_minutes
     && controller_minutes > 0
-    && controller_minutes <= max_job_timeout_minutes
+    && controller_minutes <= extdeps.github.actions.max_job_timeout_minutes
     && dark_install_minutes > 0
-    && dark_install_minutes <= max_job_timeout_minutes
+    && dark_install_minutes <= extdeps.github.actions.max_job_timeout_minutes
 }
 
 test fn the_selection_names_only_the_lab_and_refuses_an_unknown_id() -> Bool {
-  let named = match live_deploy_desired_apply_selection(instance_id: srv1_dashboard_lab_id as String, access: ci_deploy_srv1_access) {
-    DesiredApplySelected { deployment } => deployment.instance.instance_id == srv1_dashboard_lab_id
-    DesiredApplyRefused { reason: _ } => false
+  let named = match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment } => deployment.instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => false
   }
-  let unknown = match live_deploy_desired_apply_selection(instance_id: "srv1-not-a-roster-row", access: ci_deploy_srv1_access) {
-    DesiredApplyRefused { reason: _ } => true
-    DesiredApplySelected { deployment: _ } => false
+  let unknown = match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: "srv1-not-a-roster-row", access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
   }
   named && unknown
 }

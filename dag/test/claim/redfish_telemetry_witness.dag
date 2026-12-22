@@ -1,24 +1,7 @@
 module test.claim.redfish_telemetry_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import extdeps.bmc.redfish_telemetry {
-  RedfishHealthCritical,
-  RedfishHealthOk,
-  RedfishLogEntry,
-  RedfishReadingNull,
-  RedfishReadingValue,
-  RedfishRotationalRpm,
-  RedfishTelemetryPoint,
-  RedfishTemperatureCelsius,
-  redfish_log_entries,
-  redfish_member_ids,
-  redfish_sensor_point,
-  redfish_thermal_points,
-}
-import std.goal_assessment { ObservationEstablished, ObservationRefused }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data srv1_fan4_sensor: String = "{\"@odata.id\":\"/redfish/v1/Chassis/ALTRAD8UD_1L2T/Sensors/fantach_FAN4\",\"@odata.type\":\"#Sensor.v1_2_0.Sensor\",\"Id\":\"fantach_FAN4\",\"Name\":\"FAN4\",\"Reading\":0.0,\"ReadingRangeMax\":25000.0,\"ReadingRangeMin\":0.0,\"ReadingType\":\"Rotational\",\"ReadingUnits\":\"RPM\",\"Status\":{\"Health\":\"Critical\",\"State\":\"Enabled\"},\"Thresholds\":{\"LowerCritical\":{\"Reading\":100.0}}}"
 
@@ -30,60 +13,60 @@ data srv3_log_tail: String = "{\"Members@odata.count\":3,\"Members\":[{\"Id\":\"
 
 data srv1_sensors_head: String = "{\"Members\":[{\"@odata.id\":\"/redfish/v1/Chassis/ALTRAD8UD_1L2T/Sensors/fantach_FAN1\"},{\"@odata.id\":\"/redfish/v1/Chassis/ALTRAD8UD_1L2T/Sensors/fantach_FAN1_1\"},{\"@odata.id\":\"/redfish/v1/Chassis/ALTRAD8UD_1L2T/Sensors/fantach_FAN2\"}],\"Members@odata.count\":3}"
 
-fn point_named(points: List<RedfishTelemetryPoint>, name: NonEmptyStr) -> RedfishTelemetryPoint? {
+fn point_named(points: std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>, name: std.types.NonEmptyStr) -> extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint? {
   filter(points, p => p.name == name).first()
 }
 
 test fn a_sensor_keeps_its_reading_and_the_services_verdict_apart() -> Bool {
-  let fan = match redfish_sensor_point(body: srv1_fan4_sensor) {
-    ObservationEstablished { observed: p } =>
+  let fan = match extdeps.bmc.redfish_telemetry.redfish_sensor_point(body: srv1_fan4_sensor) {
+    std.goal_assessment.ObservationEstablished { observed: p } =>
       p.name == "FAN4"
-        && match p.kind { RedfishRotationalRpm => true _ => false }
-        && match p.reading { RedfishReadingValue { whole } => whole == 0 _ => false }
-        && match p.health { RedfishHealthCritical => true _ => false }
-    ObservationRefused { cause: _ } => false
+        && match p.kind { extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => true _ => false }
+        && match p.reading { extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole } => whole == 0 _ => false }
+        && match p.health { extdeps.bmc.redfish_telemetry.RedfishHealthCritical => true _ => false }
+    std.goal_assessment.ObservationRefused { cause: _ } => false
   }
-  let dimm = match redfish_sensor_point(body: srv1_dimm_c1_sensor) {
-    ObservationEstablished { observed: p } =>
-      match p.kind { RedfishTemperatureCelsius => true _ => false }
-        && match p.reading { RedfishReadingValue { whole } => whole == 99 _ => false }
-        && match p.health { RedfishHealthOk => true _ => false }
-    ObservationRefused { cause: _ } => false
+  let dimm = match extdeps.bmc.redfish_telemetry.redfish_sensor_point(body: srv1_dimm_c1_sensor) {
+    std.goal_assessment.ObservationEstablished { observed: p } =>
+      match p.kind { extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius => true _ => false }
+        && match p.reading { extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole } => whole == 99 _ => false }
+        && match p.health { extdeps.bmc.redfish_telemetry.RedfishHealthOk => true _ => false }
+    std.goal_assessment.ObservationRefused { cause: _ } => false
   }
   fan && dimm
 }
 
 test fn thermal_decodes_both_arrays_and_keeps_a_null_reading_null() -> Bool {
-  match redfish_thermal_points(body: srv3_thermal) {
-    ObservationRefused { cause: _ } => false
-    ObservationEstablished { observed: points } =>
+  match extdeps.bmc.redfish_telemetry.redfish_thermal_points(body: srv3_thermal) {
+    std.goal_assessment.ObservationRefused { cause: _ } => false
+    std.goal_assessment.ObservationEstablished { observed: points } =>
       count(points) == 4
-        && match point_named(points: points, name: "TEMP_CARD_SIDE") { Present { value: p } => match p.reading { RedfishReadingValue { whole } => whole == 51 _ => false } none => false }
-        && match point_named(points: points, name: "FAN1") { Present { value: p } => match p.kind { RedfishRotationalRpm => true _ => false } none => false }
-        && match point_named(points: points, name: "FAN1_1") { Present { value: p } => match p.reading { RedfishReadingNull => true _ => false } none => false }
+        && match point_named(points: points, name: "TEMP_CARD_SIDE") { Present { value: p } => match p.reading { extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole } => whole == 51 _ => false } none => false }
+        && match point_named(points: points, name: "FAN1") { Present { value: p } => match p.kind { extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => true _ => false } none => false }
+        && match point_named(points: points, name: "FAN1_1") { Present { value: p } => match p.reading { extdeps.bmc.redfish_telemetry.RedfishReadingNull => true _ => false } none => false }
   }
 }
 
 test fn the_log_decodes_in_service_order_with_its_ids() -> Bool {
-  match redfish_log_entries(body: srv3_log_tail) {
-    ObservationRefused { cause: _ } => false
-    ObservationEstablished { observed: entries } =>
+  match extdeps.bmc.redfish_telemetry.redfish_log_entries(body: srv3_log_tail) {
+    std.goal_assessment.ObservationRefused { cause: _ } => false
+    std.goal_assessment.ObservationEstablished { observed: entries } =>
       map(entries, e => e.id) == [450345, 450346, 450347]
         && any(entries, e => starts_with(s: e.message as String, prefix: "OpenBMC.0.1.MemoryECCCorrectable"))
   }
 }
 
 test fn a_collection_lists_its_members_in_order() -> Bool {
-  match redfish_member_ids(body: srv1_sensors_head) {
-    ObservationRefused { cause: _ } => false
-    ObservationEstablished { observed: ids } => count(ids) == 3 && match ids.first() { Present { value: first } => ends_with(s: first as String, suffix: "fantach_FAN1") none => false }
+  match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: srv1_sensors_head) {
+    std.goal_assessment.ObservationRefused { cause: _ } => false
+    std.goal_assessment.ObservationEstablished { observed: ids } => count(ids) == 3 && match ids.first() { Present { value: first } => ends_with(s: first as String, suffix: "fantach_FAN1") none => false }
   }
 }
 
 test fn a_paginated_malformed_or_unnamed_response_refuses() -> Bool {
-  let paged = match redfish_log_entries(body: "{\"Members\":[],\"Members@odata.nextLink\":\"/next\"}") { ObservationRefused { cause: _ } => true _ => false }
-  let string_reading = match redfish_sensor_point(body: "{\"Name\":\"FAN1\",\"ReadingType\":\"Rotational\",\"Reading\":\"fast\",\"Status\":{\"Health\":\"OK\"}}") { ObservationRefused { cause: _ } => true _ => false }
-  let unnamed = match redfish_member_ids(body: "{\"Members\":[{\"@odata.id\":\"/a\"},{\"Name\":\"b\"}]}") { ObservationRefused { cause: _ } => true _ => false }
-  let not_json = match redfish_thermal_points(body: "<html>401</html>") { ObservationRefused { cause: _ } => true _ => false }
+  let paged = match extdeps.bmc.redfish_telemetry.redfish_log_entries(body: "{\"Members\":[],\"Members@odata.nextLink\":\"/next\"}") { std.goal_assessment.ObservationRefused { cause: _ } => true _ => false }
+  let string_reading = match extdeps.bmc.redfish_telemetry.redfish_sensor_point(body: "{\"Name\":\"FAN1\",\"ReadingType\":\"Rotational\",\"Reading\":\"fast\",\"Status\":{\"Health\":\"OK\"}}") { std.goal_assessment.ObservationRefused { cause: _ } => true _ => false }
+  let unnamed = match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: "{\"Members\":[{\"@odata.id\":\"/a\"},{\"Name\":\"b\"}]}") { std.goal_assessment.ObservationRefused { cause: _ } => true _ => false }
+  let not_json = match extdeps.bmc.redfish_telemetry.redfish_thermal_points(body: "<html>401</html>") { std.goal_assessment.ObservationRefused { cause: _ } => true _ => false }
   paged && string_reading && unnamed && not_json
 }

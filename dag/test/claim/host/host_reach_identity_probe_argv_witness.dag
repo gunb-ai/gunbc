@@ -1,16 +1,7 @@
 module test.claim.host.host_reach_identity_probe_argv_witness
 
-import std.types { Bool, String, List, Char, char_eq }
-import std.algebra { skip, trim, string_contains, list_push, fold_list }
-import std.optional { Present, Absent }
-import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.id { id_user_name_argv }
-import extdeps.tools.hostname { hostname_read_argv }
-import gunbc.typed_argv_exec { typed_argv_shell_safe_refusal_argv }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data probe_carrier_path: String = "dag/gunbc/host/host_reach_identity_probe.dag"
 
@@ -28,8 +19,8 @@ data operand_terminator_text: String = ",)"
 data quote_text: String = "\""
 data backslash_text: String = "\\\\"
 
-fn carrier_lines() -> List<String> {
-  let src = Filesystem.Read(path: probe_carrier_path)
+fn carrier_lines() -> std.types.List<String> {
+  let src = extdeps.filesystem.filesystem_io.Filesystem.Read(path: probe_carrier_path)
   if !src.success { return [] }
   return split(s: src.content, delimiter: "\n")
 }
@@ -39,38 +30,38 @@ fn code_part(line: String) -> String {
 }
 
 type StrippedLine = StrippedLine {
-  kept: List<Char>,
+  kept: std.types.List<std.types.Char>,
   broke_off_in_literal: Bool,
 }
 
 type LiteralScan = LiteralScan {
-  kept: List<Char>,
+  kept: std.types.List<std.types.Char>,
   inside_literal: Bool,
   after_backslash: Bool,
 }
 
-fn literal_step(state: LiteralScan, c: Char) -> LiteralScan {
+fn literal_step(state: LiteralScan, c: std.types.Char) -> LiteralScan {
   if state.after_backslash {
     return LiteralScan { kept: state.kept, inside_literal: state.inside_literal, after_backslash: false }
   }
   if !state.inside_literal && scalar_in(scalar: c, set: quote_text) {
-    return LiteralScan { kept: list_push(xs: state.kept, item: c), inside_literal: true, after_backslash: false }
+    return LiteralScan { kept: std.algebra.list_push(xs: state.kept, item: c), inside_literal: true, after_backslash: false }
   }
   if state.inside_literal && scalar_in(scalar: c, set: backslash_text) {
     return LiteralScan { kept: state.kept, inside_literal: true, after_backslash: true }
   }
   if state.inside_literal && scalar_in(scalar: c, set: quote_text) {
-    return LiteralScan { kept: list_push(xs: state.kept, item: c), inside_literal: false, after_backslash: false }
+    return LiteralScan { kept: std.algebra.list_push(xs: state.kept, item: c), inside_literal: false, after_backslash: false }
   }
   if state.inside_literal {
     return LiteralScan { kept: state.kept, inside_literal: true, after_backslash: false }
   }
-  return LiteralScan { kept: list_push(xs: state.kept, item: c), inside_literal: false, after_backslash: false }
+  return LiteralScan { kept: std.algebra.list_push(xs: state.kept, item: c), inside_literal: false, after_backslash: false }
 }
 
 fn literal_scalars(text: String) -> StrippedLine {
-  let scan = fold_list(
-    xs: unicode_scalar_unfold(text),
+  let scan = std.algebra.fold_list(
+    xs: std.coercion.unicode_scalar_unfold(text),
     empty: LiteralScan { kept: [], inside_literal: false, after_backslash: false },
     cons: fn(state, c) { literal_step(state: state, c: c) }
   )
@@ -78,7 +69,7 @@ fn literal_scalars(text: String) -> StrippedLine {
 }
 
 fn stripped_text(stripped: StrippedLine) -> String {
-  return unicode_scalar_fold(xs: stripped.kept)
+  return std.coercion.unicode_scalar_fold(xs: stripped.kept)
 }
 
 fn quotes_balanced(text: String) -> Bool {
@@ -120,16 +111,16 @@ fn site_declaration_marker(site: String) -> String {
 fn site_region(carrier: PreparedCarrier, site: String) -> String {
   let after_declaration = split(s: carrier.code, delimiter: site_declaration_marker(site: site))
   if length(after_declaration) != 2 { return "" }
-  let following = join(parts: skip(after_declaration, 1), separator: "")
+  let following = join(parts: std.algebra.skip(after_declaration, 1), separator: "")
   return join(parts: split(s: following, delimiter: "\nfn ").take(n: 1), separator: "")
 }
 
 fn region_leg_line(region: String) -> String {
-  let legs = filter(split(s: region, delimiter: "\n"), line => string_contains(s: line, pattern: probe_leg_call))
+  let legs = filter(split(s: region, delimiter: "\n"), line => std.algebra.string_contains(s: line, pattern: probe_leg_call))
   if length(legs) != 1 { return "" }
   return match first(legs) {
-    Present { value: l } => trim(s: l)
-    Absent => ""
+    std.optional.Present { value: l } => std.algebra.trim(s: l)
+    std.optional.Absent => ""
   }
 }
 
@@ -137,32 +128,32 @@ fn site_leg_line(carrier: PreparedCarrier, site: String) -> String {
   return region_leg_line(region: site_region(carrier: carrier, site: site))
 }
 
-fn scalar_in(scalar: Char, set: String) -> Bool {
-  return any(unicode_scalar_unfold(set), s => char_eq(a: scalar, b: s))
+fn scalar_in(scalar: std.types.Char, set: String) -> Bool {
+  return any(std.coercion.unicode_scalar_unfold(set), s => std.types.char_eq(a: scalar, b: s))
 }
 
-fn operand_step(state: OperandScan, c: Char) -> OperandScan {
+fn operand_step(state: OperandScan, c: std.types.Char) -> OperandScan {
   if state.done { return state }
   if state.depth == 0 && scalar_in(scalar: c, set: operand_terminator_text) {
     return OperandScan { acc: state.acc, depth: state.depth, done: true }
   }
   if scalar_in(scalar: c, set: group_open_text) {
-    return OperandScan { acc: list_push(xs: state.acc, item: c), depth: state.depth + 1, done: false }
+    return OperandScan { acc: std.algebra.list_push(xs: state.acc, item: c), depth: state.depth + 1, done: false }
   }
   if scalar_in(scalar: c, set: group_close_text) {
-    return OperandScan { acc: list_push(xs: state.acc, item: c), depth: state.depth - 1, done: false }
+    return OperandScan { acc: std.algebra.list_push(xs: state.acc, item: c), depth: state.depth - 1, done: false }
   }
-  return OperandScan { acc: list_push(xs: state.acc, item: c), depth: state.depth, done: false }
+  return OperandScan { acc: std.algebra.list_push(xs: state.acc, item: c), depth: state.depth, done: false }
 }
 
 type OperandScan = OperandScan {
-  acc: List<Char>,
+  acc: std.types.List<std.types.Char>,
   depth: Int,
   done: Bool,
 }
 
-fn operand_scalars(scalars: List<Char>) -> List<Char> {
-  let scan = fold_list(
+fn operand_scalars(scalars: std.types.List<std.types.Char>) -> std.types.List<std.types.Char> {
+  let scan = std.algebra.fold_list(
     xs: scalars,
     empty: OperandScan { acc: [], depth: 0, done: false },
     cons: fn(state, c) { operand_step(state: state, c: c) }
@@ -173,8 +164,8 @@ fn operand_scalars(scalars: List<Char>) -> List<Char> {
 fn leg_argv_operand(line: String) -> String {
   let fields = split(s: line, delimiter: "argv:")
   if length(fields) != 2 { return "" }
-  let after_field = join(parts: skip(fields, 1), separator: "")
-  return trim(s: unicode_scalar_fold(xs: operand_scalars(scalars: unicode_scalar_unfold(after_field))))
+  let after_field = join(parts: std.algebra.skip(fields, 1), separator: "")
+  return std.algebra.trim(s: std.coercion.unicode_scalar_fold(xs: operand_scalars(scalars: std.coercion.unicode_scalar_unfold(after_field))))
 }
 
 fn site_argv_operand(carrier: PreparedCarrier, site: String) -> String {
@@ -204,8 +195,8 @@ test fn the_probe_module_declares_no_local_rival_of_either_builder() -> Bool {
   let code = carrier.code
   if site_argv_operand(carrier: carrier, site: probe_id_site) != id_builder_call { return false }
   if site_argv_operand(carrier: carrier, site: probe_hostname_site) != hostname_builder_call { return false }
-  return !string_contains(s: code, pattern: "fn id_user_name_argv(")
-    && !string_contains(s: code, pattern: "fn hostname_read_argv(")
+  return !std.algebra.string_contains(s: code, pattern: "fn id_user_name_argv(")
+    && !std.algebra.string_contains(s: code, pattern: "fn hostname_read_argv(")
 }
 
 test fn the_argv_readers_discriminate_a_swap_and_a_transformation() -> Bool {
@@ -231,20 +222,20 @@ test fn the_argv_readers_discriminate_a_swap_and_a_transformation() -> Bool {
 }
 
 test fn the_builders_argv_is_admissible_at_the_probes_seam() -> Bool {
-  match typed_argv_shell_safe_refusal_argv(argv: id_user_name_argv()) {
-    Present { value: _ } => false
-    Absent =>
-      match typed_argv_shell_safe_refusal_argv(argv: hostname_read_argv()) {
-        Present { value: _ } => false
-        Absent => true
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: extdeps.tools.id.id_user_name_argv()) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: extdeps.tools.hostname.hostname_read_argv()) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
   }
 }
 
 test fn the_seam_refuses_a_spelling_the_builders_do_not_produce() -> Bool {
-  match typed_argv_shell_safe_refusal_argv(argv: ["id -un"]) {
-    Present { value: _ } => true
-    Absent => false
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: ["id -un"]) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -270,10 +261,10 @@ fn scaling_scan_holds(doubled: Bool) -> Bool {
   let stripped = literal_scalars(text: line)
   let kept = stripped_text(stripped: stripped)
   return !stripped.broke_off_in_literal
-    && length(unicode_scalar_unfold(line)) == scaling_chunk_scalars * chunks
-    && length(unicode_scalar_unfold(kept)) == scaling_kept_per_chunk * chunks
-    && string_contains(s: kept, pattern: id_builder_call)
-    && !string_contains(s: kept, pattern: "IMPOSTOR")
+    && length(std.coercion.unicode_scalar_unfold(line)) == scaling_chunk_scalars * chunks
+    && length(std.coercion.unicode_scalar_unfold(kept)) == scaling_kept_per_chunk * chunks
+    && std.algebra.string_contains(s: kept, pattern: id_builder_call)
+    && !std.algebra.string_contains(s: kept, pattern: "IMPOSTOR")
     && region_leg_line(region: kept) == ""
 }
 

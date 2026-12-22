@@ -1,10 +1,7 @@
 module test.claim.realization_reconcile_witness
 
-import std.live_tree { LiveTreeDisposition }
-import std.realization { LocalInProcess }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn is_share(m: Materialization) -> Bool {
   match m {
@@ -17,7 +14,7 @@ fn is_share(m: Materialization) -> Bool {
 fn step_create_if_absent(field: String) -> RealizedStep {
   RealizedStep {
     shape: CreateEffect { cause: std.effects.CreateIfAbsent { key_source: std.effects.InputField { field: field } } },
-    placement: LocalInProcess,
+    placement: std.realization.LocalInProcess,
     materialization: Recompute,
     cost: cost_account_predicted_zero()
   }
@@ -26,17 +23,17 @@ fn step_create_if_absent(field: String) -> RealizedStep {
 fn step_post_always() -> RealizedStep {
   RealizedStep {
     shape: CreateEffect { cause: PostAlways },
-    placement: LocalInProcess,
+    placement: std.realization.LocalInProcess,
     materialization: Recompute,
     cost: cost_account_predicted_zero()
   }
 }
 
-fn has_exactly_one_share<S>(steps: List<RealizedStep<S>>) -> Bool {
+fn has_exactly_one_share<S: Scale>(steps: List<RealizedStep<S>>) -> Bool {
   (steps |> filter(e => is_share(m: e.materialization)) |> length) == 1
 }
 
-fn has_no_share<S>(steps: List<RealizedStep<S>>) -> Bool {
+fn has_no_share<S: Scale>(steps: List<RealizedStep<S>>) -> Bool {
   (steps |> filter(e => is_share(m: e.materialization)) |> length) == 0
 }
 

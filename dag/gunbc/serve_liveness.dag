@@ -1,53 +1,42 @@
 module gunbc.serve_liveness
 
-import std.types { NonEmptyStr, String, Int, Bool, CommitSha }
-import extdeps.languages.json.parse {
-  JsonMemberLookup, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  json_object_unique_member, parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable,
-}
-import extdeps.languages.json.emit { json_kv, json_object, json_string, json_bool, json_int, serialize_json }
-import gunbc.running_release_identity {
-  running_release_revision_key,
-  running_release_member_string,
-  release_revision_text_valid,
-}
 
-data serve_liveness_path: NonEmptyStr = "/livez"
+data serve_liveness_path: std.types.NonEmptyStr = "/livez"
 
-fn serve_liveness_document(revision: CommitSha, entry_function: String, bound_host: String, bound_port: Int) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "live", value: json_bool(b: true)),
-    json_kv(key: running_release_revision_key, value: json_string(s: revision as String)),
-    json_kv(key: "entry_function", value: json_string(s: entry_function)),
-    json_kv(key: "bound_host", value: json_string(s: bound_host)),
-    json_kv(key: "bound_port", value: json_int(n: bound_port)),
+fn serve_liveness_document(revision: std.types.CommitSha, entry_function: String, bound_host: String, bound_port: Int) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "live", value: extdeps.languages.json.emit.json_bool(b: true)),
+    extdeps.languages.json.emit.json_kv(key: gunbc.running_release_identity.running_release_revision_key, value: extdeps.languages.json.emit.json_string(s: revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "entry_function", value: extdeps.languages.json.emit.json_string(s: entry_function)),
+    extdeps.languages.json.emit.json_kv(key: "bound_host", value: extdeps.languages.json.emit.json_string(s: bound_host)),
+    extdeps.languages.json.emit.json_kv(key: "bound_port", value: extdeps.languages.json.emit.json_int(n: bound_port)),
   ]))
 }
 
 type ServeLivenessRead
-  = ServeLivenessUnreachable { detail: NonEmptyStr }
+  = ServeLivenessUnreachable { detail: std.types.NonEmptyStr }
   | ServeLivenessBodyUnparseable
   | ServeLivenessBodyNotAnObject
   | ServeLivenessRevisionAbsent
   | ServeLivenessRevisionDuplicated { count: Int }
   | ServeLivenessRevisionNotAString
   | ServeLivenessRevisionMalformed { text: String }
-  | ServeLivenessObserved { revision: CommitSha }
+  | ServeLivenessObserved { revision: std.types.CommitSha }
 
 fn observe_serve_liveness(body: String) -> ServeLivenessRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ServeLivenessBodyUnparseable
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: running_release_revision_key) {
-        JsonMemberNotAnObject => ServeLivenessBodyNotAnObject
-        JsonMemberAbsent => ServeLivenessRevisionAbsent
-        JsonMemberDuplicated { count: n } => ServeLivenessRevisionDuplicated { count: n }
-        JsonMemberFound { value: v } =>
-          match running_release_member_string(lookup: JsonMemberFound { value: v }) {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ServeLivenessBodyUnparseable
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: gunbc.running_release_identity.running_release_revision_key) {
+        extdeps.languages.json.parse.JsonMemberNotAnObject => ServeLivenessBodyNotAnObject
+        extdeps.languages.json.parse.JsonMemberAbsent => ServeLivenessRevisionAbsent
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: n } => ServeLivenessRevisionDuplicated { count: n }
+        extdeps.languages.json.parse.JsonMemberFound { value: v } =>
+          match gunbc.running_release_identity.running_release_member_string(lookup: (extdeps.languages.json.parse.JsonMemberFound { value: v })) {
             Absent => ServeLivenessRevisionNotAString
             Present { value: text } =>
-              if release_revision_text_valid(text: text) {
-                ServeLivenessObserved { revision: text as CommitSha }
+              if gunbc.running_release_identity.release_revision_text_valid(text: text) {
+                ServeLivenessObserved { revision: text as std.types.CommitSha }
               } else {
                 ServeLivenessRevisionMalformed { text: text }
               }
@@ -56,7 +45,7 @@ fn observe_serve_liveness(body: String) -> ServeLivenessRead {
   }
 }
 
-fn serve_liveness_read_from_probe(success: Bool, body: String, error: NonEmptyStr) -> ServeLivenessRead {
+fn serve_liveness_read_from_probe(success: Bool, body: String, error: std.types.NonEmptyStr) -> ServeLivenessRead {
   if success {
     observe_serve_liveness(body: body)
   } else {
@@ -64,29 +53,29 @@ fn serve_liveness_read_from_probe(success: Bool, body: String, error: NonEmptySt
   }
 }
 
-fn serve_liveness_read_reason(r: ServeLivenessRead) -> NonEmptyStr {
+fn serve_liveness_read_reason(r: ServeLivenessRead) -> std.types.NonEmptyStr {
   match r {
     ServeLivenessUnreachable { detail: d } =>
-      join(["the liveness endpoint did not answer: ", d as String], "") as NonEmptyStr
+      join(["the liveness endpoint did not answer: ", d as String], "") as std.types.NonEmptyStr
     ServeLivenessBodyUnparseable =>
-      "the liveness endpoint answered bytes that are not JSON" as NonEmptyStr
+      "the liveness endpoint answered bytes that are not JSON" as std.types.NonEmptyStr
     ServeLivenessBodyNotAnObject =>
-      "the liveness endpoint answered a JSON value that is not an object -- most likely a different process on that port" as NonEmptyStr
+      "the liveness endpoint answered a JSON value that is not an object -- most likely a different process on that port" as std.types.NonEmptyStr
     ServeLivenessRevisionAbsent =>
       join([
-        "the liveness document carries no '", running_release_revision_key,
+        "the liveness document carries no '", gunbc.running_release_identity.running_release_revision_key,
         "' member: the process is older than the liveness channel, so which release is listening cannot be read",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     ServeLivenessRevisionDuplicated { count: n } =>
-      join(["the liveness document carries ", to_string(n), " revision members -- two writers"], "") as NonEmptyStr
+      join(["the liveness document carries ", to_string(n), " revision members -- two writers"], "") as std.types.NonEmptyStr
     ServeLivenessRevisionNotAString =>
-      "the liveness document's revision member is not a string" as NonEmptyStr
+      "the liveness document's revision member is not a string" as std.types.NonEmptyStr
     ServeLivenessRevisionMalformed { text: t } =>
       join([
         "the liveness document's revision is not 40 lowercase hex digits: ", t,
         " -- a branch name, an abbreviated sha or an empty launch argument reached the wire",
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     ServeLivenessObserved { revision: rev } =>
-      join(["the liveness endpoint reported release ", rev as String], "") as NonEmptyStr
+      join(["the liveness endpoint reported release ", rev as String], "") as std.types.NonEmptyStr
   }
 }

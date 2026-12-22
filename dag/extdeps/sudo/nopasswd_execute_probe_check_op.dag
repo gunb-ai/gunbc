@@ -1,40 +1,24 @@
 module extdeps.sudo.nopasswd_execute_probe_check_op
 
-import std.types { NonEmptyStr, Bool, Int, List, Unit }
-import extdeps.sudo.nopasswd_execute_probe {
-  SudoNopasswdExecuteProbeShape,
-  SudoNopasswdGrantListProbeShape,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { list_append }
-import v2.extdeps.languages.bash_build {
-  bash_build_command_from_lits,
-  bash_build_pipe,
-  bash_build_with_redir,
-  bash_build_or_else,
-  bash_build_subshell_from_stmts
-}
-import v2.std.node { Node }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sudo.ws/docs/man/sudo.man/"
   }
 }
 
 data sudo_nopasswd_grant_list_runas: NonEmptyStr = "root"
 
-fn sudo_version_argv() -> List<String> {
+fn sudo_version_argv() -> std.types.List<String> {
   ["sudo", "-V"]
 }
 
-fn sudo_nopasswd_execute_probe_argv(probe: SudoNopasswdExecuteProbeShape) -> List<String> {
+fn sudo_nopasswd_execute_probe_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape) -> std.types.List<String> {
   ["sudo", "-n", probe.command_path as String, probe.check_argv as String]
 }
 
-fn sudo_nopasswd_grant_list_argv(probe: SudoNopasswdGrantListProbeShape) -> List<String> {
+fn sudo_nopasswd_grant_list_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
   if probe.list_argv == "" {
     ["sudo", "-n", "-ll"]
   } else {
@@ -45,7 +29,7 @@ fn sudo_nopasswd_grant_list_argv(probe: SudoNopasswdGrantListProbeShape) -> List
   }
 }
 
-fn sudo_nopasswd_grant_list_query_argv(probe: SudoNopasswdGrantListProbeShape) -> List<NonEmptyStr> {
+fn sudo_nopasswd_grant_list_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<NonEmptyStr> {
   if probe.list_argv == "" {
     [probe.command_path]
   } else {
@@ -59,7 +43,7 @@ fn sudo_nopasswd_grant_list_query_argv(probe: SudoNopasswdGrantListProbeShape) -
 service sudo.NopasswdExecuteProbe {
   operation Check {
     requires opaque
-    input { probe: SudoNopasswdExecuteProbeShape }
+    input { probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape }
     output { success: Bool from "exit_success" }
     readonly
 

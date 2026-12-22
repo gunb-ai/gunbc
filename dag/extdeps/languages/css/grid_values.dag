@@ -1,40 +1,34 @@
 module extdeps.languages.css.grid_values
 
-import std.types { Int, String }
-import std.integer { PositiveInt }
-import std.algebra { FreeSemigroup, non_empty_singleton, non_empty_to_list, fold_list }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.css.values { CssLength, css_length_wire, CssVarRef, css_var_ref_wire }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-grid-2"
   }
 }
 
 type CssTrackBreadth
   = FlexTracks { factor: Int }
-  | LengthTrack { length: CssLength }
-  | VarTrack { reference: CssVarRef }
+  | LengthTrack { length: extdeps.languages.css.values.CssLength }
+  | VarTrack { reference: extdeps.languages.css.values.CssVarRef }
 
 type CssInflexibleBreadth
-  = InflexLength { length: CssLength }
-  | InflexVar { reference: CssVarRef }
+  = InflexLength { length: extdeps.languages.css.values.CssLength }
+  | InflexVar { reference: extdeps.languages.css.values.CssVarRef }
 
 fn css_inflexible_breadth_wire(b: CssInflexibleBreadth) -> String {
   match b {
-    InflexLength { length: l } => css_length_wire(l: l)
-    InflexVar { reference: r } => css_var_ref_wire(v: r)
+    InflexLength { length: l } => extdeps.languages.css.values.css_length_wire(l: l)
+    InflexVar { reference: r } => extdeps.languages.css.values.css_var_ref_wire(v: r)
   }
 }
 
 fn css_track_breadth_wire(b: CssTrackBreadth) -> String {
   match b {
     FlexTracks { factor: f } => join([to_string(f), "fr"], "")
-    LengthTrack { length: l } => css_length_wire(l: l)
-    VarTrack { reference: r } => css_var_ref_wire(v: r)
+    LengthTrack { length: l } => extdeps.languages.css.values.css_length_wire(l: l)
+    VarTrack { reference: r } => extdeps.languages.css.values.css_var_ref_wire(v: r)
   }
 }
 
@@ -50,9 +44,9 @@ fn css_track_size_wire(t: CssTrackSize) -> String {
   }
 }
 
-fn track_join(tracks: FreeSemigroup<CssTrackSize>) -> String {
-  fold_list(
-    xs: non_empty_to_list(xs: tracks),
+fn track_join(tracks: std.algebra.FreeSemigroup<CssTrackSize>) -> String {
+  std.algebra.fold_list(
+    xs: std.algebra.non_empty_to_list(xs: tracks),
     empty: "",
     cons: fn(acc, t) {
       if acc == "" { css_track_size_wire(t: t) }
@@ -62,9 +56,9 @@ fn track_join(tracks: FreeSemigroup<CssTrackSize>) -> String {
 }
 
 type CssTrackList
-  = TrackList { tracks: FreeSemigroup<CssTrackSize> }
-  | RepeatCount { count: PositiveInt, tracks: FreeSemigroup<CssTrackSize> }
-  | RepeatAutoFill { tracks: FreeSemigroup<CssTrackSize> }
+  = TrackList { tracks: std.algebra.FreeSemigroup<CssTrackSize> }
+  | RepeatCount { count: std.integer.PositiveInt, tracks: std.algebra.FreeSemigroup<CssTrackSize> }
+  | RepeatAutoFill { tracks: std.algebra.FreeSemigroup<CssTrackSize> }
 
 fn css_track_list_wire(l: CssTrackList) -> String {
   match l {
@@ -76,6 +70,6 @@ fn css_track_list_wire(l: CssTrackList) -> String {
   }
 }
 
-fn one_track(t: CssTrackSize) -> FreeSemigroup<CssTrackSize> {
-  non_empty_singleton(item: t)
+fn one_track(t: CssTrackSize) -> std.algebra.FreeSemigroup<CssTrackSize> {
+  std.algebra.non_empty_singleton(item: t)
 }

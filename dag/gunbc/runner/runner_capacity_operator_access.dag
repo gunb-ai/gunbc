@@ -1,40 +1,28 @@
 module gunbc.runner.runner_capacity_operator_access
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell }
-import extdeps.access.posix_effective_principal { EffectivePosixPrincipalRead }
-import extdeps.sudo.nopasswd_execute_probe { SudoNopasswdGrantListProbeShape }
-import gunbc.runner.runner_host_deploy {
-  runner_host_spec_for,
-  RunnerHostSpecFound,
-  RunnerHostSpecAbsent,
-}
 
-data runner_capacity_operator_access_authority_disposition: ConstructionMechanism = SingleAuthority
+data runner_capacity_operator_access_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RunnerCapacityActionClass
-  = RunnerCapacityAddSlots { host: HostIdentity }
-  | RunnerCapacityRecoverHost { host: HostIdentity }
+  = RunnerCapacityAddSlots { host: product.host_identity.HostIdentity }
+  | RunnerCapacityRecoverHost { host: product.host_identity.HostIdentity }
 
 type RunnerCapacityExecutionTarget
   = RunnerCapacityExecuteInBand {
-      host_label: NonEmptyStr
-      transport: HostEffectTransport
+      host_label: std.types.NonEmptyStr
+      transport: gunbc.host.host_effect.HostEffectTransport
     }
   | RunnerCapacityExecuteHostedRemote {
-      host: HostIdentity
-      transport: HostEffectTransport
+      host: product.host_identity.HostIdentity
+      transport: gunbc.host.host_effect.HostEffectTransport
       reason: String
     }
 
-fn runner_host_ssh_endpoint(host: HostIdentity) -> NonEmptyStr {
-  match runner_host_spec_for(host: host) {
-    RunnerHostSpecFound { spec: spec } => spec.ssh_target
-    RunnerHostSpecAbsent { host: h } =>
-      concat("__GUNBC_UNMODELED_HOST__", h as String) as NonEmptyStr
+fn runner_host_ssh_endpoint(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: host) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: spec } => spec.ssh_target
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: h } =>
+      concat("__GUNBC_UNMODELED_HOST__", h as String) as std.types.NonEmptyStr
   }
 }
 
@@ -44,13 +32,13 @@ fn runner_capacity_execution_target_for_action(
   match action {
     RunnerCapacityAddSlots { host: h } =>
       RunnerCapacityExecuteInBand {
-        host_label: h as NonEmptyStr,
-        transport: LocalShell,
+        host_label: h as std.types.NonEmptyStr,
+        transport: gunbc.host.host_effect.LocalShell,
       }
     RunnerCapacityRecoverHost { host: h } =>
       RunnerCapacityExecuteHostedRemote {
         host: h,
-        transport: SshShell { ssh_host: runner_host_ssh_endpoint(host: h) },
+        transport: gunbc.host.host_effect.SshShell { ssh_host: runner_host_ssh_endpoint(host: h) },
         reason: concat(
           "zero-runner recovery on ",
           concat(
@@ -69,57 +57,57 @@ type RunnerCapacitySlotAddPrivilegeOperation
   | PrivOpSystemdUnitStart {}
 
 type RunnerCapacityInBandTransportBinding {
-  github_actions_host_label: NonEmptyStr
-  transport: HostEffectTransport
+  github_actions_host_label: std.types.NonEmptyStr
+  transport: gunbc.host.host_effect.HostEffectTransport
 }
 
 type RunnerCapacityInBandAdmissionProbes {
-  effective_principal_read: EffectivePosixPrincipalRead
-  sudo_grant_list_probe: SudoNopasswdGrantListProbeShape
+  effective_principal_read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead
+  sudo_grant_list_probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape
 }
 
 type RunnerCapacityHostInBandAdmissionRequirement {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   transport_binding: RunnerCapacityInBandTransportBinding
-  executing_principal: NonEmptyStr?
-  required_operations: List<RunnerCapacitySlotAddPrivilegeOperation>
+  executing_principal: std.types.NonEmptyStr?
+  required_operations: std.types.List<RunnerCapacitySlotAddPrivilegeOperation>
   probes: RunnerCapacityInBandAdmissionProbes
 }
 
-data runner_capacity_slot_add_required_operations: List<RunnerCapacitySlotAddPrivilegeOperation> = [
+data runner_capacity_slot_add_required_operations: std.types.List<RunnerCapacitySlotAddPrivilegeOperation> = [
   PrivOpRunnerRootDirectoryCreate {},
   PrivOpSystemdUnitInstall {},
   PrivOpSystemdDaemonReload {},
   PrivOpSystemdUnitStart {},
 ]
 
-data runner_capacity_sudo_grant_list_probe: SudoNopasswdGrantListProbeShape = SudoNopasswdGrantListProbeShape {
-  command_path: "/usr/bin/sudo" as NonEmptyStr,
+data runner_capacity_sudo_grant_list_probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape = extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
+  command_path: "/usr/bin/sudo" as std.types.NonEmptyStr,
   list_argv: "",
 }
 
-fn runner_capacity_in_band_transport_binding(host: HostIdentity) -> RunnerCapacityInBandTransportBinding {
+fn runner_capacity_in_band_transport_binding(host: product.host_identity.HostIdentity) -> RunnerCapacityInBandTransportBinding {
   RunnerCapacityInBandTransportBinding {
-    github_actions_host_label: host as NonEmptyStr,
-    transport: LocalShell,
+    github_actions_host_label: host as std.types.NonEmptyStr,
+    transport: gunbc.host.host_effect.LocalShell,
   }
 }
 
 fn runner_capacity_in_band_admission_probes() -> RunnerCapacityInBandAdmissionProbes {
   RunnerCapacityInBandAdmissionProbes {
-    effective_principal_read: EffectivePosixPrincipalRead {},
+    effective_principal_read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {},
     sudo_grant_list_probe: runner_capacity_sudo_grant_list_probe,
   }
 }
 
-fn runner_capacity_executing_principal_for_host(host: HostIdentity) -> NonEmptyStr? {
-  match runner_host_spec_for(host: host) {
-    RunnerHostSpecFound { spec: spec } => Present { value: spec.runner_user }
-    RunnerHostSpecAbsent { host: _ } => none
+fn runner_capacity_executing_principal_for_host(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: host) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: spec } => Present { value: spec.runner_user }
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => none
   }
 }
 
-fn runner_capacity_host_in_band_admission_requirement(host: HostIdentity) -> RunnerCapacityHostInBandAdmissionRequirement {
+fn runner_capacity_host_in_band_admission_requirement(host: product.host_identity.HostIdentity) -> RunnerCapacityHostInBandAdmissionRequirement {
   RunnerCapacityHostInBandAdmissionRequirement {
     host: host,
     transport_binding: runner_capacity_in_band_transport_binding(host: host),
@@ -131,26 +119,26 @@ fn runner_capacity_host_in_band_admission_requirement(host: HostIdentity) -> Run
 
 type InBandPrivilegeObservation
   = PrivilegeObserved {
-      observed_on: NonEmptyStr
-      host: HostIdentity
-      principal: NonEmptyStr
-      sudo_grant_summary: NonEmptyStr
+      observed_on: std.types.NonEmptyStr
+      host: product.host_identity.HostIdentity
+      principal: std.types.NonEmptyStr
+      sudo_grant_summary: std.types.NonEmptyStr
     }
   | PrivilegeUnobserved { reason: String }
 
 data srv1_in_band_privilege_observation: InBandPrivilegeObservation = PrivilegeObserved {
-  observed_on: "2026-08-07" as NonEmptyStr,
-  host: operator_host_srv1,
-  principal: "briansrls" as NonEmptyStr,
-  sudo_grant_summary: "actions-runner units run as User=briansrls; sudo -n -l returns (ALL) NOPASSWD: ALL; sudo -n true succeeds (deep-badger-594 srv1 probe 2026-08-07)" as NonEmptyStr,
+  observed_on: "2026-08-07" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  principal: "briansrls" as std.types.NonEmptyStr,
+  sudo_grant_summary: "actions-runner units run as User=briansrls; sudo -n -l returns (ALL) NOPASSWD: ALL; sudo -n true succeeds (deep-badger-594 srv1 probe 2026-08-07)" as std.types.NonEmptyStr,
 }
 
 type InBandPrivilegeObservationRow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   observation: InBandPrivilegeObservation
 }
 
-fn in_band_privilege_not_probed(host: HostIdentity) -> InBandPrivilegeObservation {
+fn in_band_privilege_not_probed(host: product.host_identity.HostIdentity) -> InBandPrivilegeObservation {
   PrivilegeUnobserved {
     reason: concat(
       "in-band privilege probe not yet executed on ",
@@ -159,15 +147,15 @@ fn in_band_privilege_not_probed(host: HostIdentity) -> InBandPrivilegeObservatio
   }
 }
 
-fn in_band_privilege_observation_rows() -> List<InBandPrivilegeObservationRow> {
+fn in_band_privilege_observation_rows() -> std.types.List<InBandPrivilegeObservationRow> {
   [
-    InBandPrivilegeObservationRow { host: operator_host_srv1, observation: srv1_in_band_privilege_observation },
-    InBandPrivilegeObservationRow { host: operator_host_srv3, observation: in_band_privilege_not_probed(host: operator_host_srv3) },
-    InBandPrivilegeObservationRow { host: operator_host_srv4, observation: in_band_privilege_not_probed(host: operator_host_srv4) },
+    InBandPrivilegeObservationRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, observation: srv1_in_band_privilege_observation },
+    InBandPrivilegeObservationRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, observation: in_band_privilege_not_probed(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) },
+    InBandPrivilegeObservationRow { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, observation: in_band_privilege_not_probed(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) },
   ]
 }
 
-fn in_band_privilege_observation_for_host(host: HostIdentity) -> InBandPrivilegeObservation {
+fn in_band_privilege_observation_for_host(host: product.host_identity.HostIdentity) -> InBandPrivilegeObservation {
   match filter(in_band_privilege_observation_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } => r.observation
     Absent => PrivilegeUnobserved {
@@ -178,11 +166,11 @@ fn in_band_privilege_observation_for_host(host: HostIdentity) -> InBandPrivilege
 
 type RunnerCapacityHostAdmissionVerdict
   = InBandAdmissionRequirementDocumented { requirement: RunnerCapacityHostInBandAdmissionRequirement }
-  | InBandPrivilegeUnobserved { host: HostIdentity, reason: String }
-  | InBandPrivilegeInsufficient { host: HostIdentity, detail: NonEmptyStr, missing: NonEmptyStr }
-  | OrgRosterReadScopeUnverified { host: HostIdentity, reason: String }
+  | InBandPrivilegeUnobserved { host: product.host_identity.HostIdentity, reason: String }
+  | InBandPrivilegeInsufficient { host: product.host_identity.HostIdentity, detail: std.types.NonEmptyStr, missing: std.types.NonEmptyStr }
+  | OrgRosterReadScopeUnverified { host: product.host_identity.HostIdentity, reason: String }
 
-fn runner_capacity_host_admission_verdict(host: HostIdentity) -> RunnerCapacityHostAdmissionVerdict {
+fn runner_capacity_host_admission_verdict(host: product.host_identity.HostIdentity) -> RunnerCapacityHostAdmissionVerdict {
   let requirement = runner_capacity_host_in_band_admission_requirement(host: host)
   match in_band_privilege_observation_for_host(host: host) {
     PrivilegeObserved { observed_on: _, host: _, principal: _, sudo_grant_summary: _ } =>
@@ -192,14 +180,14 @@ fn runner_capacity_host_admission_verdict(host: HostIdentity) -> RunnerCapacityH
   }
 }
 
-fn runner_capacity_managed_host_admission_verdicts() -> List<RunnerCapacityHostAdmissionVerdict> {
+fn runner_capacity_managed_host_admission_verdicts() -> std.types.List<RunnerCapacityHostAdmissionVerdict> {
   [
-    runner_capacity_host_admission_verdict(host: operator_host_srv3),
-    runner_capacity_host_admission_verdict(host: operator_host_srv4),
+    runner_capacity_host_admission_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+    runner_capacity_host_admission_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv4),
   ]
 }
 
-fn runner_capacity_in_band_admission_blocks_wet_work(host: HostIdentity) -> Bool {
+fn runner_capacity_in_band_admission_blocks_wet_work(host: product.host_identity.HostIdentity) -> Bool {
   match runner_capacity_host_admission_verdict(host: host) {
     InBandAdmissionRequirementDocumented { requirement: _ } => false
     InBandPrivilegeUnobserved { host: _, reason: _ } => true
