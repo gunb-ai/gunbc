@@ -1,117 +1,105 @@
 module v2.test.claim.build_workspace_grant_witness
 
-import std.types { Bool, String, List }
-import std.effect_grant {
-  Read, Write,
-  NamespaceTree, FilesystemPathTree, UriTree,
-  NamespacePosition, position_under,
-  admit_effect,
-  Envelope,
-}
-import std.access { AccessDecision, Permit, Deny }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import v2.compiler.build_workspace_grant { build_workspace_grant_envelope }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data build_frame: Frame = Frame { name: "build", kind: SharedStateFrame }
+data build_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "build", kind: std.materialization_ladder.SharedStateFrame }
 
-data ws_root: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data ws_root: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["build", "ws"]
 }
 
-data closure_root: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data closure_root: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["substrate", "closure"]
 }
 
-data toolchain_root: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data toolchain_root: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["toolchain", "rustc-pinned"]
 }
 
-data build_env: Envelope = build_workspace_grant_envelope(
+data build_env: std.effect_grant.Envelope = v2.compiler.build_workspace_grant.build_workspace_grant_envelope(
   workspace_root: ws_root,
   substrate_closure_root: closure_root,
   toolchain_root: toolchain_root,
   frame: build_frame
 )
 
-data ws_write_target: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data ws_write_target: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["build", "ws", "target", "obj.o"]
 }
 
-data closure_read_target: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data closure_read_target: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["substrate", "closure", "cafe1234", "mod.dag"]
 }
 
-data toolchain_read_target: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data toolchain_read_target: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["toolchain", "rustc-pinned", "bin", "rustc"]
 }
 
-data repo_tree_target: NamespacePosition = NamespacePosition {
-  tree: FilesystemPathTree,
+data repo_tree_target: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.FilesystemPathTree,
   path: ["repo", "src", "main.rs"]
 }
 
-data network_target: NamespacePosition = NamespacePosition {
-  tree: UriTree,
+data network_target: std.effect_grant.NamespacePosition = std.effect_grant.NamespacePosition {
+  tree: std.effect_grant.UriTree,
   path: ["https://crates.io", "api", "download"]
 }
 
-fn is_admitted(a: AccessDecision) -> Bool {
+fn is_admitted(a: std.access.AccessDecision) -> Bool {
   match a {
-    Permit => true
-    Deny { refusal: refusal } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: refusal } => false
   }
 }
 
-fn is_refused(a: AccessDecision) -> Bool {
+fn is_refused(a: std.access.AccessDecision) -> Bool {
   match a {
-    Permit => false
-    Deny { refusal: refusal } => true
+    std.access.Permit => false
+    std.access.Deny { refusal: refusal } => true
   }
 }
 
 test fn build_workspace_grant_admits_declared_reach() -> Bool {
-  is_admitted(a: admit_effect(env: build_env, verb: Write, target: ws_write_target))
-    && is_admitted(a: admit_effect(env: build_env, verb: Read, target: closure_read_target))
-    && is_admitted(a: admit_effect(env: build_env, verb: Read, target: toolchain_read_target))
+  is_admitted(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Write, target: ws_write_target))
+    && is_admitted(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: closure_read_target))
+    && is_admitted(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: toolchain_read_target))
 }
 
 test fn build_workspace_grant_admits_workspace_read() -> Bool {
-  is_admitted(a: admit_effect(env: build_env, verb: Read, target: ws_write_target))
-    && is_refused(a: admit_effect(env: build_env, verb: Read, target: repo_tree_target))
+  is_admitted(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: ws_write_target))
+    && is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: repo_tree_target))
 }
 
 test fn build_workspace_grant_refuses_undeclared_write() -> Bool {
-  is_refused(a: admit_effect(env: build_env, verb: Write, target: repo_tree_target))
-    && is_refused(a: admit_effect(env: build_env, verb: Write, target: toolchain_read_target))
-    && is_refused(a: admit_effect(env: build_env, verb: Write, target: closure_read_target))
+  is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Write, target: repo_tree_target))
+    && is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Write, target: toolchain_read_target))
+    && is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Write, target: closure_read_target))
 }
 
 test fn build_workspace_grant_refuses_live_repo_read() -> Bool {
-  is_refused(a: admit_effect(env: build_env, verb: Read, target: repo_tree_target))
-    && is_admitted(a: admit_effect(env: build_env, verb: Read, target: closure_read_target))
+  is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: repo_tree_target))
+    && is_admitted(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: closure_read_target))
 }
 
 test fn build_workspace_grant_refuses_network_by_construction() -> Bool {
-  is_refused(a: admit_effect(env: build_env, verb: Read, target: network_target))
-    && is_refused(a: admit_effect(env: build_env, verb: Write, target: network_target))
+  is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Read, target: network_target))
+    && is_refused(a: std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Write, target: network_target))
 }
 
 test fn build_workspace_grant_refusal_is_located() -> Bool {
-  match admit_effect(env: build_env, verb: Write, target: repo_tree_target) {
-    Deny { refusal: refusal } =>
+  match std.effect_grant.admit_effect(env: build_env, verb: std.effect_grant.Write, target: repo_tree_target) {
+    std.access.Deny { refusal: refusal } =>
       refusal.location.profile == "EffectRequest"
         && refusal.location.subject == "build"
         && refusal.location.action == "write"
         && refusal.location.object == "repo/src/main.rs"
-    Permit => false
+    std.access.Permit => false
   }
 }

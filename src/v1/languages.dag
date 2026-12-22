@@ -1,48 +1,8 @@
 module v1.compiler.languages
 
-import v1.compiler.artifact { RenderTarget }
 
-import extdeps.languages.dag.syntax { dag_operators }
 
-import std.syntax { AlgebraFieldKind, BinOp, ItemForm, ItemFormKind, OperatorSpec }
 
-import extdeps.languages.dag.emit {
-  dag_async_prefix, dag_enum_keyword, dag_error_expr_template, dag_error_type_template, dag_func_keyword, dag_import_from_keyword,
-  dag_import_keyword, dag_lambda_template, dag_list_literal_empty, dag_list_literal_template, dag_module_keyword, dag_null_coalesce_template,
-  dag_param_separator, dag_param_type_sep, dag_reserved, dag_return_arrow, dag_source_extension, dag_struct_keyword,
-  dag_tuple_empty, dag_tuple_multi_template, dag_tuple_pair_template, dag_tuple_separator, dag_type_alias_keyword, dag_type_arg_close,
-  dag_type_arg_open, dag_void_type
-}
-import extdeps.languages.go.emit {
-  go_async_prefix, go_error_expr_template, go_error_type_template, go_import_from_keyword, go_import_keyword, go_keywords,
-  go_lambda_template, go_list_literal_empty, go_list_literal_template, go_null_coalesce_template, go_param_separator, go_param_type_sep,
-  go_reserved, go_reserved_escape_suffix, go_return_arrow, go_string_types, go_tuple_empty, go_tuple_multi_template,
-  go_tuple_pair_template, go_tuple_separator, go_type_arg_close, go_type_arg_open, go_void_type
-}
-import extdeps.languages.go.syntax {
-  go_item_forms, go_operators
-}
-import extdeps.languages.python.emit {
-  python_async_prefix, python_default_value, python_derive_attribute, python_error_expr_template, python_error_type_template, python_import_from_keyword,
-  python_import_keyword, python_keywords, python_lambda_template, python_list_literal_empty, python_list_literal_template, python_module_init,
-  python_null_coalesce_template, python_param_separator, python_param_type_sep, python_reserved, python_reserved_escape_suffix, python_return_arrow,
-  python_source_extension, python_string_types, python_tuple_empty, python_tuple_multi_template, python_tuple_pair_template, python_tuple_separator,
-  python_type_arg_close, python_type_arg_open, python_void_type
-}
-import extdeps.languages.python.syntax {
-  python_item_forms, python_operators
-}
-import extdeps.languages.rust.emit {
-  rust_async_prefix, rust_enum_derives, rust_enum_derives_copy, rust_error_expr_template, rust_error_type_template, rust_import_from_keyword,
-  rust_import_keyword, rust_keywords, rust_lambda_template, rust_callable_type_template, rust_callable_value_wrap_template, rust_list_literal_empty, rust_list_literal_template, rust_null_coalesce_template,
-  rust_param_separator, rust_param_type_sep, rust_reserved, rust_reserved_escape_suffix, rust_return_arrow, rust_serde_rename_template,
-  rust_serde_tag, rust_source_dir, rust_source_extension, rust_string_types, rust_struct_derives, rust_struct_derives_copy,
-  rust_tuple_empty, rust_tuple_multi_template, rust_tuple_pair_template, rust_tuple_separator, rust_type_arg_close, rust_type_arg_open,
-  rust_visibility, rust_void_type
-}
-import extdeps.languages.rust.syntax {
-  rust_item_forms, rust_operators
-}
 
 
 
@@ -260,7 +220,7 @@ type ItemKeywords {
   import_from_keyword: String
 }
 
-fn item_keyword_for_kind(forms: List<ItemForm>, kind: ItemFormKind) -> String {
+fn item_keyword_for_kind(forms: List<std.syntax.ItemForm>, kind: std.syntax.ItemFormKind) -> String {
   let matching = forms |> filter(f => f.kind == kind)
   match matching |> first {
     Present { value: f } => f.keyword
@@ -363,22 +323,22 @@ fn rust_spec() -> LanguageSpec {
   LanguageSpec {
     target_name: "rust",
     reserved_words: ReservedWords {
-      keywords: rust_reserved,
-      strategy: SuffixEscape { suffix: rust_reserved_escape_suffix }
+      keywords: extdeps.languages.rust.emit.rust_reserved,
+      strategy: SuffixEscape { suffix: extdeps.languages.rust.emit.rust_reserved_escape_suffix }
     },
     scaffold: ProjectScaffold {
       manifest_file: "Cargo.toml",
       module_init_file: null,
-      source_file_extension: rust_source_extension,
-      source_dir: rust_source_dir
+      source_file_extension: extdeps.languages.rust.emit.rust_source_extension,
+      source_dir: extdeps.languages.rust.emit.rust_source_dir
     },
     serialization: SerializationSpec {
-      struct_derives: rust_struct_derives,
-      struct_derives_copy: rust_struct_derives_copy,
-      enum_derives: rust_enum_derives,
-      enum_derives_copy: rust_enum_derives_copy,
-      tag_attribute: rust_serde_tag,
-      rename_attribute_template: rust_serde_rename_template,
+      struct_derives: extdeps.languages.rust.emit.rust_struct_derives,
+      struct_derives_copy: extdeps.languages.rust.emit.rust_struct_derives_copy,
+      enum_derives: extdeps.languages.rust.emit.rust_enum_derives,
+      enum_derives_copy: extdeps.languages.rust.emit.rust_enum_derives_copy,
+      tag_attribute: extdeps.languages.rust.emit.rust_serde_tag,
+      rename_attribute_template: extdeps.languages.rust.emit.rust_serde_rename_template,
       derive_attribute: null,
       default_value: null
     },
@@ -390,7 +350,7 @@ fn rust_spec() -> LanguageSpec {
       name_style: SnakeCaseTestNames,
       async_decorator: "#[tokio::test]"
     },
-    visibility: KeywordVisibility { prefix: rust_visibility },
+    visibility: KeywordVisibility { prefix: extdeps.languages.rust.emit.rust_visibility },
     sharing: SharingStrategy {
       needs_sharing: true,
       wrap_template: "Rc<{0}>",
@@ -446,16 +406,16 @@ fn rust_spec() -> LanguageSpec {
       temp_assign_op: " = "
     },
     items: ItemKeywords {
-      func_keyword: item_keyword_for_kind(forms: rust_item_forms, kind: FuncForm),
-      async_prefix: rust_async_prefix,
-      struct_keyword: item_keyword_for_kind(forms: rust_item_forms, kind: StructForm),
-      enum_keyword: item_keyword_for_kind(forms: rust_item_forms, kind: EnumForm),
-      type_alias_keyword: item_keyword_for_kind(forms: rust_item_forms, kind: TypeAliasForm),
-      param_separator: rust_param_separator, return_arrow: rust_return_arrow,
-      param_type_sep: rust_param_type_sep,
-      module_keyword: item_keyword_for_kind(forms: rust_item_forms, kind: ModuleForm),
-      import_keyword: rust_import_keyword,
-      import_from_keyword: rust_import_from_keyword
+      func_keyword: item_keyword_for_kind(forms: extdeps.languages.rust.syntax.rust_item_forms, kind: FuncForm),
+      async_prefix: extdeps.languages.rust.emit.rust_async_prefix,
+      struct_keyword: item_keyword_for_kind(forms: extdeps.languages.rust.syntax.rust_item_forms, kind: StructForm),
+      enum_keyword: item_keyword_for_kind(forms: extdeps.languages.rust.syntax.rust_item_forms, kind: EnumForm),
+      type_alias_keyword: item_keyword_for_kind(forms: extdeps.languages.rust.syntax.rust_item_forms, kind: TypeAliasForm),
+      param_separator: extdeps.languages.rust.emit.rust_param_separator, return_arrow: extdeps.languages.rust.emit.rust_return_arrow,
+      param_type_sep: extdeps.languages.rust.emit.rust_param_type_sep,
+      module_keyword: item_keyword_for_kind(forms: extdeps.languages.rust.syntax.rust_item_forms, kind: ModuleForm),
+      import_keyword: extdeps.languages.rust.emit.rust_import_keyword,
+      import_from_keyword: extdeps.languages.rust.emit.rust_import_from_keyword
     },
     expression_semantics: ExpressionSemantics {
       if_value_form: IfExpression,
@@ -467,20 +427,20 @@ fn rust_spec() -> LanguageSpec {
       return_suffix: "",
       suppress_unit_return: false
     },
-    lambda_template: rust_lambda_template,
-    error_expr_template: rust_error_expr_template,
-    list_literal_empty: rust_list_literal_empty,
-    list_literal_template: rust_list_literal_template,
-    null_coalesce_template: rust_null_coalesce_template,
-    error_type_template: rust_error_type_template,
-    type_arg_open: rust_type_arg_open,
-    type_arg_close: rust_type_arg_close,
-    void_type: rust_void_type,
+    lambda_template: extdeps.languages.rust.emit.rust_lambda_template,
+    error_expr_template: extdeps.languages.rust.emit.rust_error_expr_template,
+    list_literal_empty: extdeps.languages.rust.emit.rust_list_literal_empty,
+    list_literal_template: extdeps.languages.rust.emit.rust_list_literal_template,
+    null_coalesce_template: extdeps.languages.rust.emit.rust_null_coalesce_template,
+    error_type_template: extdeps.languages.rust.emit.rust_error_type_template,
+    type_arg_open: extdeps.languages.rust.emit.rust_type_arg_open,
+    type_arg_close: extdeps.languages.rust.emit.rust_type_arg_close,
+    void_type: extdeps.languages.rust.emit.rust_void_type,
     tuple_syntax: TupleSyntax {
-      empty: rust_tuple_empty,
-      pair_template: rust_tuple_pair_template,
-      multi_template: rust_tuple_multi_template,
-      separator: rust_tuple_separator,
+      empty: extdeps.languages.rust.emit.rust_tuple_empty,
+      pair_template: extdeps.languages.rust.emit.rust_tuple_pair_template,
+      multi_template: extdeps.languages.rust.emit.rust_tuple_multi_template,
+      separator: extdeps.languages.rust.emit.rust_tuple_separator,
       first_accessor: ".0",
       second_accessor: ".1"
     },
@@ -490,8 +450,8 @@ fn rust_spec() -> LanguageSpec {
       plain_template: "\"{0}\".to_string()",
       escape_pairs: [EscapePair { from: "{", to: "{{" }, EscapePair { from: "}", to: "}}" }]
     },
-    callable_type_template: rust_callable_type_template,
-    callable_value_wrap_template: rust_callable_value_wrap_template,
+    callable_type_template: extdeps.languages.rust.emit.rust_callable_type_template,
+    callable_value_wrap_template: extdeps.languages.rust.emit.rust_callable_value_wrap_template,
     naming_case: SnakeCase,
     async_call_prefix: "",
     bridge_method_prefix: "",
@@ -513,13 +473,13 @@ fn python_spec() -> LanguageSpec {
   LanguageSpec {
     target_name: "python",
     reserved_words: ReservedWords {
-      keywords: python_reserved,
-      strategy: SuffixEscape { suffix: python_reserved_escape_suffix }
+      keywords: extdeps.languages.python.emit.python_reserved,
+      strategy: SuffixEscape { suffix: extdeps.languages.python.emit.python_reserved_escape_suffix }
     },
     scaffold: ProjectScaffold {
       manifest_file: "requirements.txt",
-      module_init_file: python_module_init,
-      source_file_extension: python_source_extension,
+      module_init_file: extdeps.languages.python.emit.python_module_init,
+      source_file_extension: extdeps.languages.python.emit.python_source_extension,
       source_dir: null
     },
     serialization: SerializationSpec {
@@ -529,8 +489,8 @@ fn python_spec() -> LanguageSpec {
       enum_derives_copy: null,
       tag_attribute: null,
       rename_attribute_template: null,
-      derive_attribute: python_derive_attribute,
-      default_value: python_default_value
+      derive_attribute: extdeps.languages.python.emit.python_derive_attribute,
+      default_value: extdeps.languages.python.emit.python_default_value
     },
     test_conventions: TestConventions {
       file_prefix: "test_",
@@ -596,16 +556,16 @@ fn python_spec() -> LanguageSpec {
       temp_assign_op: " = "
     },
     items: ItemKeywords {
-      func_keyword: item_keyword_for_kind(forms: python_item_forms, kind: FuncForm),
-      async_prefix: python_async_prefix,
-      struct_keyword: item_keyword_for_kind(forms: python_item_forms, kind: StructForm),
-      enum_keyword: item_keyword_for_kind(forms: python_item_forms, kind: EnumForm),
-      type_alias_keyword: item_keyword_for_kind(forms: python_item_forms, kind: TypeAliasForm),
-      param_separator: python_param_separator, return_arrow: python_return_arrow,
-      param_type_sep: python_param_type_sep,
-      module_keyword: item_keyword_for_kind(forms: python_item_forms, kind: ModuleForm),
-      import_keyword: python_import_keyword,
-      import_from_keyword: python_import_from_keyword
+      func_keyword: item_keyword_for_kind(forms: extdeps.languages.python.syntax.python_item_forms, kind: FuncForm),
+      async_prefix: extdeps.languages.python.emit.python_async_prefix,
+      struct_keyword: item_keyword_for_kind(forms: extdeps.languages.python.syntax.python_item_forms, kind: StructForm),
+      enum_keyword: item_keyword_for_kind(forms: extdeps.languages.python.syntax.python_item_forms, kind: EnumForm),
+      type_alias_keyword: item_keyword_for_kind(forms: extdeps.languages.python.syntax.python_item_forms, kind: TypeAliasForm),
+      param_separator: extdeps.languages.python.emit.python_param_separator, return_arrow: extdeps.languages.python.emit.python_return_arrow,
+      param_type_sep: extdeps.languages.python.emit.python_param_type_sep,
+      module_keyword: item_keyword_for_kind(forms: extdeps.languages.python.syntax.python_item_forms, kind: ModuleForm),
+      import_keyword: extdeps.languages.python.emit.python_import_keyword,
+      import_from_keyword: extdeps.languages.python.emit.python_import_from_keyword
     },
     expression_semantics: ExpressionSemantics {
       if_value_form: ConditionalTernary,
@@ -617,20 +577,20 @@ fn python_spec() -> LanguageSpec {
       return_suffix: "",
       suppress_unit_return: false
     },
-    lambda_template: python_lambda_template,
-    error_expr_template: python_error_expr_template,
-    list_literal_empty: python_list_literal_empty,
-    list_literal_template: python_list_literal_template,
-    null_coalesce_template: python_null_coalesce_template,
-    error_type_template: python_error_type_template,
-    type_arg_open: python_type_arg_open,
-    type_arg_close: python_type_arg_close,
-    void_type: python_void_type,
+    lambda_template: extdeps.languages.python.emit.python_lambda_template,
+    error_expr_template: extdeps.languages.python.emit.python_error_expr_template,
+    list_literal_empty: extdeps.languages.python.emit.python_list_literal_empty,
+    list_literal_template: extdeps.languages.python.emit.python_list_literal_template,
+    null_coalesce_template: extdeps.languages.python.emit.python_null_coalesce_template,
+    error_type_template: extdeps.languages.python.emit.python_error_type_template,
+    type_arg_open: extdeps.languages.python.emit.python_type_arg_open,
+    type_arg_close: extdeps.languages.python.emit.python_type_arg_close,
+    void_type: extdeps.languages.python.emit.python_void_type,
     tuple_syntax: TupleSyntax {
-      empty: python_tuple_empty,
-      pair_template: python_tuple_pair_template,
-      multi_template: python_tuple_multi_template,
-      separator: python_tuple_separator,
+      empty: extdeps.languages.python.emit.python_tuple_empty,
+      pair_template: extdeps.languages.python.emit.python_tuple_pair_template,
+      multi_template: extdeps.languages.python.emit.python_tuple_multi_template,
+      separator: extdeps.languages.python.emit.python_tuple_separator,
       first_accessor: "[0]",
       second_accessor: "[1]"
     },
@@ -663,8 +623,8 @@ fn go_spec() -> LanguageSpec {
   LanguageSpec {
     target_name: "go",
     reserved_words: ReservedWords {
-      keywords: go_reserved,
-      strategy: SuffixEscape { suffix: go_reserved_escape_suffix }
+      keywords: extdeps.languages.go.emit.go_reserved,
+      strategy: SuffixEscape { suffix: extdeps.languages.go.emit.go_reserved_escape_suffix }
     },
     scaffold: ProjectScaffold {
       manifest_file: "go.mod",
@@ -746,16 +706,16 @@ fn go_spec() -> LanguageSpec {
       temp_assign_op: " := "
     },
     items: ItemKeywords {
-      func_keyword: item_keyword_for_kind(forms: go_item_forms, kind: FuncForm),
-      async_prefix: go_async_prefix,
-      struct_keyword: item_keyword_for_kind(forms: go_item_forms, kind: StructForm),
-      enum_keyword: item_keyword_for_kind(forms: go_item_forms, kind: EnumForm),
-      type_alias_keyword: item_keyword_for_kind(forms: go_item_forms, kind: TypeAliasForm),
-      param_separator: go_param_separator, return_arrow: go_return_arrow,
-      param_type_sep: go_param_type_sep,
-      module_keyword: item_keyword_for_kind(forms: go_item_forms, kind: ModuleForm),
-      import_keyword: go_import_keyword,
-      import_from_keyword: go_import_from_keyword
+      func_keyword: item_keyword_for_kind(forms: extdeps.languages.go.syntax.go_item_forms, kind: FuncForm),
+      async_prefix: extdeps.languages.go.emit.go_async_prefix,
+      struct_keyword: item_keyword_for_kind(forms: extdeps.languages.go.syntax.go_item_forms, kind: StructForm),
+      enum_keyword: item_keyword_for_kind(forms: extdeps.languages.go.syntax.go_item_forms, kind: EnumForm),
+      type_alias_keyword: item_keyword_for_kind(forms: extdeps.languages.go.syntax.go_item_forms, kind: TypeAliasForm),
+      param_separator: extdeps.languages.go.emit.go_param_separator, return_arrow: extdeps.languages.go.emit.go_return_arrow,
+      param_type_sep: extdeps.languages.go.emit.go_param_type_sep,
+      module_keyword: item_keyword_for_kind(forms: extdeps.languages.go.syntax.go_item_forms, kind: ModuleForm),
+      import_keyword: extdeps.languages.go.emit.go_import_keyword,
+      import_from_keyword: extdeps.languages.go.emit.go_import_from_keyword
     },
     expression_semantics: ExpressionSemantics {
       if_value_form: IfStatement,
@@ -767,20 +727,20 @@ fn go_spec() -> LanguageSpec {
       return_suffix: ", nil",
       suppress_unit_return: true
     },
-    lambda_template: go_lambda_template,
-    error_expr_template: go_error_expr_template,
-    list_literal_empty: go_list_literal_empty,
-    list_literal_template: go_list_literal_template,
-    null_coalesce_template: go_null_coalesce_template,
-    error_type_template: go_error_type_template,
-    type_arg_open: go_type_arg_open,
-    type_arg_close: go_type_arg_close,
-    void_type: go_void_type,
+    lambda_template: extdeps.languages.go.emit.go_lambda_template,
+    error_expr_template: extdeps.languages.go.emit.go_error_expr_template,
+    list_literal_empty: extdeps.languages.go.emit.go_list_literal_empty,
+    list_literal_template: extdeps.languages.go.emit.go_list_literal_template,
+    null_coalesce_template: extdeps.languages.go.emit.go_null_coalesce_template,
+    error_type_template: extdeps.languages.go.emit.go_error_type_template,
+    type_arg_open: extdeps.languages.go.emit.go_type_arg_open,
+    type_arg_close: extdeps.languages.go.emit.go_type_arg_close,
+    void_type: extdeps.languages.go.emit.go_void_type,
     tuple_syntax: TupleSyntax {
-      empty: go_tuple_empty,
-      pair_template: go_tuple_pair_template,
-      multi_template: go_tuple_multi_template,
-      separator: go_tuple_separator,
+      empty: extdeps.languages.go.emit.go_tuple_empty,
+      pair_template: extdeps.languages.go.emit.go_tuple_pair_template,
+      multi_template: extdeps.languages.go.emit.go_tuple_multi_template,
+      separator: extdeps.languages.go.emit.go_tuple_separator,
       first_accessor: ".First",
       second_accessor: ".Second"
     },
@@ -813,13 +773,13 @@ fn dag_spec() -> LanguageSpec {
   LanguageSpec {
     target_name: "dag",
     reserved_words: ReservedWords {
-      keywords: dag_reserved,
+      keywords: extdeps.languages.dag.emit.dag_reserved,
       strategy: NoEscape
     },
     scaffold: ProjectScaffold {
       manifest_file: null,
       module_init_file: null,
-      source_file_extension: dag_source_extension,
+      source_file_extension: extdeps.languages.dag.emit.dag_source_extension,
       source_dir: null
     },
     serialization: SerializationSpec {
@@ -896,16 +856,16 @@ fn dag_spec() -> LanguageSpec {
       temp_assign_op: " = "
     },
     items: ItemKeywords {
-      func_keyword: dag_func_keyword,
-      async_prefix: dag_async_prefix,
-      struct_keyword: dag_struct_keyword,
-      enum_keyword: dag_enum_keyword,
-      type_alias_keyword: dag_type_alias_keyword,
-      param_separator: dag_param_separator, return_arrow: dag_return_arrow,
-      param_type_sep: dag_param_type_sep,
-      module_keyword: dag_module_keyword,
-      import_keyword: dag_import_keyword,
-      import_from_keyword: dag_import_from_keyword
+      func_keyword: extdeps.languages.dag.emit.dag_func_keyword,
+      async_prefix: extdeps.languages.dag.emit.dag_async_prefix,
+      struct_keyword: extdeps.languages.dag.emit.dag_struct_keyword,
+      enum_keyword: extdeps.languages.dag.emit.dag_enum_keyword,
+      type_alias_keyword: extdeps.languages.dag.emit.dag_type_alias_keyword,
+      param_separator: extdeps.languages.dag.emit.dag_param_separator, return_arrow: extdeps.languages.dag.emit.dag_return_arrow,
+      param_type_sep: extdeps.languages.dag.emit.dag_param_type_sep,
+      module_keyword: extdeps.languages.dag.emit.dag_module_keyword,
+      import_keyword: extdeps.languages.dag.emit.dag_import_keyword,
+      import_from_keyword: extdeps.languages.dag.emit.dag_import_from_keyword
     },
     expression_semantics: ExpressionSemantics {
       if_value_form: IfExpression,
@@ -917,20 +877,20 @@ fn dag_spec() -> LanguageSpec {
       return_suffix: "",
       suppress_unit_return: false
     },
-    lambda_template: dag_lambda_template,
-    error_expr_template: dag_error_expr_template,
-    list_literal_empty: dag_list_literal_empty,
-    list_literal_template: dag_list_literal_template,
-    null_coalesce_template: dag_null_coalesce_template,
-    error_type_template: dag_error_type_template,
-    type_arg_open: dag_type_arg_open,
-    type_arg_close: dag_type_arg_close,
-    void_type: dag_void_type,
+    lambda_template: extdeps.languages.dag.emit.dag_lambda_template,
+    error_expr_template: extdeps.languages.dag.emit.dag_error_expr_template,
+    list_literal_empty: extdeps.languages.dag.emit.dag_list_literal_empty,
+    list_literal_template: extdeps.languages.dag.emit.dag_list_literal_template,
+    null_coalesce_template: extdeps.languages.dag.emit.dag_null_coalesce_template,
+    error_type_template: extdeps.languages.dag.emit.dag_error_type_template,
+    type_arg_open: extdeps.languages.dag.emit.dag_type_arg_open,
+    type_arg_close: extdeps.languages.dag.emit.dag_type_arg_close,
+    void_type: extdeps.languages.dag.emit.dag_void_type,
     tuple_syntax: TupleSyntax {
-      empty: dag_tuple_empty,
-      pair_template: dag_tuple_pair_template,
-      multi_template: dag_tuple_multi_template,
-      separator: dag_tuple_separator,
+      empty: extdeps.languages.dag.emit.dag_tuple_empty,
+      pair_template: extdeps.languages.dag.emit.dag_tuple_pair_template,
+      multi_template: extdeps.languages.dag.emit.dag_tuple_multi_template,
+      separator: extdeps.languages.dag.emit.dag_tuple_separator,
       first_accessor: ".0",
       second_accessor: ".1"
     },
@@ -959,7 +919,7 @@ fn dag_spec() -> LanguageSpec {
   }
 }
 
-fn language_spec_for_target(target: RenderTarget) -> LanguageSpec {
+fn language_spec_for_target(target: v1.compiler.artifact.RenderTarget) -> LanguageSpec {
   match target {
     Rust => rust_spec()
     Go => go_spec()
@@ -968,25 +928,25 @@ fn language_spec_for_target(target: RenderTarget) -> LanguageSpec {
   }
 }
 
-fn target_keyword(target: RenderTarget, key: String) -> String {
+fn target_keyword(target: v1.compiler.artifact.RenderTarget, key: String) -> String {
   match target {
-    Rust => match lookup(rust_keywords, key: key) { Present { value: kw } => kw  Absent => key }
-    Go => match lookup(go_keywords, key: key) { Present { value: kw } => kw  Absent => key }
-    Python => match lookup(python_keywords, key: key) { Present { value: kw } => kw  Absent => key }
+    Rust => match lookup(extdeps.languages.rust.emit.rust_keywords, key: key) { Present { value: kw } => kw  Absent => key }
+    Go => match lookup(extdeps.languages.go.emit.go_keywords, key: key) { Present { value: kw } => kw  Absent => key }
+    Python => match lookup(extdeps.languages.python.emit.python_keywords, key: key) { Present { value: kw } => kw  Absent => key }
     Dag => key
   }
 }
 
-fn target_operators(target: RenderTarget) -> List<OperatorSpec> {
+fn target_operators(target: v1.compiler.artifact.RenderTarget) -> List<std.syntax.OperatorSpec> {
   match target {
-    Rust => rust_operators
-    Python => python_operators
-    Go => go_operators
-    Dag => dag_operators
+    Rust => extdeps.languages.rust.syntax.rust_operators
+    Python => extdeps.languages.python.syntax.python_operators
+    Go => extdeps.languages.go.syntax.go_operators
+    Dag => extdeps.languages.dag.syntax.dag_operators
   }
 }
 
-fn binop_symbol(target: RenderTarget, op: BinOp, algebra_field: AlgebraFieldKind?) -> String? {
+fn binop_symbol(target: v1.compiler.artifact.RenderTarget, op: std.syntax.BinOp, algebra_field: std.syntax.AlgebraFieldKind?) -> String? {
   let ops = target_operators(target: target)
   let op_matching = ops |> filter(spec => match spec.binop {
     Present { value: b } => b == op
@@ -1007,54 +967,54 @@ fn binop_symbol(target: RenderTarget, op: BinOp, algebra_field: AlgebraFieldKind
   }
 }
 
-fn is_string_like(target: RenderTarget, name: String) -> Bool {
+fn is_string_like(target: v1.compiler.artifact.RenderTarget, name: String) -> Bool {
   match target {
-    Rust => rust_string_types |> any(t => t == name)
-    Go => go_string_types |> any(t => t == name)
-    Python => python_string_types |> any(t => t == name)
+    Rust => extdeps.languages.rust.emit.rust_string_types |> any(t => t == name)
+    Go => extdeps.languages.go.emit.go_string_types |> any(t => t == name)
+    Python => extdeps.languages.python.emit.python_string_types |> any(t => t == name)
     Dag => false
   }
 }
 
-fn scaffold_for_target(target: RenderTarget) -> ProjectScaffold {
+fn scaffold_for_target(target: v1.compiler.artifact.RenderTarget) -> ProjectScaffold {
   language_spec_for_target(target: target).scaffold
 }
 
-fn serialization_for_target(target: RenderTarget) -> SerializationSpec {
+fn serialization_for_target(target: v1.compiler.artifact.RenderTarget) -> SerializationSpec {
   language_spec_for_target(target: target).serialization
 }
 
-fn test_conventions_for_target(target: RenderTarget) -> TestConventions {
+fn test_conventions_for_target(target: v1.compiler.artifact.RenderTarget) -> TestConventions {
   language_spec_for_target(target: target).test_conventions
 }
 
-fn visibility_for_target(target: RenderTarget) -> VisibilitySpec {
+fn visibility_for_target(target: v1.compiler.artifact.RenderTarget) -> VisibilitySpec {
   language_spec_for_target(target: target).visibility
 }
 
-fn sharing_for_target(target: RenderTarget) -> SharingStrategy {
+fn sharing_for_target(target: v1.compiler.artifact.RenderTarget) -> SharingStrategy {
   language_spec_for_target(target: target).sharing
 }
 
-fn wrap_shared_type(target: RenderTarget, inner: String) -> String {
+fn wrap_shared_type(target: v1.compiler.artifact.RenderTarget, inner: String) -> String {
   let tmpl = sharing_for_target(target: target).wrap_template
   replace(tmpl, "{0}", inner)
 }
 
-fn sharing_wrap_ctor_for_target(target: RenderTarget, inner_expr: String) -> String {
+fn sharing_wrap_ctor_for_target(target: v1.compiler.artifact.RenderTarget, inner_expr: String) -> String {
   let tmpl = sharing_for_target(target: target).wrap_ctor_template
   replace(tmpl, "{0}", inner_expr)
 }
 
-fn sharing_wrap_ctor_open_for_target(target: RenderTarget) -> String {
+fn sharing_wrap_ctor_open_for_target(target: v1.compiler.artifact.RenderTarget) -> String {
   sharing_for_target(target: target).wrap_ctor_open
 }
 
-fn sharing_wrap_ctor_close_for_target(target: RenderTarget) -> String {
+fn sharing_wrap_ctor_close_for_target(target: v1.compiler.artifact.RenderTarget) -> String {
   sharing_for_target(target: target).wrap_ctor_close
 }
 
-fn sharing_type_is_wrapped_for_target(target: RenderTarget, type_name: String) -> Bool {
+fn sharing_type_is_wrapped_for_target(target: v1.compiler.artifact.RenderTarget, type_name: String) -> Bool {
   let prefix = sharing_for_target(target: target).wrap_type_prefix
   let prefix_len = string_length(s: prefix)
   if prefix_len == 0 {

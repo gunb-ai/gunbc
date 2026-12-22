@@ -1,79 +1,47 @@
 module test.claim.roadmap.worker_git_subtree_builder_wet_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.algebra { trim, Cons, Empty }
-import std.optional { Optional, Present, Absent }
-import extdeps.exec.command { ArgvCommand, argv_words, LocalExec }
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_observe_outcome, classify_process_observation, ExitZeroSucceeds }
-import extdeps.git {
-  git_core_shared_repository_config_key, git_core_shared_repository_group_value,
-  git_gc_auto_config_key, git_maintenance_auto_config_key,
-  git_disabled_config_value, git_disabled_maintenance_config_value,
-  git_shared_repository_group_config_command, git_gc_auto_disabled_config_command,
-  git_maintenance_auto_disabled_config_command, git_repack_quiet_command, git_pack_refs_all_command,
-  git_local_config_get_command, git_init_quiet_command, git_add_all_force_command,
-  git_commit_snapshot_command, git_branch_command, git_show_ref_verify_quiet_command,
-  git_absolute_git_dir_premise_argv,
-}
-import extdeps.tools.findutils {
-  find_subtree_regroup_command, find_subtree_group_writable_command, find_subtree_mode_readback_command,
-  find_subtree_ungranted_entry_refusal_command,
-  find_printf_type_directory_letter, find_printf_type_regular_file_letter,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_git_worker_subtree_walk_depth, dashboard_git_worker_subtree_writes_files_in_place,
-  dashboard_git_worker_objects_child, dashboard_git_worker_refs_child, dashboard_git_worker_logs_child,
-}
-import extdeps.tools.gnu_coreutils {
-  mktemp_directory_command, mkdir_parents_command, install_empty_file_command, rm_recursive_force_command,
-  mv_exact_destination_command,
-}
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
-import extdeps.tools.id { id_gid_command, id_uid_command, id_group_name_command }
-import extdeps.posix.test_utility { test_regular_file_command }
 
-fn wet_ran(command: ArgvCommand) -> Bool {
-  match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-    ProcessRan { observation: observation } => observation.exit_code == 0
-    ProcessNotSpawned { program: _, cause: _ } => false
+fn wet_ran(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } => observation.exit_code == 0
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
   }
 }
 
-fn wet_out(command: ArgvCommand) -> String {
-  match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-    ProcessRan { observation: observation } =>
-      match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
-        ProcessOutputPresent { text: text } => trim(s: text)
-        ProcessOutputAbsent => ""
-        ProcessRefused { exit_code: _, stderr: _ } => ""
+fn wet_out(command: extdeps.exec.command.ArgvCommand) -> String {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } =>
+      match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
+        extdeps.shell.exec.ProcessOutputPresent { text: text } => std.algebra.trim(s: text)
+        extdeps.shell.exec.ProcessOutputAbsent => ""
+        extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
       }
-    ProcessNotSpawned { program: _, cause: _ } => ""
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => ""
   }
 }
 
-fn wet_all(steps: List<ArgvCommand>) -> Bool {
+fn wet_all(steps: std.types.List<extdeps.exec.command.ArgvCommand>) -> Bool {
   all(xs: steps, predicate: c => wet_ran(command: c))
 }
 
-fn wet_mktree(paths: List<String>) -> Bool {
-  wet_all(steps: map(xs: paths, f: p => mkdir_parents_command(path: p)))
+fn wet_mktree(paths: std.types.List<String>) -> Bool {
+  wet_all(steps: map(xs: paths, f: p => extdeps.tools.gnu_coreutils.mkdir_parents_command(path: p)))
 }
 
-fn wet_touch_at(mode: NonEmptyStr, paths: List<String>, gid: Int) -> Bool {
-  wet_all(steps: map(xs: paths, f: p => install_empty_file_command(path: p, octal_mode: mode, uid: wet_self_uid(), gid: gid)))
+fn wet_touch_at(mode: std.types.NonEmptyStr, paths: std.types.List<String>, gid: Int) -> Bool {
+  wet_all(steps: map(xs: paths, f: p => extdeps.tools.gnu_coreutils.install_empty_file_command(path: p, octal_mode: mode, uid: wet_self_uid(), gid: gid)))
 }
 
-data wet_lab_tree_directories: List<String> = [
+data wet_lab_tree_directories: std.types.List<String> = [
   "objects/f9", "objects/pack", "objects/info", "refs/heads/branches", "logs/refs/heads", "hooks", "info",
 ]
 
-data wet_lab_tree_directories_0755: List<String> = [
+data wet_lab_tree_directories_0755: std.types.List<String> = [
   "objects", "objects/f9", "objects/pack", "objects/info", "refs", "refs/heads", "refs/heads/branches",
   "logs", "logs/refs", "logs/refs/heads",
 ]
 
-data wet_lab_tree_files_0644: List<String> = [
+data wet_lab_tree_files_0644: std.types.List<String> = [
   "objects/f9/0123456789abcdef0123456789abcdef01234567",
   "objects/pack/pack.pack",
   "objects/info/commit-graph",
@@ -86,7 +54,7 @@ data wet_lab_tree_files_0644: List<String> = [
 fn wet_build_lab_tree(root: String, gid: Int) -> Bool {
   wet_mktree(paths: map(xs: wet_lab_tree_directories, f: d => concat(root, concat("/", d))))
     && wet_touch_at(mode: "0644", paths: map(xs: wet_lab_tree_files_0644, f: p => concat(root, concat("/", p))), gid: gid)
-    && wet_all(steps: map(xs: wet_lab_tree_directories_0755, f: d => chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "0755", path: concat(root, concat("/", d)))))
+    && wet_all(steps: map(xs: wet_lab_tree_directories_0755, f: d => extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "0755", path: concat(root, concat("/", d)))))
 }
 
 fn wet_self_owner() -> String {
@@ -94,60 +62,60 @@ fn wet_self_owner() -> String {
 }
 
 fn wet_self_gid() -> Int {
-  match parse_int(s: wet_out(command: id_gid_command())) {
-    Present { value: n } => n
-    Absent => -1
+  match parse_int(s: wet_out(command: extdeps.tools.id.id_gid_command())) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => -1
   }
 }
 
 fn wet_self_uid() -> Int {
-  match parse_int(s: wet_out(command: id_uid_command())) {
-    Present { value: n } => n
-    Absent => -1
+  match parse_int(s: wet_out(command: extdeps.tools.id.id_uid_command())) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => -1
   }
 }
 
 fn wet_group_token() -> String {
-  trim(s: wet_out(command: id_group_name_command()))
+  std.algebra.trim(s: wet_out(command: extdeps.tools.id.id_group_name_command()))
 }
 
 fn wet_line(mode: String, group: String, path: String) -> String {
   concat(
-    find_printf_type_directory_letter as String,
+    extdeps.tools.findutils.find_printf_type_directory_letter as String,
     concat(" ", concat(mode, concat(" ", concat(group, concat(" ", path))))),
   )
 }
 
 fn wet_file_line(mode: String, group: String, path: String) -> String {
   concat(
-    find_printf_type_regular_file_letter as String,
+    extdeps.tools.findutils.find_printf_type_regular_file_letter as String,
     concat(" ", concat(mode, concat(" ", concat(group, concat(" ", path))))),
   )
 }
 
 fn wet_target_line(mode: String, group: String) -> String {
   concat(
-    find_printf_type_directory_letter as String,
+    extdeps.tools.findutils.find_printf_type_directory_letter as String,
     concat(" ", concat(mode, concat(" ", concat(group, " ")))),
   )
 }
 
-fn wet_receipt_has_suffix(out: String, wanted: List<String>) -> Bool {
+fn wet_receipt_has_suffix(out: String, wanted: std.types.List<String>) -> Bool {
   let lines = split(s: out, delimiter: "\n")
   all(xs: wanted, predicate: w => any(xs: lines, predicate: l => ends_with(s: l, suffix: w)))
 }
 
-fn wet_receipt_has_all(out: String, wanted: List<String>) -> Bool {
+fn wet_receipt_has_all(out: String, wanted: std.types.List<String>) -> Bool {
   let lines = split(s: out, delimiter: "\n")
   all(xs: wanted, predicate: w => any(xs: lines, predicate: l => l == w))
 }
 
-fn wet_receipt_has_either(out: String, alternatives: List<List<String>>) -> Bool {
+fn wet_receipt_has_either(out: String, alternatives: std.types.List<std.types.List<String>>) -> Bool {
   let lines = split(s: out, delimiter: "\n")
   all(xs: alternatives, predicate: options => any(xs: options, predicate: o => any(xs: lines, predicate: l => l == o)))
 }
 
-fn wet_receipt_has_none(out: String, forbidden: List<String>) -> Bool {
+fn wet_receipt_has_none(out: String, forbidden: std.types.List<String>) -> Bool {
   let lines = split(s: out, delimiter: "\n")
   all(xs: forbidden, predicate: w => !any(xs: lines, predicate: l => l == w))
 }
@@ -159,33 +127,33 @@ data wet_granted_file_mode: String = "664"
 
 data wet_planted_file_mode: String = "644"
 
-data wet_objects_pruned: List<String> = ["pack", "info"]
+data wet_objects_pruned: std.types.List<String> = ["pack", "info"]
 
 test fn the_shared_repository_posture_writers_reach_the_repository_when_run() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-posture-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-posture-XXXXXX"))
   if root == "" {
     false
   } else {
-    let seeded = wet_ran(command: git_init_quiet_command(repository_dir: root))
-    let wrote = wet_ran(command: git_shared_repository_group_config_command(repo: root as NonEmptyStr))
-      && wet_ran(command: git_gc_auto_disabled_config_command(repo: root as NonEmptyStr))
-      && wet_ran(command: git_maintenance_auto_disabled_config_command(repo: root as NonEmptyStr))
-    let shared = wet_out(command: git_local_config_get_command(repo: root as FilePath, key: git_core_shared_repository_config_key))
-    let gc_auto = wet_out(command: git_local_config_get_command(repo: root as FilePath, key: git_gc_auto_config_key))
-    let maintenance = wet_out(command: git_local_config_get_command(repo: root as FilePath, key: git_maintenance_auto_config_key))
+    let seeded = wet_ran(command: extdeps.git.git_init_quiet_command(repository_dir: root))
+    let wrote = wet_ran(command: extdeps.git.git_shared_repository_group_config_command(repo: root as std.types.NonEmptyStr))
+      && wet_ran(command: extdeps.git.git_gc_auto_disabled_config_command(repo: root as std.types.NonEmptyStr))
+      && wet_ran(command: extdeps.git.git_maintenance_auto_disabled_config_command(repo: root as std.types.NonEmptyStr))
+    let shared = wet_out(command: extdeps.git.git_local_config_get_command(repo: root as std.types.FilePath, key: extdeps.git.git_core_shared_repository_config_key))
+    let gc_auto = wet_out(command: extdeps.git.git_local_config_get_command(repo: root as std.types.FilePath, key: extdeps.git.git_gc_auto_config_key))
+    let maintenance = wet_out(command: extdeps.git.git_local_config_get_command(repo: root as std.types.FilePath, key: extdeps.git.git_maintenance_auto_config_key))
     let keys_are_what_git_calls_them =
-      git_core_shared_repository_config_key == "core.sharedRepository"
-        && git_gc_auto_config_key == "gc.auto"
-        && git_maintenance_auto_config_key == "maintenance.auto"
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
-    keys_are_what_git_calls_them && seeded && wrote && shared == git_core_shared_repository_group_value
-      && gc_auto == git_disabled_config_value
-      && maintenance == git_disabled_maintenance_config_value && clean
+      extdeps.git.git_core_shared_repository_config_key == "core.sharedRepository"
+        && extdeps.git.git_gc_auto_config_key == "gc.auto"
+        && extdeps.git.git_maintenance_auto_config_key == "maintenance.auto"
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
+    keys_are_what_git_calls_them && seeded && wrote && shared == extdeps.git.git_core_shared_repository_group_value
+      && gc_auto == extdeps.git.git_disabled_config_value
+      && maintenance == extdeps.git.git_disabled_maintenance_config_value && clean
   }
 }
 
 test fn the_subtree_regroup_builders_leave_the_granted_modes_on_an_existing_tree() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-migrate-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-migrate-XXXXXX"))
   let gid = wet_self_gid()
   let group = wet_group_token()
   if root == "" || gid < 0 || group == "" {
@@ -195,28 +163,28 @@ test fn the_subtree_regroup_builders_leave_the_granted_modes_on_an_existing_tree
     let refs = concat(root, "/refs")
     let logs = concat(root, "/logs")
     let built = wet_build_lab_tree(root: root, gid: gid)
-    let granted = wet_ran(command: find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: wet_objects_pruned, depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+    let granted = wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: wet_objects_pruned, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: objects, pruned: wet_objects_pruned, sticky: true,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_objects_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_regroup_command(target: refs, group: group, owner: wet_self_owner(), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: refs, group: group, owner: wet_self_owner(), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: refs, pruned: [], sticky: false,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_refs_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_refs_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_regroup_command(target: logs, group: group, owner: wet_self_owner(), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: logs, group: group, owner: wet_self_owner(), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: logs, pruned: [], sticky: false,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_logs_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-    let objects_receipt = wet_out(command: find_subtree_mode_readback_command(target: objects, pruned: wet_objects_pruned, depth: dashboard_git_worker_subtree_walk_depth))
-    let refs_receipt = wet_out(command: find_subtree_mode_readback_command(target: refs, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let logs_receipt = wet_out(command: find_subtree_mode_readback_command(target: logs, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let objects_receipt = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: objects, pruned: wet_objects_pruned, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let refs_receipt = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: refs, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let logs_receipt = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: logs, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     built
       && granted
       && wet_receipt_has_all(out: objects_receipt, wanted: [
@@ -255,7 +223,7 @@ test fn the_subtree_regroup_builders_leave_the_granted_modes_on_an_existing_tree
 }
 
 test fn the_pruned_subtrees_are_never_touched_and_a_colliding_ref_name_always_is() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-prune-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-prune-XXXXXX"))
   let gid = wet_self_gid()
   let group = wet_group_token()
   if root == "" || gid < 0 || group == "" {
@@ -264,42 +232,42 @@ test fn the_pruned_subtrees_are_never_touched_and_a_colliding_ref_name_always_is
     let objects = concat(root, "/objects")
     let refs = concat(root, "/refs")
     let built = wet_build_lab_tree(root: root, gid: gid)
-    let walked = wet_ran(command: find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: wet_objects_pruned, depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+    let walked = wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: wet_objects_pruned, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: objects, pruned: wet_objects_pruned, sticky: true,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_objects_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-    let whole = wet_out(command: find_subtree_mode_readback_command(target: objects, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let whole = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: objects, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
     let confined_untouched = wet_receipt_has_suffix(out: whole, wanted: [
       join(["d 755 ", group, " pack"], ""),
       join(["f 644 ", group, " pack/pack.pack"], ""),
       join(["d 755 ", group, " info"], ""),
       join(["f 644 ", group, " info/commit-graph"], ""),
     ])
-    let unpruned = wet_ran(command: find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
+    let unpruned = wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
       && wet_ran(
-        command: find_subtree_group_writable_command(
+        command: extdeps.tools.findutils.find_subtree_group_writable_command(
           target: objects, pruned: [], sticky: true,
           files_group_writable: true,
           owner: wet_self_owner(),
-          depth: dashboard_git_worker_subtree_walk_depth,
+          depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth,
         ),
       )
-    let after = wet_out(command: find_subtree_mode_readback_command(target: objects, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
+    let after = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: objects, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
     let unpruned_reaches_them = wet_receipt_has_either(out: after, alternatives: [
       [wet_line(mode: wet_granted_directory_mode, group: group, path: "pack"), wet_line(mode: wet_granted_shared_directory_mode, group: group, path: "pack")],
       [wet_file_line(mode: wet_granted_file_mode, group: group, path: "pack/pack.pack")],
       [wet_line(mode: wet_granted_directory_mode, group: group, path: "info"), wet_line(mode: wet_granted_shared_directory_mode, group: group, path: "info")],
     ])
-    let refs_granted = wet_ran(command: find_subtree_regroup_command(target: refs, group: group, owner: wet_self_owner(), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+    let refs_granted = wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: refs, group: group, owner: wet_self_owner(), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: refs, pruned: [], sticky: false,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_refs_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_refs_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-    let refs_read = wet_out(command: find_subtree_mode_readback_command(target: refs, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let refs_read = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: refs, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     built
       && walked
       && confined_untouched
@@ -318,7 +286,7 @@ test fn the_pruned_subtrees_are_never_touched_and_a_colliding_ref_name_always_is
 }
 
 test fn the_sticky_bit_lands_where_the_model_puts_it_and_still_lets_the_worker_work() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-sticky-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-sticky-XXXXXX"))
   let gid = wet_self_gid()
   let group = wet_group_token()
   if root == "" || gid < 0 || group == "" {
@@ -327,20 +295,20 @@ test fn the_sticky_bit_lands_where_the_model_puts_it_and_still_lets_the_worker_w
     let objects = concat(root, "/objects")
     let refs = concat(root, "/refs")
     let built = wet_build_lab_tree(root: root, gid: gid)
-    let migrated = wet_ran(command: find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: wet_objects_pruned, depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+    let migrated = wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: objects, group: group, owner: wet_self_owner(), pruned: wet_objects_pruned, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: objects, pruned: wet_objects_pruned, sticky: true,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_objects_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_regroup_command(target: refs, group: group, owner: wet_self_owner(), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-      && wet_ran(command: find_subtree_group_writable_command(
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: refs, group: group, owner: wet_self_owner(), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+      && wet_ran(command: extdeps.tools.findutils.find_subtree_group_writable_command(
         target: refs, pruned: [], sticky: false,
-        files_group_writable: dashboard_git_worker_subtree_writes_files_in_place(child: dashboard_git_worker_refs_child),
+        files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_writes_files_in_place(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_refs_child),
         owner: wet_self_owner(),
-        depth: dashboard_git_worker_subtree_walk_depth))
-    let objects_receipt = wet_out(command: find_subtree_mode_readback_command(target: objects, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let refs_receipt = wet_out(command: find_subtree_mode_readback_command(target: refs, pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
+        depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let objects_receipt = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: objects, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let refs_receipt = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: refs, pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
     let bit_placed = wet_receipt_has_all(out: objects_receipt, wanted: [
       wet_target_line(mode: wet_granted_shared_directory_mode, group: group),
     ])
@@ -351,35 +319,35 @@ test fn the_sticky_bit_lands_where_the_model_puts_it_and_still_lets_the_worker_w
         wet_target_line(mode: wet_granted_directory_mode, group: group),
       ])
     let mine = concat(objects, "/ab")
-    let worker_moves_still_work = wet_ran(command: mkdir_parents_command(path: mine))
+    let worker_moves_still_work = wet_ran(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: mine))
       && wet_touch_at(mode: "0664", paths: [concat(mine, "/lock")], gid: gid)
-      && wet_ran(command: mv_exact_destination_command(source: concat(mine, "/lock"), destination: concat(mine, "/c0ffee0000000000000000000000000000000000")))
-      && wet_ran(command: rm_recursive_force_command(path: mine))
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
+      && wet_ran(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: concat(mine, "/lock"), destination: concat(mine, "/c0ffee0000000000000000000000000000000000")))
+      && wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: mine))
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     built && migrated && bit_placed && worker_moves_still_work && clean
   }
 }
 
 test fn the_maintenance_pair_repacks_and_leaves_a_packed_refs_file() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-repack-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-repack-XXXXXX"))
   if root == "" {
     false
   } else {
-    let seeded = wet_ran(command: git_init_quiet_command(repository_dir: root))
-      && wet_ran(command: git_add_all_force_command(repository_dir: root))
-      && wet_ran(command: git_commit_snapshot_command(
+    let seeded = wet_ran(command: extdeps.git.git_init_quiet_command(repository_dir: root))
+      && wet_ran(command: extdeps.git.git_add_all_force_command(repository_dir: root))
+      && wet_ran(command: extdeps.git.git_commit_snapshot_command(
         repository_dir: root,
         identity_name: "WORKER ROOT EQUIVALENT 3 WITNESS",
         identity_email: "witness@invalid",
         message: "seed",
       ))
-      && wet_ran(command: git_branch_command(repository_dir: root, branch: "witness-branch" as NonEmptyStr))
-    let loose_before = wet_ran(command: test_regular_file_command(path: concat(root, "/.git/refs/heads/witness-branch")))
-    let gc = wet_ran(command: git_repack_quiet_command(repo: root as NonEmptyStr))
-    let packed = wet_ran(command: git_pack_refs_all_command(repo: root as NonEmptyStr))
-    let packed_file = wet_ran(command: test_regular_file_command(path: concat(root, "/.git/packed-refs")))
-    let ref_reachable = wet_ran(command: git_show_ref_verify_quiet_command(repository_dir: root, target: "refs/heads/witness-branch"))
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
+      && wet_ran(command: extdeps.git.git_branch_command(repository_dir: root, branch: "witness-branch" as std.types.NonEmptyStr))
+    let loose_before = wet_ran(command: extdeps.posix.test_utility.test_regular_file_command(path: concat(root, "/.git/refs/heads/witness-branch")))
+    let gc = wet_ran(command: extdeps.git.git_repack_quiet_command(repo: root as std.types.NonEmptyStr))
+    let packed = wet_ran(command: extdeps.git.git_pack_refs_all_command(repo: root as std.types.NonEmptyStr))
+    let packed_file = wet_ran(command: extdeps.posix.test_utility.test_regular_file_command(path: concat(root, "/.git/packed-refs")))
+    let ref_reachable = wet_ran(command: extdeps.git.git_show_ref_verify_quiet_command(repository_dir: root, target: "refs/heads/witness-branch"))
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && loose_before && gc && packed && packed_file && ref_reachable && clean
   }
 }
@@ -387,23 +355,23 @@ test fn the_maintenance_pair_repacks_and_leaves_a_packed_refs_file() -> Bool {
 test fn the_posture_argv_words_are_executable_shapes() -> Bool {
   let root = "/tmp/wre3-shape-unused"
   let posture = [
-    git_shared_repository_group_config_command(repo: root as NonEmptyStr),
-    git_gc_auto_disabled_config_command(repo: root as NonEmptyStr),
-    git_maintenance_auto_disabled_config_command(repo: root as NonEmptyStr),
-    git_repack_quiet_command(repo: root as NonEmptyStr),
-    git_pack_refs_all_command(repo: root as NonEmptyStr),
+    extdeps.git.git_shared_repository_group_config_command(repo: root as std.types.NonEmptyStr),
+    extdeps.git.git_gc_auto_disabled_config_command(repo: root as std.types.NonEmptyStr),
+    extdeps.git.git_maintenance_auto_disabled_config_command(repo: root as std.types.NonEmptyStr),
+    extdeps.git.git_repack_quiet_command(repo: root as std.types.NonEmptyStr),
+    extdeps.git.git_pack_refs_all_command(repo: root as std.types.NonEmptyStr),
   ]
-  all(xs: posture, predicate: c => wet_argv_is_executable_shape(words: argv_words(command: c)))
+  all(xs: posture, predicate: c => wet_argv_is_executable_shape(words: extdeps.exec.command.argv_words(command: c)))
 }
 
-fn wet_argv_is_executable_shape(words: List<String>) -> Bool {
+fn wet_argv_is_executable_shape(words: std.types.List<String>) -> Bool {
   match first(words) {
-    Absent => false
-    Present { value: head } => wet_argv_leads_with_env(words: words, head: head as String)
+    std.optional.Absent => false
+    std.optional.Present { value: head } => wet_argv_leads_with_env(words: words, head: head as String)
   }
 }
 
-fn wet_argv_leads_with_env(words: List<String>, head: String) -> Bool {
+fn wet_argv_leads_with_env(words: std.types.List<String>, head: String) -> Bool {
   head == "env"
     && wet_count_of(words: words, wanted: "env") == 1
     && wet_count_of(words: words, wanted: "git") == 1
@@ -414,61 +382,61 @@ fn wet_argv_leads_with_env(words: List<String>, head: String) -> Bool {
     && any(xs: words, predicate: w => w == "GIT_CONFIG_NOSYSTEM=1")
 }
 
-fn wet_count_of(words: List<String>, wanted: String) -> Int {
+fn wet_count_of(words: std.types.List<String>, wanted: String) -> Int {
   count(filter(xs: words, predicate: w => w == wanted))
 }
 
 test fn the_premise_argv_words_are_an_executable_shape_with_one_program_word() -> Bool {
   let root = "/tmp/wre3-premise-shape-unused"
-  let command = git_absolute_git_dir_premise_argv(repo: root as NonEmptyStr)
+  let command = extdeps.git.git_absolute_git_dir_premise_argv(repo: root as std.types.NonEmptyStr)
   (command.program.invocation as String) == "git"
     && (match command.arguments {
-      Cons { head: h, tail: _ } => h == "-c"
-      Empty => false
+      std.algebra.Cons { head: h, tail: _ } => h == "-c"
+      std.algebra.Empty => false
     })
-    && argv_words(command: command)
+    && extdeps.exec.command.argv_words(command: command)
       == [
         "git", "-c", concat("safe.directory=", root),
         "--git-dir", concat(root, "/.git"), "rev-parse", "--absolute-git-dir",
       ]
-    && wet_count_of(words: argv_words(command: command), wanted: "git") == 1
-    && wet_count_of(words: argv_words(command: command), wanted: "-c") == 1
-    && wet_count_of(words: argv_words(command: command), wanted: "rev-parse") == 1
+    && wet_count_of(words: extdeps.exec.command.argv_words(command: command), wanted: "git") == 1
+    && wet_count_of(words: extdeps.exec.command.argv_words(command: command), wanted: "-c") == 1
+    && wet_count_of(words: extdeps.exec.command.argv_words(command: command), wanted: "rev-parse") == 1
 }
 
 test fn the_migration_selects_only_entries_the_principal_owns() -> Bool {
-  let regroup = argv_words(command: find_subtree_regroup_command(target: "/t", group: "g", owner: "svc", pruned: [], depth: 4))
-  let chmod = argv_words(command: find_subtree_group_writable_command(target: "/t", pruned: [], sticky: false, files_group_writable: true, owner: "svc", depth: 4))
+  let regroup = extdeps.exec.command.argv_words(command: extdeps.tools.findutils.find_subtree_regroup_command(target: "/t", group: "g", owner: "svc", pruned: [], depth: 4))
+  let chmod = extdeps.exec.command.argv_words(command: extdeps.tools.findutils.find_subtree_group_writable_command(target: "/t", pruned: [], sticky: false, files_group_writable: true, owner: "svc", depth: 4))
   string_contains(s: join(regroup, " "), substring: "-user svc -not -group g -exec")
     && string_contains(s: join(chmod, " "), substring: "-user svc -exec")
     && !string_contains(s: join(regroup, " "), substring: "-user svc -exec")
 }
 
 test fn the_readback_admits_a_read_only_loose_object_and_refuses_a_foreign_entry() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-shape-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-shape-XXXXXX"))
   let gid = wet_self_gid()
   let group = wet_group_token()
   if root == "" || gid < 0 || group == "" {
     false
   } else {
     let seeded = wet_mktree(paths: [concat(root, "/objects/f9")])
-      && wet_all(steps: [chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "2775", path: concat(root, "/objects")),
-        chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "2775", path: concat(root, "/objects/f9"))])
+      && wet_all(steps: [extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "2775", path: concat(root, "/objects")),
+        extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "2775", path: concat(root, "/objects/f9"))])
       && wet_touch_at(mode: "0444", paths: [concat(root, "/objects/f9/0123456789abcdef0123456789abcdef01234567")], gid: gid)
-    let walk = find_subtree_ungranted_entry_refusal_command(target: concat(root, "/objects"), pruned: [], group: group, depth: dashboard_git_worker_subtree_walk_depth)
+    let walk = extdeps.tools.findutils.find_subtree_ungranted_entry_refusal_command(target: concat(root, "/objects"), pruned: [], group: group, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth)
     let admitted = wet_ran(command: walk)
     let owner_only = wet_touch_at(mode: "0644", paths: [concat(root, "/objects/f9/owner-only")], gid: gid)
     let refused_owner_only = !wet_ran(command: walk)
-    let removed = wet_ran(command: rm_recursive_force_command(path: concat(root, "/objects/f9/owner-only")))
-    let foreign = find_subtree_ungranted_entry_refusal_command(target: concat(root, "/objects"), pruned: [], group: to_string(gid + 1), depth: dashboard_git_worker_subtree_walk_depth)
+    let removed = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: concat(root, "/objects/f9/owner-only")))
+    let foreign = extdeps.tools.findutils.find_subtree_ungranted_entry_refusal_command(target: concat(root, "/objects"), pruned: [], group: to_string(gid + 1), depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth)
     let refused_foreign = !wet_ran(command: foreign)
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && admitted && owner_only && refused_owner_only && removed && refused_foreign && clean
   }
 }
 
 test fn a_tree_the_principal_owns_nothing_of_is_a_noop_for_both_builders() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "wre3-noop-XXXXXX"))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "wre3-noop-XXXXXX"))
   let gid = wet_self_gid()
   let group = wet_group_token()
   if root == "" || gid < 0 || group == "" {
@@ -476,10 +444,10 @@ test fn a_tree_the_principal_owns_nothing_of_is_a_noop_for_both_builders() -> Bo
   } else {
     let seeded = wet_mktree(paths: [concat(root, "/refs/heads")])
       && wet_touch_at(mode: "0644", paths: [concat(root, "/refs/heads/x")], gid: gid)
-    let before = wet_out(command: find_subtree_mode_readback_command(target: concat(root, "/refs"), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let ran = wet_ran(command: find_subtree_regroup_command(target: concat(root, "/refs"), group: group, owner: to_string(wet_self_uid() + 1), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let after = wet_out(command: find_subtree_mode_readback_command(target: concat(root, "/refs"), pruned: [], depth: dashboard_git_worker_subtree_walk_depth))
-    let clean = wet_ran(command: rm_recursive_force_command(path: root))
+    let before = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: concat(root, "/refs"), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let ran = wet_ran(command: extdeps.tools.findutils.find_subtree_regroup_command(target: concat(root, "/refs"), group: group, owner: to_string(wet_self_uid() + 1), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let after = wet_out(command: extdeps.tools.findutils.find_subtree_mode_readback_command(target: concat(root, "/refs"), pruned: [], depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let clean = wet_ran(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && before != "" && ran && before == after && clean
   }
 }

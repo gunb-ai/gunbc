@@ -1,39 +1,34 @@
 module test.claim.fabric.fabric_allocation_witness_store
 
-import extdeps.shell
-import std.types { Bool, NonEmptyStr, String, FilePath }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.host_state_root { isolated_host_state_tree }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, fabric_allocation_store_path, FabricAllocationStoreReady, FabricAllocationStoreUnready }
 
-fn allocation_witness_run(template: String, claim: String, body: fn(NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
-  let dir = shell.Mktemp.DirWithTemplate(template: template).path as NonEmptyStr
-  let _made = shell.Mkdir.Parents(path: fabric_allocation_store_path(tree: isolated_host_state_tree(dir: dir)) as String as FilePath)
+fn allocation_witness_run(template: String, claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template).path as std.types.NonEmptyStr
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: dir)) as String as std.types.FilePath)
   let verdict = allocation_witness_over(dir: dir, claim: claim, body: body)
-  let removed = shell.Remove.RecursiveForce(path: dir as String)
-  if removed.success { verdict } else { exit_failure(reason: concat(claim, ": the throwaway host-state tree could not be removed")) }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as String)
+  if removed.success { verdict } else { std.process.exit_failure(reason: concat(claim, ": the throwaway host-state tree could not be removed")) }
 }
 
-fn allocation_witness_over(dir: NonEmptyStr, claim: String, body: fn(NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
-  match fabric_allocation_store(tree: isolated_host_state_tree(dir: dir)) {
-    FabricAllocationStoreUnready { detail } => exit_failure(reason: concat(concat(claim, ": the allocation store mint refused, so nothing was observed: "), detail as String))
-    FabricAllocationStoreReady { store } => if body(dir, store) { ExitSuccess } else { exit_failure(reason: concat(claim, ": the claim did not hold over the minted store")) }
+fn allocation_witness_over(dir: std.types.NonEmptyStr, claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.isolated_host_state_tree(dir: dir)) {
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => std.process.exit_failure(reason: concat(concat(claim, ": the allocation store mint refused, so nothing was observed: "), detail as String))
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store } => if body(dir, store) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat(claim, ": the claim did not hold over the minted store")) }
   }
 }
 
-fn allocation_witness_run_two(claim: String, body: fn(NonEmptyStr, FabricAllocationStore, NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
-  let adir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_alloc2a.XXXXXX").path as NonEmptyStr
-  let bdir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_alloc2b.XXXXXX").path as NonEmptyStr
-  let _ma = shell.Mkdir.Parents(path: fabric_allocation_store_path(tree: isolated_host_state_tree(dir: adir)) as String as FilePath)
-  let _mb = shell.Mkdir.Parents(path: fabric_allocation_store_path(tree: isolated_host_state_tree(dir: bdir)) as String as FilePath)
-  let verdict = match fabric_allocation_store(tree: isolated_host_state_tree(dir: adir)) {
-    FabricAllocationStoreUnready { detail } => exit_failure(reason: concat(claim, ": the A allocation store mint refused, so nothing was observed: ", detail as String))
-    FabricAllocationStoreReady { store: a } => match fabric_allocation_store(tree: isolated_host_state_tree(dir: bdir)) {
-      FabricAllocationStoreUnready { detail } => exit_failure(reason: concat(claim, ": the B allocation store mint refused, so nothing was observed: ", detail as String))
-      FabricAllocationStoreReady { store: b } => if body(adir, a, bdir, b) { ExitSuccess } else { exit_failure(reason: concat(claim, ": the claim did not hold over the minted stores")) }
+fn allocation_witness_run_two(claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore, std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
+  let adir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_alloc2a.XXXXXX").path as std.types.NonEmptyStr
+  let bdir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_alloc2b.XXXXXX").path as std.types.NonEmptyStr
+  let _ma = extdeps.shell.shell.Mkdir.Parents(path: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: adir)) as String as std.types.FilePath)
+  let _mb = extdeps.shell.shell.Mkdir.Parents(path: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: bdir)) as String as std.types.FilePath)
+  let verdict = match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.isolated_host_state_tree(dir: adir)) {
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => std.process.exit_failure(reason: concat(claim, ": the A allocation store mint refused, so nothing was observed: ", detail as String))
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: a } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.isolated_host_state_tree(dir: bdir)) {
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => std.process.exit_failure(reason: concat(claim, ": the B allocation store mint refused, so nothing was observed: ", detail as String))
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: b } => if body(adir, a, bdir, b) { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat(claim, ": the claim did not hold over the minted stores")) }
     }
   }
-  let _ra = shell.Remove.RecursiveForce(path: adir as String)
-  let _rb = shell.Remove.RecursiveForce(path: bdir as String)
+  let _ra = extdeps.shell.shell.Remove.RecursiveForce(path: adir as String)
+  let _rb = extdeps.shell.shell.Remove.RecursiveForce(path: bdir as String)
   verdict
 }

@@ -1,43 +1,27 @@
 module v2.lens.wiring_liveness
 
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { RealizationDispatch }
-import v2.std.lens_verdict { Holds, LensVerdict, Violation }
-import std.perturbation { BackwardDiffInDiffOut, perturbation_consistent, perturbation_is_violation }
-import std.algebra { list_append, list_snoc_item, is_empty }
-import v2.std.dependency { DependencyView, dependency_lens, ready_set }
-import v2.std.fn_index { FnArrowDecl, FnArrowParam }
-import v2.lens.common.graph_invariant {
-  GraphReachProjection,
-  graph_invariant_reach_verdict,
-  graph_reach_contains,
-  graph_reaches,
-}
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
 
-data no_declared_pool_files: List<String> = []
+data no_declared_pool_files: std.types.List<String> = []
 
 type WiringRelation {
-  output: Node
-  declared_input: Node
-  dependence: List<DependencyView>
+  output: v2.std.node.Node
+  declared_input: v2.std.node.Node
+  dependence: std.types.List<v2.std.dependency.DependencyView>
 }
 
-fn wiring_reaches(dependence: List<DependencyView>, from: Node, to: Node) -> Bool {
-  graph_reaches(dependence: dependence, from: from, to: to)
+fn wiring_reaches(dependence: std.types.List<v2.std.dependency.DependencyView>, from: v2.std.node.Node, to: v2.std.node.Node) -> Bool {
+  v2.lens.common.graph_invariant.graph_reaches(dependence: dependence, from: from, to: to)
 }
 
-fn wiring_relation_projection(relation: WiringRelation) -> GraphReachProjection {
-  GraphReachProjection {
+fn wiring_relation_projection(relation: WiringRelation) -> v2.lens.common.graph_invariant.GraphReachProjection {
+  v2.lens.common.graph_invariant.GraphReachProjection {
     edges: relation.dependence,
     roots: [relation.output]
   }
 }
 
-fn wiring_relation_verdict(relation: WiringRelation) -> LensVerdict {
-  graph_invariant_reach_verdict(
+fn wiring_relation_verdict(relation: WiringRelation) -> v2.std.lens_verdict.LensVerdict {
+  v2.lens.common.graph_invariant.graph_invariant_reach_verdict(
     reason: ^wiring_liveness_dead_wire,
     root: relation.output,
     unreachable: relation.declared_input,
@@ -47,22 +31,22 @@ fn wiring_relation_verdict(relation: WiringRelation) -> LensVerdict {
 
 fn wiring_relation_is_wired(relation: WiringRelation) -> Bool {
   match wiring_relation_verdict(relation: relation) {
-    Holds => true
-    Violation { diagnostic: _ } => false
+    v2.std.lens_verdict.Holds => true
+    v2.std.lens_verdict.Violation { diagnostic: _ } => false
     NotApplicable { diagnostic: _ } => false
     Unrealized { diagnostic: _ } => false
   }
 }
 
-fn wiring_relation_from_tree(output: Node, declared_input: Node) -> WiringRelation {
+fn wiring_relation_from_tree(output: v2.std.node.Node, declared_input: v2.std.node.Node) -> WiringRelation {
   WiringRelation {
     output: output,
     declared_input: declared_input,
-    dependence: dependency_lens(root: output)
+    dependence: v2.std.dependency.dependency_lens(root: output)
   }
 }
 
-fn wiring_input_is_wired(output: Node, declared_input: Node) -> Bool {
+fn wiring_input_is_wired(output: v2.std.node.Node, declared_input: v2.std.node.Node) -> Bool {
   wiring_relation_is_wired(
     relation: wiring_relation_from_tree(output: output, declared_input: declared_input)
   )
@@ -70,38 +54,38 @@ fn wiring_input_is_wired(output: Node, declared_input: Node) -> Bool {
 
 type WiringDeadWire {
   fn_qualified_name: String
-  param: Symbol
+  param: v2.std.node.Symbol
 }
 
-fn wiring_output_reachable_nodes(output: Node) -> List<Node> {
-  ready_set(graph_node: output)
+fn wiring_output_reachable_nodes(output: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  v2.std.dependency.ready_set(graph_node: output)
 }
 
-fn wiring_param_reaches_output(reachable: List<Node>, declared_input: Node) -> Bool {
-  graph_reach_contains(reached: reachable, n: declared_input)
+fn wiring_param_reaches_output(reachable: std.types.List<v2.std.node.Node>, declared_input: v2.std.node.Node) -> Bool {
+  v2.lens.common.graph_invariant.graph_reach_contains(reached: reachable, n: declared_input)
 }
 
-fn wiring_param_is_dead_wire(reachable: List<Node>, declared_input: Node) -> Bool {
-  perturbation_is_violation(
-    reading: BackwardDiffInDiffOut,
+fn wiring_param_is_dead_wire(reachable: std.types.List<v2.std.node.Node>, declared_input: v2.std.node.Node) -> Bool {
+  std.perturbation.perturbation_is_violation(
+    reading: std.perturbation.BackwardDiffInDiffOut,
     output_responded: wiring_param_reaches_output(reachable: reachable, declared_input: declared_input)
   )
 }
 
-fn wiring_param_violation_verdict(relation: WiringRelation, reachable: List<Node>) -> LensVerdict {
+fn wiring_param_violation_verdict(relation: WiringRelation, reachable: std.types.List<v2.std.node.Node>) -> v2.std.lens_verdict.LensVerdict {
   if wiring_param_is_dead_wire(
     reachable: reachable,
     declared_input: relation.declared_input
   ) {
     wiring_relation_verdict(relation: relation)
   } else {
-    Holds
+    v2.std.lens_verdict.Holds
   }
 }
 
-fn wiring_fn_dead_wires(decl: FnArrowDecl) -> List<WiringDeadWire> {
+fn wiring_fn_dead_wires(decl: v2.std.fn_index.FnArrowDecl) -> std.types.List<WiringDeadWire> {
   let reachable = wiring_output_reachable_nodes(output: decl.output)
-  let dependence = dependency_lens(root: decl.output)
+  let dependence = v2.std.dependency.dependency_lens(root: decl.output)
   fold(decl.params, init: [], f: fn(acc, p) {
     match wiring_param_violation_verdict(
       relation: WiringRelation {
@@ -111,18 +95,18 @@ fn wiring_fn_dead_wires(decl: FnArrowDecl) -> List<WiringDeadWire> {
       },
       reachable: reachable
     ) {
-      Violation { diagnostic: _ } =>
-        list_snoc_item(
+      v2.std.lens_verdict.Violation { diagnostic: _ } =>
+        std.algebra.list_snoc_item(
           xs: acc,
           item: WiringDeadWire { fn_qualified_name: decl.qualified_name, param: p.name }
         )
-      Holds => acc
+      v2.std.lens_verdict.Holds => acc
       NotApplicable { diagnostic: _ } => acc
       Unrealized { diagnostic: _ } => acc
     }
   })
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: RealizationDispatch }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.RealizationDispatch }
 }

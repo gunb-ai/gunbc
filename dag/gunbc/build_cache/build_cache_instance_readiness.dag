@@ -1,25 +1,7 @@
 module gunbc.build_cache.build_cache_instance_readiness
 
-import std.types { String, NonEmptyStr, Bool }
-import std.measure { byte_size_count }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import extdeps.cache.sccache { sccache_local_id, sccache_installed_binary_path }
-import gunbc.host.host_layout { CompilePoolSliceDeclared, CompilePoolInRunnerSlots }
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance, ProcessIdentity,
-  BuildCacheEndpointObservation, EndpointAbsent, EndpointOwnerObserved,
-  EndpointOwnershipAmbiguous, EndpointObservationUnavailable, unavailable_reason_detail,
-  OwnerInSystemdUnit, OwnerInRunnerSlot, OwnerContextUndecided,
-  BuildCacheStorageObservation, BuildCacheStorageObserved,
-  BuildCacheStorageObservationUnavailable, BuildCacheStorageRootConfigured,
-  BuildCacheStorageRootUnset,
-  BuildCacheCapacityObservation, BuildCacheCapacityObserved,
-  BuildCacheCapacityObservationUnavailable, BuildCacheCapacityConfigured,
-  BuildCacheCapacityConfiguredUngrounded, BuildCacheCapacityUnset,
-}
-import gunbc.runner.runner_activation { BuildCacheInstanceReady, HostCompilePoolReady }
 
-data build_cache_instance_readiness_scope_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_instance_readiness_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type BuildCacheInstanceNotReadyReason
   = CacheEndpointAbsent
@@ -28,7 +10,7 @@ type BuildCacheInstanceNotReadyReason
   | CacheImplementationUnsupported
   | CacheExecutableMismatch
   | CachePrincipalMismatch
-  | CacheObservationSubjectMismatch { axis: NonEmptyStr }
+  | CacheObservationSubjectMismatch { axis: std.types.NonEmptyStr }
   | CacheStorageUnset
   | CacheStorageMismatch
   | CacheCapacityIntentUndeclared
@@ -42,124 +24,124 @@ type BuildCacheInstanceNotReadyReason
   | CacheOwnerOutsidePool
 
 type BuildCacheInstanceObservationUnavailableReason
-  = CacheEndpointObservationUnavailable { detail: NonEmptyStr }
-  | CacheStorageObservationUnavailable { detail: NonEmptyStr }
-  | CacheCapacityObservationUnavailable { detail: NonEmptyStr }
+  = CacheEndpointObservationUnavailable { detail: std.types.NonEmptyStr }
+  | CacheStorageObservationUnavailable { detail: std.types.NonEmptyStr }
+  | CacheCapacityObservationUnavailable { detail: std.types.NonEmptyStr }
 
 type BuildCacheInstanceReadiness
-  = BuildCacheInstanceObservedReady { receipt: BuildCacheInstanceReady }
+  = BuildCacheInstanceObservedReady { receipt: gunbc.runner.runner_activation.BuildCacheInstanceReady }
   | BuildCacheInstanceObservedNotReady { reason: BuildCacheInstanceNotReadyReason }
   | BuildCacheInstanceObservationUnavailable { reason: BuildCacheInstanceObservationUnavailableReason }
 
-fn same_instance(a: BuildCacheInstance, b: BuildCacheInstance) -> Bool { a == b }
-fn same_owner(a: ProcessIdentity, b: ProcessIdentity) -> Bool { a == b }
+fn same_instance(a: gunbc.build_cache.build_cache_instance.BuildCacheInstance, b: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> Bool { a == b }
+fn same_owner(a: gunbc.build_cache.build_cache_instance.ProcessIdentity, b: gunbc.build_cache.build_cache_instance.ProcessIdentity) -> Bool { a == b }
 
 fn unavailable_input(
-  endpoint: BuildCacheEndpointObservation,
-  storage: BuildCacheStorageObservation,
-  capacity: BuildCacheCapacityObservation,
+  endpoint: gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation,
+  storage: gunbc.build_cache.build_cache_instance.BuildCacheStorageObservation,
+  capacity: gunbc.build_cache.build_cache_instance.BuildCacheCapacityObservation,
 ) -> BuildCacheInstanceReadiness? {
   match endpoint {
-    EndpointObservationUnavailable { instance: _, reason: r } =>
+    gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable { instance: _, reason: r } =>
       Present { value: BuildCacheInstanceObservationUnavailable {
-        reason: CacheEndpointObservationUnavailable { detail: unavailable_reason_detail(reason: r) },
+        reason: CacheEndpointObservationUnavailable { detail: gunbc.build_cache.build_cache_instance.unavailable_reason_detail(reason: r) },
       } }
-    EndpointAbsent { instance: _ } => none
-    EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } => none
-    EndpointOwnerObserved { instance: instance, owner: owner, executable: _, principal: _, owner_context: _, memory_limits: _, memory_events: _ } =>
+    gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: _ } => none
+    gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } => none
+    gunbc.build_cache.build_cache_instance.EndpointOwnerObserved { instance: instance, owner: owner, executable: _, principal: _, owner_context: _, memory_limits: _, memory_events: _ } =>
       unavailable_configuration_input(anchor_instance: instance, anchor_owner: owner, storage: storage, capacity: capacity)
   }
 }
 
 fn unavailable_configuration_input(
-  anchor_instance: BuildCacheInstance,
-  anchor_owner: ProcessIdentity,
-  storage: BuildCacheStorageObservation,
-  capacity: BuildCacheCapacityObservation,
+  anchor_instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  anchor_owner: gunbc.build_cache.build_cache_instance.ProcessIdentity,
+  storage: gunbc.build_cache.build_cache_instance.BuildCacheStorageObservation,
+  capacity: gunbc.build_cache.build_cache_instance.BuildCacheCapacityObservation,
 ) -> BuildCacheInstanceReadiness? {
   match storage {
-    BuildCacheStorageObservationUnavailable { instance: si, owner: so, detail: d } =>
+    gunbc.build_cache.build_cache_instance.BuildCacheStorageObservationUnavailable { instance: si, owner: so, detail: d } =>
       if !same_instance(a: anchor_instance, b: si) || !same_owner(a: anchor_owner, b: so) {
         Present { value: BuildCacheInstanceObservedNotReady {
-          reason: CacheObservationSubjectMismatch { axis: "storage" as NonEmptyStr },
+          reason: CacheObservationSubjectMismatch { axis: "storage" as std.types.NonEmptyStr },
         } }
       } else {
         Present { value: BuildCacheInstanceObservationUnavailable {
           reason: CacheStorageObservationUnavailable { detail: d },
         } }
       }
-    BuildCacheStorageObserved { instance: _, owner: _, configuration: _ } =>
+    gunbc.build_cache.build_cache_instance.BuildCacheStorageObserved { instance: _, owner: _, configuration: _ } =>
       match capacity {
-        BuildCacheCapacityObservationUnavailable { instance: ci, owner: co, detail: d } =>
+        gunbc.build_cache.build_cache_instance.BuildCacheCapacityObservationUnavailable { instance: ci, owner: co, detail: d } =>
           if !same_instance(a: anchor_instance, b: ci) || !same_owner(a: anchor_owner, b: co) {
             Present { value: BuildCacheInstanceObservedNotReady {
-              reason: CacheObservationSubjectMismatch { axis: "capacity" as NonEmptyStr },
+              reason: CacheObservationSubjectMismatch { axis: "capacity" as std.types.NonEmptyStr },
             } }
           } else {
             Present { value: BuildCacheInstanceObservationUnavailable {
               reason: CacheCapacityObservationUnavailable { detail: d },
             } }
           }
-        BuildCacheCapacityObserved { instance: _, owner: _, configuration: _ } => none
+        gunbc.build_cache.build_cache_instance.BuildCacheCapacityObserved { instance: _, owner: _, configuration: _ } => none
       }
   }
 }
 
-fn pool_cgroup_segment(slice: NonEmptyStr) -> String {
+fn pool_cgroup_segment(slice: std.types.NonEmptyStr) -> String {
   concat(concat("/", slice as String), "/")
 }
 
-fn owner_is_nested_in_pool(observed_cgroup: NonEmptyStr, slice: NonEmptyStr) -> Bool {
+fn owner_is_nested_in_pool(observed_cgroup: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> Bool {
   (observed_cgroup as String).contains(pool_cgroup_segment(slice: slice))
 }
 
 fn observed_readiness(
-  endpoint: BuildCacheEndpointObservation,
-  storage: BuildCacheStorageObservation,
-  capacity: BuildCacheCapacityObservation,
-  pool: HostCompilePoolReady,
+  endpoint: gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation,
+  storage: gunbc.build_cache.build_cache_instance.BuildCacheStorageObservation,
+  capacity: gunbc.build_cache.build_cache_instance.BuildCacheCapacityObservation,
+  pool: gunbc.runner.runner_activation.HostCompilePoolReady,
 ) -> BuildCacheInstanceReadiness {
   match endpoint {
-    EndpointAbsent { instance: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointAbsent }
-    EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointOwnerAmbiguous }
-    EndpointObservationUnavailable { instance: _, reason: r } => BuildCacheInstanceObservationUnavailable {
-      reason: CacheEndpointObservationUnavailable { detail: unavailable_reason_detail(reason: r) },
+    gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointAbsent }
+    gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointOwnerAmbiguous }
+    gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable { instance: _, reason: r } => BuildCacheInstanceObservationUnavailable {
+      reason: CacheEndpointObservationUnavailable { detail: gunbc.build_cache.build_cache_instance.unavailable_reason_detail(reason: r) },
     }
-    EndpointOwnerObserved {
+    gunbc.build_cache.build_cache_instance.EndpointOwnerObserved {
       instance: instance, owner: owner, executable: executable, principal: principal,
       owner_context: context, memory_limits: _, memory_events: _,
     } =>
       match storage {
-        BuildCacheStorageObservationUnavailable { instance: _, owner: _, detail: d } => BuildCacheInstanceObservationUnavailable {
+        gunbc.build_cache.build_cache_instance.BuildCacheStorageObservationUnavailable { instance: _, owner: _, detail: d } => BuildCacheInstanceObservationUnavailable {
           reason: CacheStorageObservationUnavailable { detail: d },
         }
-        BuildCacheStorageObserved { instance: si, owner: so, configuration: sc } =>
+        gunbc.build_cache.build_cache_instance.BuildCacheStorageObserved { instance: si, owner: so, configuration: sc } =>
           match capacity {
-            BuildCacheCapacityObservationUnavailable { instance: _, owner: _, detail: d } => BuildCacheInstanceObservationUnavailable {
+            gunbc.build_cache.build_cache_instance.BuildCacheCapacityObservationUnavailable { instance: _, owner: _, detail: d } => BuildCacheInstanceObservationUnavailable {
               reason: CacheCapacityObservationUnavailable { detail: d },
             }
-            BuildCacheCapacityObserved { instance: ci, owner: co, configuration: cc } =>
+            gunbc.build_cache.build_cache_instance.BuildCacheCapacityObserved { instance: ci, owner: co, configuration: cc } =>
               if !same_instance(a: instance, b: si) || !same_owner(a: owner, b: so) {
-                BuildCacheInstanceObservedNotReady { reason: CacheObservationSubjectMismatch { axis: "storage" as NonEmptyStr } }
+                BuildCacheInstanceObservedNotReady { reason: CacheObservationSubjectMismatch { axis: "storage" as std.types.NonEmptyStr } }
               } else if !same_instance(a: instance, b: ci) || !same_owner(a: owner, b: co) {
-                BuildCacheInstanceObservedNotReady { reason: CacheObservationSubjectMismatch { axis: "capacity" as NonEmptyStr } }
-              } else if instance.implementation != sccache_local_id {
+                BuildCacheInstanceObservedNotReady { reason: CacheObservationSubjectMismatch { axis: "capacity" as std.types.NonEmptyStr } }
+              } else if instance.implementation != extdeps.cache.sccache.sccache_local_id {
                 BuildCacheInstanceObservedNotReady { reason: CacheImplementationUnsupported }
-              } else if (executable as String) != sccache_installed_binary_path {
+              } else if (executable as String) != extdeps.cache.sccache.sccache_installed_binary_path {
                 BuildCacheInstanceObservedNotReady { reason: CacheExecutableMismatch }
               } else if (principal as String) != (instance.intended_principal as String) {
                 BuildCacheInstanceObservedNotReady { reason: CachePrincipalMismatch }
               } else {
                 match context {
-                  OwnerInRunnerSlot { slot: _, lifecycle: _, observed_cgroup: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointWrongUnit }
-                  OwnerContextUndecided { detail: _, observed_cgroup: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointWrongUnit }
-                  OwnerInSystemdUnit { unit: unit, observed_cgroup: cgroup } =>
+                  gunbc.build_cache.build_cache_instance.OwnerInRunnerSlot { slot: _, lifecycle: _, observed_cgroup: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointWrongUnit }
+                  gunbc.build_cache.build_cache_instance.OwnerContextUndecided { detail: _, observed_cgroup: _ } => BuildCacheInstanceObservedNotReady { reason: CacheEndpointWrongUnit }
+                  gunbc.build_cache.build_cache_instance.OwnerInSystemdUnit { unit: unit, observed_cgroup: cgroup } =>
                     if (unit as String) != (instance.intended_unit as String) {
                       BuildCacheInstanceObservedNotReady { reason: CacheEndpointWrongUnit }
                     } else {
                       match sc {
-                        BuildCacheStorageRootUnset => BuildCacheInstanceObservedNotReady { reason: CacheStorageUnset }
-                        BuildCacheStorageRootConfigured { root: root } =>
+                        gunbc.build_cache.build_cache_instance.BuildCacheStorageRootUnset => BuildCacheInstanceObservedNotReady { reason: CacheStorageUnset }
+                        gunbc.build_cache.build_cache_instance.BuildCacheStorageRootConfigured { root: root } =>
                           if (root as String) != (instance.intended_storage as String) {
                             BuildCacheInstanceObservedNotReady { reason: CacheStorageMismatch }
                           } else {
@@ -167,10 +149,10 @@ fn observed_readiness(
                               Absent => BuildCacheInstanceObservedNotReady { reason: CacheCapacityIntentUndeclared }
                               Present { value: intended_capacity } =>
                                 match cc {
-                                  BuildCacheCapacityUnset => BuildCacheInstanceObservedNotReady { reason: CacheCapacityUnset }
-                                  BuildCacheCapacityConfiguredUngrounded { configured_text: _ } => BuildCacheInstanceObservedNotReady { reason: CacheCapacityUngrounded }
-                                  BuildCacheCapacityConfigured { capacity: observed_capacity } =>
-                                    if byte_size_count(b: intended_capacity) != byte_size_count(b: observed_capacity) {
+                                  gunbc.build_cache.build_cache_instance.BuildCacheCapacityUnset => BuildCacheInstanceObservedNotReady { reason: CacheCapacityUnset }
+                                  gunbc.build_cache.build_cache_instance.BuildCacheCapacityConfiguredUngrounded { configured_text: _ } => BuildCacheInstanceObservedNotReady { reason: CacheCapacityUngrounded }
+                                  gunbc.build_cache.build_cache_instance.BuildCacheCapacityConfigured { capacity: observed_capacity } =>
+                                    if std.measure.byte_size_count(b: intended_capacity) != std.measure.byte_size_count(b: observed_capacity) {
                                       BuildCacheInstanceObservedNotReady { reason: CacheCapacityMismatch }
                                     } else if (pool.host as String) != (instance.identity.host as String) {
                                       BuildCacheInstanceObservedNotReady { reason: CachePoolReceiptWrongHost }
@@ -178,15 +160,15 @@ fn observed_readiness(
                                       BuildCacheInstanceObservedNotReady { reason: CachePoolNotReady }
                                     } else {
                                       match instance.intended_compile_pool {
-                                        CompilePoolInRunnerSlots => BuildCacheInstanceObservedNotReady { reason: CachePoolNotDeclared }
-                                        CompilePoolSliceDeclared { slice_unit: slice } =>
+                                        gunbc.host.host_layout.CompilePoolInRunnerSlots => BuildCacheInstanceObservedNotReady { reason: CachePoolNotDeclared }
+                                        gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: slice } =>
                                           if (pool.slice_unit as String) != slice {
                                             BuildCacheInstanceObservedNotReady { reason: CachePoolSliceMismatch }
                                           } else if !owner_is_nested_in_pool(observed_cgroup: cgroup, slice: pool.slice_unit) {
                                             BuildCacheInstanceObservedNotReady { reason: CacheOwnerOutsidePool }
                                           } else {
                                             BuildCacheInstanceObservedReady {
-                                              receipt: BuildCacheInstanceReady {
+                                              receipt: gunbc.runner.runner_activation.BuildCacheInstanceReady {
                                                 instance: instance,
                                                 owner: owner,
                                                 managed_unit: unit,
@@ -208,10 +190,10 @@ fn observed_readiness(
 }
 
 fn derive_build_cache_instance_readiness(
-  endpoint: BuildCacheEndpointObservation,
-  storage: BuildCacheStorageObservation,
-  capacity: BuildCacheCapacityObservation,
-  pool: HostCompilePoolReady,
+  endpoint: gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation,
+  storage: gunbc.build_cache.build_cache_instance.BuildCacheStorageObservation,
+  capacity: gunbc.build_cache.build_cache_instance.BuildCacheCapacityObservation,
+  pool: gunbc.runner.runner_activation.HostCompilePoolReady,
 ) -> BuildCacheInstanceReadiness {
   match unavailable_input(endpoint: endpoint, storage: storage, capacity: capacity) {
     Present { value: unavailable } => unavailable

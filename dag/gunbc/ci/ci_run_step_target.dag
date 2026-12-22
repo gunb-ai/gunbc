@@ -1,21 +1,16 @@
 module gunbc.ci.ci_run_step_target
 
-import std.types { String }
-import std.optional { Optional, Present, Absent }
-import std.coercion { unicode_scalar_unfold }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.source_layout { layout_module_storage_path }
 
 type GunbcRunStepTarget {
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
 }
 
-fn gunbc_run_step_target_entry_path(target: GunbcRunStepTarget) -> Optional<String> {
-  layout_module_storage_path(module: target.declaration.module_path as String)
+fn gunbc_run_step_target_entry_path(target: GunbcRunStepTarget) -> std.optional.Optional<String> {
+  gunbc.source_layout.layout_module_storage_path(module: target.declaration.module_path as String)
 }
 
 fn gunbc_run_step_target(module: String, function: String) -> GunbcRunStepTarget {
-  GunbcRunStepTarget { declaration: decl_ref(module_path: module, decl_name: function) }
+  GunbcRunStepTarget { declaration: std.decl_ref.decl_ref(module_path: module, decl_name: function) }
 }
 
 data gunbc_ci_tier_o_drift_check_target: GunbcRunStepTarget = gunbc_run_step_target(

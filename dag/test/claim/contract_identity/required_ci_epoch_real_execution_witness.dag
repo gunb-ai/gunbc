@@ -1,57 +1,24 @@
 module test.claim.contract_identity.required_ci_epoch_real_execution_witness
 
-import std.types { Bool, String, Int, NonEmptyStr, FilePath, GitRef }
-import extdeps.git
-import std.algebra { trim }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git.plumbing { GitRepositoryAddress, GitWorktreeAt }
-import extdeps.github.workflow_runs { WorkflowRunConclusion, Success, WorkflowRun, WorkflowRunList, WorkflowRunStatus, Completed }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
-import std.types { CommitSha }
-import extdeps.languages.yaml.types { YamlValue, yaml_mapping, yaml_string, kv }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused }
-import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
-import gunbc.witness.witness_floor_workflow { witness_floor_workflow_name }
-import gunbc.required_ci_contract_epoch {
-  required_ci_contract_epoch_yaml_value,
-  required_ci_contract_epoch_env_key,
-}
-import gunbc.required_ci_epoch_observation {
-  RequiredCiEpochObservation,
-  RequiredCiEpochObserved,
-  RequiredCiEpochUnobservable,
-  RequiredCiEpochCommitUnreadable,
-  RequiredCiEpochPathUnreadable,
-  observe_required_ci_epoch_at_commit,
-}
-import gunbc.fleet.fleet_revision_acceptance {
-  RequiredCiAdmission,
-  RequiredCiAdmitted,
-  RequiredCiRefused,
-  CiContractEpochMismatch,
-  accept_required_ci_merge_group_runs,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_mismatching_epoch: String = "1999-01-01.0"
 
 fn fixture_workflow_source(epoch: String) -> String {
-  emitted_yaml_text(v: yaml_mapping(entries: [
-    kv(key: "name", value: yaml_string(s: witness_floor_workflow_name)),
-    kv(key: "env", value: yaml_mapping(entries: [
-      kv(key: (required_ci_contract_epoch_env_key as String), value: yaml_string(s: epoch)),
+  emitted_yaml_text(v: extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.witness.witness_floor_workflow.witness_floor_workflow_name)),
+    extdeps.languages.yaml.types.kv(key: "env", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: (gunbc.required_ci_contract_epoch.required_ci_contract_epoch_env_key as String), value: extdeps.languages.yaml.types.yaml_string(s: epoch)),
     ])),
   ]))
 }
 
-fn fixture_repo_file(repo: FilePath, name: String) -> String {
+fn fixture_repo_file(repo: std.types.FilePath, name: String) -> String {
   concat(concat(repo as String, "/"), name)
 }
 
-fn fixture_workflow_dir(repo: FilePath) -> String {
+fn fixture_workflow_dir(repo: std.types.FilePath) -> String {
   fixture_repo_file(repo: repo, name: ".github/workflows")
 }
 
@@ -61,27 +28,27 @@ type EpochCommitPair {
   setup_ok: Bool
 }
 
-fn commit_epoch_fixture(repo: FilePath, epoch: String, branch: String) -> String {
-  let written = Filesystem.Write(
-    path: fixture_repo_file(repo: repo, name: artifact_path(a: WitnessFloorYamlArtifact)),
+fn commit_epoch_fixture(repo: std.types.FilePath, epoch: String, branch: String) -> String {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+    path: fixture_repo_file(repo: repo, name: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)),
     content: fixture_workflow_source(epoch: epoch),
   )
-  let staged = git.Core.AddAllInRepo(repo: repo).exit_code
-  let committed = git.Core.CommitInRepo(repo: repo, message: branch).exit_code
-  let resolved = git.Core.RevParseInRepo(repo: repo, target: "HEAD" as GitRef)
+  let staged = extdeps.git.git.Core.AddAllInRepo(repo: repo).exit_code
+  let committed = extdeps.git.git.Core.CommitInRepo(repo: repo, message: branch).exit_code
+  let resolved = extdeps.git.git.Core.RevParseInRepo(repo: repo, target: "HEAD" as std.types.GitRef)
   if written.success && staged == 0 && committed == 0 && resolved.exit_code == 0 {
-    trim(s: resolved.revision)
+    std.algebra.trim(s: resolved.revision)
   } else {
     ""
   }
 }
 
-fn build_epoch_fixture(repo: FilePath) -> EpochCommitPair {
-  let made = shell.Mkdir.Parents(path: fixture_workflow_dir(repo: repo) as FilePath)
-  let initialized = git.Core.InitInRepo(repo: repo)
-  let email = git.Core.ConfigLocalSetInRepo(repo: repo, key: "user.email", value: "witness@gunbc.invalid")
-  let name = git.Core.ConfigLocalSetInRepo(repo: repo, key: "user.name", value: "gunbc contract epoch witness")
-  let matching = commit_epoch_fixture(repo: repo, epoch: required_ci_contract_epoch_yaml_value(), branch: "matching")
+fn build_epoch_fixture(repo: std.types.FilePath) -> EpochCommitPair {
+  let made = extdeps.shell.shell.Mkdir.Parents(path: fixture_workflow_dir(repo: repo) as std.types.FilePath)
+  let initialized = extdeps.git.git.Core.InitInRepo(repo: repo)
+  let email = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: repo, key: "user.email", value: "witness@gunbc.invalid")
+  let name = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: repo, key: "user.name", value: "gunbc contract epoch witness")
+  let matching = commit_epoch_fixture(repo: repo, epoch: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value(), branch: "matching")
   let mismatching = commit_epoch_fixture(repo: repo, epoch: fixture_mismatching_epoch, branch: "mismatching")
   EpochCommitPair {
     matching_sha: matching,
@@ -92,49 +59,49 @@ fn build_epoch_fixture(repo: FilePath) -> EpochCommitPair {
 }
 
 type EpochExperiment {
-  observation: RequiredCiEpochObservation
-  admission: RequiredCiAdmission
+  observation: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation
+  admission: gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmission
   setup_ok: Bool
 }
 
-fn fixture_merge_group_runs_at(head_sha: String) -> WorkflowRunList {
-  let r = WorkflowRun { display_title: none,
+fn fixture_merge_group_runs_at(head_sha: String) -> extdeps.github.workflow_runs.WorkflowRunList {
+  let r = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
     id: 1,
-    name: Present { value: witness_floor_workflow_name },
-    path: Present { value: artifact_path(a: WitnessFloorYamlArtifact) },
-    head_sha: head_sha as CommitSha,
+    name: Present { value: gunbc.witness.witness_floor_workflow.witness_floor_workflow_name },
+    path: Present { value: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) },
+    head_sha: head_sha as std.types.CommitSha,
     head_branch: Present { value: "gh-readonly-queue/main/pr-1-deadbeef" },
     event: "merge_group",
-    status: Completed,
-    conclusion: Present { value: Success },
+    status: extdeps.github.workflow_runs.Completed,
+    conclusion: Present { value: extdeps.github.workflow_runs.Success },
     workflow_id: 900001,
     run_number: 1,
     run_attempt: 1,
     actor: none,
     triggering_actor: none,
-    html_url: "https://example.invalid/run" as NonEmptyStr,
+    html_url: "https://example.invalid/run" as std.types.NonEmptyStr,
     created_at: "2026-09-01T00:00:00Z",
     updated_at: "2026-09-01T00:30:00Z",
     pull_requests: [],
   }
-  WorkflowRunList { total_count: 1, workflow_runs: [r] }
+  extdeps.github.workflow_runs.WorkflowRunList { total_count: 1, workflow_runs: [r] }
 }
 
 fn run_epoch_experiment(mismatching: Bool) -> EpochExperiment {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let fixture = build_epoch_fixture(repo: dir.path)
   let head_sha = if mismatching { fixture.mismatching_sha } else { fixture.matching_sha }
-  let observed = observe_required_ci_epoch_at_commit(
-    address: GitWorktreeAt { path: dir.path },
-    head_sha: head_sha as GitRef,
+  let observed = gunbc.required_ci_epoch_observation.observe_required_ci_epoch_at_commit(
+    address: extdeps.git.plumbing.GitWorktreeAt { path: dir.path },
+    head_sha: head_sha as std.types.GitRef,
   )
   let runs = fixture_merge_group_runs_at(head_sha: head_sha)
-  let admission = match git_object_id_from_untagged_hex(hex: head_sha) {
+  let admission = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_sha) {
     Present { value: revision } =>
-      accept_required_ci_merge_group_runs(revision: revision, runs: runs, observed_epoch: observed)
-    none => RequiredCiRefused { cause: CiContractEpochMismatch { observed: "", required: "" } }
+      gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: revision, runs: runs, observed_epoch: observed)
+    none => gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiContractEpochMismatch { observed: "", required: "" } }
   }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   EpochExperiment {
     observation: observed,
     admission: admission,
@@ -146,12 +113,12 @@ test fn a_run_of_the_contract_at_another_epoch_refuses_naming_both_epochs_by_rea
   let e = run_epoch_experiment(mismatching: true)
   e.setup_ok
     && match e.observation {
-      RequiredCiEpochObserved { epoch: o } => (o as String) == fixture_mismatching_epoch
-      RequiredCiEpochUnobservable { cause: _ } => false
+      gunbc.required_ci_epoch_observation.RequiredCiEpochObserved { epoch: o } => (o as String) == fixture_mismatching_epoch
+      gunbc.required_ci_epoch_observation.RequiredCiEpochUnobservable { cause: _ } => false
     }
     && match e.admission {
-      RequiredCiRefused { cause: CiContractEpochMismatch { observed: o, required: r } } =>
-        o == fixture_mismatching_epoch && r == (required_ci_contract_epoch_yaml_value())
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiContractEpochMismatch { observed: o, required: r } } =>
+        o == fixture_mismatching_epoch && r == (gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value())
       _ => false
     }
 }
@@ -160,47 +127,47 @@ test fn a_run_of_the_contract_at_the_required_epoch_admits_by_real_execution() -
   let e = run_epoch_experiment(mismatching: false)
   e.setup_ok
     && match e.observation {
-      RequiredCiEpochObserved { epoch: o } => (o as String) == (required_ci_contract_epoch_yaml_value())
-      RequiredCiEpochUnobservable { cause: _ } => false
+      gunbc.required_ci_epoch_observation.RequiredCiEpochObserved { epoch: o } => (o as String) == (gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value())
+      gunbc.required_ci_epoch_observation.RequiredCiEpochUnobservable { cause: _ } => false
     }
     && match e.admission {
-      RequiredCiAdmitted { succeeded: _ } => true
-      RequiredCiRefused { cause: _ } => false
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: _ } => true
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: _ } => false
     }
 }
 
 data fixture_unknown_commit_hex: String = "3333333333333333333333333333333333333333"
 
-fn observe_in_fixture_repo(head_sha: String, commit_the_workflow: Bool) -> RequiredCiEpochObservation {
-  let dir = shell.Mktemp.Dir()
-  let made = shell.Mkdir.Parents(path: fixture_workflow_dir(repo: dir.path) as FilePath)
-  let initialized = git.Core.InitInRepo(repo: dir.path)
-  let email = git.Core.ConfigLocalSetInRepo(repo: dir.path, key: "user.email", value: "witness@gunbc.invalid")
-  let name = git.Core.ConfigLocalSetInRepo(repo: dir.path, key: "user.name", value: "gunbc contract epoch witness")
+fn observe_in_fixture_repo(head_sha: String, commit_the_workflow: Bool) -> gunbc.required_ci_epoch_observation.RequiredCiEpochObservation {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mkdir.Parents(path: fixture_workflow_dir(repo: dir.path) as std.types.FilePath)
+  let initialized = extdeps.git.git.Core.InitInRepo(repo: dir.path)
+  let email = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: dir.path, key: "user.email", value: "witness@gunbc.invalid")
+  let name = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: dir.path, key: "user.name", value: "gunbc contract epoch witness")
   let seeded = if commit_the_workflow {
-    commit_epoch_fixture(repo: dir.path, epoch: required_ci_contract_epoch_yaml_value(), branch: "seeded")
+    commit_epoch_fixture(repo: dir.path, epoch: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value(), branch: "seeded")
   } else {
     commit_unrelated_fixture(repo: dir.path)
   }
   let at = if head_sha == "" { seeded } else { head_sha }
-  let observed = observe_required_ci_epoch_at_commit(
-    address: GitWorktreeAt { path: dir.path },
-    head_sha: at as GitRef,
+  let observed = gunbc.required_ci_epoch_observation.observe_required_ci_epoch_at_commit(
+    address: extdeps.git.plumbing.GitWorktreeAt { path: dir.path },
+    head_sha: at as std.types.GitRef,
   )
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   observed
 }
 
-fn commit_unrelated_fixture(repo: FilePath) -> String {
-  let written = Filesystem.Write(
+fn commit_unrelated_fixture(repo: std.types.FilePath) -> String {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: fixture_repo_file(repo: repo, name: "unrelated.txt"),
     content: "a commit with no workflow document",
   )
-  let staged = git.Core.AddAllInRepo(repo: repo).exit_code
-  let committed = git.Core.CommitInRepo(repo: repo, message: "unrelated").exit_code
-  let resolved = git.Core.RevParseInRepo(repo: repo, target: "HEAD" as GitRef)
+  let staged = extdeps.git.git.Core.AddAllInRepo(repo: repo).exit_code
+  let committed = extdeps.git.git.Core.CommitInRepo(repo: repo, message: "unrelated").exit_code
+  let resolved = extdeps.git.git.Core.RevParseInRepo(repo: repo, target: "HEAD" as std.types.GitRef)
   if written.success && staged == 0 && committed == 0 && resolved.exit_code == 0 {
-    trim(s: resolved.revision)
+    std.algebra.trim(s: resolved.revision)
   } else {
     ""
   }
@@ -208,21 +175,21 @@ fn commit_unrelated_fixture(repo: FilePath) -> String {
 
 test fn a_commit_that_is_not_in_the_repository_is_unreadable_not_absent_by_real_execution() -> Bool {
   match observe_in_fixture_repo(head_sha: fixture_unknown_commit_hex, commit_the_workflow: true) {
-    RequiredCiEpochUnobservable { cause: RequiredCiEpochCommitUnreadable { detail: _ } } => true
+    gunbc.required_ci_epoch_observation.RequiredCiEpochUnobservable { cause: gunbc.required_ci_epoch_observation.RequiredCiEpochCommitUnreadable { detail: _ } } => true
     _ => false
   }
 }
 
 test fn a_readable_commit_without_the_workflow_is_path_absent_not_commit_unreadable_by_real_execution() -> Bool {
   match observe_in_fixture_repo(head_sha: "", commit_the_workflow: false) {
-    RequiredCiEpochUnobservable { cause: RequiredCiEpochPathUnreadable { detail: _ } } => true
+    gunbc.required_ci_epoch_observation.RequiredCiEpochUnobservable { cause: gunbc.required_ci_epoch_observation.RequiredCiEpochPathUnreadable { detail: _ } } => true
     _ => false
   }
 }
 
-fn emitted_yaml_text(v: YamlValue) -> String {
-  match emit_yaml(v: v) {
-    EmittedYaml { text: t } => t
-    YamlEmitRefused { path: _, reason: _ } => ""
+fn emitted_yaml_text(v: extdeps.languages.yaml.types.YamlValue) -> String {
+  match extdeps.languages.yaml.emit.emit_yaml(v: v) {
+    extdeps.languages.yaml.emit.EmittedYaml { text: t } => t
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: _, reason: _ } => ""
   }
 }

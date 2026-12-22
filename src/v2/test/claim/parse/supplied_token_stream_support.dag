@@ -1,47 +1,38 @@
 module v2.test.claim.parse.supplied_token_stream_support
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.compilers.lexing { Token, TokenStream }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Node, symbol_lexeme }
-import v2.std.text { String }
 
-fn supplied_stream_projection(ts: TokenStream) -> String {
+fn supplied_stream_projection(ts: v2.std.compilers.lexing.TokenStream) -> String {
   fold(ts.all, init: "", f: fn(acc, t) {
-    concat(concat(concat(acc, symbol_lexeme(sym: t.class)), "="), concat(t.lexeme, ";"))
+    concat(concat(concat(acc, v2.std.node.symbol_lexeme(sym: t.class)), "="), concat(t.lexeme, ";"))
   })
 }
 
-fn supplied_stream_matches_tokenize(text: String, file: Symbol, supplied: TokenStream) -> Bool {
-  match tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: real, diagnostics: _ } =>
+fn supplied_stream_matches_tokenize(text: String, file: Symbol, supplied: v2.std.compilers.lexing.TokenStream) -> Bool {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: real, diagnostics: _ } =>
       supplied_stream_projection(ts: real) == supplied_stream_projection(ts: supplied)
   }
 }
 
-fn supplied_stream_parse(tokens: TokenStream) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      match parse_module_prepared(
+fn supplied_stream_parse(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module_prepared(
         tokens: tokens,
         prepared: prepared
       ) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: artifact, diagnostics: d } =>
-          Accepted { value: artifact.tree, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } =>
+          v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
       }
   }
 }
 
-fn supplied_parsed_normalize(parsed: Outcome<Node>) -> Outcome<NormalizedTree> {
+fn supplied_parsed_normalize(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match parsed {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => normalize(parse_tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.normalize.normalize(parse_tree: tree)
   }
 }

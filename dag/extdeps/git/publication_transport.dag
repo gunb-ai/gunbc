@@ -1,32 +1,26 @@
 module extdeps.git.publication_transport
 
-import std.types { Bool, CommitSha, GitRef, Int, List, NonEmptyStr, Unit }
-import extdeps.git.object_store { GitObjectId, GitRefName, git_object_id_wire_hex }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-push"
   }
 }
 
-data git_commit_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data git_commit_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-commit"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.git.publication_transport",
       decl_name: "GitPushRequest",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -34,49 +28,49 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GitRefUpdateSpec {
-  local_ref: GitRef
-  remote_ref: GitRef
+  local_ref: std.types.GitRef
+  remote_ref: std.types.GitRef
 }
 
 type GitPushRequest {
-  remote: NonEmptyStr
-  ref_updates: List<GitRefUpdateSpec>
+  remote: std.types.NonEmptyStr
+  ref_updates: std.types.List<GitRefUpdateSpec>
 }
 
 type GitCommitRequest {
-  message: NonEmptyStr
+  message: std.types.NonEmptyStr
   allow_empty: Bool
 }
 
 type GitRemoteRefExpectation
   = RemoteRefMustBeAbsent
-  | RemoteRefMustEqual { oid: GitObjectId }
+  | RemoteRefMustEqual { oid: extdeps.git.object_store.GitObjectId }
 
 type GitRemoteRefCasRequest {
-  remote: NonEmptyStr
-  ref_name: GitRefName
-  new_oid: GitObjectId
+  remote: std.types.NonEmptyStr
+  ref_name: extdeps.git.object_store.GitRefName
+  new_oid: extdeps.git.object_store.GitObjectId
   expected: GitRemoteRefExpectation
 }
 
-fn git_remote_ref_lease_word(request: GitRemoteRefCasRequest) -> NonEmptyStr {
+fn git_remote_ref_lease_word(request: GitRemoteRefCasRequest) -> std.types.NonEmptyStr {
   let expected_text = match request.expected {
     RemoteRefMustBeAbsent => ""
-    RemoteRefMustEqual { oid: prior } => git_object_id_wire_hex(oid: prior) as String
+    RemoteRefMustEqual { oid: prior } => extdeps.git.object_store.git_object_id_wire_hex(oid: prior) as String
   }
   concat("--force-with-lease=", concat(request.ref_name as String, concat(":", expected_text)))
 }
 
-fn git_remote_ref_cas_refspec(request: GitRemoteRefCasRequest) -> NonEmptyStr {
-  concat(git_object_id_wire_hex(oid: request.new_oid) as String, concat(":", request.ref_name as String))
+fn git_remote_ref_cas_refspec(request: GitRemoteRefCasRequest) -> std.types.NonEmptyStr {
+  concat(extdeps.git.object_store.git_object_id_wire_hex(oid: request.new_oid) as String, concat(":", request.ref_name as String))
 }
 
 service git.PublicationTransport {
   operation PushRefUpdate {
     requires opaque
     input {
-      remote: NonEmptyStr
-      refspec: NonEmptyStr
+      remote: std.types.NonEmptyStr
+      refspec: std.types.NonEmptyStr
     }
     output {
       exit_code: Int from "exit_code"
@@ -93,9 +87,9 @@ service git.PublicationTransport {
   operation PushRefUpdateWithLease {
     requires opaque
     input {
-      remote: NonEmptyStr
-      refspec: NonEmptyStr
-      lease: NonEmptyStr
+      remote: std.types.NonEmptyStr
+      refspec: std.types.NonEmptyStr
+      lease: std.types.NonEmptyStr
     }
     output {
       exit_code: Int from "exit_code"
@@ -112,10 +106,10 @@ service git.PublicationTransport {
   operation RecordCommit {
     requires opaque
     input {
-      message: NonEmptyStr
+      message: std.types.NonEmptyStr
     }
     output {
-      sha: CommitSha from "stdout"
+      sha: std.types.CommitSha from "stdout"
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
@@ -129,10 +123,10 @@ service git.PublicationTransport {
   operation RecordEmptyCommit {
     requires opaque
     input {
-      message: NonEmptyStr
+      message: std.types.NonEmptyStr
     }
     output {
-      sha: CommitSha from "stdout"
+      sha: std.types.CommitSha from "stdout"
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }

@@ -1,28 +1,19 @@
 module test.claim.extdeps.visudo_check_op_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { string_contains }
-import extdeps.exec.command { argv_words }
-import extdeps.sudo.elevation { sudo_program, sudo_non_interactive_flag }
-import extdeps.sudo.visudo {
-  visudo_check_command, visudo_policy_check_command, visudo_binary_path,
-}
-import gunbc.typed_argv_exec { typed_argv_shell_safe_refusal_argv }
-import gunbc.shell_command_text { shell_privileged_command_text_of_argv }
 
-data staged_dropin_path: NonEmptyStr = "/var/lib/gunbc/deploy-stages/microvm-controller/sudoers.d.gunbc-workspace-commissioning" as NonEmptyStr
-data installed_dropin_path: NonEmptyStr = "/etc/sudoers.d/gunbc-workspace-commissioning" as NonEmptyStr
+data staged_dropin_path: std.types.NonEmptyStr = "/var/lib/gunbc/deploy-stages/microvm-controller/sudoers.d.gunbc-workspace-commissioning" as std.types.NonEmptyStr
+data installed_dropin_path: std.types.NonEmptyStr = "/etc/sudoers.d/gunbc-workspace-commissioning" as std.types.NonEmptyStr
 
-fn check_words(file: String) -> List<String> {
-  argv_words(command: visudo_check_command(file: file))
+fn check_words(file: String) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.sudo.visudo.visudo_check_command(file: file))
 }
 
-fn policy_words(file: String) -> List<String> {
-  argv_words(command: visudo_policy_check_command(file: file))
+fn policy_words(file: String) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.sudo.visudo.visudo_policy_check_command(file: file))
 }
 
-fn argv_admitted_by_portability_wall(argv: List<String>) -> Bool {
-  match typed_argv_shell_safe_refusal_argv(argv: argv) {
+fn argv_admitted_by_portability_wall(argv: std.types.List<String>) -> Bool {
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
     Absent => true
     Present { value: _ } => false
   }
@@ -36,21 +27,21 @@ test fn boundary_values_render_the_exact_argv_and_the_real_route_admits_them() -
   let policy_staged = policy_words(file: staged)
   let policy_installed = policy_words(file: installed)
   let check_ok = check_staged == [
-    sudo_program().invocation as String,
-    sudo_non_interactive_flag as String,
+    extdeps.sudo.elevation.sudo_program().invocation as String,
+    extdeps.sudo.elevation.sudo_non_interactive_flag as String,
     "/usr/sbin/visudo",
     "-cf",
     staged,
   ] && check_installed == [
-    sudo_program().invocation as String,
-    sudo_non_interactive_flag as String,
+    extdeps.sudo.elevation.sudo_program().invocation as String,
+    extdeps.sudo.elevation.sudo_non_interactive_flag as String,
     "/usr/sbin/visudo",
     "-cf",
     installed,
   ]
   let policy_ok = policy_staged == [
-    sudo_program().invocation as String,
-    sudo_non_interactive_flag as String,
+    extdeps.sudo.elevation.sudo_program().invocation as String,
+    extdeps.sudo.elevation.sudo_non_interactive_flag as String,
     "/usr/sbin/visudo",
     "-c",
     "-O",
@@ -58,8 +49,8 @@ test fn boundary_values_render_the_exact_argv_and_the_real_route_admits_them() -
     "-f",
     staged,
   ] && policy_installed == [
-    sudo_program().invocation as String,
-    sudo_non_interactive_flag as String,
+    extdeps.sudo.elevation.sudo_program().invocation as String,
+    extdeps.sudo.elevation.sudo_non_interactive_flag as String,
     "/usr/sbin/visudo",
     "-c",
     "-O",
@@ -76,17 +67,17 @@ test fn boundary_values_render_the_exact_argv_and_the_real_route_admits_them() -
 
 test fn a_non_portable_file_value_is_refused_by_the_wall() -> Bool {
   let hostile = "/etc/sudoers.d/x && id"
-  let check_refused = match typed_argv_shell_safe_refusal_argv(argv: check_words(file: hostile)) {
-    Present { value: why } => string_contains(s: why, pattern: "&& id")
+  let check_refused = match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: check_words(file: hostile)) {
+    Present { value: why } => std.algebra.string_contains(s: why, pattern: "&& id")
     Absent => false
   }
-  let policy_refused = match typed_argv_shell_safe_refusal_argv(argv: policy_words(file: hostile)) {
-    Present { value: why } => string_contains(s: why, pattern: "&& id")
+  let policy_refused = match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: policy_words(file: hostile)) {
+    Present { value: why } => std.algebra.string_contains(s: why, pattern: "&& id")
     Absent => false
   }
   let control_admitted = argv_admitted_by_portability_wall(argv: [
-    sudo_program().invocation as String,
-    sudo_non_interactive_flag as String,
+    extdeps.sudo.elevation.sudo_program().invocation as String,
+    extdeps.sudo.elevation.sudo_non_interactive_flag as String,
     "/usr/sbin/visudo",
     "-cf",
     installed_dropin_path as String,

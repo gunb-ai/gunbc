@@ -1,55 +1,31 @@
 module v2.test.lens_unit_modeling.modeled_unit_field_admitted_via_always_required_lenses
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.compile {
-  required_lenses_at_grain,
-  run_required_lens_gates,
-  CompileLensSubtree
-}
-import v2.compiler.infer { InferredTree }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-}
-import v2.test.lens_common.infer_fixture {
-  claim_atom_node,
-  claim_inferred_facts,
-  claim_inferred_tree
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data unit_ar_pass_carrier_target: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^ByteSize } },
+data unit_ar_pass_carrier_target: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ByteSize } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data unit_ar_pass_root: Node = Node {
-  kind: TypeNode { connective: Conj },
+data unit_ar_pass_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    binder_edge(
+    v2.std.node_query.binder_edge(
       name: ^ram_bytes,
       type_node: unit_ar_pass_carrier_target
     )
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data unit_ar_pass_authority: Node = claim_atom_node(s: ^unit_ar_pass_symbol)
+data unit_ar_pass_authority: v2.std.node.Node = v2.test.lens_common.infer_fixture.claim_atom_node(s: ^unit_ar_pass_symbol)
 
-fn unit_ar_pass_tree() -> InferredTree {
-  claim_inferred_tree(
+fn unit_ar_pass_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.test.lens_common.infer_fixture.claim_inferred_tree(
     root: unit_ar_pass_root,
-    facts: claim_inferred_facts(
+    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
       type_symbol: ^unit_ar_pass_type_sym,
       algebra_symbol: ^unit_ar_pass_algebra_sym,
       descent_symbol: ^unit_ar_pass_descent_sym
@@ -58,12 +34,12 @@ fn unit_ar_pass_tree() -> InferredTree {
 }
 
 test fn modeled_unit_field_admitted_via_always_required_lenses_holds() -> Bool {
-  match run_required_lens_gates(
+  match v2.compiler.compile.run_required_lens_gates(
     inferred: unit_ar_pass_tree(),
-    lenses: required_lenses_at_grain(grain: CompileLensSubtree)
+    lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
   ) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

@@ -1,83 +1,71 @@
 module test.claim.live_deploy.desired_apply_selection_witness
 
-import std.types { Bool, String, Int }
-import gunbc.live_deploy.apply {
-  live_deploy_desired_apply_selection,
-  DesiredApplySelected,
-  DesiredApplyRefused,
-}
-import gunbc.live_deploy.desired { instance_id_text, srv1_production_desired_deployment, deployment_spec_srv1, selected_deployment_spec, srv1_lab_desired_deployment }
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands }
-import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_member }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_store_directories }
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_operator_local_access }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id, srv2_deploy_dashboard_id }
 
 test fn the_lab_instance_id_selects_the_lab_spec_and_never_the_production_unit() -> Bool {
-  match live_deploy_desired_apply_selection(
-    instance_id: srv1_dashboard_lab_id as String,
-    access: ci_deploy_srv1_operator_local_access,
+  match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_local_access,
   ) {
-    DesiredApplyRefused { reason: _ } => false
-    DesiredApplySelected { deployment } => lab_spec_selected(spec: selected_deployment_spec(row: deployment))
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => false
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment } => lab_spec_selected(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment))
   }
 }
 
-fn lab_spec_selected(spec: DeploymentSpec) -> Bool {
-  let lab = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  (spec.instance_id as String) == (srv1_dashboard_lab_id as String)
+fn lab_spec_selected(spec: gunbc.live_deploy.spec.DeploymentSpec) -> Bool {
+  let lab = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  (spec.instance_id as String) == (gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String)
     && (spec.service.unit_name as String) == (lab.service.unit_name as String)
     && (spec.service.repo_root as String) == (lab.service.repo_root as String)
-    && (spec.service.unit_name as String) != (deployment_spec_srv1().service.unit_name as String)
+    && (spec.service.unit_name as String) != (gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as String)
     && (spec.service.unit_name as String) != "gunbc-roadmap.service"
 }
 
 test fn the_production_instance_id_selects_deployment_spec_srv1() -> Bool {
-  match live_deploy_desired_apply_selection(
-    instance_id: instance_id_text(id: srv1_production_desired_deployment().instance.instance_id),
-    access: ci_deploy_srv1_operator_local_access,
+  match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(
+    instance_id: gunbc.live_deploy.desired.instance_id_text(id: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.instance_id),
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_local_access,
   ) {
-    DesiredApplyRefused { reason: _ } => false
-    DesiredApplySelected { deployment } => prod_row_matches(spec: selected_deployment_spec(row: deployment))
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => false
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment } => prod_row_matches(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment))
   }
 }
 
-fn prod_row_matches(spec: DeploymentSpec) -> Bool {
-  (spec.instance_id as String) == (deployment_spec_srv1().instance_id as String)
-    && (spec.service.unit_name as String) == (deployment_spec_srv1().service.unit_name as String)
-    && (spec.service.repo_root as String) == (deployment_spec_srv1().service.repo_root as String)
+fn prod_row_matches(spec: gunbc.live_deploy.spec.DeploymentSpec) -> Bool {
+  (spec.instance_id as String) == (gunbc.live_deploy.desired.deployment_spec_srv1().instance_id as String)
+    && (spec.service.unit_name as String) == (gunbc.live_deploy.desired.deployment_spec_srv1().service.unit_name as String)
+    && (spec.service.repo_root as String) == (gunbc.live_deploy.desired.deployment_spec_srv1().service.repo_root as String)
 }
 
 test fn an_unknown_instance_id_refuses_with_its_typed_cause() -> Bool {
-  match live_deploy_desired_apply_selection(
+  match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(
     instance_id: "no-such-dashboard-instance",
-    access: ci_deploy_srv1_operator_local_access,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_local_access,
   ) {
-    DesiredApplySelected { deployment: _ } => false
-    DesiredApplyRefused { reason } => string_contains(s: reason, pattern: "DesiredDeploymentUnknownInstanceId")
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason } => string_contains(s: reason, pattern: "DesiredDeploymentUnknownInstanceId")
   }
 }
 
 test fn a_row_on_another_host_refuses_under_srv1_access() -> Bool {
-  match live_deploy_desired_apply_selection(
-    instance_id: srv2_deploy_dashboard_id as String,
-    access: ci_deploy_srv1_operator_local_access,
+  match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_id as String,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_local_access,
   ) {
-    DesiredApplySelected { deployment: _ } => false
-    DesiredApplyRefused { reason } => string_contains(s: reason, pattern: "DesiredApplyHostMismatch")
+    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
+    gunbc.live_deploy.apply.DesiredApplyRefused { reason } => string_contains(s: reason, pattern: "DesiredApplyHostMismatch")
   }
 }
 
-fn is_fabric_store_demand(t: OwnedDirectoryTarget) -> Bool {
-  let m = owned_directory_member(t: t)
-  count(filter(xs: fabric_storage_store_directories(instance: srv1_production_desired_deployment().instance), predicate: d => d.member == m)) > 0
+fn is_fabric_store_demand(t: gunbc.owned_directory.OwnedDirectoryTarget) -> Bool {
+  let m = gunbc.owned_directory.owned_directory_member(t: t)
+  count(filter(xs: gunbc.fabric.fabric_storage_placement.fabric_storage_store_directories(instance: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance), predicate: d => d.member == m)) > 0
 }
 
-fn fabric_store_step_count(spec: DeploymentSpec) -> Int {
-  count(filter(xs: deployment_directory_demands(spec: spec), predicate: t => is_fabric_store_demand(t: t)))
+fn fabric_store_step_count(spec: gunbc.live_deploy.spec.DeploymentSpec) -> Int {
+  count(filter(xs: gunbc.live_deploy.spec.deployment_directory_demands(spec: spec), predicate: t => is_fabric_store_demand(t: t)))
 }
 
 test fn the_lab_row_does_not_converge_the_fabric_store_and_production_does() -> Bool {
-  fabric_store_step_count(spec: selected_deployment_spec(row: srv1_lab_desired_deployment())) == 0
-    && fabric_store_step_count(spec: deployment_spec_srv1()) > 0
+  fabric_store_step_count(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())) == 0
+    && fabric_store_step_count(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) > 0
 }

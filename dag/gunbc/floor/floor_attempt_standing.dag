@@ -1,18 +1,5 @@
 module gunbc.floor.floor_attempt_standing
 
-import std.types { String }
-import gunbc.ci.ci_failure_class {
-  FloorOutcome,
-  NoFailure,
-  FloorFailed,
-  Infra,
-  Structural,
-  ClassWireOnly,
-  floor_outcome_wire_infra,
-  floor_outcome_wire_structural,
-  floor_outcome_wire_none,
-  floor_outcome_wire_unobserved,
-}
 
 type FloorAttemptSubject {
   pull_request: String
@@ -107,7 +94,7 @@ type FloorRenderedVerdict =
 
 type LaneSubjectReceipt
   = SubjectReceiptUnobserved
-  | SubjectReceiptObserved { outcome: FloorOutcome }
+  | SubjectReceiptObserved { outcome: gunbc.ci.ci_failure_class.FloorOutcome }
 
 data floor_lane_result_success: String = "success"
 data floor_lane_result_failure: String = "failure"
@@ -206,16 +193,16 @@ fn floor_rendered_verdict(
 }
 
 fn lane_subject_receipt_from_wire(raw: String) -> LaneSubjectReceipt {
-  if raw == floor_outcome_wire_infra {
+  if raw == gunbc.ci.ci_failure_class.floor_outcome_wire_infra {
     SubjectReceiptObserved {
-      outcome: FloorFailed { class: Infra { signature: ClassWireOnly } }
+      outcome: gunbc.ci.ci_failure_class.FloorFailed { class: gunbc.ci.ci_failure_class.Infra { signature: gunbc.ci.ci_failure_class.ClassWireOnly } }
     }
   } else {
-    if raw == floor_outcome_wire_none {
-      SubjectReceiptObserved { outcome: NoFailure }
+    if raw == gunbc.ci.ci_failure_class.floor_outcome_wire_none {
+      SubjectReceiptObserved { outcome: gunbc.ci.ci_failure_class.NoFailure }
     } else {
-      if raw == floor_outcome_wire_structural {
-        SubjectReceiptObserved { outcome: FloorFailed { class: Structural { reason: "subject" } } }
+      if raw == gunbc.ci.ci_failure_class.floor_outcome_wire_structural {
+        SubjectReceiptObserved { outcome: gunbc.ci.ci_failure_class.FloorFailed { class: gunbc.ci.ci_failure_class.Structural { reason: "subject" } } }
       } else {
         SubjectReceiptUnobserved
       }
@@ -231,10 +218,10 @@ fn lane_subject_receipt_is_environment(receipt: LaneSubjectReceipt) -> Bool {
   match receipt {
     SubjectReceiptUnobserved => false
     SubjectReceiptObserved { outcome: o } => match o {
-      NoFailure => false
-      FloorFailed { class: c } => match c {
-        Infra { signature: _ } => true
-        Structural { reason: _ } => false
+      gunbc.ci.ci_failure_class.NoFailure => false
+      gunbc.ci.ci_failure_class.FloorFailed { class: c } => match c {
+        gunbc.ci.ci_failure_class.Infra { signature: _ } => true
+        gunbc.ci.ci_failure_class.Structural { reason: _ } => false
       }
     }
   }
@@ -244,10 +231,10 @@ fn lane_subject_receipt_is_structural(receipt: LaneSubjectReceipt) -> Bool {
   match receipt {
     SubjectReceiptUnobserved => false
     SubjectReceiptObserved { outcome: o } => match o {
-      NoFailure => false
-      FloorFailed { class: c } => match c {
-        Infra { signature: _ } => false
-        Structural { reason: _ } => true
+      gunbc.ci.ci_failure_class.NoFailure => false
+      gunbc.ci.ci_failure_class.FloorFailed { class: c } => match c {
+        gunbc.ci.ci_failure_class.Infra { signature: _ } => false
+        gunbc.ci.ci_failure_class.Structural { reason: _ } => true
       }
     }
   }

@@ -1,43 +1,11 @@
 module test.claim.closing.fleet_state_frontier_closing_contract_witness_test
 
-import std.types { Bool, String }
-import std.algebra { fold_list, string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.systemd { systemd_memory_max_property }
-import gunbc.ci.ci_runner_placement {
-  runner_deployment_plan,
-  HostRunnerDeploymentDerived,
-  HostRunnerDeploymentRefused,
-}
-import gunbc.fleet.fleet_enrollment { ExistingHostQuiescentReload }
-import gunbc.host.host_converge {
-  BlindApply,
-  CodexRuntimeBundle,
-  ContractedExternally,
-  ConvergeKnob,
-  DerivedByUs,
-  FleetConvergeHosts,
-  FleetConvergeUnsound,
-  GunbcSlice,
-  HostConverge,
-  HostFrontierAdmitted,
-  HostFrontierRefused,
-  OwnedByUs,
-  RunnerSlice,
-  SessionsSlice,
-  SliceProperty,
-  PerSlotMemoryCap,
-  converge_hosts_of_plan,
-  frontier_gate_host,
-  frontier_validate_knobs,
-  session_knobs_for,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_undeclared_artifact_refuses_before_anything_is_changed() -> Bool {
-  let plan = runner_deployment_plan()
-  fold_list(
+  let plan = gunbc.ci.ci_runner_placement.runner_deployment_plan()
+  std.algebra.fold_list(
     xs: plan.hosts,
     empty: false,
     cons: fn(acc, st) {
@@ -45,60 +13,60 @@ test fn an_undeclared_artifact_refuses_before_anything_is_changed() -> Bool {
         true
       } else {
         match st {
-          HostRunnerDeploymentDerived { deployment: h } => {
-        let unclassified_service = ConvergeKnob {
-          slice: SessionsSlice,
+          gunbc.ci.ci_runner_placement.HostRunnerDeploymentDerived { deployment: h } => {
+        let unclassified_service = gunbc.host.host_converge.ConvergeKnob {
+          slice: gunbc.host.host_converge.SessionsSlice,
           name: "srv9_devmon_memory_cap",
           desired: "512M",
-          target: SliceProperty {
+          target: gunbc.host.host_converge.SliceProperty {
             unit: "srv9_devmon.slice",
-            property: systemd_memory_max_property,
+            property: extdeps.systemd.systemd_memory_max_property,
             apply_value: "512M",
             expected_effective: "512M",
           },
-          apply_mode: ExistingHostQuiescentReload,
-          no_op: BlindApply,
+          apply_mode: gunbc.fleet.fleet_enrollment.ExistingHostQuiescentReload,
+          no_op: gunbc.host.host_converge.BlindApply,
         }
-        let unclassified_file = ConvergeKnob {
-          slice: RunnerSlice,
+        let unclassified_file = gunbc.host.host_converge.ConvergeKnob {
+          slice: gunbc.host.host_converge.RunnerSlice,
           name: "srv9_devmon_slot_cap",
           desired: "256M",
-          target: PerSlotMemoryCap {
+          target: gunbc.host.host_converge.PerSlotMemoryCap {
             dropin_path: "/run/systemd/system/srv9-devmon@.service/10-undeclared.conf",
             instance_glob: "srv9-devmon@*",
-            property: systemd_memory_max_property,
+            property: extdeps.systemd.systemd_memory_max_property,
             bytes_value: "256M",
           },
-          apply_mode: ExistingHostQuiescentReload,
-          no_op: BlindApply,
+          apply_mode: gunbc.fleet.fleet_enrollment.ExistingHostQuiescentReload,
+          no_op: gunbc.host.host_converge.BlindApply,
         }
-        let service_refused = match frontier_gate_host(
+        let service_refused = match gunbc.host.host_converge.frontier_gate_host(
           h: h,
-          session_knobs: session_knobs_for(host: h.identity),
+          session_knobs: gunbc.host.host_converge.session_knobs_for(host: h.identity),
           backstop_knobs: [unclassified_service],
           hosts: [],
         ) {
-          FleetConvergeUnsound { reason: r } =>
-            string_contains(s: r, pattern: "srv9_devmon.slice")
-              && string_contains(s: r, pattern: "service")
-              && string_contains(s: r, pattern: "refuses before any change is attempted")
-          FleetConvergeHosts { hosts: _ } => false
+          gunbc.host.host_converge.FleetConvergeUnsound { reason: r } =>
+            std.algebra.string_contains(s: r, pattern: "srv9_devmon.slice")
+              && std.algebra.string_contains(s: r, pattern: "service")
+              && std.algebra.string_contains(s: r, pattern: "refuses before any change is attempted")
+          gunbc.host.host_converge.FleetConvergeHosts { hosts: _ } => false
         }
-        let file_refused = match frontier_gate_host(
+        let file_refused = match gunbc.host.host_converge.frontier_gate_host(
           h: h,
-          session_knobs: session_knobs_for(host: h.identity),
+          session_knobs: gunbc.host.host_converge.session_knobs_for(host: h.identity),
           backstop_knobs: [unclassified_file],
           hosts: [],
         ) {
-          FleetConvergeUnsound { reason: r } =>
-            string_contains(s: r, pattern: "10-undeclared.conf")
-              && string_contains(s: r, pattern: "file")
-              && string_contains(s: r, pattern: "refuses before any change is attempted")
-          FleetConvergeHosts { hosts: _ } => false
+          gunbc.host.host_converge.FleetConvergeUnsound { reason: r } =>
+            std.algebra.string_contains(s: r, pattern: "10-undeclared.conf")
+              && std.algebra.string_contains(s: r, pattern: "file")
+              && std.algebra.string_contains(s: r, pattern: "refuses before any change is attempted")
+          gunbc.host.host_converge.FleetConvergeHosts { hosts: _ } => false
         }
         service_refused && file_refused
           }
-          HostRunnerDeploymentRefused { refusal: _ } => false
+          gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: _ } => false
         }
       }
     }
@@ -106,8 +74,8 @@ test fn an_undeclared_artifact_refuses_before_anything_is_changed() -> Bool {
 }
 
 test fn a_wrong_kind_same_name_target_refuses_rather_than_inherits() -> Bool {
-  let plan = runner_deployment_plan()
-  fold_list(
+  let plan = gunbc.ci.ci_runner_placement.runner_deployment_plan()
+  std.algebra.fold_list(
     xs: plan.hosts,
     empty: false,
     cons: fn(acc, st) {
@@ -115,52 +83,52 @@ test fn a_wrong_kind_same_name_target_refuses_rather_than_inherits() -> Bool {
         true
       } else {
         match st {
-          HostRunnerDeploymentDerived { deployment: h } => {
-            let bundle_impersonating_service = ConvergeKnob {
-              slice: SessionsSlice,
+          gunbc.ci.ci_runner_placement.HostRunnerDeploymentDerived { deployment: h } => {
+            let bundle_impersonating_service = gunbc.host.host_converge.ConvergeKnob {
+              slice: gunbc.host.host_converge.SessionsSlice,
               name: "srv9_bundle_impersonation",
               desired: "512M",
-              target: SliceProperty {
+              target: gunbc.host.host_converge.SliceProperty {
                 unit: "codex-runtime-bundle",
-                property: systemd_memory_max_property,
+                property: extdeps.systemd.systemd_memory_max_property,
                 apply_value: "512M",
                 expected_effective: "512M",
               },
-              apply_mode: ExistingHostQuiescentReload,
-              no_op: BlindApply,
+              apply_mode: gunbc.fleet.fleet_enrollment.ExistingHostQuiescentReload,
+              no_op: gunbc.host.host_converge.BlindApply,
             }
-            let wrong_kind_refused = match frontier_gate_host(
+            let wrong_kind_refused = match gunbc.host.host_converge.frontier_gate_host(
               h: h,
-              session_knobs: session_knobs_for(host: h.identity),
+              session_knobs: gunbc.host.host_converge.session_knobs_for(host: h.identity),
               backstop_knobs: [bundle_impersonating_service],
               hosts: [],
             ) {
-              FleetConvergeUnsound { reason: r } =>
-                string_contains(s: r, pattern: "codex-runtime-bundle")
-                  && string_contains(s: r, pattern: "service")
-                  && string_contains(s: r, pattern: "refuses before any change is attempted")
-              FleetConvergeHosts { hosts: _ } => false
+              gunbc.host.host_converge.FleetConvergeUnsound { reason: r } =>
+                std.algebra.string_contains(s: r, pattern: "codex-runtime-bundle")
+                  && std.algebra.string_contains(s: r, pattern: "service")
+                  && std.algebra.string_contains(s: r, pattern: "refuses before any change is attempted")
+              gunbc.host.host_converge.FleetConvergeHosts { hosts: _ } => false
             }
-            let bundle_file = ConvergeKnob {
-              slice: GunbcSlice,
+            let bundle_file = gunbc.host.host_converge.ConvergeKnob {
+              slice: gunbc.host.host_converge.GunbcSlice,
               name: "codex_runtime_bundle_control",
               desired: "contracted",
-              target: CodexRuntimeBundle { host_identity: h.identity },
-              apply_mode: ExistingHostQuiescentReload,
-              no_op: BlindApply,
+              target: gunbc.host.host_converge.CodexRuntimeBundle { host_identity: h.identity },
+              apply_mode: gunbc.fleet.fleet_enrollment.ExistingHostQuiescentReload,
+              no_op: gunbc.host.host_converge.BlindApply,
             }
-            let right_kind_admitted = match frontier_gate_host(
+            let right_kind_admitted = match gunbc.host.host_converge.frontier_gate_host(
               h: h,
-              session_knobs: session_knobs_for(host: h.identity),
+              session_knobs: gunbc.host.host_converge.session_knobs_for(host: h.identity),
               backstop_knobs: [bundle_file],
               hosts: [],
             ) {
-              FleetConvergeHosts { hosts: hs } => hs.length() == 1
-              FleetConvergeUnsound { reason: _ } => false
+              gunbc.host.host_converge.FleetConvergeHosts { hosts: hs } => hs.length() == 1
+              gunbc.host.host_converge.FleetConvergeUnsound { reason: _ } => false
             }
             wrong_kind_refused && right_kind_admitted
           }
-          HostRunnerDeploymentRefused { refusal: _ } => false
+          gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: _ } => false
         }
       }
     }
@@ -168,28 +136,28 @@ test fn a_wrong_kind_same_name_target_refuses_rather_than_inherits() -> Bool {
 }
 
 test fn a_fully_classified_inventory_admits() -> Bool {
-  let plan = runner_deployment_plan()
+  let plan = gunbc.ci.ci_runner_placement.runner_deployment_plan()
   let derived_count = filter(plan.hosts, st => {
     match st {
-      HostRunnerDeploymentDerived { deployment: _ } => true
-      HostRunnerDeploymentRefused { refusal: _ } => false
+      gunbc.ci.ci_runner_placement.HostRunnerDeploymentDerived { deployment: _ } => true
+      gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: _ } => false
     }
   }).length()
-  match converge_hosts_of_plan(plan: plan) {
-    FleetConvergeHosts { hosts: hs } =>
+  match gunbc.host.host_converge.converge_hosts_of_plan(plan: plan) {
+    gunbc.host.host_converge.FleetConvergeHosts { hosts: hs } =>
       hs.length() == derived_count
         && derived_count > 0
         && filter(hs, h => host_frontier_admits_all_classes(h: h)).length() == hs.length()
-    FleetConvergeUnsound { reason: _ } => false
+    gunbc.host.host_converge.FleetConvergeUnsound { reason: _ } => false
   }
 }
 
-fn host_frontier_admits_all_classes(h: HostConverge) -> Bool {
-  match frontier_validate_knobs(knobs: h.knobs) {
-    HostFrontierRefused { artifact: _, cause: _ } => false
-    HostFrontierAdmitted { classified: c } =>
-      filter(c, a => match a.class { DerivedByUs => true OwnedByUs => false ContractedExternally => false }).length() > 0
-        && filter(c, a => match a.class { DerivedByUs => false OwnedByUs => true ContractedExternally => false }).length() > 0
-        && filter(c, a => match a.class { DerivedByUs => false OwnedByUs => false ContractedExternally => true }).length() > 0
+fn host_frontier_admits_all_classes(h: gunbc.host.host_converge.HostConverge) -> Bool {
+  match gunbc.host.host_converge.frontier_validate_knobs(knobs: h.knobs) {
+    gunbc.host.host_converge.HostFrontierRefused { artifact: _, cause: _ } => false
+    gunbc.host.host_converge.HostFrontierAdmitted { classified: c } =>
+      filter(c, a => match a.class { gunbc.host.host_converge.DerivedByUs => true gunbc.host.host_converge.OwnedByUs => false gunbc.host.host_converge.ContractedExternally => false }).length() > 0
+        && filter(c, a => match a.class { gunbc.host.host_converge.DerivedByUs => false gunbc.host.host_converge.OwnedByUs => true gunbc.host.host_converge.ContractedExternally => false }).length() > 0
+        && filter(c, a => match a.class { gunbc.host.host_converge.DerivedByUs => false gunbc.host.host_converge.OwnedByUs => false gunbc.host.host_converge.ContractedExternally => true }).length() > 0
   }
 }

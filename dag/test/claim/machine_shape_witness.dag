@@ -1,207 +1,167 @@
 module test.claim.machine_shape_witness
 
-import extdeps.gpu.apple { apple_m5_gpu_catalog }
-import extdeps.gpu.nvidia { nvidia_rtx_5090_catalog, nvidia_b200_sxm_catalog }
-import extdeps.gpu.machine_shape {
-  FromGpuModelCatalog,
-  gpu_shape_from_catalog,
-}
-import extdeps.storage.types { PcieLink, PcieGeneration, Gen4, pcie_interconnect_link, pcie_link_bandwidth }
-import std.measure {
-  ByteSize,
-  Bandwidth,
-  HardwareThreadCount,
-  hardware_thread_count_value,
-  byte_size_count,
-  bandwidth_count,
-  watt,
-  second,
-  energy_from_power_and_time,
-  joule_count,
-  watt_count,
-  second_count,
-}
-import std.nat { Nat }
-import std.algebra { length }
-import std.optional { Present, Absent }
-import std.machine_shape {
-  DomainId,
-  LevelId,
-  MachineShape,
-  LinkEdge,
-  SharedLevelEdge,
-  MachineShapeOk,
-  MachineShapeRefused,
-  UnknownDomain,
-  UnknownLevel,
-  CatalogExecutionLanesUnstated,
-  machine_shape_validate,
-  machine_shape_is_single_domain,
-  machine_shape_domain_lane_count,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data rtx5090_domain: DomainId = "rtx5090" as DomainId
-data rtx5090_register_level: LevelId = "sm-register-file" as LevelId
-data rtx5090_shared_level: LevelId = "sm-shared-memory" as LevelId
-data rtx5090_device_level: LevelId = "device-dram" as LevelId
+data rtx5090_domain: std.machine_shape.DomainId = "rtx5090" as std.machine_shape.DomainId
+data rtx5090_register_level: std.machine_shape.LevelId = "sm-register-file" as std.machine_shape.LevelId
+data rtx5090_shared_level: std.machine_shape.LevelId = "sm-shared-memory" as std.machine_shape.LevelId
+data rtx5090_device_level: std.machine_shape.LevelId = "device-dram" as std.machine_shape.LevelId
 
-data dangling_domain: DomainId = "missing-domain" as DomainId
+data dangling_domain: std.machine_shape.DomainId = "missing-domain" as std.machine_shape.DomainId
 
-data rtx5090_pcie_link: PcieLink = PcieLink { generation: Gen4, lane_count: 16 }
+data rtx5090_pcie_link: extdeps.storage.types.PcieLink = extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen4, lane_count: 16 }
 
-data m5_domain: DomainId = "apple-m5-gpu" as DomainId
-data m5_register_level: LevelId = "sm-register-file" as LevelId
-data m5_shared_level: LevelId = "sm-shared-memory" as LevelId
-data m5_device_level: LevelId = "device-dram" as LevelId
+data m5_domain: std.machine_shape.DomainId = "apple-m5-gpu" as std.machine_shape.DomainId
+data m5_register_level: std.machine_shape.LevelId = "sm-register-file" as std.machine_shape.LevelId
+data m5_shared_level: std.machine_shape.LevelId = "sm-shared-memory" as std.machine_shape.LevelId
+data m5_device_level: std.machine_shape.LevelId = "device-dram" as std.machine_shape.LevelId
 
-data rtx5090_sm_shared_bytes: Nat = 102400
-data rtx5090_sm_register_bytes: Nat = 262144
+data rtx5090_sm_shared_bytes: std.nat.Nat = 102400
+data rtx5090_sm_register_bytes: std.nat.Nat = 262144
 
-fn shape_from_rtx5090_catalog() -> MachineShape {
-  match gpu_shape_from_catalog(input: FromGpuModelCatalog {
+fn shape_from_rtx5090_catalog() -> std.machine_shape.MachineShape {
+  match extdeps.gpu.machine_shape.gpu_shape_from_catalog(input: (extdeps.gpu.machine_shape.FromGpuModelCatalog {
     domain: rtx5090_domain,
     register_level: rtx5090_register_level,
     shared_level: rtx5090_shared_level,
     device_level: rtx5090_device_level,
-    row: nvidia_rtx_5090_catalog,
-  }) {
-    MachineShapeOk { shape: s } => s
-    MachineShapeRefused { cause: _ } => MachineShape { domains: [], edges: [] }
+    row: extdeps.gpu.nvidia.nvidia_rtx_5090_catalog,
+  })) {
+    std.machine_shape.MachineShapeOk { shape: s } => s
+    std.machine_shape.MachineShapeRefused { cause: _ } => std.machine_shape.MachineShape { domains: [], edges: [] }
   }
 }
 
 test fn catalog_derivation_matches_row() -> Bool {
   let shape = shape_from_rtx5090_catalog()
   match shape.domains.first() {
-    Present { value: domain } =>
-      match domain.memory.skip(n: length(xs: domain.memory) - 1).first() {
-        Present { value: device } =>
-          match machine_shape_domain_lane_count(shape: shape) {
-            Present { value: lanes } =>
-              hardware_thread_count_value(t: lanes) == 21760
-                && byte_size_count(b: device.capacity) == byte_size_count(b: nvidia_rtx_5090_catalog.memory.capacity)
+    std.optional.Present { value: domain } =>
+      match domain.memory.skip(n: std.algebra.length(xs: domain.memory) - 1).first() {
+        std.optional.Present { value: device } =>
+          match std.machine_shape.machine_shape_domain_lane_count(shape: shape) {
+            std.optional.Present { value: lanes } =>
+              std.measure.hardware_thread_count_value(t: lanes) == 21760
+                && std.measure.byte_size_count(b: device.capacity) == std.measure.byte_size_count(b: extdeps.gpu.nvidia.nvidia_rtx_5090_catalog.memory.capacity)
                 && match device.bandwidth {
-                  Present { value: bw } =>
-                    match nvidia_rtx_5090_catalog.memory_bandwidth {
-                      Present { value: cat } => bandwidth_count(b: bw) == bandwidth_count(b: cat)
-                      Absent => false
+                  std.optional.Present { value: bw } =>
+                    match extdeps.gpu.nvidia.nvidia_rtx_5090_catalog.memory_bandwidth {
+                      std.optional.Present { value: cat } => std.measure.bandwidth_count(b: bw) == std.measure.bandwidth_count(b: cat)
+                      std.optional.Absent => false
                     }
-                  Absent => false
+                  std.optional.Absent => false
                 }
-            Absent => false
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn minimal_grant_is_single_domain() -> Bool {
-  machine_shape_is_single_domain(shape: shape_from_rtx5090_catalog())
+  std.machine_shape.machine_shape_is_single_domain(shape: shape_from_rtx5090_catalog())
 }
 
-fn shape_from_m5_catalog() -> MachineShape {
-  match gpu_shape_from_catalog(input: FromGpuModelCatalog {
+fn shape_from_m5_catalog() -> std.machine_shape.MachineShape {
+  match extdeps.gpu.machine_shape.gpu_shape_from_catalog(input: (extdeps.gpu.machine_shape.FromGpuModelCatalog {
     domain: m5_domain,
     register_level: m5_register_level,
     shared_level: m5_shared_level,
     device_level: m5_device_level,
-    row: apple_m5_gpu_catalog,
-  }) {
-    MachineShapeOk { shape: s } => s
-    MachineShapeRefused { cause: _ } => MachineShape { domains: [], edges: [] }
+    row: extdeps.gpu.apple.apple_m5_gpu_catalog,
+  })) {
+    std.machine_shape.MachineShapeOk { shape: s } => s
+    std.machine_shape.MachineShapeRefused { cause: _ } => std.machine_shape.MachineShape { domains: [], edges: [] }
   }
 }
 
 test fn gpu_sm_cache_levels_integrated_when_cited() -> Bool {
   match shape_from_rtx5090_catalog().domains.first() {
-    Present { value: domain } => {
+    std.optional.Present { value: domain } => {
       let memory = domain.memory
-      length(xs: memory) == 3
+      std.algebra.length(xs: memory) == 3
         && match memory.first() {
-          Present { value: level } => byte_size_count(b: level.capacity) == rtx5090_sm_register_bytes
-          Absent => false
+          std.optional.Present { value: level } => std.measure.byte_size_count(b: level.capacity) == rtx5090_sm_register_bytes
+          std.optional.Absent => false
         }
         && match memory.skip(n: 1).first() {
-          Present { value: level } => byte_size_count(b: level.capacity) == rtx5090_sm_shared_bytes
-          Absent => false
+          std.optional.Present { value: level } => std.measure.byte_size_count(b: level.capacity) == rtx5090_sm_shared_bytes
+          std.optional.Absent => false
         }
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn gpu_sm_cache_absent_when_ungranted() -> Bool {
   match shape_from_m5_catalog().domains.first() {
-    Present { value: domain } => length(xs: domain.memory) == 1
-    Absent => false
+    std.optional.Present { value: domain } => std.algebra.length(xs: domain.memory) == 1
+    std.optional.Absent => false
   }
 }
 
 test fn energy_derived_not_stored() -> Bool {
-  joule_count(j: energy_from_power_and_time(power: watt(count: 100), time: second(count: 5))) == 500
+  std.measure.joule_count(j: std.measure.energy_from_power_and_time(power: std.measure.watt(count: 100), time: std.measure.second(count: 5))) == 500
 }
 
 test fn pcie_interconnect_link_derives_bandwidth() -> Bool {
-  bandwidth_count(b: pcie_interconnect_link(link: rtx5090_pcie_link).bandwidth) == bandwidth_count(b: pcie_link_bandwidth(link: rtx5090_pcie_link))
+  std.measure.bandwidth_count(b: extdeps.storage.types.pcie_interconnect_link(link: rtx5090_pcie_link).bandwidth) == std.measure.bandwidth_count(b: extdeps.storage.types.pcie_link_bandwidth(link: rtx5090_pcie_link))
 }
 
 test fn red_dangling_domain_refuses() -> Bool {
   let good = shape_from_rtx5090_catalog()
-  let bad = MachineShape {
+  let bad = std.machine_shape.MachineShape {
     domains: good.domains
     edges: [
-      LinkEdge {
+      std.machine_shape.LinkEdge {
         from: rtx5090_domain
         to: dangling_domain
-        link: pcie_interconnect_link(link: rtx5090_pcie_link)
+        link: extdeps.storage.types.pcie_interconnect_link(link: rtx5090_pcie_link)
       }
     ]
   }
-  match machine_shape_validate(shape: bad) {
-    MachineShapeRefused { cause: UnknownDomain { id: id } } => id == dangling_domain
-    MachineShapeRefused { cause: UnknownLevel { owner: _, level: _ } } => false
-    MachineShapeRefused { cause: CatalogExecutionLanesUnstated } => false
-    MachineShapeOk { shape: _ } => false
+  match std.machine_shape.machine_shape_validate(shape: bad) {
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.UnknownDomain { id: id } } => id == dangling_domain
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.UnknownLevel { owner: _, level: _ } } => false
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.CatalogExecutionLanesUnstated } => false
+    std.machine_shape.MachineShapeOk { shape: _ } => false
   }
 }
 
 test fn red_dangling_level_refuses() -> Bool {
-  let bad_level: LevelId = "missing-level" as LevelId
-  let bad = MachineShape {
+  let bad_level: std.machine_shape.LevelId = "missing-level" as std.machine_shape.LevelId
+  let bad = std.machine_shape.MachineShape {
     domains: shape_from_rtx5090_catalog().domains
     edges: [
-      SharedLevelEdge {
+      std.machine_shape.SharedLevelEdge {
         owner: rtx5090_domain
         sharer: rtx5090_domain
         level: bad_level
       }
     ]
   }
-  match machine_shape_validate(shape: bad) {
-    MachineShapeRefused { cause: UnknownLevel { owner: o, level: l } } =>
+  match std.machine_shape.machine_shape_validate(shape: bad) {
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.UnknownLevel { owner: o, level: l } } =>
       o == rtx5090_domain && l == bad_level
-    MachineShapeRefused { cause: UnknownDomain { id: _ } } => false
-    MachineShapeRefused { cause: CatalogExecutionLanesUnstated } => false
-    MachineShapeOk { shape: _ } => false
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.UnknownDomain { id: _ } } => false
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.CatalogExecutionLanesUnstated } => false
+    std.machine_shape.MachineShapeOk { shape: _ } => false
   }
 }
 
 test fn red_catalog_row_without_execution_lanes_refuses() -> Bool {
-  match gpu_shape_from_catalog(input: FromGpuModelCatalog {
-    domain: "b200-sxm" as DomainId,
+  match extdeps.gpu.machine_shape.gpu_shape_from_catalog(input: (extdeps.gpu.machine_shape.FromGpuModelCatalog {
+    domain: "b200-sxm" as std.machine_shape.DomainId,
     register_level: rtx5090_register_level,
     shared_level: rtx5090_shared_level,
     device_level: rtx5090_device_level,
-    row: nvidia_b200_sxm_catalog,
-  }) {
-    MachineShapeRefused { cause: CatalogExecutionLanesUnstated } => true
-    MachineShapeRefused { cause: UnknownDomain { id: _ } } => false
-    MachineShapeRefused { cause: UnknownLevel { owner: _, level: _ } } => false
-    MachineShapeOk { shape: _ } => false
+    row: extdeps.gpu.nvidia.nvidia_b200_sxm_catalog,
+  })) {
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.CatalogExecutionLanesUnstated } => true
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.UnknownDomain { id: _ } } => false
+    std.machine_shape.MachineShapeRefused { cause: std.machine_shape.UnknownLevel { owner: _, level: _ } } => false
+    std.machine_shape.MachineShapeOk { shape: _ } => false
   }
 }
 

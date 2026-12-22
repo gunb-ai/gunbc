@@ -1,145 +1,93 @@
 module test.claim.fabric.fabric_ci_fci1_allocation_lifecycle_witness
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
 
-import std.optional { Absent, Present }
 
-import gunbc.fabric.fabric_required_build_cell {
-  AllocationSlotAbsent, AllocationSlotFree, AllocationSlotHeld, AllocationSlotUnreadable,
-  AllocationSlotNoSubject, AllocationSlotRefusedNoSubject, AllocationStoreRestorationRefusedNoSubject,
-  AllocationStoreRestorationRefused,
-  AllocationSlotAbsentReturnedFree, AllocationSlotFreeReturnedFree,
-  AllocationSlotAdmitted, AllocationSlotRefusedHeld, AllocationSlotRefusedUnreadable,
-  fci1_allocation_slot_admission, fci1_exact_allocation_restoration,
-}
-import gunbc.instruments.fabric_control_plane_live_probe {
-  Fci1CheckpointAfterCanonicalCommitBeforeTransport,
-  cp_probe_served_host,
-  cp_probe_subject,
-  cp_probe_subject_from,
-  cp_probe_slot_from,
-  cp_probe_authorized_from,
-  cp_probe_authorized_slot,
-  cp_probe_no_subject_label,
-  cp_probe_subject_key_label,
-  cp_probe_subject_cell_text,
-  Fci1SlotNoSubject,
-  Fci1SlotHeld,
-  Fci1ReservationCleanupAuthority,
-  fci1_authority_matches_held,
-  fci1_authority_matches_exact_free,
-  fci1_allocation_prestate_wire,
-  fci1_decode_allocation_prestate,
-  fci1_expected_held_generation,
-  fabric_cell_allocation_key,
-  CpProbeSubjectSelected,
-  CpProbeSubjectNoFabricExecutionSlot,
-  CpProbeSubjectHostMachineryUnavailable,
-  CpProbeSubject,
-  CpProbeAuthorized,
-  CpProbeAuthorizedSlot,
-  CpProbeAuthorizedRefused,
-  Fci1CheckpointAfterReleaseBeforeGrading,
-  Fci1CheckpointGenerationHeldTwo,
-  fci1_checkpoint_token,
-  RunnerSlotIdentity,
-  Present,
-  Absent,
-  cp_probe_subject_key_label_from,
-  cp_probe_subject_cell_text_from,
-  fci1_decode_reservation_cleanup_authority,
-  Fci1ReservationCleanupAuthorityDecoded,
-  Fci1ReservationCleanupAuthorityUndecodable,
-  Fci1ReservationCleanupAuthorityObservationUnmodeled
-}
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
 
 test fn witness_fci1_absent_slot_is_available_but_held_slot_is_not() -> Bool {
-  match fci1_allocation_slot_admission(prestate: AllocationSlotAbsent { path: "/fixture/store" }) {
-    AllocationSlotAdmitted { path: p } => p == "/fixture/store"
+  match gunbc.fabric.fabric_required_build_cell.fci1_allocation_slot_admission(prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotAbsent { path: "/fixture/store" })) {
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotAdmitted { path: p } => p == "/fixture/store"
     _ => false
-  } && match fci1_allocation_slot_admission(prestate: AllocationSlotHeld { path: "/fixture/store", generation: 1 }) {
-    AllocationSlotRefusedHeld { path: _, generation: g } => g == 1
+  } && match gunbc.fabric.fabric_required_build_cell.fci1_allocation_slot_admission(prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotHeld { path: "/fixture/store", generation: 1 })) {
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotRefusedHeld { path: _, generation: g } => g == 1
     _ => false
   }
 }
 
 test fn witness_fci1_unreadable_slot_is_never_available() -> Bool {
-  match fci1_allocation_slot_admission(prestate: AllocationSlotUnreadable { path: "/fixture/store" }) {
-    AllocationSlotRefusedUnreadable { path: p } => p == "/fixture/store"
+  match gunbc.fabric.fabric_required_build_cell.fci1_allocation_slot_admission(prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotUnreadable { path: "/fixture/store" })) {
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotRefusedUnreadable { path: p } => p == "/fixture/store"
     _ => false
   }
 }
 
 test fn witness_fci1_absent_slot_exactly_returns_free_at_generation_two() -> Bool {
-  match fci1_exact_allocation_restoration(
-    prestate: AllocationSlotAbsent { path: "/fixture/store" },
+  match gunbc.fabric.fabric_required_build_cell.fci1_exact_allocation_restoration(
+    prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotAbsent { path: "/fixture/store" }),
     held_generation: 1,
-    poststate: AllocationSlotFree { path: "/fixture/store", generation: 2 },
+    poststate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 2 }),
   ) {
-    AllocationSlotAbsentReturnedFree { path: p, held_generation: h, post_generation: f } =>
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotAbsentReturnedFree { path: p, held_generation: h, post_generation: f } =>
       p == "/fixture/store" && h == 1 && f == 2
     _ => false
   }
 }
 
 test fn witness_fci1_free_slot_exactly_advances_reserve_then_release() -> Bool {
-  match fci1_exact_allocation_restoration(
-    prestate: AllocationSlotFree { path: "/fixture/store", generation: 7 },
+  match gunbc.fabric.fabric_required_build_cell.fci1_exact_allocation_restoration(
+    prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 7 }),
     held_generation: 8,
-    poststate: AllocationSlotFree { path: "/fixture/store", generation: 9 },
+    poststate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 9 }),
   ) {
-    AllocationSlotFreeReturnedFree { path: p, pre_generation: pre, held_generation: held, post_generation: post } =>
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotFreeReturnedFree { path: p, pre_generation: pre, held_generation: held, post_generation: post } =>
       p == "/fixture/store" && pre == 7 && held == 8 && post == 9
     _ => false
   }
 }
 
 test fn witness_fci1_unexpected_extra_generation_refuses() -> Bool {
-  match fci1_exact_allocation_restoration(
-    prestate: AllocationSlotFree { path: "/fixture/store", generation: 7 },
+  match gunbc.fabric.fabric_required_build_cell.fci1_exact_allocation_restoration(
+    prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 7 }),
     held_generation: 8,
-    poststate: AllocationSlotFree { path: "/fixture/store", generation: 10 },
+    poststate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 10 }),
   ) {
-    AllocationStoreRestorationRefused { path: p } => p == "/fixture/store"
+    gunbc.fabric.fabric_required_build_cell.AllocationStoreRestorationRefused { path: p } => p == "/fixture/store"
     _ => false
   }
 }
 
 test fn witness_fci1_wrong_held_generation_refuses() -> Bool {
-  match fci1_exact_allocation_restoration(
-    prestate: AllocationSlotAbsent { path: "/fixture/store" },
+  match gunbc.fabric.fabric_required_build_cell.fci1_exact_allocation_restoration(
+    prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotAbsent { path: "/fixture/store" }),
     held_generation: 2,
-    poststate: AllocationSlotFree { path: "/fixture/store", generation: 2 },
+    poststate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 2 }),
   ) {
-    AllocationStoreRestorationRefused { path: p } => p == "/fixture/store"
+    gunbc.fabric.fabric_required_build_cell.AllocationStoreRestorationRefused { path: p } => p == "/fixture/store"
     _ => false
   }
 }
 
 test fn witness_fci1_missing_transport_checkpoint_has_closed_identity() -> Bool {
-  fci1_checkpoint_token(checkpoint: Fci1CheckpointAfterCanonicalCommitBeforeTransport)
+  gunbc.instruments.fabric_control_plane_live_probe.fci1_checkpoint_token(checkpoint: gunbc.instruments.fabric_control_plane_live_probe.Fci1CheckpointAfterCanonicalCommitBeforeTransport)
     == "after-canonical-commit-before-transport"
 }
 
 test fn witness_fci1_already_free_checkpoint_is_distinct_from_held() -> Bool {
-  fci1_checkpoint_token(checkpoint: Fci1CheckpointAfterReleaseBeforeGrading)
-    != fci1_checkpoint_token(checkpoint: Fci1CheckpointAfterCanonicalCommitBeforeTransport)
+  gunbc.instruments.fabric_control_plane_live_probe.fci1_checkpoint_token(checkpoint: gunbc.instruments.fabric_control_plane_live_probe.Fci1CheckpointAfterReleaseBeforeGrading)
+    != gunbc.instruments.fabric_control_plane_live_probe.fci1_checkpoint_token(checkpoint: gunbc.instruments.fabric_control_plane_live_probe.Fci1CheckpointAfterCanonicalCommitBeforeTransport)
 }
 
 test fn witness_fci1_disposable_replacement_checkpoint_is_separate() -> Bool {
-  fci1_checkpoint_token(checkpoint: Fci1CheckpointGenerationHeldTwo) == "generation-held-two"
+  gunbc.instruments.fabric_control_plane_live_probe.fci1_checkpoint_token(checkpoint: gunbc.instruments.fabric_control_plane_live_probe.Fci1CheckpointGenerationHeldTwo) == "generation-held-two"
 }
 
-fn fci1_roster_names(roster: List<RunnerSlotIdentity>, want: RunnerSlotIdentity) -> Bool {
+fn fci1_roster_names(roster: List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, want: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
   match roster {
-    Cons { head: h, tail: t } => runner_slot_identity_equal(a: h, b: want)
+    Cons { head: h, tail: t } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: h, b: want)
       || fci1_roster_names(roster: t, want: want)
     Empty => false
   }
 }
 
-fn fci1_roster_names_none(roster: List<RunnerSlotIdentity>, none_of: List<RunnerSlotIdentity>) -> Bool {
+fn fci1_roster_names_none(roster: List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, none_of: List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> Bool {
   match none_of {
     Cons { head: h, tail: t } => !fci1_roster_names(roster: roster, want: h)
       && fci1_roster_names_none(roster: roster, none_of: t)
@@ -147,32 +95,32 @@ fn fci1_roster_names_none(roster: List<RunnerSlotIdentity>, none_of: List<Runner
   }
 }
 
-fn fci1_projection_names_its_own_absence(subject: CpProbeSubject) -> Bool {
-  match cp_probe_slot_from(subject: subject) {
-    Absent {} => true
-    Present { value: _ } => false
+fn fci1_projection_names_its_own_absence(subject: gunbc.instruments.fabric_control_plane_live_probe.CpProbeSubject) -> Bool {
+  match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_slot_from(subject: subject) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn witness_fci1_subject_follows_the_roster_and_not_the_old_literal() -> Bool {
-  let srv4_nine = RunnerSlotIdentity { host: "srv4", slot_index: 9 }
-  let srv1_thirteen = RunnerSlotIdentity { host: "srv1", slot_index: 13 }
-  match cp_probe_subject_from(roster: [srv4_nine], served_host: operator_host_srv4) {
-    CpProbeSubjectSelected { slot } => runner_slot_identity_equal(a: slot, b: srv4_nine)
+  let srv4_nine = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv4", slot_index: 9 }
+  let srv1_thirteen = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 13 }
+  match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [srv4_nine], served_host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    gunbc.instruments.fabric_control_plane_live_probe.CpProbeSubjectSelected { slot } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv4_nine)
     _ => false
   }
-    && match cp_probe_subject_from(roster: [srv1_thirteen], served_host: cp_probe_served_host()) {
-      CpProbeSubjectHostMachineryUnavailable { cause } =>
-        runner_slot_identity_equal(a: cause.derived, b: srv1_thirteen)
+    && match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [srv1_thirteen], served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host()) {
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeSubjectHostMachineryUnavailable { cause } =>
+        gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: cause.derived, b: srv1_thirteen)
           && (cause.served_host as String) == "srv3"
       _ => false
     }
 }
 
 test fn witness_fci1_no_committed_fabric_execution_slot_refuses_with_a_located_cause() -> Bool {
-  let nothing = cp_probe_subject_from(roster: [], served_host: cp_probe_served_host())
+  let nothing = gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [], served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host())
   match nothing {
-    CpProbeSubjectNoFabricExecutionSlot { cause } =>
+    gunbc.instruments.fabric_control_plane_live_probe.CpProbeSubjectNoFabricExecutionSlot { cause } =>
       cause.authority == "gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci (2026-11-09)"
         && cause.why == "no fabric execution slot is committed: FCI-1 declines to act rather than drive allocation keys, /opt/fabric-cells paths and systemctl at a slot that serves GitHub Actions"
     _ => false
@@ -182,98 +130,98 @@ test fn witness_fci1_no_committed_fabric_execution_slot_refuses_with_a_located_c
 
 test fn witness_fci1_cannot_take_a_slot_the_operator_returned_to_ci_as_its_subject() -> Bool {
   let returned = [
-    RunnerSlotIdentity { host: "srv3", slot_index: 6 },
-    RunnerSlotIdentity { host: "srv3", slot_index: 7 },
-    RunnerSlotIdentity { host: "srv4", slot_index: 6 },
-    RunnerSlotIdentity { host: "srv4", slot_index: 7 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv3", slot_index: 6 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv3", slot_index: 7 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv4", slot_index: 6 },
+    gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv4", slot_index: 7 },
   ]
-  fci1_roster_names_none(roster: fabric_execution_slot_identities(), none_of: returned)
-    && match cp_probe_slot_from(
-      subject: cp_probe_subject_from(roster: fabric_execution_slot_identities(), served_host: cp_probe_served_host()),
+  fci1_roster_names_none(roster: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), none_of: returned)
+    && match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_slot_from(
+      subject: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host()),
     ) {
-      Absent {} => true
-      Present { value: slot } => false
+      std.optional.Absent {} => true
+      std.optional.Present { value: slot } => false
     }
 }
 
 test fn witness_fci1_effect_legs_act_only_on_the_roster_selected_subject() -> Bool {
-  let srv3_six = RunnerSlotIdentity { host: "srv3", slot_index: 6 }
-  let srv1_thirteen = RunnerSlotIdentity { host: "srv1", slot_index: 13 }
-  match cp_probe_authorized_from(roster: [srv3_six], served_host: cp_probe_served_host()) {
-    CpProbeAuthorizedSlot { slot } => runner_slot_identity_equal(a: slot, b: srv3_six)
-    CpProbeAuthorizedRefused { detail: _ } => false
+  let srv3_six = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv3", slot_index: 6 }
+  let srv1_thirteen = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: "srv1", slot_index: 13 }
+  match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_authorized_from(roster: [srv3_six], served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host()) {
+    gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedSlot { slot } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv3_six)
+    gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedRefused { detail: _ } => false
   }
-    && match cp_probe_authorized_from(roster: [], served_host: cp_probe_served_host()) {
-      CpProbeAuthorizedRefused { detail } => detail != ""
-      CpProbeAuthorizedSlot { slot: _ } => false
+    && match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_authorized_from(roster: [], served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host()) {
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedRefused { detail } => detail != ""
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedSlot { slot: _ } => false
     }
-    && match cp_probe_authorized_from(roster: [srv1_thirteen], served_host: cp_probe_served_host()) {
-      CpProbeAuthorizedRefused { detail } => detail != ""
-      CpProbeAuthorizedSlot { slot: _ } => false
+    && match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_authorized_from(roster: [srv1_thirteen], served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host()) {
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedRefused { detail } => detail != ""
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedSlot { slot: _ } => false
     }
 }
 
 test fn witness_fci1_refusal_projection_is_no_slot_at_all() -> Bool {
-  let leg = cp_probe_subject_from(roster: fabric_execution_slot_identities(), served_host: cp_probe_served_host())
-  match cp_probe_slot_from(subject: leg) {
-    Absent {} => true
-    Present { value: slot } => false
+  let leg = gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host())
+  match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_slot_from(subject: leg) {
+    std.optional.Absent {} => true
+    std.optional.Present { value: slot } => false
   }
-    && cp_probe_subject_key_label_from(subject: leg) == cp_probe_no_subject_label()
-    && cp_probe_subject_cell_text_from(subject: leg) == cp_probe_no_subject_label() as String
-    && all(fabric_execution_slot_identities(), identity => identity.host != cp_probe_no_subject_label())
+    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_key_label_from(subject: leg) == gunbc.instruments.fabric_control_plane_live_probe.cp_probe_no_subject_label()
+    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_cell_text_from(subject: leg) == gunbc.instruments.fabric_control_plane_live_probe.cp_probe_no_subject_label() as String
+    && all(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), identity => identity.host != gunbc.instruments.fabric_control_plane_live_probe.cp_probe_no_subject_label())
 }
 
 test fn witness_fci1_no_subject_is_admitted_by_nothing_grants_no_generation() -> Bool {
   let why = "no fabric execution slot is committed -- srv3-06/07 and srv4-06/07 serve GitHub Actions (gunbc.design_ruling::srv3_srv4_fabric_slots_serve_ci)"
-  match fci1_allocation_slot_admission(prestate: AllocationSlotAbsent { path: "/fixture/store" }) {
-    AllocationSlotAdmitted { path: p } => p == "/fixture/store"
+  match gunbc.fabric.fabric_required_build_cell.fci1_allocation_slot_admission(prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotAbsent { path: "/fixture/store" })) {
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotAdmitted { path: p } => p == "/fixture/store"
     _ => false
-  } && match fci1_allocation_slot_admission(prestate: AllocationSlotFree { path: "/fixture/store", generation: 3 }) {
-    AllocationSlotAdmitted { path: p } => p == "/fixture/store"
+  } && match gunbc.fabric.fabric_required_build_cell.fci1_allocation_slot_admission(prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 3 })) {
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotAdmitted { path: p } => p == "/fixture/store"
     _ => false
-  } && match fci1_allocation_slot_admission(prestate: AllocationSlotNoSubject { why: why }) {
-    AllocationSlotRefusedNoSubject { why: reported } => reported == why
+  } && match gunbc.fabric.fabric_required_build_cell.fci1_allocation_slot_admission(prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotNoSubject { why: why })) {
+    gunbc.fabric.fabric_required_build_cell.AllocationSlotRefusedNoSubject { why: reported } => reported == why
     _ => false
-  } && fci1_expected_held_generation(prestate: AllocationSlotNoSubject { why: why }) == -1
-    && match fci1_exact_allocation_restoration(
-      prestate: AllocationSlotNoSubject { why: why },
+  } && gunbc.instruments.fabric_control_plane_live_probe.fci1_expected_held_generation(prestate: gunbc.fabric.fabric_required_build_cell.AllocationSlotNoSubject { why: why }) == -1
+    && match gunbc.fabric.fabric_required_build_cell.fci1_exact_allocation_restoration(
+      prestate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotNoSubject { why: why }),
       held_generation: 1,
-      poststate: AllocationSlotFree { path: "/fixture/store", generation: 2 },
+      poststate: (gunbc.fabric.fabric_required_build_cell.AllocationSlotFree { path: "/fixture/store", generation: 2 }),
     ) {
-      AllocationStoreRestorationRefusedNoSubject { why: reported } => reported == why
+      gunbc.fabric.fabric_required_build_cell.AllocationStoreRestorationRefusedNoSubject { why: reported } => reported == why
       _ => false
     }
 }
 
 test fn witness_fci1_no_subject_wire_never_decodes_as_a_cell_state() -> Bool {
   let why = "no fabric execution slot is committed"
-  let wire = fci1_allocation_prestate_wire(prestate: AllocationSlotNoSubject { why: why })
+  let wire = gunbc.instruments.fabric_control_plane_live_probe.fci1_allocation_prestate_wire(prestate: gunbc.fabric.fabric_required_build_cell.AllocationSlotNoSubject { why: why })
   wire == join(["no-subject\n", why], "") as NonEmptyStr
-    && match fci1_decode_allocation_prestate(wire: wire as String) {
-      AllocationSlotUnreadable { path: _ } => true
+    && match gunbc.instruments.fabric_control_plane_live_probe.fci1_decode_allocation_prestate(wire: wire as String) {
+      gunbc.fabric.fabric_required_build_cell.AllocationSlotUnreadable { path: _ } => true
       _ => false
     }
 }
 
 test fn witness_fci1_no_subject_observation_matches_no_cleanup_authority() -> Bool {
-  let leg = cp_probe_subject_from(roster: fabric_execution_slot_identities(), served_host: cp_probe_served_host())
+  let leg = gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host())
   let wire = join([
-    "/fixture/store", "\n", cp_probe_subject_key_label_from(subject: leg) as String,
+    "/fixture/store", "\n", gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_key_label_from(subject: leg) as String,
     "\n", "2",
     "\n", "reserved-by-fci1",
     "\n", "payload",
     "\n", "content",
   ], "")
-  match fci1_decode_reservation_cleanup_authority(wire: wire) {
-    Fci1ReservationCleanupAuthorityDecoded { authority: authority } =>
-  !fci1_authority_matches_held(authority: authority, observed: Fci1SlotNoSubject { why: "no subject" })
-    && !fci1_authority_matches_exact_free(authority: authority, observed: Fci1SlotNoSubject { why: "no subject" })
-    && fci1_authority_matches_held(authority: authority, observed: Fci1SlotHeld {
+  match gunbc.instruments.fabric_control_plane_live_probe.fci1_decode_reservation_cleanup_authority(wire: wire) {
+    gunbc.instruments.fabric_control_plane_live_probe.Fci1ReservationCleanupAuthorityDecoded { authority: authority } =>
+  !gunbc.instruments.fabric_control_plane_live_probe.fci1_authority_matches_held(authority: authority, observed: gunbc.instruments.fabric_control_plane_live_probe.Fci1SlotNoSubject { why: "no subject" })
+    && !gunbc.instruments.fabric_control_plane_live_probe.fci1_authority_matches_exact_free(authority: authority, observed: gunbc.instruments.fabric_control_plane_live_probe.Fci1SlotNoSubject { why: "no subject" })
+    && gunbc.instruments.fabric_control_plane_live_probe.fci1_authority_matches_held(authority: authority, observed: gunbc.instruments.fabric_control_plane_live_probe.Fci1SlotHeld {
       path: "/fixture/store", generation: 2, reservation_identity: "reserved-by-fci1",
       payload: "payload", content: "content",
     })
-    Fci1ReservationCleanupAuthorityUndecodable => false
-    Fci1ReservationCleanupAuthorityObservationUnmodeled => false
+    gunbc.instruments.fabric_control_plane_live_probe.Fci1ReservationCleanupAuthorityUndecodable => false
+    gunbc.instruments.fabric_control_plane_live_probe.Fci1ReservationCleanupAuthorityObservationUnmodeled => false
   }
 }

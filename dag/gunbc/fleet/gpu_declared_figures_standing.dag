@@ -1,115 +1,88 @@
 module gunbc.fleet.gpu_declared_figures_standing
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.measure { Watt, ByteSize }
-import std.decl_ref { NamedField, decl_field_eq }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt, FactCitation }
-import extdeps.memory.types { MemoryKind }
-import extdeps.gpu.types {
-  GpuDeviceCatalogRow, GpuBoardCatalogFacts, GpuBoardAdmission, gpu_board_admission_facts,
-  gpu_board_power_ceiling, gpu_catalog_row_eq,
-}
-import extdeps.gpu.amd {
-  amd_radeon_ai_pro_r9700_catalog, amd_radeon_ai_pro_r9700_board_facts, r9700_figures_standing,
-  amd_declared_figure_standings,
-}
-import extdeps.gpu.gigabyte {
-  gigabyte_r9700_ai_top_32g_board_facts, gigabyte_r9700_ai_top_figures_standing,
-  gigabyte_declared_figure_standings,
-}
-import extdeps.gpu.nvidia {
-  nvidia_rtx_pro_6000_max_q_catalog, rtx_pro_6000_max_q_cuda_core_standing,
-  nvidia_declared_figure_standings,
-}
-import extdeps.gpu.nvidia_a2 { nvidia_a2_declared_figure_standings }
-import extdeps.gpu.nvidia_a16 { nvidia_a16_declared_figure_standings }
-import extdeps.gpu.nvidia_t4 { nvidia_t4_declared_figure_standings }
 
 type DeclaredBoardFiguresStanding {
-  facts: GpuBoardCatalogFacts
-  standing: CitedFigureStanding
-  declared_by: NonEmptyStr
+  facts: extdeps.gpu.types.GpuBoardCatalogFacts
+  standing: extdeps.external_authority.CitedFigureStanding
+  declared_by: std.types.NonEmptyStr
 }
 
-data declared_board_figure_standings: List<DeclaredBoardFiguresStanding> = [
+data declared_board_figure_standings: std.types.List<DeclaredBoardFiguresStanding> = [
   DeclaredBoardFiguresStanding {
-    facts: amd_radeon_ai_pro_r9700_board_facts,
-    standing: r9700_figures_standing,
-    declared_by: "extdeps.gpu.amd" as NonEmptyStr,
+    facts: extdeps.gpu.amd.amd_radeon_ai_pro_r9700_board_facts,
+    standing: extdeps.gpu.amd.r9700_figures_standing,
+    declared_by: "extdeps.gpu.amd" as std.types.NonEmptyStr,
   },
   DeclaredBoardFiguresStanding {
-    facts: gigabyte_r9700_ai_top_32g_board_facts,
-    standing: gigabyte_r9700_ai_top_figures_standing,
-    declared_by: "extdeps.gpu.gigabyte" as NonEmptyStr,
+    facts: extdeps.gpu.gigabyte.gigabyte_r9700_ai_top_32g_board_facts,
+    standing: extdeps.gpu.gigabyte.gigabyte_r9700_ai_top_figures_standing,
+    declared_by: "extdeps.gpu.gigabyte" as std.types.NonEmptyStr,
   },
 ]
 
 type DeclaredDeviceFiguresStanding {
-  row: GpuDeviceCatalogRow
-  standing: CitedFigureStanding
-  declared_by: NonEmptyStr
+  row: extdeps.gpu.types.GpuDeviceCatalogRow
+  standing: extdeps.external_authority.CitedFigureStanding
+  declared_by: std.types.NonEmptyStr
 }
 
-data declared_device_figure_standings: List<DeclaredDeviceFiguresStanding> = [
+data declared_device_figure_standings: std.types.List<DeclaredDeviceFiguresStanding> = [
   DeclaredDeviceFiguresStanding {
-    row: amd_radeon_ai_pro_r9700_catalog,
-    standing: r9700_figures_standing,
-    declared_by: "extdeps.gpu.amd" as NonEmptyStr,
+    row: extdeps.gpu.amd.amd_radeon_ai_pro_r9700_catalog,
+    standing: extdeps.gpu.amd.r9700_figures_standing,
+    declared_by: "extdeps.gpu.amd" as std.types.NonEmptyStr,
   },
   DeclaredDeviceFiguresStanding {
-    row: nvidia_rtx_pro_6000_max_q_catalog,
-    standing: rtx_pro_6000_max_q_cuda_core_standing,
-    declared_by: "extdeps.gpu.nvidia" as NonEmptyStr,
+    row: extdeps.gpu.nvidia.nvidia_rtx_pro_6000_max_q_catalog,
+    standing: extdeps.gpu.nvidia.rtx_pro_6000_max_q_cuda_core_standing,
+    declared_by: "extdeps.gpu.nvidia" as std.types.NonEmptyStr,
   },
 ]
 
-fn declared_board_figure_standing(facts: GpuBoardCatalogFacts) -> CitedFigureStanding? {
-  match first_where(xs: declared_board_figure_standings, keep: entry => entry.facts == facts) {
-    Present { value: entry } => { Present { value: entry.standing } }
-    Absent => none
+fn declared_board_figure_standing(facts: extdeps.gpu.types.GpuBoardCatalogFacts) -> extdeps.external_authority.CitedFigureStanding? {
+  match std.list.first_where(xs: declared_board_figure_standings, keep: entry => entry.facts == facts) {
+    std.optional.Present { value: entry } => { std.optional.Present { value: entry.standing } }
+    std.optional.Absent => none
   }
 }
 
-fn declared_device_figure_standing(row: GpuDeviceCatalogRow) -> CitedFigureStanding? {
-  match first_where(xs: declared_device_figure_standings, keep: entry => gpu_catalog_row_eq(a: entry.row, b: row)) {
-    Present { value: entry } => { Present { value: entry.standing } }
-    Absent => none
+fn declared_device_figure_standing(row: extdeps.gpu.types.GpuDeviceCatalogRow) -> extdeps.external_authority.CitedFigureStanding? {
+  match std.list.first_where(xs: declared_device_figure_standings, keep: entry => extdeps.gpu.types.gpu_catalog_row_eq(a: entry.row, b: row)) {
+    std.optional.Present { value: entry } => { std.optional.Present { value: entry.standing } }
+    std.optional.Absent => none
   }
 }
 
-fn gpu_cited_figure_standing(citations: List<FactCitation>, field_name: NonEmptyStr) -> CitedFigureStanding? {
-  let hits = citations |> filter(c => decl_field_eq(a: c.fact.field, b: NamedField { field_name: field_name }))
+fn gpu_cited_figure_standing(citations: std.types.List<extdeps.external_authority.FactCitation>, field_name: std.types.NonEmptyStr) -> extdeps.external_authority.CitedFigureStanding? {
+  let hits = citations |> filter(c => std.decl_ref.decl_field_eq(a: c.fact.field, b: std.decl_ref.NamedField { field_name: field_name }))
   if count(hits) == 1 {
-    fold(hits, init: none, f: (_acc, c) => Present { value: CitedToAuthority { authority: c.authority } })
+    fold(hits, init: none, f: (_acc, c) => std.optional.Present { value: extdeps.external_authority.CitedToAuthority { authority: c.authority } })
   } else {
     none
   }
 }
 
 type GpuBoardPowerFigure {
-  ceiling: Watt
-  standing: CitedFigureStanding
-  stated_by: NonEmptyStr
+  ceiling: std.measure.Watt
+  standing: extdeps.external_authority.CitedFigureStanding
+  stated_by: std.types.NonEmptyStr
 }
 
-fn gpu_board_power_ceiling_with_standing(facts: GpuBoardCatalogFacts) -> GpuBoardPowerFigure? {
+fn gpu_board_power_ceiling_with_standing(facts: extdeps.gpu.types.GpuBoardCatalogFacts) -> GpuBoardPowerFigure? {
   match facts.board_power {
-    Absent { } => none
-    Present { value: spec } => {
-      let ceiling = gpu_board_power_ceiling(spec: spec)
+    std.optional.Absent { } => none
+    std.optional.Present { value: spec } => {
+      let ceiling = extdeps.gpu.types.gpu_board_power_ceiling(spec: spec)
       match declared_board_figure_standing(facts: facts) {
-        Present { value: standing } => {
-          Present { value: GpuBoardPowerFigure { ceiling: ceiling, standing: standing, stated_by: "the board row's own module" as NonEmptyStr } }
+        std.optional.Present { value: standing } => {
+          std.optional.Present { value: GpuBoardPowerFigure { ceiling: ceiling, standing: standing, stated_by: "the board row's own module" as std.types.NonEmptyStr } }
         }
-        Absent => {
-          match gpu_cited_figure_standing(citations: facts.figure_citations, field_name: "board_power" as NonEmptyStr) {
-            Present { value: standing } => {
-              Present { value: GpuBoardPowerFigure { ceiling: ceiling, standing: standing, stated_by: "one citation naming board_power" as NonEmptyStr } }
+        std.optional.Absent => {
+          match gpu_cited_figure_standing(citations: facts.figure_citations, field_name: "board_power" as std.types.NonEmptyStr) {
+            std.optional.Present { value: standing } => {
+              std.optional.Present { value: GpuBoardPowerFigure { ceiling: ceiling, standing: standing, stated_by: "one citation naming board_power" as std.types.NonEmptyStr } }
             }
-            Absent { } => none
+            std.optional.Absent { } => none
           }
         }
       }
@@ -118,50 +91,50 @@ fn gpu_board_power_ceiling_with_standing(facts: GpuBoardCatalogFacts) -> GpuBoar
 }
 
 type GpuMemoryFigure {
-  capacity: ByteSize
-  memory_kind: MemoryKind
-  standing: CitedFigureStanding
+  capacity: std.measure.ByteSize
+  memory_kind: extdeps.memory.types.MemoryKind
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn gpu_catalog_memory_with_standing(row: GpuDeviceCatalogRow) -> GpuMemoryFigure? {
+fn gpu_catalog_memory_with_standing(row: extdeps.gpu.types.GpuDeviceCatalogRow) -> GpuMemoryFigure? {
   let capacity = row.memory.capacity
   let kind = row.memory.memory_kind
   match declared_device_figure_standing(row: row) {
-    Present { value: standing } => { Present { value: GpuMemoryFigure { capacity: capacity, memory_kind: kind, standing: standing } } }
-    Absent => {
-      match gpu_cited_figure_standing(citations: row.figure_citations, field_name: "memory" as NonEmptyStr) {
-        Present { value: standing } => { Present { value: GpuMemoryFigure { capacity: capacity, memory_kind: kind, standing: standing } } }
-        Absent { } => none
+    std.optional.Present { value: standing } => { std.optional.Present { value: GpuMemoryFigure { capacity: capacity, memory_kind: kind, standing: standing } } }
+    std.optional.Absent => {
+      match gpu_cited_figure_standing(citations: row.figure_citations, field_name: "memory" as std.types.NonEmptyStr) {
+        std.optional.Present { value: standing } => { std.optional.Present { value: GpuMemoryFigure { capacity: capacity, memory_kind: kind, standing: standing } } }
+        std.optional.Absent { } => none
       }
     }
   }
 }
 
-fn gpu_figure_read_obligation(standing: CitedFigureStanding) -> String? {
+fn gpu_figure_read_obligation(standing: extdeps.external_authority.CitedFigureStanding) -> String? {
   match standing {
-    TranscribedUncited { read_obligation: o } => { Present { value: o } }
-    CitedToAuthority { authority: _ } => none
-    ObservedByReceipt { observed: _ } => none
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } => { std.optional.Present { value: o } }
+    extdeps.external_authority.CitedToAuthority { authority: _ } => none
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => none
   }
 }
 
-fn declared_gpu_standing_rows() -> List<CitedFigureStanding> {
-  amd_declared_figure_standings
-    .concat(gigabyte_declared_figure_standings)
-    .concat(nvidia_declared_figure_standings)
-    .concat(nvidia_a2_declared_figure_standings)
-    .concat(nvidia_a16_declared_figure_standings)
-    .concat(nvidia_t4_declared_figure_standings)
+fn declared_gpu_standing_rows() -> std.types.List<extdeps.external_authority.CitedFigureStanding> {
+  extdeps.gpu.amd.amd_declared_figure_standings
+    .concat(extdeps.gpu.gigabyte.gigabyte_declared_figure_standings)
+    .concat(extdeps.gpu.nvidia.nvidia_declared_figure_standings)
+    .concat(extdeps.gpu.nvidia_a2.nvidia_a2_declared_figure_standings)
+    .concat(extdeps.gpu.nvidia_a16.nvidia_a16_declared_figure_standings)
+    .concat(extdeps.gpu.nvidia_t4.nvidia_t4_declared_figure_standings)
 }
 
 type AdmittedBoardFigures
-  = FiguresCarried { facts: GpuBoardCatalogFacts, standing: CitedFigureStanding, declared_by: NonEmptyStr }
-  | FiguresUnmarked { facts: GpuBoardCatalogFacts }
+  = FiguresCarried { facts: extdeps.gpu.types.GpuBoardCatalogFacts, standing: extdeps.external_authority.CitedFigureStanding, declared_by: std.types.NonEmptyStr }
+  | FiguresUnmarked { facts: extdeps.gpu.types.GpuBoardCatalogFacts }
 
-fn gpu_admitted_board_figures(admission: GpuBoardAdmission) -> AdmittedBoardFigures {
-  let facts = gpu_board_admission_facts(admission: admission)
-  match first_where(xs: declared_board_figure_standings, keep: entry => entry.facts == facts) {
-    Present { value: entry } => FiguresCarried { facts: facts, standing: entry.standing, declared_by: entry.declared_by }
-    Absent => FiguresUnmarked { facts: facts }
+fn gpu_admitted_board_figures(admission: extdeps.gpu.types.GpuBoardAdmission) -> AdmittedBoardFigures {
+  let facts = extdeps.gpu.types.gpu_board_admission_facts(admission: admission)
+  match std.list.first_where(xs: declared_board_figure_standings, keep: entry => entry.facts == facts) {
+    std.optional.Present { value: entry } => FiguresCarried { facts: facts, standing: entry.standing, declared_by: entry.declared_by }
+    std.optional.Absent => FiguresUnmarked { facts: facts }
   }
 }

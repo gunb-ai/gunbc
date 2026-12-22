@@ -1,58 +1,47 @@
 module extdeps.ssh.openssh_port_forwarding
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.algebra { trim }
-import extdeps.shell.exec { ProcessObservation }
-import extdeps.ssh.client_options { SshClientOption, BatchMode, ExitOnForwardFailure, serialize_ssh_config_file_flag }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.ssh.openssh_client_commands { openssh_client_program }
-import extdeps.network.endpoint { SocketAddress, NetworkHost, render_network_host, render_uri_host }
-import extdeps.access.posix { PosixLoginName }
 
-data openssh_forwarding_client_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data openssh_forwarding_client_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/ssh.1"
   }
 }
 
-data openssh_forwarding_server_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data openssh_forwarding_server_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/sshd_config.5#AllowTcpForwarding"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ssh.openssh_port_forwarding",
       decl_name: "ssh_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: openssh_forwarding_client_authority,
   further_citations: [openssh_forwarding_server_authority]
 }
 
-data ssh_program: NonEmptyStr = "ssh"
+data ssh_program: std.types.NonEmptyStr = "ssh"
 
 type ForwardDirection
   = LocalForward
   | RemoteForward
 
 type SshAuthenticatedPrincipal
-  = SshLoginPrincipal { login: PosixLoginName }
-  | SshCertificatePrincipal { principal: NonEmptyStr }
+  = SshLoginPrincipal { login: extdeps.access.posix.PosixLoginName }
+  | SshCertificatePrincipal { principal: std.types.NonEmptyStr }
 
 type ForwardingAdmissionSubject {
-  relay: NetworkHost
+  relay: extdeps.network.endpoint.NetworkHost
   principal: SshAuthenticatedPrincipal
   direction: ForwardDirection
-  target: SocketAddress
+  target: extdeps.network.endpoint.SocketAddress
 }
 
 type ForwardingAdmission
@@ -62,42 +51,42 @@ type ForwardingAdmission
 
 type PortForwardSpec {
   direction: ForwardDirection
-  listener: SocketAddress
-  target: SocketAddress
+  listener: extdeps.network.endpoint.SocketAddress
+  target: extdeps.network.endpoint.SocketAddress
 }
 
-data exit_on_forward_failure_option: SshClientOption = ExitOnForwardFailure { enabled: true }
+data exit_on_forward_failure_option: extdeps.ssh.client_options.SshClientOption = extdeps.ssh.client_options.ExitOnForwardFailure { enabled: true }
 
-data batch_mode_option: SshClientOption = BatchMode { enabled: true }
+data batch_mode_option: extdeps.ssh.client_options.SshClientOption = extdeps.ssh.client_options.BatchMode { enabled: true }
 
 
-fn forward_flag(direction: ForwardDirection) -> NonEmptyStr {
+fn forward_flag(direction: ForwardDirection) -> std.types.NonEmptyStr {
   match direction {
     LocalForward => "-L"
     RemoteForward => "-R"
   }
 }
 
-fn render_forward_argument(spec: PortForwardSpec) -> NonEmptyStr {
+fn render_forward_argument(spec: PortForwardSpec) -> std.types.NonEmptyStr {
   join([
-    render_uri_host(host: spec.listener.host) as String, ":", to_string(spec.listener.port), ":",
-    render_uri_host(host: spec.target.host) as String, ":", to_string(spec.target.port),
-  ], "") as NonEmptyStr
+    extdeps.network.endpoint.render_uri_host(host: spec.listener.host) as String, ":", to_string(spec.listener.port), ":",
+    extdeps.network.endpoint.render_uri_host(host: spec.target.host) as String, ":", to_string(spec.target.port),
+  ], "") as std.types.NonEmptyStr
 }
 
-fn ssh_stdio_forward_command(subject: ForwardingAdmissionSubject, options: List<SshClientOption>) -> ArgvCommand? {
+fn ssh_stdio_forward_command(subject: ForwardingAdmissionSubject, options: std.types.List<extdeps.ssh.client_options.SshClientOption>) -> extdeps.exec.command.ArgvCommand? {
   match subject.principal {
     SshCertificatePrincipal { principal: _ } => none
     SshLoginPrincipal { login: observed_login } => if subject.direction != LocalForward { none } else {
-      Present { value: argv_command(program: openssh_client_program(),
-        arguments: concat(flat_map(options, option => serialize_ssh_config_file_flag(option: option)),
-          ["-W", join([render_uri_host(host: subject.target.host) as String, ":", to_string(subject.target.port)], ""), "-l", observed_login as String, render_network_host(host: subject.relay) as String])) }
+      Present { value: extdeps.exec.command.argv_command(program: extdeps.ssh.openssh_client_commands.openssh_client_program(),
+        arguments: concat(flat_map(options, option => extdeps.ssh.client_options.serialize_ssh_config_file_flag(option: option)),
+          ["-W", join([extdeps.network.endpoint.render_uri_host(host: subject.target.host) as String, ":", to_string(subject.target.port)], ""), "-l", observed_login as String, extdeps.network.endpoint.render_network_host(host: subject.relay) as String])) }
     }
   }
 }
 
-fn ssh_stdio_forward_admission(subject: ForwardingAdmissionSubject, observation: ProcessObservation) -> ForwardingAdmission {
-  let diagnostic = trim(s: replace(s: observation.stderr, from: "\r", to: ""))
+fn ssh_stdio_forward_admission(subject: ForwardingAdmissionSubject, observation: extdeps.shell.exec.ProcessObservation) -> ForwardingAdmission {
+  let diagnostic = std.algebra.trim(s: replace(s: observation.stderr, from: "\r", to: ""))
   let connected_banner = starts_with(s: observation.stdout, prefix: "SSH-2.0-")
   let target_absent = diagnostic == "channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed"
   let prohibited = diagnostic == "channel 0: open failed: administratively prohibited: open failed\nstdio forwarding failed"

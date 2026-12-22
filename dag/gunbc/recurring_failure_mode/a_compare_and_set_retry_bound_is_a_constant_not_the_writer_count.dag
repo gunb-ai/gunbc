@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count" as NonEmptyStr,
+data a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the attempt bound of a partition's compare-and-set transaction read from the pool's own declared writer population rather than passed by each caller, so no caller of the seat, release, settlement or redemption transaction can retry a partition under a number not derived from who can write it" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the attempt bound of a partition's compare-and-set transaction read from the pool's own declared writer population rather than passed by each caller, so no caller of the seat, release, settlement or redemption transaction can retry a partition under a number not derived from who can write it" } },
 
   receipts: [
     "INVALID STATE: a transaction that retries a lost compare-and-set at most a fixed number of times, where the number was chosen rather than derived from how many writers can commit on that head while the transaction is in flight. Every loss is another writer's commit, so a bound below the writer count refuses a writer that would have won on its next read. The refusal is typed, so nothing is silently wrong; the harm is a request with capacity behind it refused as contended.",
@@ -28,9 +23,9 @@ data a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count: Recurring
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.compute.host_capacity", decl_name: "host_capacity_seat_writers"),
-    decl_ref(module_path: "gunbc.fabric.fabric_event_log", decl_name: "HeadLoss"),
-    decl_ref(module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_derived_bound_by_real_execution"),
-    decl_ref(module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer_three_by_real_execution"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.host_capacity", decl_name: "host_capacity_seat_writers"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_event_log", decl_name: "HeadLoss"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_derived_bound_by_real_execution"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer_three_by_real_execution"),
   ],
 }

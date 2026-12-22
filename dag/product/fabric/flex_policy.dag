@@ -1,52 +1,12 @@
 module product.fabric.flex_policy
 
-import std.types { NonEmptyStr, Bool, Int, List, brand }
-import std.nat { Nat, Zero, Succ }
-import std.rational { NonzeroNatFraction, nonzero_nat_fraction_field }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.decimal { ExactDecimal }
-import std.apply_mode { ApplyMode }
-import std.measure {
-  MoneyAmountMicro, MoneyPerHour, MoneyPerSecond,
-  money_amount_micro, money_amount_micro_count, money_per_hour_micros,
-  measure_add, measure_le, measure_scale_fraction_ceil, Second, second_count,
-  DecimalMoneyConversion, DecimalMoneyPerHourConverted, DecimalMoneyPerHourRefused,
-  exact_decimal_to_money_per_hour_ceil,
-}
-import extdeps.currency.currency { CurrencyCode }
-import product.fabric.identity { fabric_identity_eq, OfferKey }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.supply {
-  EqualCostOfferTieBreak, PlacementAffinityKey, GrantDuration, ExactGrantDuration,
-  seconds_per_hour, SupplierOffer, QuotedPerHour,
-  Fungible, TrustDomainMismatch, CapabilitiesNotOffered, IsolationNotProvided,
-  ShapeAxesNotCovered, offer_fungibility_for, QuoteExceedsMaximumBuyOrder,
-}
-import product.fabric.execution { ReservationRef }
-import product.fabric.budget {
-  MoneyAccount, MoneyReservationRequest, AccountAdvanced, MoneyRefused,
-  MoneyRefusal, reserve_money,
-}
-import product.fabric.flex_market {
-  FlexMarketQuote, FlexOwnerLabel,
-  FlexQuotedBid, FlexBidPriced, FlexBidMarketUnobserved, FlexBidQuoteCurrencyMismatch,
-  flex_quoted_bid,
-}
-import product.fabric.selection {
-  CandidateOffer, DispatchInputs, SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
-  AvailabilityObservation, AvailableRevocable, AvailableForInterval, AvailableIndefinitely,
-  AvailabilityUnobserved, SelectedOffer, select_supply, price_over_horizon,
-  OfferCandidacy, OfferPriced, OfferNotPriceable, OfferNotFungible, OfferUnavailableForGrant,
-  OfferCannotHoldAnUnboundedGrant, OfferWrongCurrency, OfferUnaffordable,
-  OfferLiabilityOverBuyOrder, OfferRevocationNotAdmitted, selection_liability,
-}
 
-type PhysicalMachineObservationIdentity = NonEmptyStr where brand("PhysicalMachineObservationIdentity")
+type PhysicalMachineObservationIdentity = std.types.NonEmptyStr where brand("PhysicalMachineObservationIdentity")
 
-type ProviderAccountObservationIdentity = NonEmptyStr where brand("ProviderAccountObservationIdentity")
+type ProviderAccountObservationIdentity = std.types.NonEmptyStr where brand("ProviderAccountObservationIdentity")
 
 type FlexMachineKey {
-  provider: DeclarationRef
+  provider: std.decl_ref.DeclarationRef
   account: ProviderAccountObservationIdentity
   machine: PhysicalMachineObservationIdentity
 }
@@ -56,92 +16,92 @@ fn flex_machine_key_eq(left: FlexMachineKey, right: FlexMachineKey) -> Bool {
 }
 
 type FlexAcquisitionStanding
-  = AcquisitionActive { owner: FlexOwnerLabel, rate: MoneyPerHour }
-  | AcquisitionPending { owner: FlexOwnerLabel, rate: MoneyPerHour }
-  | AcquisitionAutoResumable { owner: FlexOwnerLabel, rate: MoneyPerHour }
-  | AcquisitionUnknownOutcome { owner: FlexOwnerLabel, rate: MoneyPerHour }
+  = AcquisitionActive { owner: product.fabric.flex_market.FlexOwnerLabel, rate: std.measure.MoneyPerHour }
+  | AcquisitionPending { owner: product.fabric.flex_market.FlexOwnerLabel, rate: std.measure.MoneyPerHour }
+  | AcquisitionAutoResumable { owner: product.fabric.flex_market.FlexOwnerLabel, rate: std.measure.MoneyPerHour }
+  | AcquisitionUnknownOutcome { owner: product.fabric.flex_market.FlexOwnerLabel, rate: std.measure.MoneyPerHour }
 
 type FlexFleetOccupancy {
-  standing: List<FlexAcquisitionStanding>
+  standing: std.types.List<FlexAcquisitionStanding>
 }
 
 type FlexBidSubject
   = FlexNewAcquisition
-  | FlexExistingAcquisition { current_bid: MoneyPerHour }
+  | FlexExistingAcquisition { current_bid: std.measure.MoneyPerHour }
 
 type FlexPolicy {
-  fleet_rate_cap: MoneyPerHour
-  on_demand_fraction: NonzeroNatFraction
-  acquisition_horizon: Second
-  owner: FlexOwnerLabel
-  actuation: ApplyMode
+  fleet_rate_cap: std.measure.MoneyPerHour
+  on_demand_fraction: std.rational.NonzeroNatFraction
+  acquisition_horizon: std.measure.Second
+  owner: product.fabric.flex_market.FlexOwnerLabel
+  actuation: std.apply_mode.ApplyMode
 }
 
 type FlexAcquisitionWindow {
-  remaining: Nat
+  remaining: std.nat.Nat
 }
 
 type FlexOnDemandReference<P>
-  = FlexOnDemandReferenceFresh { candidate: CandidateOffer<P> }
-  | FlexOnDemandReferenceStale { candidate: CandidateOffer<P> }
+  = FlexOnDemandReferenceFresh { candidate: product.fabric.selection.CandidateOffer<P> }
+  | FlexOnDemandReferenceStale { candidate: product.fabric.selection.CandidateOffer<P> }
   | FlexOnDemandReferenceMissing
 
 type FlexScreenedCandidate<P> {
   machine: FlexMachineKey
-  candidate: CandidateOffer<P>
+  candidate: product.fabric.selection.CandidateOffer<P>
 }
 
 type FlexBidAttempt<P> {
   machine: FlexMachineKey
-  min_bid: ExactDecimal
-  quote_currency: CurrencyCode
-  candidates: List<FlexScreenedCandidate<P>>
+  min_bid: std.decimal.ExactDecimal
+  quote_currency: extdeps.currency.currency.CurrencyCode
+  candidates: std.types.List<FlexScreenedCandidate<P>>
   subject: FlexBidSubject
   on_demand_reference: FlexOnDemandReference<P>
-  requirements: ExecutionRequirements
-  reservation: ReservationRef
+  requirements: product.fabric.work.ExecutionRequirements
+  reservation: product.fabric.execution.ReservationRef
   generation: CasGeneration
-  delay_valuation: MoneyPerSecond
-  tie: EqualCostOfferTieBreak
-  affinity: PlacementAffinityKey
-  market: FlexMarketQuote
+  delay_valuation: std.measure.MoneyPerSecond
+  tie: product.fabric.supply.EqualCostOfferTieBreak
+  affinity: product.fabric.supply.PlacementAffinityKey
+  market: product.fabric.flex_market.FlexMarketQuote
 }
 
 type FlexBidRefusal
   = FlexNoAcquisitionRemaining
   | FlexOnDemandReferenceUnobserved
-  | FlexOnDemandReferenceCandidacyRefused { candidacy: OfferCandidacy<NonEmptyStr> }
-  | FlexReservedBidCandidacyRefused { candidacy: OfferCandidacy<NonEmptyStr> }
+  | FlexOnDemandReferenceCandidacyRefused { candidacy: product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr> }
+  | FlexReservedBidCandidacyRefused { candidacy: product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr> }
   | FlexTargetNotRevocable
   | FlexTargetAvailabilityUnobserved
-  | FlexOnDemandRelativeCeilingExceeded { ceiling: MoneyAmountMicro, projected: MoneyAmountMicro }
-  | FlexCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
-  | FlexDecimalConversionRefused { conversion: DecimalMoneyConversion }
-  | FlexRateCapBelowMin { cap: MoneyPerHour, min_bid: MoneyPerHour }
-  | FlexRateCapOccupied { cap: MoneyPerHour, occupied: MoneyPerHour, proposed: MoneyPerHour }
-  | FlexExistingBidWouldRise { current: MoneyPerHour, min_bid: MoneyPerHour }
-  | FlexSupplyNotSelected { selection: SupplySelection<NonEmptyStr> }
+  | FlexOnDemandRelativeCeilingExceeded { ceiling: std.measure.MoneyAmountMicro, projected: std.measure.MoneyAmountMicro }
+  | FlexCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
+  | FlexDecimalConversionRefused { conversion: std.measure.DecimalMoneyConversion }
+  | FlexRateCapBelowMin { cap: std.measure.MoneyPerHour, min_bid: std.measure.MoneyPerHour }
+  | FlexRateCapOccupied { cap: std.measure.MoneyPerHour, occupied: std.measure.MoneyPerHour, proposed: std.measure.MoneyPerHour }
+  | FlexExistingBidWouldRise { current: std.measure.MoneyPerHour, min_bid: std.measure.MoneyPerHour }
+  | FlexSupplyNotSelected { selection: product.fabric.selection.SupplySelection<std.types.NonEmptyStr> }
   | FlexCandidateMachineMismatch { named: FlexMachineKey, observed: FlexMachineKey }
-  | FlexMoneyRefused { refusal: MoneyRefusal }
+  | FlexMoneyRefused { refusal: product.fabric.budget.MoneyRefusal }
   | FlexMarketPriceUnobserved
-  | FlexMarketQuoteCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
-  | FlexCandidateConsequencesUnestablished { offer_key: OfferKey, missing: List<NonEmptyStr> }
+  | FlexMarketQuoteCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
+  | FlexCandidateConsequencesUnestablished { offer_key: product.fabric.identity.OfferKey, missing: std.types.List<std.types.NonEmptyStr> }
 
 type FlexCandidateJoin<P>
-  = FlexCandidatesJoined { candidates: List<CandidateOffer<P>> }
+  = FlexCandidatesJoined { candidates: std.types.List<product.fabric.selection.CandidateOffer<P>> }
   | FlexCandidateJoinMismatch { named: FlexMachineKey, observed: FlexMachineKey }
 
 type FlexBidAdmission
   = FlexBidAdmitted {
-      bid: MoneyPerHour
-      selection: SupplySelection<NonEmptyStr>
-      account: MoneyAccount
+      bid: std.measure.MoneyPerHour
+      selection: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>
+      account: product.fabric.budget.MoneyAccount
       occupancy: FlexFleetOccupancy
       window: FlexAcquisitionWindow
     }
   | FlexBidUnchanged {
-      bid: MoneyPerHour
-      account: MoneyAccount
+      bid: std.measure.MoneyPerHour
+      account: product.fabric.budget.MoneyAccount
       occupancy: FlexFleetOccupancy
       window: FlexAcquisitionWindow
     }
@@ -149,21 +109,21 @@ type FlexBidAdmission
 
 type MoneyPerHourComparison
   = MoneyPerHourCompared { left_le_right: Bool }
-  | MoneyPerHourCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  | MoneyPerHourCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
 
-fn money_per_hour_compare(left: MoneyPerHour, right: MoneyPerHour) -> MoneyPerHourComparison {
+fn money_per_hour_compare(left: std.measure.MoneyPerHour, right: std.measure.MoneyPerHour) -> MoneyPerHourComparison {
   if left.currency != right.currency {
     MoneyPerHourCurrencyMismatch { left: left.currency, right: right.currency }
   } else {
-    MoneyPerHourCompared { left_le_right: money_per_hour_micros(q: left) <= money_per_hour_micros(q: right) }
+    MoneyPerHourCompared { left_le_right: std.measure.money_per_hour_micros(q: left) <= std.measure.money_per_hour_micros(q: right) }
   }
 }
 
-fn flex_horizon_duration(policy: FlexPolicy) -> GrantDuration {
-  ExactGrantDuration { seconds: policy.acquisition_horizon }
+fn flex_horizon_duration(policy: FlexPolicy) -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.ExactGrantDuration { seconds: policy.acquisition_horizon }
 }
 
-fn standing_rate(row: FlexAcquisitionStanding) -> MoneyPerHour {
+fn standing_rate(row: FlexAcquisitionStanding) -> std.measure.MoneyPerHour {
   match row {
     AcquisitionActive { owner: _, rate: r } => r
     AcquisitionPending { owner: _, rate: r } => r
@@ -172,7 +132,7 @@ fn standing_rate(row: FlexAcquisitionStanding) -> MoneyPerHour {
   }
 }
 
-fn standing_owner(row: FlexAcquisitionStanding) -> FlexOwnerLabel {
+fn standing_owner(row: FlexAcquisitionStanding) -> product.fabric.flex_market.FlexOwnerLabel {
   match row {
     AcquisitionActive { owner: o, rate: _ } => o
     AcquisitionPending { owner: o, rate: _ } => o
@@ -182,14 +142,14 @@ fn standing_owner(row: FlexAcquisitionStanding) -> FlexOwnerLabel {
 }
 
 type FlexOccupancySum
-  = FlexOccupancySummed { rate: MoneyPerHour }
-  | FlexOccupancyCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  = FlexOccupancySummed { rate: std.measure.MoneyPerHour }
+  | FlexOccupancyCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
 
-fn occupancy_sum(occupancy: FlexFleetOccupancy, currency: CurrencyCode, ours: FlexOwnerLabel) -> FlexOccupancySum {
+fn occupancy_sum(occupancy: FlexFleetOccupancy, currency: extdeps.currency.currency.CurrencyCode, ours: product.fabric.flex_market.FlexOwnerLabel) -> FlexOccupancySum {
   fold(
     occupancy.standing,
     init: FlexOccupancySummed {
-      rate: MoneyPerHour { amount: money_amount_micro(count: 0), currency: currency },
+      rate: std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: 0), currency: currency },
     },
     f: (acc, row) =>
       match acc {
@@ -204,8 +164,8 @@ fn occupancy_sum(occupancy: FlexFleetOccupancy, currency: CurrencyCode, ours: Fl
               FlexOccupancyCurrencyMismatch { left: summed.currency, right: rate.currency }
             } else {
               FlexOccupancySummed {
-                rate: MoneyPerHour {
-                  amount: measure_add(a: summed.amount, b: rate.amount),
+                rate: std.measure.MoneyPerHour {
+                  amount: std.measure.measure_add(a: summed.amount, b: rate.amount),
                   currency: summed.currency,
                 },
               }
@@ -215,17 +175,17 @@ fn occupancy_sum(occupancy: FlexFleetOccupancy, currency: CurrencyCode, ours: Fl
   )
 }
 
-fn occupy_pending(occupancy: FlexFleetOccupancy, bid: MoneyPerHour, owner: FlexOwnerLabel) -> FlexFleetOccupancy {
+fn occupy_pending(occupancy: FlexFleetOccupancy, bid: std.measure.MoneyPerHour, owner: product.fabric.flex_market.FlexOwnerLabel) -> FlexFleetOccupancy {
   FlexFleetOccupancy {
     standing: concat([AcquisitionPending { owner: owner, rate: bid }], occupancy.standing),
   }
 }
 
-fn flex_liability_for_horizon(rate: MoneyPerHour, horizon: Second) -> MoneyAmountMicro {
-  measure_scale_fraction_ceil(
+fn flex_liability_for_horizon(rate: std.measure.MoneyPerHour, horizon: std.measure.Second) -> std.measure.MoneyAmountMicro {
+  std.measure.measure_scale_fraction_ceil(
     m: rate.amount,
-    num: second_count(s: horizon),
-    den: seconds_per_hour(),
+    num: std.measure.second_count(s: horizon),
+    den: product.fabric.supply.seconds_per_hour(),
   )
 }
 
@@ -234,31 +194,31 @@ type FlexAvailabilityStanding
   | FlexAvailabilityRevocable
   | FlexAvailabilityUnobserved
 
-fn flex_availability_standing(a: AvailabilityObservation) -> FlexAvailabilityStanding {
+fn flex_availability_standing(a: product.fabric.selection.AvailabilityObservation) -> FlexAvailabilityStanding {
   match a {
-    AvailableRevocable { delay: _, receipt: _ } => FlexAvailabilityRevocable
-    AvailableForInterval { delay: _, interval: _, receipt: _ } => FlexAvailabilityOnDemand
-    AvailableIndefinitely { delay: _, receipt: _ } => FlexAvailabilityOnDemand
-    AvailabilityUnobserved { obligation: _ } => FlexAvailabilityUnobserved
+    product.fabric.selection.AvailableRevocable { delay: _, receipt: _ } => FlexAvailabilityRevocable
+    product.fabric.selection.AvailableForInterval { delay: _, interval: _, receipt: _ } => FlexAvailabilityOnDemand
+    product.fabric.selection.AvailableIndefinitely { delay: _, receipt: _ } => FlexAvailabilityOnDemand
+    product.fabric.selection.AvailabilityUnobserved { obligation: _ } => FlexAvailabilityUnobserved
   }
 }
 
 fn advance_window(window: FlexAcquisitionWindow) -> FlexAcquisitionWindow {
   FlexAcquisitionWindow {
     remaining: match window.remaining {
-      Zero => Zero
-      Succ { prev: p } => p
+      std.nat.Zero => std.nat.Zero
+      std.nat.Succ { prev: p } => p
     },
   }
 }
 
 type FlexPricedHorizon
-  = FlexHorizonPriced { cost: MoneyAmountMicro }
+  = FlexHorizonPriced { cost: std.measure.MoneyAmountMicro }
   | FlexHorizonUnobserved
-  | FlexHorizonRefused { candidacy: OfferCandidacy<NonEmptyStr> }
+  | FlexHorizonRefused { candidacy: product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr> }
 
-fn offer_quoted_at(offer: SupplierOffer<NonEmptyStr>, rate: MoneyPerHour) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
+fn offer_quoted_at(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>, rate: std.measure.MoneyPerHour) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
     id: offer.id,
     executor: offer.executor,
     route: offer.route,
@@ -268,31 +228,31 @@ fn offer_quoted_at(offer: SupplierOffer<NonEmptyStr>, rate: MoneyPerHour) -> Sup
     isolation: offer.isolation,
     quantity_bound: offer.quantity_bound,
     ready_at: offer.ready_at,
-    quote: QuotedPerHour(rate),
+    quote: product.fabric.supply.QuotedPerHour(rate),
     billing_quantum: offer.billing_quantum,
     evidence: offer.evidence,
   }
 }
 
 fn flex_price_offer(
-  offer: SupplierOffer<NonEmptyStr>,
-  inputs: DispatchInputs<NonEmptyStr>,
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  inputs: product.fabric.selection.DispatchInputs<std.types.NonEmptyStr>,
   policy: FlexPolicy,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  budget_currency: CurrencyCode,
-  maximum_buy_order: MoneyAmountMicro,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
 ) -> FlexPricedHorizon {
-  let fungibility = offer_fungibility_for(requirements: attempt.requirements, offer: offer)
+  let fungibility = product.fabric.supply.offer_fungibility_for(requirements: attempt.requirements, offer: offer)
   match fungibility {
-    TrustDomainMismatch { required: _, offered: _ } =>
-      FlexHorizonRefused { candidacy: OfferNotFungible { offer: offer.id, fungibility: fungibility } }
-    CapabilitiesNotOffered { required: _, offered: _ } =>
-      FlexHorizonRefused { candidacy: OfferNotFungible { offer: offer.id, fungibility: fungibility } }
-    IsolationNotProvided { missing: _ } =>
-      FlexHorizonRefused { candidacy: OfferNotFungible { offer: offer.id, fungibility: fungibility } }
-    ShapeAxesNotCovered { unmet: _ } =>
-      FlexHorizonRefused { candidacy: OfferNotFungible { offer: offer.id, fungibility: fungibility } }
-    Fungible =>
+    product.fabric.supply.TrustDomainMismatch { required: _, offered: _ } =>
+      FlexHorizonRefused { candidacy: product.fabric.selection.OfferNotFungible { offer: offer.id, fungibility: fungibility } }
+    product.fabric.supply.CapabilitiesNotOffered { required: _, offered: _ } =>
+      FlexHorizonRefused { candidacy: product.fabric.selection.OfferNotFungible { offer: offer.id, fungibility: fungibility } }
+    product.fabric.supply.IsolationNotProvided { missing: _ } =>
+      FlexHorizonRefused { candidacy: product.fabric.selection.OfferNotFungible { offer: offer.id, fungibility: fungibility } }
+    product.fabric.supply.ShapeAxesNotCovered { unmet: _ } =>
+      FlexHorizonRefused { candidacy: product.fabric.selection.OfferNotFungible { offer: offer.id, fungibility: fungibility } }
+    product.fabric.supply.Fungible =>
       flex_price_fungible_offer(
         offer: offer,
         inputs: inputs,
@@ -305,16 +265,16 @@ fn flex_price_offer(
 }
 
 fn flex_price_fungible_offer(
-  offer: SupplierOffer<NonEmptyStr>,
-  inputs: DispatchInputs<NonEmptyStr>,
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  inputs: product.fabric.selection.DispatchInputs<std.types.NonEmptyStr>,
   policy: FlexPolicy,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  budget_currency: CurrencyCode,
-  maximum_buy_order: MoneyAmountMicro,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
 ) -> FlexPricedHorizon
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_policy", decl_name: "flex_price_offer")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_policy", decl_name: "flex_price_offer")]
 {
-  let candidacy = price_over_horizon(
+  let candidacy = product.fabric.selection.price_over_horizon(
     offer: offer,
     inputs: inputs,
     requirements: attempt.requirements,
@@ -324,25 +284,25 @@ fn flex_price_fungible_offer(
     delay_valuation: attempt.delay_valuation,
   )
   match candidacy {
-    OfferPriced { offer: _, cost: c, basis: _, horizon: _ } =>
-      FlexHorizonPriced { cost: selection_liability(c: c) }
-    OfferLiabilityOverBuyOrder { offer: _, liability: observed, maximum: _ } =>
+    product.fabric.selection.OfferPriced { offer: _, cost: c, basis: _, horizon: _ } =>
+      FlexHorizonPriced { cost: product.fabric.selection.selection_liability(c: c) }
+    product.fabric.selection.OfferLiabilityOverBuyOrder { offer: _, liability: observed, maximum: _ } =>
       FlexHorizonPriced { cost: observed }
-    OfferNotPriceable { offer: _, unpriced: _ } => FlexHorizonRefused { candidacy: candidacy }
-    OfferNotFungible { offer: _, fungibility: _ } => FlexHorizonRefused { candidacy: candidacy }
-    OfferUnavailableForGrant { offer: _, needed: _, available: _ } => FlexHorizonRefused { candidacy: candidacy }
-    OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => FlexHorizonRefused { candidacy: candidacy }
-    OfferWrongCurrency { offer: _, mismatch: _ } => FlexHorizonRefused { candidacy: candidacy }
-    OfferUnaffordable { offer: _, affordability: _ } => FlexHorizonRefused { candidacy: candidacy }
-    OfferRevocationNotAdmitted { offer: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferNotPriceable { offer: _, unpriced: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferNotFungible { offer: _, fungibility: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferUnavailableForGrant { offer: _, needed: _, available: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferCannotHoldAnUnboundedGrant { offer: _, available: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferWrongCurrency { offer: _, mismatch: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferUnaffordable { offer: _, affordability: _ } => FlexHorizonRefused { candidacy: candidacy }
+    product.fabric.selection.OfferRevocationNotAdmitted { offer: _ } => FlexHorizonRefused { candidacy: candidacy }
   }
 }
 
 fn flex_on_demand_reference_cost(
   policy: FlexPolicy,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  budget_currency: CurrencyCode,
-  maximum_buy_order: MoneyAmountMicro,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
 ) -> FlexPricedHorizon {
   match attempt.on_demand_reference {
     FlexOnDemandReferenceMissing => FlexHorizonUnobserved
@@ -363,9 +323,9 @@ fn flex_on_demand_reference_cost(
           match priced {
             FlexHorizonRefused { candidacy: refused } =>
               match refused {
-                OfferUnaffordable { offer: _, affordability: shortfall } =>
+                product.fabric.selection.OfferUnaffordable { offer: _, affordability: shortfall } =>
                   match shortfall {
-                    QuoteExceedsMaximumBuyOrder { quoted: own_total, maximum: _ } =>
+                    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: own_total, maximum: _ } =>
                       flex_price_offer(
                         offer: c.offer,
                         inputs: c.dispatch,
@@ -385,12 +345,12 @@ fn flex_on_demand_reference_cost(
   }
 }
 
-fn flex_relative_ceiling(policy: FlexPolicy, on_demand_cost: MoneyAmountMicro) -> MoneyAmountMicro {
-  let frac = nonzero_nat_fraction_field(r: policy.on_demand_fraction)
-  measure_scale_fraction_ceil(m: on_demand_cost, num: frac.num, den: frac.denom)
+fn flex_relative_ceiling(policy: FlexPolicy, on_demand_cost: std.measure.MoneyAmountMicro) -> std.measure.MoneyAmountMicro {
+  let frac = std.rational.nonzero_nat_fraction_field(r: policy.on_demand_fraction)
+  std.measure.measure_scale_fraction_ceil(m: on_demand_cost, num: frac.num, den: frac.denom)
 }
 
-fn refuse_currency(left: CurrencyCode, right: CurrencyCode) -> FlexBidAdmission {
+fn refuse_currency(left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode) -> FlexBidAdmission {
   FlexBidRefused { cause: FlexCurrencyMismatch { left: left, right: right } }
 }
 
@@ -413,17 +373,17 @@ fn join_attempt_candidates<P>(attempt: FlexBidAttempt<P>) -> FlexCandidateJoin<P
   }
 }
 
-fn selection_names_joined_offer<P>(selected: SelectedOffer<P>, joined: List<CandidateOffer<P>>) -> Bool {
+fn selection_names_joined_offer<P>(selected: product.fabric.selection.SelectedOffer<P>, joined: std.types.List<product.fabric.selection.CandidateOffer<P>>) -> Bool {
   fold(joined, init: false, f: (acc, c) =>
-    acc || fabric_identity_eq(left: selected.candidate.offer.id, right: c.offer.id))
+    acc || product.fabric.identity.fabric_identity_eq(left: selected.candidate.offer.id, right: c.offer.id))
 }
 
 fn flex_bid_admission(
   policy: FlexPolicy,
   occupancy: FlexFleetOccupancy,
   window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  attempt: FlexBidAttempt<NonEmptyStr>,
+  account: product.fabric.budget.MoneyAccount,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
 ) -> FlexBidAdmission {
   if account.currency != policy.fleet_rate_cap.currency {
     refuse_currency(left: account.currency, right: policy.fleet_rate_cap.currency)
@@ -432,10 +392,10 @@ fn flex_bid_admission(
       FlexCandidateJoinMismatch { named: n, observed: o } =>
         FlexBidRefused { cause: FlexCandidateMachineMismatch { named: n, observed: o } }
       FlexCandidatesJoined { candidates: joined } =>
-        match exact_decimal_to_money_per_hour_ceil(d: attempt.min_bid, currency: attempt.quote_currency) {
-          DecimalMoneyPerHourRefused { conversion: c } =>
+        match std.measure.exact_decimal_to_money_per_hour_ceil(d: attempt.min_bid, currency: attempt.quote_currency) {
+          std.measure.DecimalMoneyPerHourRefused { conversion: c } =>
             FlexBidRefused { cause: FlexDecimalConversionRefused { conversion: c } }
-          DecimalMoneyPerHourConverted { rate: min_rate } =>
+          std.measure.DecimalMoneyPerHourConverted { rate: min_rate } =>
             flex_bid_after_min(
               policy: policy,
               occupancy: occupancy,
@@ -454,10 +414,10 @@ fn flex_bid_after_min(
   policy: FlexPolicy,
   occupancy: FlexFleetOccupancy,
   window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  min_rate: MoneyPerHour,
-  joined: List<CandidateOffer<NonEmptyStr>>,
+  account: product.fabric.budget.MoneyAccount,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  min_rate: std.measure.MoneyPerHour,
+  joined: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
 ) -> FlexBidAdmission {
   match money_per_hour_compare(left: min_rate, right: policy.fleet_rate_cap) {
     MoneyPerHourCurrencyMismatch { left: l, right: r } => refuse_currency(left: l, right: r)
@@ -491,12 +451,12 @@ fn flex_bid_after_min(
             if window.remaining == 0 {
               FlexBidRefused { cause: FlexNoAcquisitionRemaining }
             } else {
-              match flex_quoted_bid(quote: attempt.market, floor: min_rate) {
-                FlexBidMarketUnobserved =>
+              match product.fabric.flex_market.flex_quoted_bid(quote: attempt.market, floor: min_rate) {
+                product.fabric.flex_market.FlexBidMarketUnobserved =>
                   FlexBidRefused { cause: FlexMarketPriceUnobserved }
-                FlexBidQuoteCurrencyMismatch { left: ql, right: qr } =>
+                product.fabric.flex_market.FlexBidQuoteCurrencyMismatch { left: ql, right: qr } =>
                   FlexBidRefused { cause: FlexMarketQuoteCurrencyMismatch { left: ql, right: qr } }
-                FlexBidPriced { rate: priced } =>
+                product.fabric.flex_market.FlexBidPriced { rate: priced } =>
                   flex_admit_new(
                     policy: policy,
                     occupancy: occupancy,
@@ -518,8 +478,8 @@ fn flex_existing_unchanged(
   policy: FlexPolicy,
   occupancy: FlexFleetOccupancy,
   window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  current: MoneyPerHour,
+  account: product.fabric.budget.MoneyAccount,
+  current: std.measure.MoneyPerHour,
 ) -> FlexBidAdmission {
   match money_per_hour_compare(left: current, right: policy.fleet_rate_cap) {
     MoneyPerHourCurrencyMismatch { left: mismatch_left, right: mismatch_right } =>
@@ -534,7 +494,7 @@ fn flex_existing_unchanged(
           FlexOccupancyCurrencyMismatch { left: occupied_left, right: occupied_right } =>
             refuse_currency(left: occupied_left, right: occupied_right)
           FlexOccupancySummed { rate: occupied } =>
-            if !measure_le(a: occupied.amount, b: policy.fleet_rate_cap.amount) {
+            if !std.measure.measure_le(a: occupied.amount, b: policy.fleet_rate_cap.amount) {
               FlexBidRefused {
                 cause: FlexRateCapOccupied {
                   cap: policy.fleet_rate_cap,
@@ -559,11 +519,11 @@ fn flex_admit_new(
   policy: FlexPolicy,
   occupancy: FlexFleetOccupancy,
   window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  min_rate: MoneyPerHour,
-  bid: MoneyPerHour,
-  joined: List<CandidateOffer<NonEmptyStr>>,
+  account: product.fabric.budget.MoneyAccount,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  min_rate: std.measure.MoneyPerHour,
+  bid: std.measure.MoneyPerHour,
+  joined: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
 ) -> FlexBidAdmission {
   match occupancy_sum(occupancy: occupancy, currency: policy.fleet_rate_cap.currency, ours: policy.owner) {
     FlexOccupancyCurrencyMismatch { left: l, right: r } => refuse_currency(left: l, right: r)
@@ -571,8 +531,8 @@ fn flex_admit_new(
       if bid.currency != occupied.currency {
         refuse_currency(left: occupied.currency, right: bid.currency)
       } else {
-        let proposed_amount = measure_add(a: occupied.amount, b: bid.amount)
-        if !measure_le(a: proposed_amount, b: policy.fleet_rate_cap.amount) {
+        let proposed_amount = std.measure.measure_add(a: occupied.amount, b: bid.amount)
+        if !std.measure.measure_le(a: proposed_amount, b: policy.fleet_rate_cap.amount) {
           FlexBidRefused {
             cause: FlexRateCapOccupied {
               cap: policy.fleet_rate_cap,
@@ -603,7 +563,7 @@ type FlexTargetJoin
   | FlexTargetHasOnDemand
   | FlexTargetHasUnobserved
 
-fn flex_joined_target_standing(joined: List<CandidateOffer<NonEmptyStr>>) -> FlexTargetJoin {
+fn flex_joined_target_standing(joined: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> FlexTargetJoin {
   fold(joined, init: FlexTargetRevocable, f: (acc, row) =>
     match acc {
       FlexTargetHasUnobserved => FlexTargetHasUnobserved
@@ -626,12 +586,12 @@ fn flex_admit_at(
   policy: FlexPolicy,
   occupancy: FlexFleetOccupancy,
   window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  min_rate: MoneyPerHour,
-  bid: MoneyPerHour,
+  account: product.fabric.budget.MoneyAccount,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  min_rate: std.measure.MoneyPerHour,
+  bid: std.measure.MoneyPerHour,
   append_standing: Bool,
-  joined: List<CandidateOffer<NonEmptyStr>>,
+  joined: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
 ) -> FlexBidAdmission {
   match money_per_hour_compare(left: min_rate, right: bid) {
     MoneyPerHourCurrencyMismatch { left: l, right: r } => refuse_currency(left: l, right: r)
@@ -667,15 +627,15 @@ fn flex_admit_revocable_target(
   policy: FlexPolicy,
   occupancy: FlexFleetOccupancy,
   window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  attempt: FlexBidAttempt<NonEmptyStr>,
-  min_rate: MoneyPerHour,
-  bid: MoneyPerHour,
+  account: product.fabric.budget.MoneyAccount,
+  attempt: FlexBidAttempt<std.types.NonEmptyStr>,
+  min_rate: std.measure.MoneyPerHour,
+  bid: std.measure.MoneyPerHour,
   append_standing: Bool,
-  joined: List<CandidateOffer<NonEmptyStr>>,
+  joined: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>,
 ) -> FlexBidAdmission {
   let liability = flex_liability_for_horizon(rate: bid, horizon: policy.acquisition_horizon)
-  let selection = select_supply(
+  let selection = product.fabric.selection.select_supply(
           requirements: attempt.requirements,
           candidates: joined,
           duration: flex_horizon_duration(policy: policy),
@@ -686,11 +646,11 @@ fn flex_admit_revocable_target(
           affinity: attempt.affinity,
         )
         match selection {
-          NoAdmissibleOffer { considered: _ } =>
+          product.fabric.selection.NoAdmissibleOffer { considered: _ } =>
             FlexBidRefused { cause: FlexSupplyNotSelected { selection: selection } }
-          EqualCostTieUnresolved { digest: _, cause: _, considered: _ } =>
+          product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: _ } =>
             FlexBidRefused { cause: FlexSupplyNotSelected { selection: selection } }
-          OfferSelected { candidate: selected, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => {
+          product.fabric.selection.OfferSelected { candidate: selected, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } => {
             if !selection_names_joined_offer(selected: selected, joined: joined) {
               FlexBidRefused { cause: FlexSupplyNotSelected { selection: selection } }
             } else {
@@ -732,7 +692,7 @@ fn flex_admit_revocable_target(
                             cause: FlexReservedBidCandidacyRefused { candidacy: bid_candidacy },
                           }
                         FlexHorizonPriced { cost: projected } =>
-                          if money_amount_micro_count(m: projected) > money_amount_micro_count(m: ceiling) {
+                          if std.measure.money_amount_micro_count(m: projected) > std.measure.money_amount_micro_count(m: ceiling) {
                             FlexBidRefused {
                               cause: FlexOnDemandRelativeCeilingExceeded {
                                 ceiling: ceiling,
@@ -740,17 +700,17 @@ fn flex_admit_revocable_target(
                               },
                             }
                           } else {
-                            match reserve_money(
+                            match product.fabric.budget.reserve_money(
                               a: account,
-                              request: MoneyReservationRequest {
+                              request: (product.fabric.budget.MoneyReservationRequest {
                                 reference: attempt.reservation,
                                 generation: attempt.generation,
                                 maximum_liability: projected,
                                 currency: bid.currency,
-                              },
+                              }),
                             ) {
-                              MoneyRefused { refusal: r } => FlexBidRefused { cause: FlexMoneyRefused { refusal: r } }
-                              AccountAdvanced { account: next } =>
+                              product.fabric.budget.MoneyRefused { refusal: r } => FlexBidRefused { cause: FlexMoneyRefused { refusal: r } }
+                              product.fabric.budget.AccountAdvanced { account: next } =>
                                 FlexBidAdmitted {
                                   bid: bid,
                                   selection: selection,

@@ -1,15 +1,7 @@
 module test.claim.claim_batch_parse_gate_witness
 
-import std.types { Bool, String, FilePath, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { string_contains }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.shell
-import extdeps.rust.cargo { cargo_default_target_dir }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data parse_gate_entry_source: String = "module test.claim.probe_parse_gate_entry
 
@@ -38,20 +30,20 @@ type PlantedParseGate
   | PlantedParseGateUnwritable { detail: String }
 
 fn plant_parse_gate(root: String, lib_source: String) -> PlantedParseGate {
-  let dir = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: root), "/parse-gate-planted-XXXXXX") as FilePath,
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/parse-gate-planted-XXXXXX") as std.types.FilePath,
   )
   if !dir.success {
     PlantedParseGateUnwritable { detail: "mktemp under target/ failed" }
   } else {
     let planted = dir.path as String
     let d = concat(planted, "/test/claim")
-    let mkdir = shell.Mkdir.Parents(path: d as FilePath)
+    let mkdir = extdeps.shell.shell.Mkdir.Parents(path: d as std.types.FilePath)
     if !mkdir.success {
       PlantedParseGateUnwritable { detail: "mkdir under target/ failed" }
     } else {
-      let e = Filesystem.Write(path: concat(d, "/probe_parse_gate_entry.dag"), content: parse_gate_entry_source)
-      let l = Filesystem.Write(path: concat(d, "/probe_parse_gate_lib.dag"), content: lib_source)
+      let e = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/probe_parse_gate_entry.dag"), content: parse_gate_entry_source)
+      let l = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/probe_parse_gate_lib.dag"), content: lib_source)
       if e.success && l.success {
         PlantedParseGateReady { dir: planted }
       } else {
@@ -61,7 +53,7 @@ fn plant_parse_gate(root: String, lib_source: String) -> PlantedParseGate {
   }
 }
 
-fn parse_gate_refusal_args(dir: String) -> List<String> {
+fn parse_gate_refusal_args(dir: String) -> std.types.List<String> {
   [
     "test",
     "--source-root", dir,
@@ -69,7 +61,7 @@ fn parse_gate_refusal_args(dir: String) -> List<String> {
   ]
 }
 
-fn parse_gate_verdict_args(dir: String) -> List<String> {
+fn parse_gate_verdict_args(dir: String) -> std.types.List<String> {
   [
     "test",
     "--source-root", "dag",
@@ -80,42 +72,42 @@ fn parse_gate_verdict_args(dir: String) -> List<String> {
 }
 
 test fn an_unparsable_imported_module_refuses_with_exit_2_and_no_verdict_line() -> Bool {
-  let root = git.Inspect.Toplevel().path
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   match plant_parse_gate(root: root, lib_source: parse_gate_unparsable_lib_source) {
     PlantedParseGateUnwritable { detail: _ } => false
     PlantedParseGateReady { dir } => {
-      let result = gunbc.WitnessBin.Run(
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root,
         bin_path: concat(root, "/target/release/gunbc"),
         args: parse_gate_refusal_args(dir: dir)
       )
-      let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
       cleaned.success
         && result.exit_code == 2
-        && string_contains(s: result.stderr, pattern: "claim source refused")
-        && string_contains(s: result.stderr, pattern: "target/parse-gate-planted-")
-        && string_contains(s: result.stderr, pattern: "/test/claim/probe_parse_gate_lib.dag")
-        && !string_contains(s: result.stdout, pattern: "HELD")
-        && !string_contains(s: result.stdout, pattern: "DID-NOT-HOLD")
+        && std.algebra.string_contains(s: result.stderr, pattern: "claim source refused")
+        && std.algebra.string_contains(s: result.stderr, pattern: "target/parse-gate-planted-")
+        && std.algebra.string_contains(s: result.stderr, pattern: "/test/claim/probe_parse_gate_lib.dag")
+        && !std.algebra.string_contains(s: result.stdout, pattern: "HELD")
+        && !std.algebra.string_contains(s: result.stdout, pattern: "DID-NOT-HOLD")
     }
   }
 }
 
 test fn a_parseable_imported_module_reaches_a_real_pass_verdict() -> Bool {
-  let root = git.Inspect.Toplevel().path
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   match plant_parse_gate(root: root, lib_source: parse_gate_parseable_lib_source) {
     PlantedParseGateUnwritable { detail: _ } => false
     PlantedParseGateReady { dir } => {
-      let result = gunbc.WitnessBin.Run(
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root,
         bin_path: concat(root, "/target/release/gunbc"),
         args: parse_gate_verdict_args(dir: dir)
       )
-      let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath)
       cleaned.success
         && result.exit_code == 0
-        && string_contains(s: result.stdout, pattern: "parse_gate_entry_holds HELD outcome=Pass")
-        && !string_contains(s: result.stderr, pattern: "module index refused")
+        && std.algebra.string_contains(s: result.stdout, pattern: "parse_gate_entry_holds HELD outcome=Pass")
+        && !std.algebra.string_contains(s: result.stderr, pattern: "module index refused")
     }
   }
 }

@@ -1,26 +1,19 @@
 module extdeps.gunbc
 
-import std.types { FilePath, Unit }
-import std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }
-import std.measure { byte_size }
-import extdeps.transports.shell { ShellOutcome }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/tree/main/dag/extdeps/gunbc"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gunbc",
       decl_name: "gunbc.WitnessBin",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -109,10 +102,10 @@ service gunbc.WitnessBin {
   operation Run {
     requires opaque
     input {
-      workdir: FilePath
-      bin_path: FilePath
+      workdir: std.types.FilePath
+      bin_path: std.types.FilePath
       args: List<String> = []
-      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
+      stderr_capture: std.shell_stream_capture.WitnessStderrCapturePolicy = std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 16384) }
     }
     output {
       success: Bool from "exit_success"
@@ -133,14 +126,14 @@ service gunbc.WitnessBin {
   operation RunFromFile {
     requires opaque
     input {
-      workdir: FilePath
-      bin_path: FilePath
+      workdir: std.types.FilePath
+      bin_path: std.types.FilePath
       args: List<String> = []
-      input_file: FilePath
-      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16384) }
+      input_file: std.types.FilePath
+      stderr_capture: std.shell_stream_capture.WitnessStderrCapturePolicy = std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 16384) }
     }
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       success: Bool from "exit_success"
       exit_code: Int from "exit_code"
       stdout: String from "stdout"

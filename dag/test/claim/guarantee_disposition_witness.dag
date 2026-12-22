@@ -1,202 +1,143 @@
 module test.claim.guarantee_disposition_witness
 
-import gunbc.guarantee_measurement {
-  AcceptedClean,
-  GuaranteeClassId,
-  GuaranteePathId,
-  ProbeObservation,
-  AcceptedCounted,
-  BelowFloor,
-  ExecutionDiverged,
-  FrontierAccepted,
-  GuaranteeCeilingReason,
-  GuaranteeMeasurementReceipt,
-  GuaranteeProbeId,
-  GuaranteeRequirement,
-  GitRevision,
-  HarnessRevisionsDisagree,
-  MeasurementAnchor,
-  MeasurementRevision,
-  OneProbeUsedForBothDirections,
-  OnLadder,
-  OutsideModeledGuarantee,
-  PathEvidence,
-  PathEvidenceJoin,
-  PathEvidenceJoined,
-  PathEvidenceRefused,
-  ProbeSetsDisagree,
-  ReceiptClassesDisagree,
-  ReceiptPathsDisagree,
-  SubjectRevisionsDisagree,
-  PlantedRedAccepted,
-  PositiveControlRefused,
-  ObservationDiverged,
-  ProbeNotRunnable,
-  RefusedTyped,
-  Unmeasured,
-  WallAfterGrounding,
-  below_floor_cause,
-  class_disposition,
-  disposition_for_path,
-  AtCeiling,
-  BelowCeiling,
-  CeilingContradictedByEvidence,
-  ceiling_standing,
-  disposition_is_below_floor,
-  disposition_is_frontier,
-  disposition_is_unmeasured,
-  fold_dispositions,
-  measurement_revision_eq,
-  path_evidence_from_receipts,
-  probe_set_digest,
-}
-import gunbc.guarantee_rung {
-  GuaranteeRung,
-  MechanicallyPreventable,
-  Mitigatable,
-  OutsideTheLadder,
-  StructurallyGuaranteed,
-}
-import std.content_hash { Fnv1a64Structural }
-import std.types { Bool, CommitSha, NonEmptyStr, String }
 
-fn path_id() -> NonEmptyStr {
-  "guarantee-disposition-probe-path" as NonEmptyStr
+fn path_id() -> std.types.NonEmptyStr {
+  "guarantee-disposition-probe-path" as std.types.NonEmptyStr
 }
 
-fn refused() -> ProbeObservation {
-  RefusedTyped { diagnostic_class: "PlantedRed" as NonEmptyStr, count: 1 }
+fn refused() -> gunbc.guarantee_measurement.ProbeObservation {
+  gunbc.guarantee_measurement.RefusedTyped { diagnostic_class: "PlantedRed" as std.types.NonEmptyStr, count: 1 }
 }
 
-fn accepted_with_residue() -> ProbeObservation {
-  AcceptedCounted { diagnostic_class: "Advisory" as NonEmptyStr, count: 2 }
+fn accepted_with_residue() -> gunbc.guarantee_measurement.ProbeObservation {
+  gunbc.guarantee_measurement.AcceptedCounted { diagnostic_class: "Advisory" as std.types.NonEmptyStr, count: 2 }
 }
 
-fn anchor() -> MeasurementAnchor {
-  MeasurementAnchor {
-    class: "probe-class" as GuaranteeClassId,
-    path: path_id() as GuaranteePathId,
-    subject_revision: GitRevision { commit: "0123456789abcdef0123456789abcdef01234567" as CommitSha },
-    harness_revision: GitRevision { commit: "89abcdef0123456789abcdef0123456789abcdef" as CommitSha },
-    probe_set_digest: probe_set_digest(probe_ids: ["red-probe" as GuaranteeProbeId, "green-probe" as GuaranteeProbeId]),
+fn anchor() -> gunbc.guarantee_measurement.MeasurementAnchor {
+  gunbc.guarantee_measurement.MeasurementAnchor {
+    class: "probe-class" as gunbc.guarantee_measurement.GuaranteeClassId,
+    path: path_id() as gunbc.guarantee_measurement.GuaranteePathId,
+    subject_revision: gunbc.guarantee_measurement.GitRevision { commit: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha },
+    harness_revision: gunbc.guarantee_measurement.GitRevision { commit: "89abcdef0123456789abcdef0123456789abcdef" as std.types.CommitSha },
+    probe_set_digest: gunbc.guarantee_measurement.probe_set_digest(probe_ids: ["red-probe" as gunbc.guarantee_measurement.GuaranteeProbeId, "green-probe" as gunbc.guarantee_measurement.GuaranteeProbeId]),
   }
 }
 
-fn receipt(probe: String, observed: ProbeObservation) -> GuaranteeMeasurementReceipt {
-  GuaranteeMeasurementReceipt {
+fn receipt(probe: String, observed: gunbc.guarantee_measurement.ProbeObservation) -> gunbc.guarantee_measurement.GuaranteeMeasurementReceipt {
+  gunbc.guarantee_measurement.GuaranteeMeasurementReceipt {
     anchor: anchor(),
-    probe: probe as GuaranteeProbeId,
+    probe: probe as gunbc.guarantee_measurement.GuaranteeProbeId,
     observed: observed,
   }
 }
 
-fn receipt_anchored(a: MeasurementAnchor, probe: String, observed: ProbeObservation) -> GuaranteeMeasurementReceipt {
-  GuaranteeMeasurementReceipt { anchor: a, probe: probe as GuaranteeProbeId, observed: observed }
+fn receipt_anchored(a: gunbc.guarantee_measurement.MeasurementAnchor, probe: String, observed: gunbc.guarantee_measurement.ProbeObservation) -> gunbc.guarantee_measurement.GuaranteeMeasurementReceipt {
+  gunbc.guarantee_measurement.GuaranteeMeasurementReceipt { anchor: a, probe: probe as gunbc.guarantee_measurement.GuaranteeProbeId, observed: observed }
 }
 
-fn anchor_with_class(c: String) -> MeasurementAnchor {
+fn anchor_with_class(c: String) -> gunbc.guarantee_measurement.MeasurementAnchor {
   let a = anchor()
-  MeasurementAnchor {
-    class: c as GuaranteeClassId, path: a.path,
+  gunbc.guarantee_measurement.MeasurementAnchor {
+    class: c as gunbc.guarantee_measurement.GuaranteeClassId, path: a.path,
     subject_revision: a.subject_revision, harness_revision: a.harness_revision,
     probe_set_digest: a.probe_set_digest,
   }
 }
 
-fn anchor_with_path(q: String) -> MeasurementAnchor {
+fn anchor_with_path(q: String) -> gunbc.guarantee_measurement.MeasurementAnchor {
   let a = anchor()
-  MeasurementAnchor {
-    class: a.class, path: q as GuaranteePathId,
+  gunbc.guarantee_measurement.MeasurementAnchor {
+    class: a.class, path: q as gunbc.guarantee_measurement.GuaranteePathId,
     subject_revision: a.subject_revision, harness_revision: a.harness_revision,
     probe_set_digest: a.probe_set_digest,
   }
 }
 
-fn anchor_with_subject_revision(r: MeasurementRevision) -> MeasurementAnchor {
+fn anchor_with_subject_revision(r: gunbc.guarantee_measurement.MeasurementRevision) -> gunbc.guarantee_measurement.MeasurementAnchor {
   let a = anchor()
-  MeasurementAnchor {
+  gunbc.guarantee_measurement.MeasurementAnchor {
     class: a.class, path: a.path,
     subject_revision: r, harness_revision: a.harness_revision,
     probe_set_digest: a.probe_set_digest,
   }
 }
 
-fn anchor_with_harness_revision(r: MeasurementRevision) -> MeasurementAnchor {
+fn anchor_with_harness_revision(r: gunbc.guarantee_measurement.MeasurementRevision) -> gunbc.guarantee_measurement.MeasurementAnchor {
   let a = anchor()
-  MeasurementAnchor {
+  gunbc.guarantee_measurement.MeasurementAnchor {
     class: a.class, path: a.path,
     subject_revision: a.subject_revision, harness_revision: r,
     probe_set_digest: a.probe_set_digest,
   }
 }
 
-fn anchor_with_probe_set(d: Fnv1a64Structural) -> MeasurementAnchor {
+fn anchor_with_probe_set(d: std.content_hash.Fnv1a64Structural) -> gunbc.guarantee_measurement.MeasurementAnchor {
   let a = anchor()
-  MeasurementAnchor {
+  gunbc.guarantee_measurement.MeasurementAnchor {
     class: a.class, path: a.path,
     subject_revision: a.subject_revision, harness_revision: a.harness_revision,
     probe_set_digest: d,
   }
 }
 
-fn evidence(red: ProbeObservation, green: ProbeObservation) -> PathEvidence {
-  match path_evidence_from_receipts(
+fn evidence(red: gunbc.guarantee_measurement.ProbeObservation, green: gunbc.guarantee_measurement.ProbeObservation) -> gunbc.guarantee_measurement.PathEvidence {
+  match gunbc.guarantee_measurement.path_evidence_from_receipts(
     red: receipt(probe: "red-probe", observed: red),
     green: receipt(probe: "green-probe", observed: green),
   ) {
-    PathEvidenceJoined { evidence: e } => e
-    PathEvidenceRefused { cause: _ } =>
-      PathEvidence {
+    gunbc.guarantee_measurement.PathEvidenceJoined { evidence: e } => e
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: _ } =>
+      gunbc.guarantee_measurement.PathEvidence {
         anchor: anchor(),
-        red_probe: ProbeNotRunnable { cause: "fixture receipts did not join" as NonEmptyStr },
-        green_probe: ProbeNotRunnable { cause: "fixture receipts did not join" as NonEmptyStr },
+        red_probe: gunbc.guarantee_measurement.ProbeNotRunnable { cause: "fixture receipts did not join" as std.types.NonEmptyStr },
+        green_probe: gunbc.guarantee_measurement.ProbeNotRunnable { cause: "fixture receipts did not join" as std.types.NonEmptyStr },
       }
   }
 }
 
 test fn the_fixture_pair_actually_joins() -> Bool {
-  match path_evidence_from_receipts(
+  match gunbc.guarantee_measurement.path_evidence_from_receipts(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt(probe: "green-probe", observed: AcceptedClean),
+    green: receipt(probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceJoined { evidence: _ } => true
-    PathEvidenceRefused { cause: _ } => false
+    gunbc.guarantee_measurement.PathEvidenceJoined { evidence: _ } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: _ } => false
   }
 }
 
 test fn a_refused_red_and_an_accepted_green_is_on_the_ladder() -> Bool {
-  match disposition_for_path(evidence: evidence(red: refused(), green: AcceptedClean)) {
-    OnLadder { rung: r } => r == MechanicallyPreventable
+  match gunbc.guarantee_measurement.disposition_for_path(evidence: evidence(red: refused(), green: gunbc.guarantee_measurement.AcceptedClean)) {
+    gunbc.guarantee_measurement.OnLadder { rung: r } => r == gunbc.guarantee_rung.MechanicallyPreventable
     _ => false
   }
 }
 
 test fn probe_evidence_never_reaches_a_structural_rung() -> Bool {
-  match disposition_for_path(evidence: evidence(red: refused(), green: AcceptedClean)) {
-    OnLadder { rung: r } => r != StructurallyGuaranteed
+  match gunbc.guarantee_measurement.disposition_for_path(evidence: evidence(red: refused(), green: gunbc.guarantee_measurement.AcceptedClean)) {
+    gunbc.guarantee_measurement.OnLadder { rung: r } => r != gunbc.guarantee_rung.StructurallyGuaranteed
     _ => false
   }
 }
 
 test fn an_accepted_planted_red_is_below_floor() -> Bool {
-  match disposition_for_path(evidence: evidence(red: AcceptedClean, green: AcceptedClean)) {
-    BelowFloor => true
+  match gunbc.guarantee_measurement.disposition_for_path(evidence: evidence(red: gunbc.guarantee_measurement.AcceptedClean, green: gunbc.guarantee_measurement.AcceptedClean)) {
+    gunbc.guarantee_measurement.BelowFloor => true
     _ => false
   }
 }
 
 test fn a_refused_positive_control_is_below_floor() -> Bool {
-  match disposition_for_path(evidence: evidence(red: refused(), green: refused())) {
-    BelowFloor => true
+  match gunbc.guarantee_measurement.disposition_for_path(evidence: evidence(red: refused(), green: refused())) {
+    gunbc.guarantee_measurement.BelowFloor => true
     _ => false
   }
 }
 
 test fn the_two_below_floor_directions_are_named_apart() -> Bool {
-  match below_floor_cause(evidence: evidence(red: AcceptedClean, green: AcceptedClean)) {
-    Present { value: PlantedRedAccepted } =>
-      match below_floor_cause(evidence: evidence(red: refused(), green: refused())) {
-        Present { value: PositiveControlRefused } => true
+  match gunbc.guarantee_measurement.below_floor_cause(evidence: evidence(red: gunbc.guarantee_measurement.AcceptedClean, green: gunbc.guarantee_measurement.AcceptedClean)) {
+    Present { value: gunbc.guarantee_measurement.PlantedRedAccepted } =>
+      match gunbc.guarantee_measurement.below_floor_cause(evidence: evidence(red: refused(), green: refused())) {
+        Present { value: gunbc.guarantee_measurement.PositiveControlRefused } => true
         _ => false
       }
     _ => false
@@ -204,168 +145,168 @@ test fn the_two_below_floor_directions_are_named_apart() -> Bool {
 }
 
 test fn an_unrunnable_probe_is_unmeasured_not_below_floor() -> Bool {
-  match disposition_for_path(evidence: evidence(
-    red: ProbeNotRunnable { cause: "toolchain absent" as NonEmptyStr },
-    green: AcceptedClean
+  match gunbc.guarantee_measurement.disposition_for_path(evidence: evidence(
+    red: (gunbc.guarantee_measurement.ProbeNotRunnable { cause: "toolchain absent" as std.types.NonEmptyStr }),
+    green: gunbc.guarantee_measurement.AcceptedClean
   )) {
-    Unmeasured => true
+    gunbc.guarantee_measurement.Unmeasured => true
     _ => false
   }
 }
 
 test fn an_accepted_green_with_residue_is_the_frontier() -> Bool {
-  match disposition_for_path(evidence: evidence(red: refused(), green: accepted_with_residue())) {
-    FrontierAccepted => true
+  match gunbc.guarantee_measurement.disposition_for_path(evidence: evidence(red: refused(), green: accepted_with_residue())) {
+    gunbc.guarantee_measurement.FrontierAccepted => true
     _ => false
   }
 }
 
 test fn a_diverged_observation_is_below_floor_and_named() -> Bool {
-  match below_floor_cause(evidence: evidence(
-    red: ExecutionDiverged { description: "harness crashed" as NonEmptyStr },
-    green: AcceptedClean
+  match gunbc.guarantee_measurement.below_floor_cause(evidence: evidence(
+    red: (gunbc.guarantee_measurement.ExecutionDiverged { description: "harness crashed" as std.types.NonEmptyStr }),
+    green: gunbc.guarantee_measurement.AcceptedClean
   )) {
-    Present { value: ObservationDiverged } => true
+    Present { value: gunbc.guarantee_measurement.ObservationDiverged } => true
     _ => false
   }
 }
 
 test fn below_floor_dominates_a_passing_path() -> Bool {
-  match fold_dispositions(dispositions: [
-    OnLadder { rung: MechanicallyPreventable },
-    BelowFloor,
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [
+    (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable }),
+    gunbc.guarantee_measurement.BelowFloor,
   ]) {
-    BelowFloor => true
+    gunbc.guarantee_measurement.BelowFloor => true
     _ => false
   }
 }
 
 test fn frontier_outranks_unmeasured() -> Bool {
-  match fold_dispositions(dispositions: [Unmeasured, FrontierAccepted]) {
-    FrontierAccepted => true
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [gunbc.guarantee_measurement.Unmeasured, gunbc.guarantee_measurement.FrontierAccepted]) {
+    gunbc.guarantee_measurement.FrontierAccepted => true
     _ => false
   }
 }
 
 test fn unmeasured_outranks_a_rung() -> Bool {
-  match fold_dispositions(dispositions: [
-    OnLadder { rung: MechanicallyPreventable },
-    Unmeasured,
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [
+    (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable }),
+    gunbc.guarantee_measurement.Unmeasured,
   ]) {
-    Unmeasured => true
+    gunbc.guarantee_measurement.Unmeasured => true
     _ => false
   }
 }
 
 test fn the_fold_takes_the_minimum_rung_not_the_maximum() -> Bool {
-  match fold_dispositions(dispositions: [
-    OnLadder { rung: StructurallyGuaranteed },
-    OnLadder { rung: Mitigatable },
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [
+    (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.StructurallyGuaranteed }),
+    (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.Mitigatable }),
   ]) {
-    OnLadder { rung: r } => r == Mitigatable
+    gunbc.guarantee_measurement.OnLadder { rung: r } => r == gunbc.guarantee_rung.Mitigatable
     _ => false
   }
 }
 
 test fn an_outside_path_does_not_lower_a_rung() -> Bool {
-  match fold_dispositions(dispositions: [
-    OnLadder { rung: MechanicallyPreventable },
-    OutsideModeledGuarantee,
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [
+    (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable }),
+    gunbc.guarantee_measurement.OutsideModeledGuarantee,
   ]) {
-    OnLadder { rung: r } => r == MechanicallyPreventable
+    gunbc.guarantee_measurement.OnLadder { rung: r } => r == gunbc.guarantee_rung.MechanicallyPreventable
     _ => false
   }
 }
 
 test fn all_paths_outside_is_outside() -> Bool {
-  match fold_dispositions(dispositions: [OutsideModeledGuarantee, OutsideModeledGuarantee]) {
-    OutsideModeledGuarantee => true
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [gunbc.guarantee_measurement.OutsideModeledGuarantee, gunbc.guarantee_measurement.OutsideModeledGuarantee]) {
+    gunbc.guarantee_measurement.OutsideModeledGuarantee => true
     _ => false
   }
 }
 
 test fn a_class_with_one_failing_path_is_below_floor() -> Bool {
-  match class_disposition(evidence: [
-    evidence(red: refused(), green: AcceptedClean),
-    evidence(red: AcceptedClean, green: AcceptedClean),
+  match gunbc.guarantee_measurement.class_disposition(evidence: [
+    evidence(red: refused(), green: gunbc.guarantee_measurement.AcceptedClean),
+    evidence(red: gunbc.guarantee_measurement.AcceptedClean, green: gunbc.guarantee_measurement.AcceptedClean),
   ]) {
-    BelowFloor => true
+    gunbc.guarantee_measurement.BelowFloor => true
     _ => false
   }
 }
 
-fn requirement_at(ceiling: GuaranteeRung) -> GuaranteeRequirement {
-  GuaranteeRequirement {
-    class: "probe-class" as GuaranteeClassId,
-    domain: "probe domain" as NonEmptyStr,
-    harm: "a wrong answer ships" as NonEmptyStr,
+fn requirement_at(ceiling: gunbc.guarantee_rung.GuaranteeRung) -> gunbc.guarantee_measurement.GuaranteeRequirement {
+  gunbc.guarantee_measurement.GuaranteeRequirement {
+    class: "probe-class" as gunbc.guarantee_measurement.GuaranteeClassId,
+    domain: "probe domain" as std.types.NonEmptyStr,
+    harm: "a wrong answer ships" as std.types.NonEmptyStr,
     ceiling: ceiling,
-    ceiling_reason: WallAfterGrounding { missing_authority: "std.probe" as NonEmptyStr },
-    next_rung_trigger: "the authority lands" as NonEmptyStr,
+    ceiling_reason: gunbc.guarantee_measurement.WallAfterGrounding { missing_authority: "std.probe" as std.types.NonEmptyStr },
+    next_rung_trigger: "the authority lands" as std.types.NonEmptyStr,
   }
 }
 
 test fn a_rung_below_its_ceiling_is_not_at_ceiling() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: StructurallyGuaranteed),
-    d: OnLadder { rung: MechanicallyPreventable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.StructurallyGuaranteed),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable })
   ) {
-    BelowCeiling => true
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }
 
 test fn a_rung_at_its_ceiling_is_at_ceiling() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: MechanicallyPreventable),
-    d: OnLadder { rung: MechanicallyPreventable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.MechanicallyPreventable),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable })
   ) {
-    AtCeiling => true
+    gunbc.guarantee_measurement.AtCeiling => true
     _ => false
   }
 }
 
 test fn a_below_floor_class_is_not_at_an_outside_the_ladder_ceiling() -> Bool {
-  match ceiling_standing(r: requirement_at(ceiling: OutsideTheLadder), d: BelowFloor) {
-    BelowCeiling => true
+  match gunbc.guarantee_measurement.ceiling_standing(r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder), d: gunbc.guarantee_measurement.BelowFloor) {
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }
 
 test fn an_unmeasured_class_is_not_at_an_outside_the_ladder_ceiling() -> Bool {
-  match ceiling_standing(r: requirement_at(ceiling: OutsideTheLadder), d: Unmeasured) {
-    BelowCeiling => true
+  match gunbc.guarantee_measurement.ceiling_standing(r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder), d: gunbc.guarantee_measurement.Unmeasured) {
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }
 
 test fn a_frontier_class_is_not_at_an_outside_the_ladder_ceiling() -> Bool {
-  match ceiling_standing(r: requirement_at(ceiling: OutsideTheLadder), d: FrontierAccepted) {
-    BelowCeiling => true
+  match gunbc.guarantee_measurement.ceiling_standing(r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder), d: gunbc.guarantee_measurement.FrontierAccepted) {
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }
 
 test fn an_outside_modeled_class_is_at_an_outside_the_ladder_ceiling() -> Bool {
-  match ceiling_standing(r: requirement_at(ceiling: OutsideTheLadder), d: OutsideModeledGuarantee) {
-    AtCeiling => true
+  match gunbc.guarantee_measurement.ceiling_standing(r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder), d: gunbc.guarantee_measurement.OutsideModeledGuarantee) {
+    gunbc.guarantee_measurement.AtCeiling => true
     _ => false
   }
 }
 
 test fn an_outside_modeled_class_is_not_at_a_rung_ceiling() -> Bool {
-  match ceiling_standing(r: requirement_at(ceiling: Mitigatable), d: OutsideModeledGuarantee) {
-    BelowCeiling => true
+  match gunbc.guarantee_measurement.ceiling_standing(r: requirement_at(ceiling: gunbc.guarantee_rung.Mitigatable), d: gunbc.guarantee_measurement.OutsideModeledGuarantee) {
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }
 
 test fn the_disposition_predicates_are_mutually_exclusive() -> Bool {
-  !any([BelowFloor, Unmeasured, FrontierAccepted, OnLadder { rung: Mitigatable }, OutsideModeledGuarantee],
+  !any([gunbc.guarantee_measurement.BelowFloor, gunbc.guarantee_measurement.Unmeasured, gunbc.guarantee_measurement.FrontierAccepted, gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.Mitigatable }, gunbc.guarantee_measurement.OutsideModeledGuarantee],
     d => count_true([
-      disposition_is_below_floor(d: d),
-      disposition_is_frontier(d: d),
-      disposition_is_unmeasured(d: d),
+      gunbc.guarantee_measurement.disposition_is_below_floor(d: d),
+      gunbc.guarantee_measurement.disposition_is_frontier(d: d),
+      gunbc.guarantee_measurement.disposition_is_unmeasured(d: d),
     ]) > 1)
 }
 
@@ -374,18 +315,18 @@ fn count_true(bs: List<Bool>) -> Int {
 }
 
 
-fn every_observation() -> List<ProbeObservation> {
+fn every_observation() -> List<gunbc.guarantee_measurement.ProbeObservation> {
   [
     refused(),
-    AcceptedClean,
+    gunbc.guarantee_measurement.AcceptedClean,
     accepted_with_residue(),
-    ExecutionDiverged { description: "harness crashed" as NonEmptyStr },
-    ProbeNotRunnable { cause: "toolchain absent" as NonEmptyStr },
+    gunbc.guarantee_measurement.ExecutionDiverged { description: "harness crashed" as std.types.NonEmptyStr },
+    gunbc.guarantee_measurement.ProbeNotRunnable { cause: "toolchain absent" as std.types.NonEmptyStr },
   ]
 }
 
-fn cause_is_present(evidence: PathEvidence) -> Bool {
-  match below_floor_cause(evidence: evidence) {
+fn cause_is_present(evidence: gunbc.guarantee_measurement.PathEvidence) -> Bool {
+  match gunbc.guarantee_measurement.below_floor_cause(evidence: evidence) {
     Present { value: _ } => true
     Absent => false
   }
@@ -395,24 +336,24 @@ test fn below_floor_cause_agrees_with_the_disposition() -> Bool {
   !any(every_observation(), r =>
     any(every_observation(), g => {
       let e = evidence(red: r, green: g)
-      cause_is_present(evidence: e) != disposition_is_below_floor(d: disposition_for_path(evidence: e))
+      cause_is_present(evidence: e) != gunbc.guarantee_measurement.disposition_is_below_floor(d: gunbc.guarantee_measurement.disposition_for_path(evidence: e))
     }))
 }
 
-fn joined_with(red: GuaranteeMeasurementReceipt, green: GuaranteeMeasurementReceipt) -> PathEvidenceJoin {
-  path_evidence_from_receipts(red: red, green: green)
+fn joined_with(red: gunbc.guarantee_measurement.GuaranteeMeasurementReceipt, green: gunbc.guarantee_measurement.GuaranteeMeasurementReceipt) -> gunbc.guarantee_measurement.PathEvidenceJoin {
+  gunbc.guarantee_measurement.path_evidence_from_receipts(red: red, green: green)
 }
 
-fn other_revision() -> MeasurementRevision {
-  GitRevision { commit: "fedcba9876543210fedcba9876543210fedcba98" as CommitSha }
+fn other_revision() -> gunbc.guarantee_measurement.MeasurementRevision {
+  gunbc.guarantee_measurement.GitRevision { commit: "fedcba9876543210fedcba9876543210fedcba98" as std.types.CommitSha }
 }
 
 test fn receipts_from_different_classes_do_not_join() -> Bool {
   match joined_with(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt_anchored(a: anchor_with_class(c: "other-class"), probe: "green-probe", observed: AcceptedClean),
+    green: receipt_anchored(a: anchor_with_class(c: "other-class"), probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceRefused { cause: ReceiptClassesDisagree } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: gunbc.guarantee_measurement.ReceiptClassesDisagree } => true
     _ => false
   }
 }
@@ -420,9 +361,9 @@ test fn receipts_from_different_classes_do_not_join() -> Bool {
 test fn receipts_from_different_paths_do_not_join() -> Bool {
   match joined_with(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt_anchored(a: anchor_with_path(q: "other-path"), probe: "green-probe", observed: AcceptedClean),
+    green: receipt_anchored(a: anchor_with_path(q: "other-path"), probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceRefused { cause: ReceiptPathsDisagree } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: gunbc.guarantee_measurement.ReceiptPathsDisagree } => true
     _ => false
   }
 }
@@ -430,9 +371,9 @@ test fn receipts_from_different_paths_do_not_join() -> Bool {
 test fn receipts_at_different_subject_revisions_do_not_join() -> Bool {
   match joined_with(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt_anchored(a: anchor_with_subject_revision(r: other_revision()), probe: "green-probe", observed: AcceptedClean),
+    green: receipt_anchored(a: anchor_with_subject_revision(r: other_revision()), probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceRefused { cause: SubjectRevisionsDisagree } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: gunbc.guarantee_measurement.SubjectRevisionsDisagree } => true
     _ => false
   }
 }
@@ -440,9 +381,9 @@ test fn receipts_at_different_subject_revisions_do_not_join() -> Bool {
 test fn receipts_from_different_harnesses_do_not_join() -> Bool {
   match joined_with(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt_anchored(a: anchor_with_harness_revision(r: other_revision()), probe: "green-probe", observed: AcceptedClean),
+    green: receipt_anchored(a: anchor_with_harness_revision(r: other_revision()), probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceRefused { cause: HarnessRevisionsDisagree } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: gunbc.guarantee_measurement.HarnessRevisionsDisagree } => true
     _ => false
   }
 }
@@ -450,9 +391,9 @@ test fn receipts_from_different_harnesses_do_not_join() -> Bool {
 test fn receipts_over_different_probe_sets_do_not_join() -> Bool {
   match joined_with(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt_anchored(a: anchor_with_probe_set(d: probe_set_digest(probe_ids: ["only-one" as GuaranteeProbeId])), probe: "green-probe", observed: AcceptedClean),
+    green: receipt_anchored(a: anchor_with_probe_set(d: gunbc.guarantee_measurement.probe_set_digest(probe_ids: ["only-one" as gunbc.guarantee_measurement.GuaranteeProbeId])), probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceRefused { cause: ProbeSetsDisagree } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: gunbc.guarantee_measurement.ProbeSetsDisagree } => true
     _ => false
   }
 }
@@ -460,108 +401,108 @@ test fn receipts_over_different_probe_sets_do_not_join() -> Bool {
 test fn one_probe_cannot_serve_as_both_directions() -> Bool {
   match joined_with(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt(probe: "red-probe", observed: AcceptedClean),
+    green: receipt(probe: "red-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceRefused { cause: OneProbeUsedForBothDirections } => true
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: gunbc.guarantee_measurement.OneProbeUsedForBothDirections } => true
     _ => false
   }
 }
 
 test fn the_join_carries_the_anchor_through() -> Bool {
-  match path_evidence_from_receipts(
+  match gunbc.guarantee_measurement.path_evidence_from_receipts(
     red: receipt(probe: "red-probe", observed: refused()),
-    green: receipt(probe: "green-probe", observed: AcceptedClean),
+    green: receipt(probe: "green-probe", observed: gunbc.guarantee_measurement.AcceptedClean),
   ) {
-    PathEvidenceJoined { evidence: e } =>
+    gunbc.guarantee_measurement.PathEvidenceJoined { evidence: e } =>
       (e.anchor.class as String) == "probe-class"
         && (e.anchor.path as String) == path_id()
-        && measurement_revision_eq(left: e.anchor.subject_revision, right: anchor().subject_revision)
-        && measurement_revision_eq(left: e.anchor.harness_revision, right: anchor().harness_revision)
-    PathEvidenceRefused { cause: _ } => false
+        && gunbc.guarantee_measurement.measurement_revision_eq(left: e.anchor.subject_revision, right: anchor().subject_revision)
+        && gunbc.guarantee_measurement.measurement_revision_eq(left: e.anchor.harness_revision, right: anchor().harness_revision)
+    gunbc.guarantee_measurement.PathEvidenceRefused { cause: _ } => false
   }
 }
 
 
 test fn a_class_with_no_evidence_is_unmeasured() -> Bool {
-  match class_disposition(evidence: []) {
-    Unmeasured => true
+  match gunbc.guarantee_measurement.class_disposition(evidence: []) {
+    gunbc.guarantee_measurement.Unmeasured => true
     _ => false
   }
 }
 
 test fn an_empty_disposition_set_is_unmeasured() -> Bool {
-  match fold_dispositions(dispositions: []) {
-    Unmeasured => true
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: []) {
+    gunbc.guarantee_measurement.Unmeasured => true
     _ => false
   }
 }
 
 test fn a_class_with_no_evidence_still_owes_its_trigger() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: OutsideTheLadder),
-    d: class_disposition(evidence: [])
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder),
+    d: gunbc.guarantee_measurement.class_disposition(evidence: [])
   ) {
-    BelowCeiling => true
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }
 
 test fn a_classified_outside_class_is_still_outside() -> Bool {
-  match fold_dispositions(dispositions: [OutsideModeledGuarantee, OutsideModeledGuarantee]) {
-    OutsideModeledGuarantee => true
+  match gunbc.guarantee_measurement.fold_dispositions(dispositions: [gunbc.guarantee_measurement.OutsideModeledGuarantee, gunbc.guarantee_measurement.OutsideModeledGuarantee]) {
+    gunbc.guarantee_measurement.OutsideModeledGuarantee => true
     _ => false
   }
 }
 
 
 test fn a_measured_rung_against_an_off_ladder_ceiling_is_a_contradiction() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: OutsideTheLadder),
-    d: OnLadder { rung: MechanicallyPreventable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable })
   ) {
-    CeilingContradictedByEvidence { measured: m } => m == MechanicallyPreventable
+    gunbc.guarantee_measurement.CeilingContradictedByEvidence { measured: m } => m == gunbc.guarantee_rung.MechanicallyPreventable
     _ => false
   }
 }
 
 test fn a_contradicted_ceiling_is_not_at_ceiling() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: OutsideTheLadder),
-    d: OnLadder { rung: Mitigatable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.OutsideTheLadder),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.Mitigatable })
   ) {
-    AtCeiling => false
-    BelowCeiling => false
-    CeilingContradictedByEvidence { measured: _ } => true
+    gunbc.guarantee_measurement.AtCeiling => false
+    gunbc.guarantee_measurement.BelowCeiling => false
+    gunbc.guarantee_measurement.CeilingContradictedByEvidence { measured: _ } => true
   }
 }
 
 
 test fn a_rung_above_a_finite_ceiling_contradicts_it() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: Mitigatable),
-    d: OnLadder { rung: MechanicallyPreventable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.Mitigatable),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable })
   ) {
-    CeilingContradictedByEvidence { measured: m } => m == MechanicallyPreventable
+    gunbc.guarantee_measurement.CeilingContradictedByEvidence { measured: m } => m == gunbc.guarantee_rung.MechanicallyPreventable
     _ => false
   }
 }
 
 test fn a_rung_exactly_at_a_finite_ceiling_is_at_ceiling() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: MechanicallyPreventable),
-    d: OnLadder { rung: MechanicallyPreventable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.MechanicallyPreventable),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.MechanicallyPreventable })
   ) {
-    AtCeiling => true
+    gunbc.guarantee_measurement.AtCeiling => true
     _ => false
   }
 }
 
 test fn a_rung_below_a_finite_ceiling_still_owes_its_trigger() -> Bool {
-  match ceiling_standing(
-    r: requirement_at(ceiling: StructurallyGuaranteed),
-    d: OnLadder { rung: Mitigatable }
+  match gunbc.guarantee_measurement.ceiling_standing(
+    r: requirement_at(ceiling: gunbc.guarantee_rung.StructurallyGuaranteed),
+    d: (gunbc.guarantee_measurement.OnLadder { rung: gunbc.guarantee_rung.Mitigatable })
   ) {
-    BelowCeiling => true
+    gunbc.guarantee_measurement.BelowCeiling => true
     _ => false
   }
 }

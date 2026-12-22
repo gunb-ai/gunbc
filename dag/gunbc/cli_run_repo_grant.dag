@@ -1,58 +1,45 @@
 module gunbc.cli_run_repo_grant
 
-import std.types { String, Bool }
-import std.access { AccessDecision }
-import std.effect_grant {
-  Verb, Read, Write,
-  filesystem_position,
-  NamespacePosition,
-  RealTransport,
-  LifecycleByConstruction,
-  Grant, Envelope,
-  admit_effect,
-}
-import std.filesystem_path_grant { repo_rel_path_position }
-import std.materialization_ladder { Frame, SharedStateFrame }
 
-data cli_run_repo_frame: Frame = Frame {
+data cli_run_repo_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame {
   name: "cli-run-repo",
-  kind: SharedStateFrame
+  kind: std.materialization_ladder.SharedStateFrame
 }
 
-data cli_run_repo_root: NamespacePosition = filesystem_position(path: ["repo"])
+data cli_run_repo_root: std.effect_grant.NamespacePosition = std.effect_grant.filesystem_position(path: ["repo"])
 
-fn cli_run_repo_envelope() -> Envelope {
-  Envelope {
+fn cli_run_repo_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: cli_run_repo_frame,
     grants: [
-      Grant {
-        verb: Read,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
         root: cli_run_repo_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConstruction
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConstruction
       },
-      Grant {
-        verb: Write,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
         root: cli_run_repo_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConstruction
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConstruction
       },
     ]
   }
 }
 
-fn cli_run_repo_path_admissible(rel: String, verb: Verb) -> AccessDecision {
-  admit_effect(
+fn cli_run_repo_path_admissible(rel: String, verb: std.effect_grant.Verb) -> std.access.AccessDecision {
+  std.effect_grant.admit_effect(
     env: cli_run_repo_envelope(),
     verb: verb,
-    target: repo_rel_path_position(rel: rel)
+    target: std.filesystem_path_grant.repo_rel_path_position(rel: rel)
   )
 }
 
-fn cli_run_repo_write_admissible(rel: String) -> AccessDecision {
-  cli_run_repo_path_admissible(rel: rel, verb: Write)
+fn cli_run_repo_write_admissible(rel: String) -> std.access.AccessDecision {
+  cli_run_repo_path_admissible(rel: rel, verb: std.effect_grant.Write)
 }
 
-fn cli_run_repo_read_admissible(rel: String) -> AccessDecision {
-  cli_run_repo_path_admissible(rel: rel, verb: Read)
+fn cli_run_repo_read_admissible(rel: String) -> std.access.AccessDecision {
+  cli_run_repo_path_admissible(rel: rel, verb: std.effect_grant.Read)
 }

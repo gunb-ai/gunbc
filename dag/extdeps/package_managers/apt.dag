@@ -1,81 +1,62 @@
 module extdeps.package_managers.apt
 
-import std.types { String, NonEmptyStr, FilePath, Bool, List, Unit }
-import std.operation_argv { operation_argv_bind_text }
 
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command {
-  ArgvCommand,
-  argv_command,
-  operation_row_argv_command,
-  OperationRowArgvCommandReady,
-  OperationRowArgvCommandRefused,
-}
-import std.resources { Network }
-import std.algebra { list_head, skip }
-import extdeps.tools.gnu_coreutils {
-  coreutils_install_directory_argv,
-  coreutils_rm_force_recursive_flags,
-  rm_program,
-}
-import extdeps.access.posix { FileMode, PermissionBits }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "manpages.debian.org/testing/apt/apt.8.en.html"
   }
 }
 
-data apt_bin_dir: FilePath = "/usr/bin"
-data apt_local_bin_dir: FilePath = "/usr/local/bin"
-data apt_sbin_dir: FilePath = "/usr/sbin"
+data apt_bin_dir: std.types.FilePath = "/usr/bin"
+data apt_local_bin_dir: std.types.FilePath = "/usr/local/bin"
+data apt_sbin_dir: std.types.FilePath = "/usr/sbin"
 
-fn apt_installed_bin_path(bin_dir: FilePath, binary: NonEmptyStr) -> FilePath {
-  concat(bin_dir as String, concat("/", binary as String)) as FilePath
+fn apt_installed_bin_path(bin_dir: std.types.FilePath, binary: std.types.NonEmptyStr) -> std.types.FilePath {
+  concat(bin_dir as String, concat("/", binary as String)) as std.types.FilePath
 }
 
-data package_coreutils: NonEmptyStr = "coreutils"     
-data package_grep: NonEmptyStr = "grep"               
-data package_diffutils: NonEmptyStr = "diffutils"     
-data package_cargo: NonEmptyStr = "cargo"
-data package_rustc: NonEmptyStr = "rustc"
+data package_coreutils: std.types.NonEmptyStr = "coreutils"
+data package_grep: std.types.NonEmptyStr = "grep"
+data package_diffutils: std.types.NonEmptyStr = "diffutils"
+data package_cargo: std.types.NonEmptyStr = "cargo"
+data package_rustc: std.types.NonEmptyStr = "rustc"
 
-data package_systemd_oomd_defaults: NonEmptyStr = "systemd-oomd-defaults"
-data package_tailscale: NonEmptyStr = "tailscale"
-data package_nodejs: NonEmptyStr = "nodejs"
-data package_npm: NonEmptyStr = "npm"
-data package_tmux: NonEmptyStr = "tmux"
-data package_curl: NonEmptyStr = "curl"
-data package_nbdkit: NonEmptyStr = "nbdkit"
-data package_socat: NonEmptyStr = "socat"
-data package_sshpass: NonEmptyStr = "sshpass"
-data package_unzip: NonEmptyStr = "unzip"
-data package_xz_utils: NonEmptyStr = "xz-utils"
-data package_openssl: NonEmptyStr = "openssl"
-data package_gh: NonEmptyStr = "gh"
-data package_mosquitto_clients: NonEmptyStr = "mosquitto-clients"
-data package_websocat: NonEmptyStr = "websocat"
-data package_xorriso: NonEmptyStr = "xorriso"
-data package_google_cloud_cli: NonEmptyStr = "google-cloud-cli"
-data package_busybox: NonEmptyStr = "busybox-static"
-data package_gcc_arm_linux_gnueabi: NonEmptyStr = "gcc-arm-linux-gnueabi"
+data package_systemd_oomd_defaults: std.types.NonEmptyStr = "systemd-oomd-defaults"
+data package_tailscale: std.types.NonEmptyStr = "tailscale"
+data package_nodejs: std.types.NonEmptyStr = "nodejs"
+data package_npm: std.types.NonEmptyStr = "npm"
+data package_tmux: std.types.NonEmptyStr = "tmux"
+data package_curl: std.types.NonEmptyStr = "curl"
+data package_nbdkit: std.types.NonEmptyStr = "nbdkit"
+data package_socat: std.types.NonEmptyStr = "socat"
+data package_sshpass: std.types.NonEmptyStr = "sshpass"
+data package_unzip: std.types.NonEmptyStr = "unzip"
+data package_xz_utils: std.types.NonEmptyStr = "xz-utils"
+data package_openssl: std.types.NonEmptyStr = "openssl"
+data package_gh: std.types.NonEmptyStr = "gh"
+data package_mosquitto_clients: std.types.NonEmptyStr = "mosquitto-clients"
+data package_websocat: std.types.NonEmptyStr = "websocat"
+data package_xorriso: std.types.NonEmptyStr = "xorriso"
+data package_google_cloud_cli: std.types.NonEmptyStr = "google-cloud-cli"
+data package_busybox: std.types.NonEmptyStr = "busybox-static"
+data package_gcc_arm_linux_gnueabi: std.types.NonEmptyStr = "gcc-arm-linux-gnueabi"
 
-data package_jq: NonEmptyStr = "jq"
-data package_nfct: NonEmptyStr = "nfct"
-data package_conntrack: NonEmptyStr = "conntrack"
-data package_iptables: NonEmptyStr = "iptables"
-data package_nftables: NonEmptyStr = "nftables"
-data package_dnsmasq_base: NonEmptyStr = "dnsmasq-base"
+data package_jq: std.types.NonEmptyStr = "jq"
+data package_nfct: std.types.NonEmptyStr = "nfct"
+data package_conntrack: std.types.NonEmptyStr = "conntrack"
+data package_iptables: std.types.NonEmptyStr = "iptables"
+data package_nftables: std.types.NonEmptyStr = "nftables"
+data package_dnsmasq_base: std.types.NonEmptyStr = "dnsmasq-base"
 
-data apt_get_binary_path: NonEmptyStr = "/usr/bin/apt-get"
+data apt_get_binary_path: std.types.NonEmptyStr = "/usr/bin/apt-get"
 
-data apt_man_url: NonEmptyStr = "https://manpages.debian.org/testing/apt/apt.8.en.html"
+data apt_man_url: std.types.NonEmptyStr = "https://manpages.debian.org/testing/apt/apt.8.en.html"
 
 service apt.PackageManager {
   operation ShowExact {
-    input { selection: NonEmptyStr }
+    input { selection: std.types.NonEmptyStr }
     output { success: Bool from "exit_success", stdout: String from "stdout", stderr: String from "stderr" }
     readonly
     transport shell { argv: ["apt-cache", "show", "--no-all-versions", "{selection}"] }
@@ -83,7 +64,7 @@ service apt.PackageManager {
     mock_response { 1 => { success: false, stdout: "", stderr: "no package metadata supplied" } "no fabricated package candidate" }
   }
   operation SimulateInstall {
-    input { selection: NonEmptyStr }
+    input { selection: std.types.NonEmptyStr }
     output { success: Bool from "exit_success", stdout: String from "stdout", stderr: String from "stderr" }
     readonly
     transport shell { argv: ["env", "LC_ALL=C", "apt-get", "--simulate", "--no-install-recommends", "--no-remove", "install", "{selection}"] }
@@ -91,8 +72,8 @@ service apt.PackageManager {
     mock_response { 1 => { success: false, stdout: "", stderr: "no package plan supplied" } "no fabricated install simulation" }
   }
   operation Install {
-    requires Network
-    input { package: NonEmptyStr }
+    requires std.resources.Network
+    input { package: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -106,8 +87,8 @@ service apt.PackageManager {
     }
   }
   operation InstallExactNonRemoving {
-    requires Network
-    input { selection: NonEmptyStr }
+    requires std.resources.Network
+    input { selection: std.types.NonEmptyStr }
     output { success: Bool from "exit_success", stdout: String from "stdout", stderr: String from "stderr" }
     transport shell { argv: ["env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l", "apt-get", "--yes", "--no-install-recommends", "--no-remove", "install", "{selection}"] }
     exit { 0 => Unit nonzero => String "apt-get exact non-removing install refused" }
@@ -115,7 +96,7 @@ service apt.PackageManager {
   }
   operation Remove {
     requires none
-    input { package: NonEmptyStr }
+    input { package: std.types.NonEmptyStr }
     output { success: Bool from "exit_success", stdout: String from "stdout", stderr: String from "stderr" }
     transport shell { argv: ["env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l", "apt-get", "--yes", "remove", "{package}"] }
     exit { 0 => Unit nonzero => String "apt-get remove refused" }
@@ -129,69 +110,69 @@ data apt_get_install_operation_name: String = "Install"
 data apt_get_install_input_name: String = "package"
 
 type AptGetInstallCommand
-  = AptGetInstallCommandReady { command: ArgvCommand }
+  = AptGetInstallCommandReady { command: extdeps.exec.command.ArgvCommand }
   | AptGetInstallCommandRefused { cause: String }
 
-fn apt_get_install_command(package: NonEmptyStr) -> AptGetInstallCommand {
-  match operation_row_argv_command(
+fn apt_get_install_command(package: std.types.NonEmptyStr) -> AptGetInstallCommand {
+  match extdeps.exec.command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: apt_get_install_operation_name,
-    binds: [operation_argv_bind_text(name: apt_get_install_input_name, text: package as String)],
+    binds: [std.operation_argv.operation_argv_bind_text(name: apt_get_install_input_name, text: package as String)],
   ) {
-    OperationRowArgvCommandReady { command: command } =>
+    extdeps.exec.command.OperationRowArgvCommandReady { command: command } =>
       AptGetInstallCommandReady { command: command }
-    OperationRowArgvCommandRefused { cause: cause } =>
+    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } =>
       AptGetInstallCommandRefused { cause: cause }
   }
 }
 
-fn apt_exact_non_removing_install_command(selection: NonEmptyStr) -> AptGetInstallCommand {
-  match operation_row_argv_command(
+fn apt_exact_non_removing_install_command(selection: std.types.NonEmptyStr) -> AptGetInstallCommand {
+  match extdeps.exec.command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: "InstallExactNonRemoving",
-    binds: [operation_argv_bind_text(name: "selection", text: selection as String)],
+    binds: [std.operation_argv.operation_argv_bind_text(name: "selection", text: selection as String)],
   ) {
-    OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
-    OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
+    extdeps.exec.command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
+    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
   }
 }
 
-fn apt_remove_command(package: NonEmptyStr) -> AptGetInstallCommand {
-  match operation_row_argv_command(
+fn apt_remove_command(package: std.types.NonEmptyStr) -> AptGetInstallCommand {
+  match extdeps.exec.command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: "Remove",
-    binds: [operation_argv_bind_text(name: "package", text: package as String)],
+    binds: [std.operation_argv.operation_argv_bind_text(name: "package", text: package as String)],
   ) {
-    OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
-    OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
+    extdeps.exec.command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
+    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
   }
 }
 
 type PinnedAptKeyFingerprint {
-  value: NonEmptyStr
-  standing: CitedFigureStanding
+  value: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type ThirdPartyAptRepo {
-  keyring_url: NonEmptyStr
-  keyring_path: NonEmptyStr
+  keyring_url: std.types.NonEmptyStr
+  keyring_path: std.types.NonEmptyStr
   keyring_fingerprint: PinnedAptKeyFingerprint
-  repo_base: NonEmptyStr
-  suite: NonEmptyStr
-  components: List<NonEmptyStr>
-  arch: NonEmptyStr
-  sources_list_path: NonEmptyStr
+  repo_base: std.types.NonEmptyStr
+  suite: std.types.NonEmptyStr
+  components: std.types.List<std.types.NonEmptyStr>
+  arch: std.types.NonEmptyStr
+  sources_list_path: std.types.NonEmptyStr
 }
 
-data apt_keyrings_directory: NonEmptyStr = "/etc/apt/keyrings"
+data apt_keyrings_directory: std.types.NonEmptyStr = "/etc/apt/keyrings"
 
-data apt_third_party_keyrings_directory_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: true },
-  group: PermissionBits { read: true, write: false, execute: true },
-  other: PermissionBits { read: true, write: false, execute: true },
+data apt_third_party_keyrings_directory_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+  group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+  other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
   setuid: false,
   setgid: false,
   sticky: false,
@@ -213,7 +194,7 @@ type AptRepoInstallLegKind
   | AptRepoLegCleanup
 
 type AptRepoInstallStep
-  = AptRepoLeg { kind: AptRepoInstallLegKind, argv: List<AptRepoInstallArgvToken>, stdin: String? }
+  = AptRepoLeg { kind: AptRepoInstallLegKind, argv: std.types.List<AptRepoInstallArgvToken>, stdin: String? }
   | AptRepoGuard
 
 fn apt_repo_install_leg_kind_name(kind: AptRepoInstallLegKind) -> String {
@@ -239,15 +220,15 @@ fn apt_repo_install_step_kind_name(step: AptRepoInstallStep) -> String {
 
 fn apt_third_party_repo_install_plan(
   repo: ThirdPartyAptRepo,
-  packages: List<NonEmptyStr>,
-) -> List<AptRepoInstallStep> {
+  packages: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.List<AptRepoInstallStep> {
   let no_stdin: String? = none
   let armored = "/key.armored"
   [
     AptRepoLeg {
       kind: AptRepoLegKeyringDir,
       argv: map(
-        coreutils_install_directory_argv(
+        extdeps.tools.gnu_coreutils.coreutils_install_directory_argv(
           mode: apt_third_party_keyrings_directory_mode,
           path: apt_keyrings_directory as String,
         ),
@@ -331,8 +312,8 @@ fn apt_third_party_repo_install_plan(
       kind: AptRepoLegCleanup,
       argv: concat(
         [
-          AptRepoArgvLiteral { value: rm_program().invocation as String },
-          AptRepoArgvLiteral { value: coreutils_rm_force_recursive_flags as String },
+          AptRepoArgvLiteral { value: extdeps.tools.gnu_coreutils.rm_program().invocation as String },
+          AptRepoArgvLiteral { value: extdeps.tools.gnu_coreutils.coreutils_rm_force_recursive_flags as String },
         ],
         [AptRepoArgvStagingDir { suffix: "" }],
       ),
@@ -342,7 +323,7 @@ fn apt_third_party_repo_install_plan(
 }
 
 fn apt_colon_field(record: String, index: Int) -> String? {
-  match list_head(xs: skip(xs: split(s: record, delimiter: ":"), n: index)) {
+  match std.algebra.list_head(xs: std.algebra.skip(xs: split(s: record, delimiter: ":"), n: index)) {
     Present { value: v } => Present { value: v }
     Absent => none
   }
@@ -367,7 +348,7 @@ fn apt_third_party_keyring_colons_are_pinned(
       Absent => false
     },
   )
-  let first_fpr_field = match list_head(xs: fpr_records) {
+  let first_fpr_field = match std.algebra.list_head(xs: fpr_records) {
     Present { value: line } => apt_colon_field(record: line, index: 9)
     Absent => none
   }

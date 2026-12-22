@@ -1,89 +1,76 @@
 module test.claim.roadmap.attempt_state_store_wet_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, FilesystemWritten, FilesystemWriteRefused, FilesystemReadOutcome, FilesystemWriteOutcome }
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptDirectoryRoot, AttemptLaunchIdentity, AttemptSpawnFailure, attempt_state_directory_text,
-  attempt_state_read_at, attempt_state_write_at, 
-}
 
-fn fresh_instance(tag: String) -> HostDashboardInstance {
-  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_binding_", tag, ".XXXXXX"], "")).path
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "binding-wet" as NonEmptyStr),
-    instance_id: "binding-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: dir as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn fresh_instance(tag: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_binding_", tag, ".XXXXXX"], "")).path
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "binding-wet" as std.types.NonEmptyStr),
+    instance_id: "binding-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18098,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn read_is(o: FilesystemReadOutcome, expected: String) -> Bool {
+fn read_is(o: extdeps.filesystem.filesystem_io.FilesystemReadOutcome, expected: String) -> Bool {
   match o {
-    FilesystemReadSucceeded { content: c } => c == expected
-    FilesystemReadRefused { error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => c == expected
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
   }
 }
 
-fn read_refused(o: FilesystemReadOutcome) -> Bool {
+fn read_refused(o: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> Bool {
   match o {
-    FilesystemReadSucceeded { content: _ } => false
-    FilesystemReadRefused { error: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => true
   }
 }
 
-fn written(o: FilesystemWriteOutcome) -> Bool {
+fn written(o: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome) -> Bool {
   match o {
-    FilesystemWritten { path: _ } => true
-    FilesystemWriteRefused { path: _, error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: _ } => false
   }
 }
 
-fn write_refused(o: FilesystemWriteOutcome) -> Bool {
+fn write_refused(o: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome) -> Bool {
   match o {
-    FilesystemWritten { path: _ } => false
-    FilesystemWriteRefused { path: _, error: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: _ } => true
   }
 }
 
-fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
-  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "n1" as NonEmptyStr as MintedIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
+fn with_attempt_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: "n1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "k1", directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as std.types.FilePath)
   instance
 }
 
 test fn a_written_member_reads_back_through_the_store() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "roundtrip"))
-  written(o: attempt_state_write_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity, content: "payload"))
-    && read_is(o: attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity), expected: "payload")
+  written(o: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity, content: "payload"))
+    && read_is(o: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity), expected: "payload")
 }
 
 test fn bytes_an_earlier_layout_wrote_read_through_the_store() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "oldbytes"))
-  let dir = attempt_state_directory_text(instance: i, node_id: "n1" as NonEmptyStr as MintedIdentity, attempt_key: "k1", directory: AttemptDirectoryRoot)
-  let planted = Filesystem.Write(path: join([dir, "/launch-identity.json"], ""), content: "old-bytes").success
-  planted && read_is(o: attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity), expected: "old-bytes")
+  let dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: i, node_id: "n1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "k1", directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/launch-identity.json"], ""), content: "old-bytes").success
+  planted && read_is(o: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity), expected: "old-bytes")
 }
 
 test fn an_attempt_directory_that_does_not_list_refuses_read_and_write() -> Bool {
   let i = fresh_instance(tag: "nodir")
-  read_refused(o: attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity))
-    && write_refused(o: attempt_state_write_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity, content: "x"))
+  read_refused(o: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity))
+    && write_refused(o: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity, content: "x"))
 }
 
 test fn a_member_is_independent_of_its_sibling() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "sibling"))
-  let _w = attempt_state_write_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptLaunchIdentity, content: "x")
-  read_refused(o: attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: AttemptSpawnFailure))
+  let _w = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity, content: "x")
+  read_refused(o: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "n1", attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure))
 }

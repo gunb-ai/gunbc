@@ -1,68 +1,63 @@
 module v2.test.claim.self_host_contract.target_carriers_emitted_contract
 
-import extdeps.communication.medium { DecodeFidelity, Lossless, Lossy }
-import v2.compiler.target_carriers { bundle_fidelity_quotient_optional, fidelity_quotient_decode_fidelity }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Node, Edge, Authored, Positional, Atom, TypeNode, ComputationNode, Conj, Value, Symbol, node_synthetic, NotADeclaration }
-import std.optional { Present, Absent }
 
-fn tcc_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn tcc_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn tcc_conj(children: List<Edge>) -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: children)
+fn tcc_conj(children: List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children)
 }
 
-fn tcc_modeled_only() -> Node {
-  tcc_conj(children: [Edge { label: Positional, target: tcc_atom(identity: ^dag_fidelity_disposition_kind_modeled), declaration: NotADeclaration }])
+fn tcc_modeled_only() -> v2.std.node.Node {
+  tcc_conj(children: [v2.std.node.Edge { label: v2.std.node.Positional, target: tcc_atom(identity: ^dag_fidelity_disposition_kind_modeled), declaration: v2.std.node.NotADeclaration }])
 }
 
-fn tcc_with_fail_closed() -> Node {
+fn tcc_with_fail_closed() -> v2.std.node.Node {
   tcc_conj(children: [
-    Edge { label: Positional, target: tcc_atom(identity: ^dag_fidelity_disposition_kind_modeled), declaration: NotADeclaration },
-    Edge {
-      label: Positional,
+    v2.std.node.Edge { label: v2.std.node.Positional, target: tcc_atom(identity: ^dag_fidelity_disposition_kind_modeled), declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
       target: tcc_conj(children: [
-        Edge {
-          label: Authored { name: ^dag_fidelity_disposition_kind_fail_closed },
-          target: node_synthetic(kind: ComputationNode { behavior: Value }, children: []),
-          declaration: NotADeclaration
+        v2.std.node.Edge {
+          label: v2.std.node.Authored { name: ^dag_fidelity_disposition_kind_fail_closed },
+          target: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: []),
+          declaration: v2.std.node.NotADeclaration
         }
       ]),
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ])
 }
 
-fn tcc_unrecognized() -> Node {
-  tcc_conj(children: [Edge { label: Positional, target: tcc_atom(identity: ^self_host_witness_unknown_disposition), declaration: NotADeclaration }])
+fn tcc_unrecognized() -> v2.std.node.Node {
+  tcc_conj(children: [v2.std.node.Edge { label: v2.std.node.Positional, target: tcc_atom(identity: ^self_host_witness_unknown_disposition), declaration: v2.std.node.NotADeclaration }])
 }
 
-fn tcc_quotient_edge() -> Edge {
-  Edge { label: Authored { name: ^target_model_edge_fidelity_quotient }, target: tcc_modeled_only(), declaration: NotADeclaration }
+fn tcc_quotient_edge() -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: ^target_model_edge_fidelity_quotient }, target: tcc_modeled_only(), declaration: v2.std.node.NotADeclaration }
 }
 
 type TccQuotientReading = TccQuotientRefused | TccQuotientAbsent | TccQuotientPresent
 
-fn tcc_quotient_in(bundle: Node) -> TccQuotientReading {
-  match bundle_fidelity_quotient_optional(bundle: bundle) {
-    Rejected { diagnostics: _ } => TccQuotientRefused
-    Accepted { value: q, diagnostics: _ } => match q {
-      Present { value: _ } => TccQuotientPresent
-      Absent => TccQuotientAbsent
+fn tcc_quotient_in(bundle: v2.std.node.Node) -> TccQuotientReading {
+  match v2.compiler.target_carriers.bundle_fidelity_quotient_optional(bundle: bundle) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => TccQuotientRefused
+    v2.std.diagnostic.Accepted { value: q, diagnostics: _ } => match q {
+      std.optional.Present { value: _ } => TccQuotientPresent
+      std.optional.Absent => TccQuotientAbsent
     }
   }
 }
 
 type TccDecodeReading = TccDecodeRefused | TccDecodedLossless | TccDecodedLossy
 
-fn tcc_decode(quotient: Node) -> TccDecodeReading {
-  match fidelity_quotient_decode_fidelity(quotient: quotient) {
-    Rejected { diagnostics: _ } => TccDecodeRefused
-    Accepted { value: f, diagnostics: _ } => match f {
-      Lossless => TccDecodedLossless
-      Lossy => TccDecodedLossy
+fn tcc_decode(quotient: v2.std.node.Node) -> TccDecodeReading {
+  match v2.compiler.target_carriers.fidelity_quotient_decode_fidelity(quotient: quotient) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => TccDecodeRefused
+    v2.std.diagnostic.Accepted { value: f, diagnostics: _ } => match f {
+      extdeps.communication.medium.Lossless => TccDecodedLossless
+      extdeps.communication.medium.Lossy => TccDecodedLossy
     }
   }
 }

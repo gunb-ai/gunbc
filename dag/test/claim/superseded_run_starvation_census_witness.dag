@@ -1,88 +1,58 @@
 module test.claim.superseded_run_starvation_census_witness
 
-import std.types { Bool, Int, String, Timestamp }
-import gunbc.superseded_run_starvation_census {
-  dead_head_start_standing,
-  DeadHeadReachedInProgressFirst,
-  LiveHeadRegisteredJobFirst,
-  NeitherRunRegisteredAJob,
-  pr_number_for_run,
-  first_run_with_different_head,
-  count_jobs,
-  count_jobs_with_conclusion,
-  count_jobs_with_status,
-  filter_completed_jobs,
-  earliest_started_at,
-  earliest_created_at,
-  live_head_list_jobs_run_id,
-  SupersededRunPair,
-}
-import extdeps.github.workflow_runs {
-  WorkflowRun,
-  GitHubWorkflowRunId,
-  WorkflowRunPullRequest,
-  WorkflowJobRun,
-  Queued,
-  Completed,
-  InProgress,
-  Success,
-  Cancelled,
-  Failure,
-  TimedOut,
-}
 
 test fn dead_start_before_registered_live_job_is_starvation() -> Bool {
-  match dead_head_start_standing(
+  match gunbc.superseded_run_starvation_census.dead_head_start_standing(
     dead_first_job_started_at: Present { value: "2026-09-04T00:00:10Z" },
     live_first_job_created_at: Present { value: "2026-09-04T00:00:20Z" }
   ) {
-    DeadHeadReachedInProgressFirst => true
-    LiveHeadRegisteredJobFirst => false
-    NeitherRunRegisteredAJob => false
+    gunbc.superseded_run_starvation_census.DeadHeadReachedInProgressFirst => true
+    gunbc.superseded_run_starvation_census.LiveHeadRegisteredJobFirst => false
+    gunbc.superseded_run_starvation_census.NeitherRunRegisteredAJob => false
   }
 }
 
 test fn started_dead_job_precedes_live_job_that_has_not_registered() -> Bool {
-  match dead_head_start_standing(
+  match gunbc.superseded_run_starvation_census.dead_head_start_standing(
     dead_first_job_started_at: Present { value: "2026-09-04T00:00:10Z" },
     live_first_job_created_at: none
   ) {
-    DeadHeadReachedInProgressFirst => true
-    LiveHeadRegisteredJobFirst => false
-    NeitherRunRegisteredAJob => false
+    gunbc.superseded_run_starvation_census.DeadHeadReachedInProgressFirst => true
+    gunbc.superseded_run_starvation_census.LiveHeadRegisteredJobFirst => false
+    gunbc.superseded_run_starvation_census.NeitherRunRegisteredAJob => false
   }
 }
 
 test fn registered_live_job_precedes_dead_job_that_has_not_started() -> Bool {
-  match dead_head_start_standing(
+  match gunbc.superseded_run_starvation_census.dead_head_start_standing(
     dead_first_job_started_at: none,
     live_first_job_created_at: Present { value: "2026-09-04T00:00:20Z" }
   ) {
-    DeadHeadReachedInProgressFirst => false
-    LiveHeadRegisteredJobFirst => true
-    NeitherRunRegisteredAJob => false
+    gunbc.superseded_run_starvation_census.DeadHeadReachedInProgressFirst => false
+    gunbc.superseded_run_starvation_census.LiveHeadRegisteredJobFirst => true
+    gunbc.superseded_run_starvation_census.NeitherRunRegisteredAJob => false
   }
 }
 
 test fn absent_job_rosters_remain_a_coverage_obligation() -> Bool {
-  match dead_head_start_standing(
+  match gunbc.superseded_run_starvation_census.dead_head_start_standing(
     dead_first_job_started_at: none,
     live_first_job_created_at: none
   ) {
-    DeadHeadReachedInProgressFirst => false
-    LiveHeadRegisteredJobFirst => false
-    NeitherRunRegisteredAJob => true
+    gunbc.superseded_run_starvation_census.DeadHeadReachedInProgressFirst => false
+    gunbc.superseded_run_starvation_census.LiveHeadRegisteredJobFirst => false
+    gunbc.superseded_run_starvation_census.NeitherRunRegisteredAJob => true
   }
 }
 
-data run_with_pull_request: WorkflowRun = WorkflowRun { display_title: none,
+data run_with_pull_request: extdeps.github.workflow_runs.WorkflowRun = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
   id: 1,
   name: none,
   path: none,
   head_sha: "abc123",
   head_branch: Present { value: "feature/pr-42" },
   event: "pull_request",
-  status: Queued,
+  status: extdeps.github.workflow_runs.Queued,
   conclusion: none,
   workflow_id: 10,
   run_number: 1,
@@ -92,17 +62,17 @@ data run_with_pull_request: WorkflowRun = WorkflowRun { display_title: none,
   html_url: "https://github.com/owner/repo/actions/runs/1",
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T01:00:00Z",
-  pull_requests: [WorkflowRunPullRequest { number: 42 }],
+  pull_requests: [extdeps.github.workflow_runs.WorkflowRunPullRequest { number: 42 }],
 }
 
-data run_without_pull_request: WorkflowRun = WorkflowRun { display_title: none,
+data run_without_pull_request: extdeps.github.workflow_runs.WorkflowRun = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
   id: 2,
   name: none,
   path: none,
   head_sha: "def456",
   head_branch: Present { value: "main" },
   event: "push",
-  status: Queued,
+  status: extdeps.github.workflow_runs.Queued,
   conclusion: none,
   workflow_id: 10,
   run_number: 2,
@@ -116,27 +86,27 @@ data run_without_pull_request: WorkflowRun = WorkflowRun { display_title: none,
 }
 
 test fn pr_number_for_run_with_pr_returns_number() -> Bool {
-  match pr_number_for_run(run: run_with_pull_request) {
+  match gunbc.superseded_run_starvation_census.pr_number_for_run(run: run_with_pull_request) {
     Present { value: n } => n == 42
     Absent => false
   }
 }
 
 test fn pr_number_for_run_without_pr_returns_none() -> Bool {
-  match pr_number_for_run(run: run_without_pull_request) {
+  match gunbc.superseded_run_starvation_census.pr_number_for_run(run: run_without_pull_request) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
-data run_sha_abc: WorkflowRun = WorkflowRun { display_title: none,
+data run_sha_abc: extdeps.github.workflow_runs.WorkflowRun = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
   id: 3,
   name: none,
   path: none,
   head_sha: "abc123",
   head_branch: Present { value: "feature/pr-42" },
   event: "pull_request",
-  status: Queued,
+  status: extdeps.github.workflow_runs.Queued,
   conclusion: none,
   workflow_id: 10,
   run_number: 3,
@@ -146,17 +116,17 @@ data run_sha_abc: WorkflowRun = WorkflowRun { display_title: none,
   html_url: "https://github.com/owner/repo/actions/runs/3",
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T01:00:00Z",
-  pull_requests: [WorkflowRunPullRequest { number: 42 }],
+  pull_requests: [extdeps.github.workflow_runs.WorkflowRunPullRequest { number: 42 }],
 }
 
-data run_sha_def: WorkflowRun = WorkflowRun { display_title: none,
+data run_sha_def: extdeps.github.workflow_runs.WorkflowRun = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
   id: 4,
   name: none,
   path: none,
   head_sha: "def456",
   head_branch: Present { value: "feature/pr-42" },
   event: "pull_request",
-  status: Queued,
+  status: extdeps.github.workflow_runs.Queued,
   conclusion: none,
   workflow_id: 10,
   run_number: 4,
@@ -166,44 +136,44 @@ data run_sha_def: WorkflowRun = WorkflowRun { display_title: none,
   html_url: "https://github.com/owner/repo/actions/runs/4",
   created_at: "2026-09-01T01:00:00Z",
   updated_at: "2026-09-01T02:00:00Z",
-  pull_requests: [WorkflowRunPullRequest { number: 42 }],
+  pull_requests: [extdeps.github.workflow_runs.WorkflowRunPullRequest { number: 42 }],
 }
 
 test fn first_run_with_different_head_finds_differing_sha() -> Bool {
-  match first_run_with_different_head(head_sha: "abc123", runs: [run_sha_def]) {
+  match gunbc.superseded_run_starvation_census.first_run_with_different_head(head_sha: "abc123", runs: [run_sha_def]) {
     Present { value: r } => r.id == 4
     Absent => false
   }
 }
 
 test fn first_run_with_different_head_skips_matching_and_finds_differing() -> Bool {
-  match first_run_with_different_head(head_sha: "abc123", runs: [run_sha_abc, run_sha_def]) {
+  match gunbc.superseded_run_starvation_census.first_run_with_different_head(head_sha: "abc123", runs: [run_sha_abc, run_sha_def]) {
     Present { value: r } => r.id == 4
     Absent => false
   }
 }
 
 test fn first_run_with_different_head_returns_none_when_no_differing() -> Bool {
-  match first_run_with_different_head(head_sha: "abc123", runs: [run_sha_abc, run_sha_abc]) {
+  match gunbc.superseded_run_starvation_census.first_run_with_different_head(head_sha: "abc123", runs: [run_sha_abc, run_sha_abc]) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn first_run_with_different_head_returns_none_when_empty() -> Bool {
-  match first_run_with_different_head(head_sha: "abc123", runs: []) {
+  match gunbc.superseded_run_starvation_census.first_run_with_different_head(head_sha: "abc123", runs: []) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
-data job_cancelled: WorkflowJobRun = WorkflowJobRun {
+data job_cancelled: extdeps.github.workflow_runs.WorkflowJobRun = extdeps.github.workflow_runs.WorkflowJobRun {
   id: 100,
   run_id: 1,
   run_attempt: 1,
   name: "test-job",
-  status: Completed,
-  conclusion: Present { value: Cancelled },
+  status: extdeps.github.workflow_runs.Completed,
+  conclusion: Present { value: extdeps.github.workflow_runs.Cancelled },
   labels: [],
   runner_id: none,
   runner_name: none,
@@ -213,13 +183,13 @@ data job_cancelled: WorkflowJobRun = WorkflowJobRun {
   steps: none,
 }
 
-data job_failed: WorkflowJobRun = WorkflowJobRun {
+data job_failed: extdeps.github.workflow_runs.WorkflowJobRun = extdeps.github.workflow_runs.WorkflowJobRun {
   id: 101,
   run_id: 1,
   run_attempt: 1,
   name: "build-job",
-  status: Completed,
-  conclusion: Present { value: Failure },
+  status: extdeps.github.workflow_runs.Completed,
+  conclusion: Present { value: extdeps.github.workflow_runs.Failure },
   labels: [],
   runner_id: none,
   runner_name: none,
@@ -229,13 +199,13 @@ data job_failed: WorkflowJobRun = WorkflowJobRun {
   steps: none,
 }
 
-data job_success: WorkflowJobRun = WorkflowJobRun {
+data job_success: extdeps.github.workflow_runs.WorkflowJobRun = extdeps.github.workflow_runs.WorkflowJobRun {
   id: 102,
   run_id: 1,
   run_attempt: 1,
   name: "lint-job",
-  status: Completed,
-  conclusion: Present { value: Success },
+  status: extdeps.github.workflow_runs.Completed,
+  conclusion: Present { value: extdeps.github.workflow_runs.Success },
   labels: [],
   runner_id: none,
   runner_name: none,
@@ -245,12 +215,12 @@ data job_success: WorkflowJobRun = WorkflowJobRun {
   steps: none,
 }
 
-data job_queued: WorkflowJobRun = WorkflowJobRun {
+data job_queued: extdeps.github.workflow_runs.WorkflowJobRun = extdeps.github.workflow_runs.WorkflowJobRun {
   id: 103,
   run_id: 1,
   run_attempt: 1,
   name: "deploy-job",
-  status: Queued,
+  status: extdeps.github.workflow_runs.Queued,
   conclusion: none,
   labels: [],
   runner_id: none,
@@ -261,12 +231,12 @@ data job_queued: WorkflowJobRun = WorkflowJobRun {
   steps: none,
 }
 
-data job_in_progress: WorkflowJobRun = WorkflowJobRun {
+data job_in_progress: extdeps.github.workflow_runs.WorkflowJobRun = extdeps.github.workflow_runs.WorkflowJobRun {
   id: 104,
   run_id: 1,
   run_attempt: 1,
   name: "test-in-progress",
-  status: InProgress,
+  status: extdeps.github.workflow_runs.InProgress,
   conclusion: none,
   labels: [],
   runner_id: none,
@@ -278,72 +248,72 @@ data job_in_progress: WorkflowJobRun = WorkflowJobRun {
 }
 
 test fn count_jobs_counts_all_jobs() -> Bool {
-  count_jobs(jobs: [job_cancelled, job_failed, job_success]) == 3
+  gunbc.superseded_run_starvation_census.count_jobs(jobs: [job_cancelled, job_failed, job_success]) == 3
 }
 
 test fn count_jobs_empty_returns_zero() -> Bool {
-  count_jobs(jobs: []) == 0
+  gunbc.superseded_run_starvation_census.count_jobs(jobs: []) == 0
 }
 
 test fn count_jobs_with_conclusion_counts_exact_match() -> Bool {
-  count_jobs_with_conclusion(jobs: [job_cancelled, job_failed, job_success], conclusion: Cancelled) == 1
+  gunbc.superseded_run_starvation_census.count_jobs_with_conclusion(jobs: [job_cancelled, job_failed, job_success], conclusion: extdeps.github.workflow_runs.Cancelled) == 1
 }
 
 test fn count_jobs_with_conclusion_counts_no_match_as_zero() -> Bool {
-  count_jobs_with_conclusion(jobs: [job_cancelled, job_failed, job_success], conclusion: TimedOut) == 0
+  gunbc.superseded_run_starvation_census.count_jobs_with_conclusion(jobs: [job_cancelled, job_failed, job_success], conclusion: extdeps.github.workflow_runs.TimedOut) == 0
 }
 
 test fn count_jobs_with_status_count_queued() -> Bool {
-  count_jobs_with_status(jobs: [job_cancelled, job_queued, job_in_progress], status: Queued) == 1
+  gunbc.superseded_run_starvation_census.count_jobs_with_status(jobs: [job_cancelled, job_queued, job_in_progress], status: extdeps.github.workflow_runs.Queued) == 1
 }
 
 test fn filter_completed_jobs_only_returns_completed_jobs() -> Bool {
-  let completed = filter_completed_jobs(jobs: [job_cancelled, job_queued, job_success, job_in_progress])
-  count_jobs(jobs: completed) == 2
+  let completed = gunbc.superseded_run_starvation_census.filter_completed_jobs(jobs: [job_cancelled, job_queued, job_success, job_in_progress])
+  gunbc.superseded_run_starvation_census.count_jobs(jobs: completed) == 2
 }
 
 test fn earliest_started_at_finds_min_timestamp() -> Bool {
-  match earliest_started_at(jobs: [job_success, job_cancelled, job_failed]) {
+  match gunbc.superseded_run_starvation_census.earliest_started_at(jobs: [job_success, job_cancelled, job_failed]) {
     Present { value: ts } => ts == "2026-09-01T00:00:00Z"
     Absent => false
   }
 }
 
 test fn earliest_started_at_returns_none_when_no_jobs() -> Bool {
-  match earliest_started_at(jobs: []) {
+  match gunbc.superseded_run_starvation_census.earliest_started_at(jobs: []) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn earliest_started_at_skips_jobs_without_started_at() -> Bool {
-  match earliest_started_at(jobs: [job_queued, job_success]) {
+  match gunbc.superseded_run_starvation_census.earliest_started_at(jobs: [job_queued, job_success]) {
     Present { value: ts } => ts == "2026-09-01T00:05:00Z"
     Absent => false
   }
 }
 
 test fn earliest_created_at_finds_min_timestamp() -> Bool {
-  match earliest_created_at(jobs: [job_success, job_cancelled, job_failed]) {
+  match gunbc.superseded_run_starvation_census.earliest_created_at(jobs: [job_success, job_cancelled, job_failed]) {
     Present { value: ts } => ts == "2026-09-01T00:00:00Z"
     Absent => false
   }
 }
 
 test fn earliest_created_at_returns_none_when_no_jobs() -> Bool {
-  match earliest_created_at(jobs: []) {
+  match gunbc.superseded_run_starvation_census.earliest_created_at(jobs: []) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn earliest_created_at_returns_none_when_no_created_at() -> Bool {
-  let job_no_created = WorkflowJobRun {
+  let job_no_created = extdeps.github.workflow_runs.WorkflowJobRun {
     id: 200,
     run_id: 1,
     run_attempt: 1,
     name: "no-created",
-    status: InProgress,
+    status: extdeps.github.workflow_runs.InProgress,
     conclusion: none,
     labels: [],
     runner_id: none,
@@ -353,18 +323,18 @@ test fn earliest_created_at_returns_none_when_no_created_at() -> Bool {
     completed_at: none,
     steps: none,
   }
-  match earliest_created_at(jobs: [job_no_created]) {
+  match gunbc.superseded_run_starvation_census.earliest_created_at(jobs: [job_no_created]) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn witness_the_live_head_list_jobs_argument_is_the_digits_not_the_carrier_debug_text() -> Bool {
-  live_head_list_jobs_run_id(pair: SupersededRunPair {
+  gunbc.superseded_run_starvation_census.live_head_list_jobs_run_id(pair: gunbc.superseded_run_starvation_census.SupersededRunPair {
     pull_request: 1,
-    superseded_run: GitHubWorkflowRunId { value: 7 },
+    superseded_run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 7 },
     superseded_head: "a",
-    live_head_run: GitHubWorkflowRunId { value: 35447067113 },
+    live_head_run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 },
     live_head: "b",
   }) == "35447067113"
 }

@@ -1,28 +1,13 @@
 module gunbc.auth.oidc_deployment_config
 
-import std.types { String, NonEmptyStr, Int, List, Secret }
-import std.algebra { trim, collection_count_shape, collection_join_shape, list_push }
-import std.nat { Nat }
-import std.measure { Second, second }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_read_outcome, filesystem_listing_observation, filesystem_file_observation,
-  filesystem_established_absence_detail,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document, json_field_string, json_field_int, json_field, json_document_gap_text,
-  JsonDocumentParsed, JsonDocumentUnreadable, FieldAbsent, FieldRead, FieldMalformed,
-}
 
-data oidc_config_env_var: NonEmptyStr = "GUNBC_OIDC_CONFIG_FILE" as NonEmptyStr
+data oidc_config_env_var: std.types.NonEmptyStr = "GUNBC_OIDC_CONFIG_FILE" as std.types.NonEmptyStr
 
 data oidc_config_schema: String = "gunbc-oidc-config/v1"
 
-data oidc_session_lifetime: Second = second(count: 43200)
+data oidc_session_lifetime: std.measure.Second = std.measure.second(count: 43200)
 
-data oidc_login_transaction_lifetime: Second = second(count: 600)
+data oidc_login_transaction_lifetime: std.measure.Second = std.measure.second(count: 600)
 
 data oidc_client_secret_file_member: String = "client_secret_file"
 
@@ -31,7 +16,7 @@ type OidcClientSecretSource
   | OidcClientSecretFromFile { path: String }
   | OidcClientSecretSourceRefused { cause: String }
 
-fn oidc_client_secret_source(doc: JsonValue) -> OidcClientSecretSource {
+fn oidc_client_secret_source(doc: extdeps.languages.json.emit.JsonValue) -> OidcClientSecretSource {
   match oidc_config_optional_string(doc: doc, key: "client_secret") {
     OidcOptionalStringUnavailable { cause: c } => OidcClientSecretSourceRefused { cause: c }
     OidcOptionalStringAbsent =>
@@ -59,10 +44,10 @@ type OidcSecretFileStanding
 fn oidc_secret_from_file_standing(standing: OidcSecretFileStanding) -> OidcConfigFieldString {
   match standing {
     OidcSecretFileLoaded { content: c } =>
-      if trim(c) == "" {
+      if std.algebra.trim(c) == "" {
         OidcConfigFieldStringUnavailable { cause: join(["client_secret_file ", "is empty"], "") }
       } else {
-        OidcConfigFieldStringRead { value: trim(c) }
+        OidcConfigFieldStringRead { value: std.algebra.trim(c) }
       }
     OidcSecretFileMissing { path: p } =>
       OidcConfigFieldStringUnavailable { cause: join(["client_secret_file ", p, " does not exist"], "") }
@@ -72,13 +57,13 @@ fn oidc_secret_from_file_standing(standing: OidcSecretFileStanding) -> OidcConfi
 }
 
 type OidcDeploymentConfig {
-  client_id: NonEmptyStr
+  client_id: std.types.NonEmptyStr
   client_secret: Secret
-  redirect_uri: NonEmptyStr
-  admitted_audiences: List<NonEmptyStr>
-  expected_hosted_domain: NonEmptyStr
-  session_lifetime_seconds: Nat
-  login_transaction_lifetime_seconds: Nat
+  redirect_uri: std.types.NonEmptyStr
+  admitted_audiences: std.types.List<std.types.NonEmptyStr>
+  expected_hosted_domain: std.types.NonEmptyStr
+  session_lifetime_seconds: std.nat.Nat
+  login_transaction_lifetime_seconds: std.nat.Nat
 }
 
 type OidcDeploymentConfigRead
@@ -86,14 +71,14 @@ type OidcDeploymentConfigRead
   | OidcDeploymentConfigUnavailable { cause: String }
 
 fn oidc_deployment_config_read() -> OidcDeploymentConfigRead {
-  let env_read = shell.Env.Get(name: oidc_config_env_var)
+  let env_read = extdeps.shell.shell.Env.Get(name: oidc_config_env_var)
   match env_read.value {
     Absent =>
       OidcDeploymentConfigUnavailable {
         cause: join([oidc_config_env_var as String, " is not set in the serve process environment; drop the operator config file and name its path there"], ""),
       }
     Present { value: raw_path } =>
-      let path = trim(raw_path)
+      let path = std.algebra.trim(raw_path)
       if path == "" {
         OidcDeploymentConfigUnavailable {
           cause: join([oidc_config_env_var as String, " names an empty path"], ""),
@@ -111,23 +96,23 @@ fn oidc_deployment_config_read_path(path: String) -> OidcDeploymentConfigRead {
   if name == "" {
     OidcDeploymentConfigUnavailable { cause: join(["the config path ", path, " names no file"], "") }
   } else {
-    let listing_result = Filesystem.List(path: directory)
-    let listing = filesystem_listing_observation(
+    let listing_result = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+    let listing = extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory,
       success: listing_result.success,
       entries: listing_result.entries,
       error: listing_result.error,
     )
-    let read_result = Filesystem.Read(path: path)
-    match filesystem_file_observation(
+    let read_result = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    match extdeps.filesystem.filesystem_io.filesystem_file_observation(
       listing: listing,
       name: name,
       path: path,
-      read: filesystem_read_outcome(content: read_result.content, success: read_result.success, error: read_result.error),
+      read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read_result.content, success: read_result.success, error: read_result.error),
     ) {
       FilesystemFileAbsent(absence) =>
         OidcDeploymentConfigUnavailable {
-          cause: join(["the config file ", path, " does not exist (", filesystem_established_absence_detail(absence: absence), ")"], ""),
+          cause: join(["the config file ", path, " does not exist (", extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence), ")"], ""),
         }
       FilesystemFileIndeterminate { cause: c } =>
         OidcDeploymentConfigUnavailable { cause: join(["the config file ", path, " could not be read: ", c], "") }
@@ -156,17 +141,17 @@ fn oidc_last_slash_from(path: String, i: Int) -> Int {
 }
 
 fn oidc_deployment_config_parse(content: String, path: String) -> OidcDeploymentConfigRead {
-  match parse_json_document(s: content) {
-    JsonDocumentUnreadable { gap: g } =>
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
       OidcDeploymentConfigUnavailable {
-        cause: join(["the config file ", path, " is not one JSON document: ", json_document_gap_text(gap: g)], ""),
+        cause: join(["the config file ", path, " is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)], ""),
       }
-    JsonDocumentParsed { value: doc } =>
-      match json_field_string(obj: doc, key: "schema") {
-        FieldAbsent => OidcDeploymentConfigUnavailable { cause: "the config file has no schema member" }
-        FieldMalformed { cause: c } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "schema") {
+        extdeps.languages.json.parse.FieldAbsent => OidcDeploymentConfigUnavailable { cause: "the config file has no schema member" }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } =>
           OidcDeploymentConfigUnavailable { cause: join(["the config file's schema member refused: ", c], "") }
-        FieldRead { value: schema } =>
+        extdeps.languages.json.parse.FieldRead { value: schema } =>
           if schema != oidc_config_schema {
             OidcDeploymentConfigUnavailable {
               cause: join(["the config file's schema member is \"", schema, "\", not \"", oidc_config_schema, "\""], ""),
@@ -178,11 +163,11 @@ fn oidc_deployment_config_parse(content: String, path: String) -> OidcDeployment
   }
 }
 
-fn oidc_config_required_string(doc: JsonValue, key: String) -> OidcConfigFieldString {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => OidcConfigFieldStringUnavailable { cause: join(["the config file has no ", key, " member"], "") }
-    FieldMalformed { cause: c } => OidcConfigFieldStringUnavailable { cause: join(["the config file's ", key, " member refused: ", c], "") }
-    FieldRead { value: v } =>
+fn oidc_config_required_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcConfigFieldString {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => OidcConfigFieldStringUnavailable { cause: join(["the config file has no ", key, " member"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcConfigFieldStringUnavailable { cause: join(["the config file's ", key, " member refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       if v == "" {
         OidcConfigFieldStringUnavailable { cause: join(["the config file's ", key, " member is empty"], "") }
       } else {
@@ -200,11 +185,11 @@ type OidcConfigOptionalString
   | OidcOptionalStringUnavailable { cause: String }
   | OidcOptionalStringAbsent
 
-fn oidc_config_optional_string(doc: JsonValue, key: String) -> OidcConfigOptionalString {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => OidcOptionalStringAbsent
-    FieldMalformed { cause: c } => OidcOptionalStringUnavailable { cause: join(["the config file's ", key, " member refused: ", c], "") }
-    FieldRead { value: v } =>
+fn oidc_config_optional_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcConfigOptionalString {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => OidcOptionalStringAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcOptionalStringUnavailable { cause: join(["the config file's ", key, " member refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       if v == "" {
         OidcOptionalStringUnavailable { cause: join(["the config file's ", key, " member is empty"], "") }
       } else {
@@ -213,7 +198,7 @@ fn oidc_config_optional_string(doc: JsonValue, key: String) -> OidcConfigOptiona
   }
 }
 
-fn oidc_deployment_config_members(doc: JsonValue, path: String) -> OidcDeploymentConfigRead {
+fn oidc_deployment_config_members(doc: extdeps.languages.json.emit.JsonValue, path: String) -> OidcDeploymentConfigRead {
   match oidc_config_required_string(doc: doc, key: "client_id") {
     OidcConfigFieldStringUnavailable { cause: c } => OidcDeploymentConfigUnavailable { cause: c }
     OidcConfigFieldStringRead { value: client_id } =>
@@ -249,7 +234,7 @@ fn oidc_deployment_config_members(doc: JsonValue, path: String) -> OidcDeploymen
   }
 }
 
-fn oidc_resolve_client_secret(doc: JsonValue) -> OidcConfigFieldString {
+fn oidc_resolve_client_secret(doc: extdeps.languages.json.emit.JsonValue) -> OidcConfigFieldString {
   match oidc_client_secret_source(doc: doc) {
     OidcClientSecretSourceRefused { cause: c } => OidcConfigFieldStringUnavailable { cause: c }
     OidcClientSecretInline { value: secret } => OidcConfigFieldStringRead { value: secret }
@@ -264,19 +249,19 @@ fn oidc_observe_secret_file(path: String) -> OidcSecretFileStanding {
   if name == "" {
     OidcSecretFileUnreadable { path: path, cause: "the client_secret_file path names no file" }
   } else {
-    let listing_result = Filesystem.List(path: directory)
-    let listing = filesystem_listing_observation(
+    let listing_result = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+    let listing = extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory,
       success: listing_result.success,
       entries: listing_result.entries,
       error: listing_result.error,
     )
-    let read_result = Filesystem.Read(path: path)
-    match filesystem_file_observation(
+    let read_result = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    match extdeps.filesystem.filesystem_io.filesystem_file_observation(
       listing: listing,
       name: name,
       path: path,
-      read: filesystem_read_outcome(content: read_result.content, success: read_result.success, error: read_result.error),
+      read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read_result.content, success: read_result.success, error: read_result.error),
     ) {
       FilesystemFileAbsent(_) => OidcSecretFileMissing { path: path }
       FilesystemFileIndeterminate { cause: c } => OidcSecretFileUnreadable { path: path, cause: c }
@@ -287,15 +272,15 @@ fn oidc_observe_secret_file(path: String) -> OidcSecretFileStanding {
   }
 }
 
-fn oidc_config_required_int(doc: JsonValue, key: String) -> OidcConfigFieldInt {
-  match json_field_int(obj: doc, key: key) {
-    FieldAbsent => OidcConfigFieldIntUnavailable { cause: join(["the config file has no ", key, " member"], "") }
-    FieldMalformed { cause: c } => OidcConfigFieldIntUnavailable { cause: join(["the config file's ", key, " member refused: ", c], "") }
-    FieldRead { value: v } =>
+fn oidc_config_required_int(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OidcConfigFieldInt {
+  match extdeps.languages.json.parse.json_field_int(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => OidcConfigFieldIntUnavailable { cause: join(["the config file has no ", key, " member"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcConfigFieldIntUnavailable { cause: join(["the config file's ", key, " member refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       if v <= 0 {
         OidcConfigFieldIntUnavailable { cause: join(["the config file's ", key, " member must be positive"], "") }
       } else {
-        match checked_int_to_nat(n: v) {
+        match std.checked_arithmetic.checked_int_to_nat(n: v) {
           Absent => OidcConfigFieldIntUnavailable { cause: join(["the config file's ", key, " member does not cross to Nat"], "") }
           Present { value: n } => OidcConfigFieldIntRead { value: n }
         }
@@ -304,28 +289,28 @@ fn oidc_config_required_int(doc: JsonValue, key: String) -> OidcConfigFieldInt {
 }
 
 type OidcConfigFieldInt
-  = OidcConfigFieldIntRead { value: Nat }
+  = OidcConfigFieldIntRead { value: std.nat.Nat }
   | OidcConfigFieldIntUnavailable { cause: String }
 
 fn oidc_deployment_config_finish(
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
   client_id: String,
   client_secret: String,
   redirect_uri: String,
   hosted_domain: String,
-  session_lifetime: Nat,
-  transaction_lifetime: Nat,
+  session_lifetime: std.nat.Nat,
+  transaction_lifetime: std.nat.Nat,
 ) -> OidcDeploymentConfigRead {
   match oidc_config_audiences(doc: doc, client_id: client_id) {
     OidcConfigAudiencesUnavailable { cause: c } => OidcDeploymentConfigUnavailable { cause: c }
     OidcConfigAudiencesRead { value: audiences } =>
       OidcDeploymentConfigLoaded {
         config: OidcDeploymentConfig {
-          client_id: client_id as NonEmptyStr,
+          client_id: client_id as std.types.NonEmptyStr,
           client_secret: client_secret as Secret,
-          redirect_uri: redirect_uri as NonEmptyStr,
+          redirect_uri: redirect_uri as std.types.NonEmptyStr,
           admitted_audiences: audiences,
-          expected_hosted_domain: hosted_domain as NonEmptyStr,
+          expected_hosted_domain: hosted_domain as std.types.NonEmptyStr,
           session_lifetime_seconds: session_lifetime,
           login_transaction_lifetime_seconds: transaction_lifetime,
         }
@@ -334,26 +319,26 @@ fn oidc_deployment_config_finish(
 }
 
 type OidcConfigAudiences
-  = OidcConfigAudiencesRead { value: List<NonEmptyStr> }
+  = OidcConfigAudiencesRead { value: std.types.List<std.types.NonEmptyStr> }
   | OidcConfigAudiencesUnavailable { cause: String }
 
-fn oidc_config_audiences(doc: JsonValue, client_id: String) -> OidcConfigAudiences {
-  match json_field(obj: doc, key: "admitted_audiences") {
-    FieldAbsent => OidcConfigAudiencesRead { value: [client_id as NonEmptyStr] }
-    FieldMalformed { cause: c } => OidcConfigAudiencesUnavailable { cause: join(["the config file's admitted_audiences member refused: ", c], "") }
-    FieldRead { value: v } =>
+fn oidc_config_audiences(doc: extdeps.languages.json.emit.JsonValue, client_id: String) -> OidcConfigAudiences {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "admitted_audiences") {
+    extdeps.languages.json.parse.FieldAbsent => OidcConfigAudiencesRead { value: [client_id as std.types.NonEmptyStr] }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => OidcConfigAudiencesUnavailable { cause: join(["the config file's admitted_audiences member refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonNull => OidcConfigAudiencesRead { value: [client_id as NonEmptyStr] }
-        JsonArray { elements: elements } => oidc_config_audience_entries(elements: elements, client_id: client_id, audiences: [])
-        JsonBool { value: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is a bool, not an array" }
-        JsonNumber { lexeme: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is a number, not an array" }
-        JsonString { value: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is a string, not an array" }
-        JsonObject { members: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is an object, not an array" }
+        extdeps.languages.json.emit.JsonNull => OidcConfigAudiencesRead { value: [client_id as std.types.NonEmptyStr] }
+        extdeps.languages.json.emit.JsonArray { elements: elements } => oidc_config_audience_entries(elements: elements, client_id: client_id, audiences: [])
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is a bool, not an array" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is a number, not an array" }
+        extdeps.languages.json.emit.JsonString { value: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is a string, not an array" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences member is an object, not an array" }
       }
   }
 }
 
-fn oidc_config_audience_entries(elements: List<JsonValue>, client_id: String, audiences: List<NonEmptyStr>) -> OidcConfigAudiences {
+fn oidc_config_audience_entries(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, client_id: String, audiences: std.types.List<std.types.NonEmptyStr>) -> OidcConfigAudiences {
   match elements.first() {
     Absent =>
       if count(audiences) == 0 {
@@ -363,17 +348,17 @@ fn oidc_config_audience_entries(elements: List<JsonValue>, client_id: String, au
       }
     Present { value: element } =>
       match element {
-        JsonString { value: s } =>
+        extdeps.languages.json.emit.JsonString { value: s } =>
           if s == "" {
             OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries an empty entry" }
           } else {
-            oidc_config_audience_entries(elements: elements.skip(n: 1), client_id: client_id, audiences: list_push(audiences, s as NonEmptyStr))
+            oidc_config_audience_entries(elements: elements.skip(n: 1), client_id: client_id, audiences: std.algebra.list_push(audiences, s as std.types.NonEmptyStr))
           }
-        JsonNull => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a null entry" }
-        JsonBool { value: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a non-string entry" }
-        JsonNumber { lexeme: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a non-string entry" }
-        JsonArray { elements: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a nested array entry" }
-        JsonObject { members: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries an object entry" }
+        extdeps.languages.json.emit.JsonNull => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a null entry" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a non-string entry" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a non-string entry" }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries a nested array entry" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => OidcConfigAudiencesUnavailable { cause: "the config file's admitted_audiences roster carries an object entry" }
       }
   }
 }

@@ -1,28 +1,20 @@
 module extdeps.tools.node
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { NonEmptyStr, Bool, Unit, Int, List }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_nodejs }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "nodejs.org/docs/latest/api/cli.html"
   }
 }
 
-fn node_program() -> ProgramIdentity = cataloged_program(invocation: "node")
+fn node_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "node")
 
-data node_cli_tool: CliTool = CliTool {
+data node_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: node_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_nodejs, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_nodejs, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
 service nodejs.Cli {
@@ -43,35 +35,35 @@ service nodejs.Cli {
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.node",
       decl_name: "node_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.node.extdeps_external_authority_anchor,
   further_citations: [extdeps.tools.node.node_v24_21_0_shasums_authority]
 }
 
-data node_v24_21_0_shasums_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data node_v24_21_0_shasums_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "nodejs.org/dist/v24.21.0/SHASUMS256.txt"
   }
 }
 
-type NodeReleaseVersion = NonEmptyStr where brand("NodeReleaseVersion")
+type NodeReleaseVersion = std.types.NonEmptyStr where brand("NodeReleaseVersion")
 
 type NodeReleaseArchive {
   version: NodeReleaseVersion
   major: Int
-  platform_arch: NonEmptyStr
-  url: NonEmptyStr
-  file_name: NonEmptyStr
-  sha256: NonEmptyStr
-  published_by: ExternalAuthority
+  platform_arch: std.types.NonEmptyStr
+  url: std.types.NonEmptyStr
+  file_name: std.types.NonEmptyStr
+  sha256: std.types.NonEmptyStr
+  published_by: extdeps.external_authority.ExternalAuthority
 }
 
 data node_v24_21_0_linux_arm64: NodeReleaseArchive = NodeReleaseArchive {
@@ -86,16 +78,16 @@ data node_v24_21_0_linux_arm64: NodeReleaseArchive = NodeReleaseArchive {
 
 data node_release_archive_strip_components: Int = 1
 
-data node_release_binary_relative: NonEmptyStr = "bin/node"
+data node_release_binary_relative: std.types.NonEmptyStr = "bin/node"
 
-fn node_version_command(node_binary: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: cataloged_program(invocation: node_binary), arguments: ["--version"])
+fn node_version_command(node_binary: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.cataloged_program(invocation: node_binary), arguments: ["--version"])
 }
 
-fn node_eval_command(node_binary: NonEmptyStr, script: String, operands: List<String>) -> ArgvCommand {
-  argv_command(program: cataloged_program(invocation: node_binary), arguments: concat(["-e", script], operands))
+fn node_eval_command(node_binary: std.types.NonEmptyStr, script: String, operands: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.cataloged_program(invocation: node_binary), arguments: concat(["-e", script], operands))
 }
 
-fn node_run_file_command(node_binary: NonEmptyStr, script_path: NonEmptyStr, operands: List<String> = []) -> ArgvCommand {
-  argv_command(program: cataloged_program(invocation: node_binary), arguments: concat([script_path], operands))
+fn node_run_file_command(node_binary: std.types.NonEmptyStr, script_path: std.types.NonEmptyStr, operands: std.types.List<String> = []) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: extdeps.exec.program.cataloged_program(invocation: node_binary), arguments: concat([script_path], operands))
 }

@@ -1,34 +1,25 @@
 module extdeps.tools.sha256sum
 
-import std.types { NonEmptyStr, Bool, Unit }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceCoreutils }
-import gunbc.output_policy { OutcomeIsData }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.crypto.hash { Digest, sha256_digest, sha256sum_program }
-import std.algebra { trim }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/coreutils/manual/coreutils.html"
   }
 }
 
-data sha256sum_cli_tool: CliTool = CliTool {
-  program: sha256sum_program(),
+data sha256sum_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.crypto.hash.sha256sum_program(),
   min_version: none,
-  installable_via: [SourceCoreutils],
+  installable_via: [extdeps.tools.SourceCoreutils],
 }
 
-data sha256sum_binary_path: NonEmptyStr = "/usr/bin/sha256sum"
+data sha256sum_binary_path: std.types.NonEmptyStr = "/usr/bin/sha256sum"
 
 service sha256sum.Sha256 {
   operation DigestFile {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       line: String from "stdout"
       success: Bool from "exit_success"
@@ -61,7 +52,7 @@ service sha256sum.Sha256 {
 
   operation CheckFile {
     requires none
-    input { checksum_file: NonEmptyStr }
+    input { checksum_file: std.types.NonEmptyStr }
     output { matches: Bool from "exit_success" }
     readonly
     transport shell { argv: ["sha256sum", "--check", "--status", "{checksum_file}"] }
@@ -75,53 +66,53 @@ service sha256sum.Sha256 {
 type Sha256VerifyVerdict
   = Sha256Matches
   | Sha256Mismatch
-  | Sha256VerifyInfraFailure { reason: NonEmptyStr }
+  | Sha256VerifyInfraFailure { reason: std.types.NonEmptyStr }
 
 type Sha256FileDigest
-  = Sha256FileDigest { digest: Digest }
-  | Sha256FileDigestUnavailable { path: NonEmptyStr, reason: String }
+  = Sha256FileDigest { digest: extdeps.crypto.hash.Digest }
+  | Sha256FileDigestUnavailable { path: std.types.NonEmptyStr, reason: String }
 
-fn sha256sum_file_digest_via_shell(path: NonEmptyStr) -> Sha256FileDigest {
+fn sha256sum_file_digest_via_shell(path: std.types.NonEmptyStr) -> Sha256FileDigest {
   let observed = sha256sum.Sha256.DigestFile(path: path)
   sha256sum_digest_from_line(path: path, success: observed.success, line: observed.line)
 }
 
 fn sha256sum_stdin_digest_via_shell(content: String) -> Sha256FileDigest {
   let observed = sha256sum.Sha256.DigestStdin(content: content)
-  sha256sum_digest_from_line(path: "-" as NonEmptyStr, success: observed.success, line: observed.line)
+  sha256sum_digest_from_line(path: "-" as std.types.NonEmptyStr, success: observed.success, line: observed.line)
 }
 
-fn sha256sum_digest_from_line(path: NonEmptyStr, success: Bool, line: String) -> Sha256FileDigest {
+fn sha256sum_digest_from_line(path: std.types.NonEmptyStr, success: Bool, line: String) -> Sha256FileDigest {
   if success == false {
     Sha256FileDigestUnavailable { path: path, reason: "sha256sum could not digest the input" }
   } else {
-    match get(xs: split(s: trim(s: line), delimiter: " "), index: 0) {
+    match get(xs: split(s: std.algebra.trim(s: line), delimiter: " "), index: 0) {
       Absent =>
         Sha256FileDigestUnavailable { path: path, reason: "sha256sum printed no digest field" }
       Present { value: hex } =>
         if hex.length() == 0 {
           Sha256FileDigestUnavailable { path: path, reason: "sha256sum printed an empty digest field" }
         } else {
-          Sha256FileDigest { digest: sha256_digest(hex: hex as NonEmptyStr) }
+          Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: hex as std.types.NonEmptyStr) }
         }
     }
   }
 }
 
-fn sha256sum_verify_via_shell(path: NonEmptyStr, expected_digest: NonEmptyStr) -> Sha256VerifyVerdict {
-  let checksum_dir = shell.Mktemp.Dir()
+fn sha256sum_verify_via_shell(path: std.types.NonEmptyStr, expected_digest: std.types.NonEmptyStr) -> Sha256VerifyVerdict {
+  let checksum_dir = extdeps.shell.shell.Mktemp.Dir()
   if checksum_dir.success == false {
-    Sha256VerifyInfraFailure { reason: "mktemp -d failed" as NonEmptyStr }
+    Sha256VerifyInfraFailure { reason: "mktemp -d failed" as std.types.NonEmptyStr }
   } else {
-    let checksum_path = concat(checksum_dir.path as String, "/checksum") as NonEmptyStr
+    let checksum_path = concat(checksum_dir.path as String, "/checksum") as std.types.NonEmptyStr
     let checksum_line = concat(expected_digest as String, concat("  ", path as String))
-    let wrote = Filesystem.Write(path: checksum_path as String, content: checksum_line)
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: checksum_path as String, content: checksum_line)
     if wrote.success == false {
-      let cleaned = shell.Remove.RecursiveForce(path: checksum_dir.path)
-      Sha256VerifyInfraFailure { reason: "checksum file write failed" as NonEmptyStr }
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: checksum_dir.path)
+      Sha256VerifyInfraFailure { reason: "checksum file write failed" as std.types.NonEmptyStr }
     } else {
-      let checked = sha256sum.Sha256.CheckFile(checksum_file: checksum_path, expect: OutcomeIsData)
-      let cleaned = shell.Remove.RecursiveForce(path: checksum_dir.path)
+      let checked = sha256sum.Sha256.CheckFile(checksum_file: checksum_path, expect: gunbc.output_policy.OutcomeIsData)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: checksum_dir.path)
       if checked.matches {
         Sha256Matches
       } else {

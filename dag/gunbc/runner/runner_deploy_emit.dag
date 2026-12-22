@@ -1,57 +1,9 @@
 module gunbc.runner.runner_deploy_emit
 
-import gunbc.ci.ci_runner_placement {
-  RunnerDeploymentPlan,
-  HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused,
-  HostRunnerDeploymentRefusal,
-  PrimaryCpuUnavailable, UsableRamUnavailable, SessionReservationUnestablished,
-  FixedOverheadUnavailable, CompilePoolUnavailable,
-  HostAllocationOversubscribedOnHost, HostAllocationUnchargeableOnHost,
-  ZeroRunnerWidth, HostCpuAllocationUnchargeable, HostNotEnrolledInFleet,
-  FleetDeploymentComplete, FleetDeploymentIncomplete, fleet_deployment_completion,
-  host_deployment_refusal_text,
-  RunnerHostDeployment,
-  RunnerCpuBoundary, CapacityQuota, NoCpuCeiling,
-  runner_deployment_plan,
-  SessionReservationPlan,
-  SessionReservationDerived,
-  SessionReservationUnsound,
-  SessionHostReservation,
-  session_reservation_plan,
-  OperatingPointRow,
-  operating_curve,
-  WorkloadClass,
-  BatchLatencyTolerant,
-  InteractiveLatencySensitive,
-  workload_class_cpu_weight,
-}
-import gunbc.session_admission_policy {
-  gunbc_session_admission_policy, session_admission_oomd_ceiling,
-}
-import gunbc.session_reservation_policy {
-  ReservationBytes, ReservationBytesNotApplicable, ReservationBytesUnestablished,
-  session_reservation_bytes,
-}
-import gunbc.ci.ci_fleet { fleet_converge_applied_offers }
-import gunbc.oomd_install { gunbc_oomd_sessions_pressure_limit, gunbc_oomd_sessions_policy, pressure_is_kill }
-import extdeps.github.actions { RunnerSpec, SelfHosted, HostedRunner, RunsOnExpression }
-import extdeps.systemd.unit_file { systemd_directive_value_wire, DirectiveCpuTime, DirectiveReset }
-import std.measure { byte_size_count, hardware_thread_count_value, percent_count }
-import std.types { String, List, Bool }
-import std.layout {
-  Doc, DocConcat, DocLine,
-  LayoutProtocol,
-  doc_text, doc_concat, doc_line_of,
-  render
-}
-import std.languages { SerializationKnobs, SerialField, SerialValue, ScalarValue, json_record_knobs }
-import std.serialize { serial_scalar, serial_field, serialize_fields_doc, serialize_record_doc }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { RunnerDeployArtifact }
 
-data runner_deploy_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "" }
+data runner_deploy_protocol: std.layout.LayoutProtocol = std.layout.LayoutProtocol { indent_unit: "" }
 
-data manifest_record_knobs: SerializationKnobs = {
+data manifest_record_knobs: std.languages.SerializationKnobs = {
   assign: "=",
   entry_separator: " ",
   open: "",
@@ -60,95 +12,95 @@ data manifest_record_knobs: SerializationKnobs = {
   value_quote: null
 }
 
-fn runner_labels_text(spec: RunnerSpec) -> String {
+fn runner_labels_text(spec: extdeps.github.actions.RunnerSpec) -> String {
   match spec {
-    SelfHosted { labels: labels } =>
+    extdeps.github.actions.SelfHosted { labels: labels } =>
       fold(labels, init: "", f: (acc, l) => if acc == "" { l } else { concat(concat(acc, ","), l) })
-    HostedRunner { label: _ } => "hosted"
-    RunsOnExpression { expression: e } => e
+    extdeps.github.actions.HostedRunner { label: _ } => "hosted"
+    extdeps.github.actions.RunsOnExpression { expression: e } => e
   }
 }
 
-fn runner_cpu_boundary_text(b: RunnerCpuBoundary) -> String {
+fn runner_cpu_boundary_text(b: gunbc.ci.ci_runner_placement.RunnerCpuBoundary) -> String {
   match b {
-    CapacityQuota { threads: t } => systemd_directive_value_wire(value: DirectiveCpuTime { threads: t })
-    NoCpuCeiling => systemd_directive_value_wire(value: DirectiveReset)
+    gunbc.ci.ci_runner_placement.CapacityQuota { threads: t } => extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuTime { threads: t })
+    gunbc.ci.ci_runner_placement.NoCpuCeiling => extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveReset)
   }
 }
 
-fn manifest_host_fields(h: RunnerHostDeployment) -> List<SerialField> {
+fn manifest_host_fields(h: gunbc.ci.ci_runner_placement.RunnerHostDeployment) -> std.types.List<std.languages.SerialField> {
   [
-    serial_field(key: "host", value: serial_scalar(text: h.identity)),
-    serial_field(key: "runner_count", value: serial_scalar(text: to_string(h.runner_count))),
-    serial_field(key: "runner_slice_cap_bytes", value: serial_scalar(text: to_string(byte_size_count(b: h.runner_slice_cap)))),
-    serial_field(key: "per_slot_memory_max_bytes", value: serial_scalar(text: to_string(byte_size_count(b: h.per_runner_memory_cap)))),
-    serial_field(key: "sessions_cpu_cap", value: serial_scalar(text: to_string(hardware_thread_count_value(t: h.sessions_cpu_cap)))),
-    serial_field(key: "labels", value: serial_scalar(text: runner_labels_text(spec: h.runner))),
-    serial_field(key: "cpu_weight", value: serial_scalar(text: to_string(workload_class_cpu_weight(wc: h.workload_class)))),
-    serial_field(key: "per_slot_cpu_quota", value: serial_scalar(text: runner_cpu_boundary_text(b: h.per_runner_cpu_boundary)))
+    std.serialize.serial_field(key: "host", value: std.serialize.serial_scalar(text: h.identity)),
+    std.serialize.serial_field(key: "runner_count", value: std.serialize.serial_scalar(text: to_string(h.runner_count))),
+    std.serialize.serial_field(key: "runner_slice_cap_bytes", value: std.serialize.serial_scalar(text: to_string(std.measure.byte_size_count(b: h.runner_slice_cap)))),
+    std.serialize.serial_field(key: "per_slot_memory_max_bytes", value: std.serialize.serial_scalar(text: to_string(std.measure.byte_size_count(b: h.per_runner_memory_cap)))),
+    std.serialize.serial_field(key: "sessions_cpu_cap", value: std.serialize.serial_scalar(text: to_string(std.measure.hardware_thread_count_value(t: h.sessions_cpu_cap)))),
+    std.serialize.serial_field(key: "labels", value: std.serialize.serial_scalar(text: runner_labels_text(spec: h.runner))),
+    std.serialize.serial_field(key: "cpu_weight", value: std.serialize.serial_scalar(text: to_string(gunbc.ci.ci_runner_placement.workload_class_cpu_weight(wc: h.workload_class)))),
+    std.serialize.serial_field(key: "per_slot_cpu_quota", value: std.serialize.serial_scalar(text: runner_cpu_boundary_text(b: h.per_runner_cpu_boundary)))
   ]
 }
 
-fn manifest_host_doc(h: RunnerHostDeployment) -> Doc {
-  serialize_fields_doc(knobs: manifest_record_knobs, fields: manifest_host_fields(h: h))
+fn manifest_host_doc(h: gunbc.ci.ci_runner_placement.RunnerHostDeployment) -> std.layout.Doc {
+  std.serialize.serialize_fields_doc(knobs: manifest_record_knobs, fields: manifest_host_fields(h: h))
 }
 
-fn runner_standing_doc(st: HostRunnerDeploymentStanding) -> Doc {
+fn runner_standing_doc(st: gunbc.ci.ci_runner_placement.HostRunnerDeploymentStanding) -> std.layout.Doc {
   match st {
-    HostRunnerDeploymentDerived { deployment: h } =>
-      doc_concat(parts: [doc_text(text: "runner-deploy deployment=derived "), manifest_host_doc(h: h), DocLine])
-    HostRunnerDeploymentRefused { refusal: r } =>
-      doc_line_of(text: concat(concat("runner-deploy deployment=refused host=", r.host), concat(" cause=", host_deployment_refusal_text(c: r.cause))))
+    gunbc.ci.ci_runner_placement.HostRunnerDeploymentDerived { deployment: h } =>
+      std.layout.doc_concat(parts: [std.layout.doc_text(text: "runner-deploy deployment=derived "), manifest_host_doc(h: h), std.layout.DocLine])
+    gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: r } =>
+      std.layout.doc_line_of(text: concat(concat("runner-deploy deployment=refused host=", r.host), concat(" cause=", gunbc.ci.ci_runner_placement.host_deployment_refusal_text(c: r.cause))))
   }
 }
 
 
-fn fleet_completion_line(p: RunnerDeploymentPlan) -> Doc {
-  match fleet_deployment_completion(p: p) {
-    FleetDeploymentComplete { deployments: _, fleet_concurrent_runs: total } =>
-      doc_line_of(text: concat("runner-deploy fleet-completion=complete fleet_concurrent_runs=", to_string(total)))
-    FleetDeploymentIncomplete { derived_hosts: _, refused_hosts: refused, known_derived_runs: known } =>
-      doc_line_of(text: concat(
+fn fleet_completion_line(p: gunbc.ci.ci_runner_placement.RunnerDeploymentPlan) -> std.layout.Doc {
+  match gunbc.ci.ci_runner_placement.fleet_deployment_completion(p: p) {
+    gunbc.ci.ci_runner_placement.FleetDeploymentComplete { deployments: _, fleet_concurrent_runs: total } =>
+      std.layout.doc_line_of(text: concat("runner-deploy fleet-completion=complete fleet_concurrent_runs=", to_string(total)))
+    gunbc.ci.ci_runner_placement.FleetDeploymentIncomplete { derived_hosts: _, refused_hosts: refused, known_derived_runs: known } =>
+      std.layout.doc_line_of(text: concat(
         concat("runner-deploy fleet-completion=incomplete known_derived_runs=", to_string(known)),
         fold(refused, init: " refused_hosts=", f: (acc, r) => concat(acc, concat(r.host, " ")))
       ))
   }
 }
 
-fn runner_plan_doc() -> Doc {
-  let plan = runner_deployment_plan()
-  doc_concat(parts: append(
+fn runner_plan_doc() -> std.layout.Doc {
+  let plan = gunbc.ci.ci_runner_placement.runner_deployment_plan()
+  std.layout.doc_concat(parts: append(
     map(plan.hosts, st => runner_standing_doc(st: st)),
     items: [fleet_completion_line(p: plan)]
   ))
 }
 
-fn session_host_fields(h: SessionHostReservation) -> List<SerialField> {
+fn session_host_fields(h: gunbc.ci.ci_runner_placement.SessionHostReservation) -> std.types.List<std.languages.SerialField> {
   [
-    serial_field(key: "host", value: serial_scalar(text: h.identity)),
-    serial_field(key: "sessions", value: serial_scalar(text: to_string(h.session_count))),
-    serial_field(key: "per_session_cap_bytes", value: serial_scalar(text: to_string(byte_size_count(b: h.per_session_reservation))))
+    std.serialize.serial_field(key: "host", value: std.serialize.serial_scalar(text: h.identity)),
+    std.serialize.serial_field(key: "sessions", value: std.serialize.serial_scalar(text: to_string(h.session_count))),
+    std.serialize.serial_field(key: "per_session_cap_bytes", value: std.serialize.serial_scalar(text: to_string(std.measure.byte_size_count(b: h.per_session_reservation))))
   ]
 }
 
-fn session_host_doc(h: SessionHostReservation) -> Doc {
-  serialize_fields_doc(knobs: manifest_record_knobs, fields: session_host_fields(h: h))
+fn session_host_doc(h: gunbc.ci.ci_runner_placement.SessionHostReservation) -> std.layout.Doc {
+  std.serialize.serialize_fields_doc(knobs: manifest_record_knobs, fields: session_host_fields(h: h))
 }
 
-fn session_plan_doc() -> Doc {
-  match session_reservation_plan() {
-    SessionReservationUnsound { reason: reason } =>
-      doc_line_of(text: concat("session-reservation UNSOUND: ", reason))
-    SessionReservationDerived {
+fn session_plan_doc() -> std.layout.Doc {
+  match gunbc.ci.ci_runner_placement.session_reservation_plan() {
+    gunbc.ci.ci_runner_placement.SessionReservationUnsound { reason: reason } =>
+      std.layout.doc_line_of(text: concat("session-reservation UNSOUND: ", reason))
+    gunbc.ci.ci_runner_placement.SessionReservationDerived {
       hosts: hosts,
       fleet_concurrent_sessions: total,
       per_session_reservation: _,
       coverage_count: covered,
       sample_count: samples
     } =>
-      doc_concat(parts: append(
-        map(hosts, h => doc_concat(parts: [doc_text(text: "session-reservation "), session_host_doc(h: h), DocLine])),
-        items: [doc_line_of(text: concat(
+      std.layout.doc_concat(parts: append(
+        map(hosts, h => std.layout.doc_concat(parts: [std.layout.doc_text(text: "session-reservation "), session_host_doc(h: h), std.layout.DocLine])),
+        items: [std.layout.doc_line_of(text: concat(
           concat("session-reservation fleet_concurrent_sessions=", to_string(total)),
           concat(" measured_peak_coverage=", concat(to_string(covered), concat("/", to_string(samples))))
         ))]
@@ -156,70 +108,70 @@ fn session_plan_doc() -> Doc {
   }
 }
 
-fn operating_row_fields(r: OperatingPointRow) -> List<SerialField> {
+fn operating_row_fields(r: gunbc.ci.ci_runner_placement.OperatingPointRow) -> std.types.List<std.languages.SerialField> {
   [
-    serial_field(key: "per_session_cap_bytes", value: serial_scalar(text: to_string(byte_size_count(b: r.per_session_cap)))),
-    serial_field(key: "concurrency", value: serial_scalar(text: to_string(r.session_concurrency))),
-    serial_field(key: "sessions_slice_bytes", value: serial_scalar(text: to_string(byte_size_count(b: r.sessions_slice)))),
-    serial_field(key: "peak_coverage", value: serial_scalar(text: concat(concat(to_string(r.coverage_count), "/"), to_string(r.sample_count))))
+    std.serialize.serial_field(key: "per_session_cap_bytes", value: std.serialize.serial_scalar(text: to_string(std.measure.byte_size_count(b: r.per_session_cap)))),
+    std.serialize.serial_field(key: "concurrency", value: std.serialize.serial_scalar(text: to_string(r.session_concurrency))),
+    std.serialize.serial_field(key: "sessions_slice_bytes", value: std.serialize.serial_scalar(text: to_string(std.measure.byte_size_count(b: r.sessions_slice)))),
+    std.serialize.serial_field(key: "peak_coverage", value: std.serialize.serial_scalar(text: concat(concat(to_string(r.coverage_count), "/"), to_string(r.sample_count))))
   ]
 }
 
-fn operating_row_doc(r: OperatingPointRow) -> Doc {
-  doc_concat(parts: [
-    doc_text(text: "  "),
-    serialize_fields_doc(knobs: manifest_record_knobs, fields: operating_row_fields(r: r)),
-    DocLine
+fn operating_row_doc(r: gunbc.ci.ci_runner_placement.OperatingPointRow) -> std.layout.Doc {
+  std.layout.doc_concat(parts: [
+    std.layout.doc_text(text: "  "),
+    std.serialize.serialize_fields_doc(knobs: manifest_record_knobs, fields: operating_row_fields(r: r)),
+    std.layout.DocLine
   ])
 }
 
-fn operating_curve_doc() -> Doc {
-  doc_concat(parts: concat(
-    [doc_line_of(text: "operating-curve (SESSION-side coverage only: operator selects one per-session operating point grounded in measured per-session peaks min 0.28 / median ~2.06 / max 8.27 GiB; sessions_slice = per_session_cap*concurrency. The per-host runner_count is budget-derived from runner_slice_cap and reported on the runner-deploy lines above, independent of this curve):")],
-    map(operating_curve(), r => operating_row_doc(r: r))
+fn operating_curve_doc() -> std.layout.Doc {
+  std.layout.doc_concat(parts: concat(
+    [std.layout.doc_line_of(text: "operating-curve (SESSION-side coverage only: operator selects one per-session operating point grounded in measured per-session peaks min 0.28 / median ~2.06 / max 8.27 GiB; sessions_slice = per_session_cap*concurrency. The per-host runner_count is budget-derived from runner_slice_cap and reported on the runner-deploy lines above, independent of this curve):")],
+    map(gunbc.ci.ci_runner_placement.operating_curve(), r => operating_row_doc(r: r))
   ))
 }
 
-fn session_slice_line(host: HostIdentity, ceiling: ByteSize) -> Doc {
-  match session_reservation_bytes(host: host) {
-    ReservationBytesNotApplicable =>
-      doc_line_of(text: concat("session-slice host=", host, " NOT_APPLICABLE residency observes no interactive sessions on this host, so it owes no sessions.slice reservation"))
-    ReservationBytesUnestablished { cause: why } =>
-      doc_line_of(text: concat("session-slice host=", host, " UNSIZED ", why))
-    ReservationBytes { bytes: agg_bytes } =>
-      doc_line_of(text: concat(
+fn session_slice_line(host: HostIdentity, ceiling: ByteSize) -> std.layout.Doc {
+  match gunbc.session_reservation_policy.session_reservation_bytes(host: host) {
+    gunbc.session_reservation_policy.ReservationBytesNotApplicable =>
+      std.layout.doc_line_of(text: concat("session-slice host=", host, " NOT_APPLICABLE residency observes no interactive sessions on this host, so it owes no sessions.slice reservation"))
+    gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: why } =>
+      std.layout.doc_line_of(text: concat("session-slice host=", host, " UNSIZED ", why))
+    gunbc.session_reservation_policy.ReservationBytes { bytes: agg_bytes } =>
+      std.layout.doc_line_of(text: concat(
         "session-slice ",
         concat(
           concat(
             concat(
               concat(
-                concat(concat("host=", host), concat(" slice_max_bytes=", to_string(byte_size_count(b: agg_bytes)))),
-                concat(" per_session_max_bytes=", to_string(byte_size_count(b: ceiling)))
+                concat(concat("host=", host), concat(" slice_max_bytes=", to_string(std.measure.byte_size_count(b: agg_bytes)))),
+                concat(" per_session_max_bytes=", to_string(std.measure.byte_size_count(b: ceiling)))
               ),
               concat(
                 " oom_pressure_kill=",
-                if pressure_is_kill(a: gunbc_oomd_sessions_policy.managed_oom_memory_pressure) { "true" } else { "false" }
+                if gunbc.oomd_install.pressure_is_kill(a: gunbc.oomd_install.gunbc_oomd_sessions_policy.managed_oom_memory_pressure) { "true" } else { "false" }
               )
             ),
-            concat(" oom_pressure_limit_pct=", to_string(percent_count(p: gunbc_oomd_sessions_pressure_limit)))
+            concat(" oom_pressure_limit_pct=", to_string(std.measure.percent_count(p: gunbc.oomd_install.gunbc_oomd_sessions_pressure_limit)))
           ),
-          concat(" cpu_weight=", to_string(workload_class_cpu_weight(wc: InteractiveLatencySensitive)))
+          concat(" cpu_weight=", to_string(gunbc.ci.ci_runner_placement.workload_class_cpu_weight(wc: gunbc.ci.ci_runner_placement.InteractiveLatencySensitive)))
         )
       ))
   }
 }
 
-fn session_slice_doc() -> Doc {
-  match session_admission_oomd_ceiling(p: gunbc_session_admission_policy) {
+fn session_slice_doc() -> std.layout.Doc {
+  match gunbc.session_admission_policy.session_admission_oomd_ceiling(p: gunbc.session_admission_policy.gunbc_session_admission_policy) {
     Absent =>
-      doc_line_of(text: "session-slice UNSOUND: no per-session oomd eviction ceiling is established in gunbc.session_admission_policy")
+      std.layout.doc_line_of(text: "session-slice UNSOUND: no per-session oomd eviction ceiling is established in gunbc.session_admission_policy")
     Present { value: ceiling } =>
-      doc_concat(parts: map(fleet_converge_applied_offers, o => session_slice_line(host: o.supply.physical.identity, ceiling: ceiling)))
+      std.layout.doc_concat(parts: map(gunbc.ci.ci_fleet.fleet_converge_applied_offers, o => session_slice_line(host: o.supply.physical.identity, ceiling: ceiling)))
   }
 }
 
-fn project_runner_deploy_to_doc() -> Doc {
-  doc_concat(parts: [
+fn project_runner_deploy_to_doc() -> std.layout.Doc {
+  std.layout.doc_concat(parts: [
     runner_plan_doc(),
     session_slice_doc(),
     session_plan_doc(),
@@ -228,7 +180,7 @@ fn project_runner_deploy_to_doc() -> Doc {
 }
 
 fn expected_runner_deploy_manifest() -> String {
-  render(doc: project_runner_deploy_to_doc(), proto: runner_deploy_protocol)
+  std.layout.render(doc: project_runner_deploy_to_doc(), proto: runner_deploy_protocol)
 }
 
 fn runner_deploy_drifted(committed: String) -> Bool {
@@ -240,20 +192,20 @@ fn runner_deploy_drifted_against(committed: String, expected: String) -> Bool {
 }
 
 fn expected_runner_deploy_manifest_json() -> String {
-  runner_deploy_manifest_json_for(p: runner_deployment_plan())
+  runner_deploy_manifest_json_for(p: gunbc.ci.ci_runner_placement.runner_deployment_plan())
 }
 
-fn runner_deploy_manifest_json_for(p: RunnerDeploymentPlan) -> String {
-  match fleet_deployment_completion(p: p) {
-    FleetDeploymentIncomplete { derived_hosts: _, refused_hosts: refused, known_derived_runs: _ } =>
-      render(doc: doc_line_of(text: fold(refused, init: "runner-deploy INCOMPLETE refused_hosts=", f: (acc, r) => concat(acc, concat(r.host, " ")))), proto: runner_deploy_protocol)
-    FleetDeploymentComplete { deployments: hosts, fleet_concurrent_runs: _ } =>
-      render(
-        doc: doc_concat(parts: map(hosts, h =>
-          doc_concat(parts: [
-            doc_text(text: "runner-deploy "),
-            serialize_record_doc(knobs: json_record_knobs, fields: manifest_host_fields(h: h)),
-            DocLine
+fn runner_deploy_manifest_json_for(p: gunbc.ci.ci_runner_placement.RunnerDeploymentPlan) -> String {
+  match gunbc.ci.ci_runner_placement.fleet_deployment_completion(p: p) {
+    gunbc.ci.ci_runner_placement.FleetDeploymentIncomplete { derived_hosts: _, refused_hosts: refused, known_derived_runs: _ } =>
+      std.layout.render(doc: std.layout.doc_line_of(text: fold(refused, init: "runner-deploy INCOMPLETE refused_hosts=", f: (acc, r) => concat(acc, concat(r.host, " ")))), proto: runner_deploy_protocol)
+    gunbc.ci.ci_runner_placement.FleetDeploymentComplete { deployments: hosts, fleet_concurrent_runs: _ } =>
+      std.layout.render(
+        doc: std.layout.doc_concat(parts: map(hosts, h =>
+          std.layout.doc_concat(parts: [
+            std.layout.doc_text(text: "runner-deploy "),
+            std.serialize.serialize_record_doc(knobs: std.languages.json_record_knobs, fields: manifest_host_fields(h: h)),
+            std.layout.DocLine
           ])
         )),
         proto: runner_deploy_protocol
@@ -261,13 +213,13 @@ fn runner_deploy_manifest_json_for(p: RunnerDeploymentPlan) -> String {
   }
 }
 
-fn runner_deploy_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_runner_deploy_manifest() }
+fn runner_deploy_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_runner_deploy_manifest() }
 }
 
-data runner_deploy_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: RunnerDeployArtifact,
+data runner_deploy_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.RunnerDeployArtifact,
   generate: runner_deploy_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

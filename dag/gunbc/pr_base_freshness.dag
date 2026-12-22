@@ -1,34 +1,17 @@
 module gunbc.pr_base_freshness
 
-import extdeps.github.auth { github_rest }
-import std.types { String, Bool, Int, List, CommitSha, Timestamp }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal }
-import extdeps.github.workflow_runs { WorkflowRunList, WorkflowRun }
-import extdeps.github.actions { github_event_name_pull_request }
-import extdeps.github.pulls
-import extdeps.github.commits {
-  CommitParentRef,
-  ComparisonStatus,
-  parse_comparison_status,
-  Ahead,
-  Behind,
-  Diverged,
-  Identical,
-}
-import std.algebra { Cons, Empty }
 
 type TestedBaseProvenance
-  = TestedBaseRecovered { base: CommitSha }
-  | TestedBaseSuperseded { observed_base: CommitSha }
+  = TestedBaseRecovered { base: std.types.CommitSha }
+  | TestedBaseSuperseded { observed_base: std.types.CommitSha }
 
 type BaseUnknownReason
-  = MergeRefRecomputed { observed_base: CommitSha }
+  = MergeRefRecomputed { observed_base: std.types.CommitSha }
   | MergeCommitNotComputed
   | MergeCommitHasNoParents
   | NoRunForHead
   | UnrecognizedComparisonStatus { raw: String }
-  | ForgeReadRefused { read: ForgeRead, refusal: RestRefusal }
+  | ForgeReadRefused { read: ForgeRead, refusal: extdeps.transports.rest.RestRefusal }
 
 type ForgeRead
   = PullRequestRead
@@ -75,24 +58,24 @@ fn base_freshness_label(f: BaseFreshness) -> String {
 }
 
 
-fn first_parent(parents: List<CommitParentRef>) -> CommitSha? {
+fn first_parent(parents: std.types.List<extdeps.github.commits.CommitParentRef>) -> std.types.CommitSha? {
   match parents {
-    Cons { head, tail: _ } => Present { value: head.sha }
-    Empty {} => Absent {}
+    std.algebra.Cons { head, tail: _ } => Present { value: head.sha }
+    std.algebra.Empty {} => Absent {}
   }
 }
 
 fn merge_ref_was_recomputed(
-  merge_ref_base_committed_at: Timestamp,
-  run_started_at: Timestamp,
+  merge_ref_base_committed_at: std.types.Timestamp,
+  run_started_at: std.types.Timestamp,
 ) -> Bool {
   (merge_ref_base_committed_at as String) > (run_started_at as String)
 }
 
 fn tested_base_provenance_from_timestamps(
-  merge_ref_base: CommitSha,
-  merge_ref_base_committed_at: Timestamp,
-  run_started_at: Timestamp,
+  merge_ref_base: std.types.CommitSha,
+  merge_ref_base_committed_at: std.types.Timestamp,
+  run_started_at: std.types.Timestamp,
 ) -> TestedBaseProvenance {
   if merge_ref_was_recomputed(
     merge_ref_base_committed_at: merge_ref_base_committed_at,
@@ -106,7 +89,7 @@ fn tested_base_provenance_from_timestamps(
 
 fn classify_base_freshness(
   provenance: TestedBaseProvenance,
-  status: ComparisonStatus,
+  status: extdeps.github.commits.ComparisonStatus,
   ahead_by: Int,
 ) -> BaseFreshness {
   match provenance {
@@ -114,10 +97,10 @@ fn classify_base_freshness(
       BaseUnknown { reason: MergeRefRecomputed { observed_base: observed_base } }
     TestedBaseRecovered { base: _ } =>
       match status {
-        Identical => BaseAtTarget
-        Ahead => BaseBehind { commits: ahead_by }
-        Behind => BaseAheadOfTarget
-        Diverged => BaseDiverged
+        extdeps.github.commits.Identical => BaseAtTarget
+        extdeps.github.commits.Ahead => BaseBehind { commits: ahead_by }
+        extdeps.github.commits.Behind => BaseAheadOfTarget
+        extdeps.github.commits.Diverged => BaseDiverged
       }
   }
 }
@@ -135,23 +118,23 @@ fn base_unknown_reason_label(r: BaseUnknownReason) -> String {
 }
 
 type PullRequestRunStart
-  = PullRequestRunStarted { started_at: Timestamp }
+  = PullRequestRunStarted { started_at: std.types.Timestamp }
   | PullRequestRunAbsent
-  | PullRequestRunsReadRefused { refusal: RestRefusal }
+  | PullRequestRunsReadRefused { refusal: extdeps.transports.rest.RestRefusal }
 
-fn pull_request_run_started_at(owner: String, repo: String, head_sha: CommitSha) -> PullRequestRunStart {
-  match github_rest(call: token => github.WorkflowRuns.ListForRef(
+fn pull_request_run_started_at(owner: String, repo: String, head_sha: std.types.CommitSha) -> PullRequestRunStart {
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.ListForRef(
     auth_token: token,
     owner: owner,
     repo: repo,
     head_sha: head_sha,
-    event: github_event_name_pull_request,
+    event: extdeps.github.actions.github_event_name_pull_request,
   )) {
-    RestRefused { refusal } => PullRequestRunsReadRefused { refusal: refusal }
-    RestAnswered { answer } =>
+    extdeps.transports.rest.RestRefused { refusal } => PullRequestRunsReadRefused { refusal: refusal }
+    extdeps.transports.rest.RestAnswered { answer } =>
       match answer.runs.workflow_runs {
-        Cons { head, tail: _ } => PullRequestRunStarted { started_at: head.created_at }
-        Empty {} => PullRequestRunAbsent
+        std.algebra.Cons { head, tail: _ } => PullRequestRunStarted { started_at: head.created_at }
+        std.algebra.Empty {} => PullRequestRunAbsent
       }
   }
 }
@@ -160,16 +143,16 @@ fn observe_pull_request_base_freshness(
   owner: String,
   repo: String,
   pull_number: Int,
-  merge_target: CommitSha,
+  merge_target: std.types.CommitSha,
 ) -> BaseFreshness {
-  match github_rest(call: token => github.Pulls.Get(
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.Get(
     auth_token: token,
     owner: owner,
     repo: repo,
     pull_number: pull_number,
   )) {
-    RestRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: PullRequestRead, refusal: refusal } }
-    RestAnswered { answer: pr } =>
+    extdeps.transports.rest.RestRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: PullRequestRead, refusal: refusal } }
+    extdeps.transports.rest.RestAnswered { answer: pr } =>
       match pull_request_run_started_at(owner: owner, repo: repo, head_sha: pr.pr.head.sha) {
         PullRequestRunsReadRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: PullRequestRunsRead, refusal: refusal } }
         PullRequestRunAbsent => BaseUnknown { reason: NoRunForHead }
@@ -177,26 +160,26 @@ fn observe_pull_request_base_freshness(
           match pr.pr.merge_commit_sha {
             Absent {} => BaseUnknown { reason: MergeCommitNotComputed }
             Present { value: merge_commit } =>
-              match github_rest(call: token => github.Commits.Get(
+              match extdeps.github.auth.github_rest(call: token => extdeps.github.commits.github.Commits.Get(
                 auth_token: token,
                 owner: owner,
                 repo: repo,
                 ref: merge_commit as String,
               )) {
-                RestRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: MergeCommitRead, refusal: refusal } }
-                RestAnswered { answer: detail } =>
+                extdeps.transports.rest.RestRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: MergeCommitRead, refusal: refusal } }
+                extdeps.transports.rest.RestAnswered { answer: detail } =>
                   match first_parent(parents: detail.detail.parents) {
                     Absent {} => BaseUnknown { reason: MergeCommitHasNoParents }
                     Present { value: tested_base } =>
-                      match github_rest(call: token => github.Commits.Compare(
+                      match extdeps.github.auth.github_rest(call: token => extdeps.github.commits.github.Commits.Compare(
                         auth_token: token,
                         owner: owner,
                         repo: repo,
                         basehead: join([tested_base as String, "...", merge_target as String], ""),
                       )) {
-                        RestRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: BaseComparisonRead, refusal: refusal } }
-                        RestAnswered { answer: comparison } =>
-                          match parse_comparison_status(raw: comparison.comparison.status) {
+                        extdeps.transports.rest.RestRefused { refusal } => BaseUnknown { reason: ForgeReadRefused { read: BaseComparisonRead, refusal: refusal } }
+                        extdeps.transports.rest.RestAnswered { answer: comparison } =>
+                          match extdeps.github.commits.parse_comparison_status(raw: comparison.comparison.status) {
                             Absent {} =>
                               BaseUnknown {
                                 reason: UnrecognizedComparisonStatus { raw: comparison.comparison.status }
@@ -225,15 +208,15 @@ fn main(
   repo: String,
   pull_number: Int,
   merge_target: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let freshness = observe_pull_request_base_freshness(
     owner: owner,
     repo: repo,
     pull_number: pull_number,
-    merge_target: merge_target as CommitSha,
+    merge_target: merge_target as std.types.CommitSha,
   )
   match freshness {
-    BaseAtTarget => ExitSuccess
+    BaseAtTarget => std.process.ExitSuccess
     BaseBehind { commits: _ } => merge_target_failure(f: freshness, merge_target: merge_target)
     BaseAheadOfTarget => merge_target_failure(f: freshness, merge_target: merge_target)
     BaseDiverged => merge_target_failure(f: freshness, merge_target: merge_target)
@@ -241,8 +224,8 @@ fn main(
   }
 }
 
-fn merge_target_failure(f: BaseFreshness, merge_target: String) -> ProcessExit {
-  ExitFailure {
+fn merge_target_failure(f: BaseFreshness, merge_target: String) -> std.process.ProcessExit {
+  std.process.ExitFailure {
     code: 1,
     reason: join([base_freshness_label(f: f), " (merge target ", merge_target, ")"], ""),
   }

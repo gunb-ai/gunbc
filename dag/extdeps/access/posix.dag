@@ -1,23 +1,18 @@
 module extdeps.access.posix
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, Int, NonEmptyStr, String, brand }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/basedefs/sys_stat.h.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.access.posix",
       decl_name: "FileMode",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -49,7 +44,7 @@ type FilePermissions {
   mode: FileMode
 }
 
-type PosixLoginName = NonEmptyStr where brand("PosixLoginName")
+type PosixLoginName = std.types.NonEmptyStr where brand("PosixLoginName")
 
 fn posix_login_name_code_point_admitted(cp: Int) -> Bool {
   (cp >= 97 && cp <= 122)
@@ -61,7 +56,7 @@ fn posix_login_name_code_point_admitted(cp: Int) -> Bool {
 }
 
 type PosixLoginShell
-  = LoginShellObserved { path: NonEmptyStr }
+  = LoginShellObserved { path: std.types.NonEmptyStr }
   | LoginShellUnobserved
 
 fn posix_shell_permits_command_execution(shell: PosixLoginShell) -> Bool {
@@ -76,7 +71,7 @@ fn posix_shell_permits_command_execution(shell: PosixLoginShell) -> Bool {
 }
 
 type PosixUser {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   uid: Int
   gid: Int
   shell: PosixLoginShell
@@ -143,7 +138,7 @@ fn permission_bits_of_octal_digit(digit: Int) -> PermissionBits? {
 }
 
 fn file_mode_of_octal_text(text: String) -> FileMode? {
-  match parse_int(s: trim(s: text)) {
+  match parse_int(s: std.algebra.trim(s: text)) {
     Absent => none
     Present { value: n } =>
       if n < 0 || n > 7777 {

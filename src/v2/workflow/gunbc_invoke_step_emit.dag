@@ -1,104 +1,64 @@
 module v2.workflow.gunbc_invoke_step_emit
 
-import std.algebra { Cons, Empty, FreeMonoid, list_flat_map }
-import std.types { Char }
-import v2.std.text { string_contains_char, String }
-import v2.compiler.emit_orchestration { orch_emit_pipeline, orch_shell_unquoted_path_alphabet, orch_shell_unquoted_path_ok }
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import gunbc.merge_admission_produce { ci_repo_root_shell }
-import gunbc.ci.ci_run_step_target { GunbcRunStepTarget, gunbc_run_step_target_entry_path }
-import gunbc.cli_invoke {
-  InvocationWord,
-  LiteralWord,
-  RootRelativeWord,
-  invocation_word_bare,
-  gunbc_run_invocation_words,
-  gunbc_bin_name,
-  release_bin_rel_path
-}
-import v2.std.orchestration {
-  Do,
-  FailFast,
-  Pipeline,
-  PipelineStep,
-  Run,
-}
-import std.optional { Absent, Present }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  DeclarationLocus,
-  Locus,
-  None,
-  Outcome,
-  Rejected,
-  Some,
-  Unavailable,
-  UserInputBoundary,
-  bind_outcome,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { symbol_intern_lexeme }
 
 data gunbc_invoke_step_root_var: String = "$ROOT"
 
-data gunbc_invoke_refused_char_token: FreeMonoid<Char> = "_"
+data gunbc_invoke_refused_char_token: std.algebra.FreeMonoid<std.types.Char> = "_"
 
-fn gunbc_invoke_sanitize_char(c: Char) -> FreeMonoid<Char> {
-  if string_contains_char(s: orch_shell_unquoted_path_alphabet, c: c) {
-    Cons { head: c, tail: Empty }
+fn gunbc_invoke_sanitize_char(c: std.types.Char) -> std.algebra.FreeMonoid<std.types.Char> {
+  if v2.std.text.string_contains_char(s: v2.compiler.emit_orchestration.orch_shell_unquoted_path_alphabet, c: c) {
+    std.algebra.Cons { head: c, tail: std.algebra.Empty }
   } else {
     gunbc_invoke_refused_char_token
   }
 }
 
 fn gunbc_invoke_sanitize_word(word: String) -> String {
-  list_flat_map(xs: word, f: gunbc_invoke_sanitize_char)
+  std.algebra.list_flat_map(xs: word, f: gunbc_invoke_sanitize_char)
 }
 
 data gunbc_invoke_word_wall_reason_prefix: String = "gunbc invoke word wall refused: v2.workflow.gunbc_invoke_step_emit refused to render a gunbc run step because an invocation word carried characters outside the emitter unquoted-word alphabet (gunbc.design_argument::fail_closed: refuse, never widen). The refused word is shown sanitized through that same alphabet, every refused character replaced by an underscore. Sanitized refused word: "
 
-fn gunbc_invoke_step_emit_locus() -> Locus {
-  DeclarationLocus {
-    declaration: Cons {
-      head: symbol_intern_lexeme(lexeme: "v2.workflow.gunbc_invoke_step_emit"),
-      tail: Empty
+fn gunbc_invoke_step_emit_locus() -> v2.std.diagnostic.Locus {
+  v2.std.diagnostic.DeclarationLocus {
+    declaration: std.algebra.Cons {
+      head: v2.std.node.symbol_intern_lexeme(lexeme: "v2.workflow.gunbc_invoke_step_emit"),
+      tail: std.algebra.Empty
     }
   }
 }
 
-fn gunbc_invoke_word_wall_diagnostic(word: String) -> Diagnostic {
-  Diagnostic {
-    reason: symbol_intern_lexeme(lexeme: concat(gunbc_invoke_word_wall_reason_prefix, gunbc_invoke_sanitize_word(word: word))),
+fn gunbc_invoke_word_wall_diagnostic(word: String) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: v2.std.node.symbol_intern_lexeme(lexeme: concat(gunbc_invoke_word_wall_reason_prefix, gunbc_invoke_sanitize_word(word: word))),
     at: gunbc_invoke_step_emit_locus(),
-    correction: Unavailable { reason: UserInputBoundary }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
 data gunbc_run_step_target_unstored_reason_prefix: String = "gunbc.ci.ci_run_step_target refused to render a run-step target: the named module derives no storage path from gunbc.source_layout layout_module_storage_path (a bare or top-level name, or a module outside every registered storage root). Refused target, sanitized per character through the emitter alphabet, module_path then decl_name: "
 
-fn gunbc_run_step_target_unstored_diagnostic(target: GunbcRunStepTarget) -> Diagnostic {
-  Diagnostic {
-    reason: symbol_intern_lexeme(lexeme: concat(concat(concat(gunbc_run_step_target_unstored_reason_prefix, gunbc_invoke_sanitize_word(word: target.declaration.module_path as String)), " "), gunbc_invoke_sanitize_word(word: target.declaration.decl_name as String))),
-    at: DeclarationLocus {
-      declaration: Cons {
-        head: symbol_intern_lexeme(lexeme: target.declaration.module_path as String),
-        tail: Cons { head: symbol_intern_lexeme(lexeme: target.declaration.decl_name as String), tail: Empty }
+fn gunbc_run_step_target_unstored_diagnostic(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: v2.std.node.symbol_intern_lexeme(lexeme: concat(concat(concat(gunbc_run_step_target_unstored_reason_prefix, gunbc_invoke_sanitize_word(word: target.declaration.module_path as String)), " "), gunbc_invoke_sanitize_word(word: target.declaration.decl_name as String))),
+    at: v2.std.diagnostic.DeclarationLocus {
+      declaration: std.algebra.Cons {
+        head: v2.std.node.symbol_intern_lexeme(lexeme: target.declaration.module_path as String),
+        tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: target.declaration.decl_name as String), tail: std.algebra.Empty }
       }
     },
-    correction: Unavailable { reason: UserInputBoundary }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
-fn gunbc_run_step_target_entry_or_refusal(target: GunbcRunStepTarget) -> Outcome<String> {
-  match gunbc_run_step_target_entry_path(target: target) {
-    Present { value: path } => outcome_accepted(path)
-    Absent => outcome_rejected(d: gunbc_run_step_target_unstored_diagnostic(target: target))
+fn gunbc_run_step_target_entry_or_refusal(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<String> {
+  match gunbc.ci.ci_run_step_target.gunbc_run_step_target_entry_path(target: target) {
+    std.optional.Present { value: path } => v2.std.diagnostic.outcome_accepted(path)
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: gunbc_run_step_target_unstored_diagnostic(target: target))
   }
 }
 
-fn gunbc_invoke_first_unsafe_word(words: List<InvocationWord>) -> String {
+fn gunbc_invoke_first_unsafe_word(words: List<gunbc.cli_invoke.InvocationWord>) -> String {
   fold(
     words,
     init: "",
@@ -106,8 +66,8 @@ fn gunbc_invoke_first_unsafe_word(words: List<InvocationWord>) -> String {
       if acc != "" {
         acc
       } else {
-        let spelling = invocation_word_bare(w: w)
-        if orch_shell_unquoted_path_ok(path: spelling) { "" } else { spelling }
+        let spelling = gunbc.cli_invoke.invocation_word_bare(w: w)
+        if v2.compiler.emit_orchestration.orch_shell_unquoted_path_ok(path: spelling) { "" } else { spelling }
       }
   )
 }
@@ -116,43 +76,43 @@ fn gunbc_invoke_root_relative_shell(rel: String) -> String {
   concat("\"", concat(gunbc_invoke_step_root_var, concat("/", concat(rel, "\""))))
 }
 
-fn gunbc_invoke_word_shell(w: InvocationWord) -> String {
+fn gunbc_invoke_word_shell(w: gunbc.cli_invoke.InvocationWord) -> String {
   match w {
-    LiteralWord { spelling: s } => s
-    RootRelativeWord { rel: r } => gunbc_invoke_root_relative_shell(rel: r)
+    gunbc.cli_invoke.LiteralWord { spelling: s } => s
+    gunbc.cli_invoke.RootRelativeWord { rel: r } => gunbc_invoke_root_relative_shell(rel: r)
   }
 }
 
-fn gunbc_invoke_words_command(words: List<InvocationWord>) -> String {
+fn gunbc_invoke_words_command(words: List<gunbc.cli_invoke.InvocationWord>) -> String {
   fold(
     words,
-    init: gunbc_invoke_root_relative_shell(rel: release_bin_rel_path(bin_name: gunbc_bin_name)),
+    init: gunbc_invoke_root_relative_shell(rel: gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name)),
     f: (acc, w) => concat(acc, concat(" ", gunbc_invoke_word_shell(w: w)))
   )
 }
 
-fn gunbc_invoke_run(command: String) -> Run {
-  Run {
+fn gunbc_invoke_run(command: String) -> v2.std.orchestration.Run {
+  v2.std.orchestration.Run {
     command: command,
-    env: Empty,
-    redirect: Absent,
-    capture: Absent
+    env: std.algebra.Empty,
+    redirect: std.optional.Absent,
+    capture: std.optional.Absent
   }
 }
 
-fn gunbc_invoke_do(command: String) -> PipelineStep {
-  Do { run: gunbc_invoke_run(command: command) }
+fn gunbc_invoke_do(command: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do { run: gunbc_invoke_run(command: command) }
 }
 
-fn gunbc_invoke_root_stamp_step() -> PipelineStep {
-  gunbc_invoke_do(command: concat("ROOT=", ci_repo_root_shell()))
+fn gunbc_invoke_root_stamp_step() -> v2.std.orchestration.PipelineStep {
+  gunbc_invoke_do(command: concat("ROOT=", gunbc.merge_admission_produce.ci_repo_root_shell()))
 }
 
-fn gunbc_invoke_receipt_steps(receipt_rel: String?) -> List<PipelineStep> {
+fn gunbc_invoke_receipt_steps(receipt_rel: String?) -> List<v2.std.orchestration.PipelineStep> {
   match receipt_rel {
-    Present { value: rel } =>
+    std.optional.Present { value: rel } =>
       [gunbc_invoke_do(command: concat("cat ", gunbc_invoke_root_relative_shell(rel: rel)))]
-    Absent => []
+    std.optional.Absent => []
   }
 }
 
@@ -160,25 +120,25 @@ fn gunbc_run_command(
   source_roots: List<String>,
   entry: String,
   function: String
-) -> Outcome<String> {
-  let words = gunbc_run_invocation_words(
+) -> v2.std.diagnostic.Outcome<String> {
+  let words = gunbc.cli_invoke.gunbc_run_invocation_words(
     source_roots: source_roots,
     entry: entry,
     function: function
   )
   let unsafe_word = gunbc_invoke_first_unsafe_word(words: words)
   if unsafe_word != "" {
-    outcome_rejected(d: gunbc_invoke_word_wall_diagnostic(word: unsafe_word))
+    v2.std.diagnostic.outcome_rejected(d: gunbc_invoke_word_wall_diagnostic(word: unsafe_word))
   } else {
-    outcome_accepted(value: gunbc_invoke_words_command(words: words))
+    v2.std.diagnostic.outcome_accepted(value: gunbc_invoke_words_command(words: words))
   }
 }
 
 fn gunbc_run_command_for_target(
   source_roots: List<String>,
-  target: GunbcRunStepTarget
-) -> Outcome<String> {
-  bind_outcome(
+  target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_run_step_target_entry_or_refusal(target: target),
     f: fn(path) {
       gunbc_run_command(
@@ -191,20 +151,20 @@ fn gunbc_run_command_for_target(
 }
 
 fn gunbc_run_step_intent(
-  prelude: List<PipelineStep>,
+  prelude: List<v2.std.orchestration.PipelineStep>,
   source_roots: List<String>,
   entry: String,
   function: String,
   receipt_rel: String?
-) -> Outcome<Pipeline> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<v2.std.orchestration.Pipeline> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_run_command(
       source_roots: source_roots,
       entry: entry,
       function: function
     ),
     f: fn(command) {
-      outcome_accepted(value: Pipeline {
+      v2.std.diagnostic.outcome_accepted(value: v2.std.orchestration.Pipeline {
         steps: concat(
           concat(
             prelude,
@@ -215,20 +175,20 @@ fn gunbc_run_step_intent(
           ),
           gunbc_invoke_receipt_steps(receipt_rel: receipt_rel)
         ),
-        on_failure: FailFast
+        on_failure: v2.std.orchestration.FailFast
       })
     }
   )
 }
 
-fn gunbc_invoke_step_emit_pipeline(p: Pipeline) -> Outcome<String> {
-  match orch_emit_pipeline(p: p, medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: d } =>
+fn gunbc_invoke_step_emit_pipeline(p: v2.std.orchestration.Pipeline) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.emit_orchestration.orch_emit_pipeline(p: p, medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
-        None => outcome_accepted(value: source.carried)
-        Some { diagnostics: ds } => Rejected { diagnostics: ds }
+        v2.std.diagnostic.None => v2.std.diagnostic.outcome_accepted(value: source.carried)
+        v2.std.diagnostic.Some { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
       }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
@@ -237,8 +197,8 @@ fn gunbc_run_step_script(
   entry: String,
   function: String,
   receipt_rel: String?
-) -> Outcome<String> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_run_step_intent(
       prelude: [],
       source_roots: source_roots,
@@ -252,10 +212,10 @@ fn gunbc_run_step_script(
 
 fn gunbc_run_step_script_for_target(
   source_roots: List<String>,
-  target: GunbcRunStepTarget,
+  target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget,
   receipt_rel: String?
-) -> Outcome<String> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_run_step_target_entry_or_refusal(target: target),
     f: fn(path) {
       gunbc_run_step_script(
@@ -269,12 +229,12 @@ fn gunbc_run_step_script_for_target(
 }
 
 fn gunbc_run_step_script_with_prelude_for_target(
-  prelude: List<PipelineStep>,
+  prelude: List<v2.std.orchestration.PipelineStep>,
   source_roots: List<String>,
-  target: GunbcRunStepTarget,
+  target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget,
   receipt_rel: String?
-) -> Outcome<String> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_run_step_target_entry_or_refusal(target: target),
     f: fn(path) {
       gunbc_run_step_script_with_prelude(
@@ -289,13 +249,13 @@ fn gunbc_run_step_script_with_prelude_for_target(
 }
 
 fn gunbc_run_step_script_with_prelude(
-  prelude: List<PipelineStep>,
+  prelude: List<v2.std.orchestration.PipelineStep>,
   source_roots: List<String>,
   entry: String,
   function: String,
   receipt_rel: String?
-) -> Outcome<String> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_run_step_intent(
       prelude: prelude,
       source_roots: source_roots,
@@ -307,11 +267,11 @@ fn gunbc_run_step_script_with_prelude(
   )
 }
 
-fn gunbc_invoke_root_stamp_script() -> Outcome<String> {
-  bind_outcome(
+fn gunbc_invoke_root_stamp_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_invoke_step_emit_pipeline(
-      p: Pipeline { steps: [gunbc_invoke_root_stamp_step()], on_failure: FailFast }
+      p: v2.std.orchestration.Pipeline { steps: [gunbc_invoke_root_stamp_step()], on_failure: v2.std.orchestration.FailFast }
     ),
-    f: fn(s) { outcome_accepted(value: concat(s, "\n")) }
+    f: fn(s) { v2.std.diagnostic.outcome_accepted(value: concat(s, "\n")) }
   )
 }

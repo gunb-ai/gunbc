@@ -1,73 +1,61 @@
 module gunbc.reference_realization_policy
 
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.reference_realization {
-  ProviderReferenceRealizationRow,
-  ReferenceRealizationGround,
-  ProviderIsOpaque,
-  ProviderIsTheTargetPrimitive,
-  ProviderRefinesItsRepresentation,
-  ReferencePositionRendering,
-  provider_reference_position_rendering
-}
-import std.coercion { TypeRealizationDecision }
-import std.types { List, NonEmptyStr, String }
 
-data reference_realization_decision_authority: DeclarationRef = decl_ref(module_path: "v1.compiler.coercion", decl_name: "type_realization_decision")
+data reference_realization_decision_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v1.compiler.coercion", decl_name: "type_realization_decision")
 
-data reference_realization_preserve_receipt: DeclarationRef = decl_ref(module_path: "extdeps.languages.rust.types", decl_name: "rust_checkpoint_hash_row_retired_note")
+data reference_realization_preserve_receipt: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.languages.rust.types", decl_name: "rust_checkpoint_hash_row_retired_note")
 
-data reference_realization_inline_receipt: DeclarationRef = decl_ref(module_path: "v1.compiler.coercion", decl_name: "numeric_realization_declaring_modules")
+data reference_realization_inline_receipt: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v1.compiler.coercion", decl_name: "numeric_realization_declaring_modules")
 
 fn provider_reference_realization_row(
   module_path: String,
   decl_name: String,
-  ground: ReferenceRealizationGround
-) -> ProviderReferenceRealizationRow {
-  ProviderReferenceRealizationRow {
-    provider: decl_ref(module_path: module_path, decl_name: decl_name),
+  ground: std.reference_realization.ReferenceRealizationGround
+) -> std.reference_realization.ProviderReferenceRealizationRow {
+  std.reference_realization.ProviderReferenceRealizationRow {
+    provider: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
     ground: ground
   }
 }
 
-fn reference_realization_policy_rows() -> List<ProviderReferenceRealizationRow> {
+fn reference_realization_policy_rows() -> std.types.List<std.reference_realization.ProviderReferenceRealizationRow> {
   [
     provider_reference_realization_row(
       module_path: "v2.std.node",
       decl_name: "Symbol",
-      ground: ProviderIsOpaque {
-        note: "type Symbol is declared with no body (src/v2/std/node.dag): the target supplies its whole representation, so a use site that writes that representation publishes exactly what the declaration withholds" as NonEmptyStr
+      ground: std.reference_realization.ProviderIsOpaque {
+        note: "type Symbol is declared with no body (src/v2/std/node.dag): the target supplies its whole representation, so a use site that writes that representation publishes exactly what the declaration withholds" as std.types.NonEmptyStr
       }
     ),
     provider_reference_realization_row(
       module_path: "std.types",
       decl_name: "NonEmptyStr",
-      ground: ProviderRefinesItsRepresentation {
-        refinement: "String where string_non_empty: the representation admits the empty string and the declaration refuses it, so a reference spelled String names a strictly wider type" as NonEmptyStr
+      ground: std.reference_realization.ProviderRefinesItsRepresentation {
+        refinement: "String where string_non_empty: the representation admits the empty string and the declaration refuses it, so a reference spelled String names a strictly wider type" as std.types.NonEmptyStr
       }
     ),
     provider_reference_realization_row(
       module_path: "std.nat",
       decl_name: "Nat",
-      ground: ProviderIsTheTargetPrimitive {
-        grounding: "dag/std/nat.dag is one of the two grounded numeric authorities v1.compiler.coercion numeric_realization_declaring_modules names as realizing natively; the declaration IS the host integer at the Rust target" as NonEmptyStr
+      ground: std.reference_realization.ProviderIsTheTargetPrimitive {
+        grounding: "dag/std/nat.dag is one of the two grounded numeric authorities v1.compiler.coercion numeric_realization_declaring_modules names as realizing natively; the declaration IS the host integer at the Rust target" as std.types.NonEmptyStr
       }
     ),
     provider_reference_realization_row(
       module_path: "std.integer",
       decl_name: "Int",
-      ground: ProviderIsTheTargetPrimitive {
-        grounding: "dag/std/integer.dag is the second grounded numeric authority in the same roster; the declaration IS the host integer at the Rust target, so its representation carries nothing the declaration adds" as NonEmptyStr
+      ground: std.reference_realization.ProviderIsTheTargetPrimitive {
+        grounding: "dag/std/integer.dag is the second grounded numeric authority in the same roster; the declaration IS the host integer at the Rust target, so its representation carries nothing the declaration adds" as std.types.NonEmptyStr
       }
     )
   ]
 }
 
 fn reference_realization_rendering(
-  provider: DeclarationRef,
-  decision: TypeRealizationDecision
-) -> ReferencePositionRendering {
-  provider_reference_position_rendering(
+  provider: std.decl_ref.DeclarationRef,
+  decision: std.coercion.TypeRealizationDecision
+) -> std.reference_realization.ReferencePositionRendering {
+  std.reference_realization.provider_reference_position_rendering(
     rows: reference_realization_policy_rows(),
     provider: provider,
     decision: decision

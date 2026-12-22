@@ -1,126 +1,96 @@
 module test.claim.refusal_reason_ownership_join_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node { Symbol }
-import std.algebra { is_empty, length }
-import std.types { List }
-import v2.std.logic { Bool }
-import v2.std.integer { Int }
-import v2.workflow.compile_door_cause_ownership {
-  CauseOwnership,
-  SharedSelfHostCriticalPath
-}
-import gunbc.refusal_reason_ownership_join {
-  StageRefusalVocabulary,
-  StageVocabularyReflected,
-  StageVocabularyUnreflectable,
-  ReasonOwnershipDebt,
-  ReasonOwnershipFinding,
-  DebtOpen,
-  DischargedByOwnershipRow,
-  DischargedByProducerDeletion,
-  UnownedProducibleReason,
-  ReasonDeclaredByTwoStages,
-  DebtOpenButOwned,
-  DebtOpenButNotProducible,
-  DebtDischargedByRowWithoutRow,
-  DebtDischargedByDeletionStillProducible,
-  DebtUniverseResized,
-  refusal_reason_ownership_findings,
-  refusal_reason_ownership_live_findings,
-  resolve_vocabulary_observation
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn every_producible_fatal_reason_is_owned_or_in_debt() -> Bool {
-  is_empty(xs: refusal_reason_ownership_live_findings())
+  std.algebra.is_empty(xs: gunbc.refusal_reason_ownership_join.refusal_reason_ownership_live_findings())
 }
 
 test fn resolve_vocabulary_is_reflected_from_its_type() -> Bool {
-  match resolve_vocabulary_observation() {
-    StageVocabularyReflected(v) =>
-      length(xs: v.reasons) == 11
+  match gunbc.refusal_reason_ownership_join.resolve_vocabulary_observation() {
+    gunbc.refusal_reason_ownership_join.StageVocabularyReflected(v) =>
+      std.algebra.length(xs: v.reasons) == 11
         && any(xs: v.reasons, predicate: fn(r) { r == ^resolve_reason_unbound_symbol })
-    StageVocabularyUnreflectable { stage: _, type_name: _ } => false
+    gunbc.refusal_reason_ownership_join.StageVocabularyUnreflectable { stage: _, type_name: _ } => false
   }
 }
 
 
-fn is_unowned(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
+fn is_unowned(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, reason: v2.std.node.Symbol) -> Bool {
   match f {
-    UnownedProducibleReason { stage: _, reason: r } => r == reason
+    gunbc.refusal_reason_ownership_join.UnownedProducibleReason { stage: _, reason: r } => r == reason
     _ => false
   }
 }
 
-fn is_resized(f: ReasonOwnershipFinding, pinned: Int, observed: Int) -> Bool {
+fn is_resized(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, pinned: Int, observed: Int) -> Bool {
   match f {
-    DebtUniverseResized { pinned: p, observed: o } => p == pinned && o == observed
+    gunbc.refusal_reason_ownership_join.DebtUniverseResized { pinned: p, observed: o } => p == pinned && o == observed
     _ => false
   }
 }
 
-fn is_row_without_row(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
+fn is_row_without_row(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, reason: v2.std.node.Symbol) -> Bool {
   match f {
-    DebtDischargedByRowWithoutRow { reason: r } => r == reason
+    gunbc.refusal_reason_ownership_join.DebtDischargedByRowWithoutRow { reason: r } => r == reason
     _ => false
   }
 }
 
-fn is_deletion_still_producible(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
+fn is_deletion_still_producible(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, reason: v2.std.node.Symbol) -> Bool {
   match f {
-    DebtDischargedByDeletionStillProducible { reason: r } => r == reason
+    gunbc.refusal_reason_ownership_join.DebtDischargedByDeletionStillProducible { reason: r } => r == reason
     _ => false
   }
 }
 
-fn is_open_but_owned(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
+fn is_open_but_owned(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, reason: v2.std.node.Symbol) -> Bool {
   match f {
-    DebtOpenButOwned { reason: r } => r == reason
+    gunbc.refusal_reason_ownership_join.DebtOpenButOwned { reason: r } => r == reason
     _ => false
   }
 }
 
-fn is_open_but_not_producible(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
+fn is_open_but_not_producible(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, reason: v2.std.node.Symbol) -> Bool {
   match f {
-    DebtOpenButNotProducible { reason: r } => r == reason
+    gunbc.refusal_reason_ownership_join.DebtOpenButNotProducible { reason: r } => r == reason
     _ => false
   }
 }
 
-fn is_two_stages(f: ReasonOwnershipFinding, reason: Symbol) -> Bool {
+fn is_two_stages(f: gunbc.refusal_reason_ownership_join.ReasonOwnershipFinding, reason: v2.std.node.Symbol) -> Bool {
   match f {
-    ReasonDeclaredByTwoStages { reason: r } => r == reason
+    gunbc.refusal_reason_ownership_join.ReasonDeclaredByTwoStages { reason: r } => r == reason
     _ => false
   }
 }
 
-fn planted_vocabulary(reasons: List<Symbol>) -> List<StageRefusalVocabulary> {
-  [StageRefusalVocabulary { stage: "v2.compiler.planted", reasons: reasons }]
+fn planted_vocabulary(reasons: std.types.List<v2.std.node.Symbol>) -> std.types.List<gunbc.refusal_reason_ownership_join.StageRefusalVocabulary> {
+  [gunbc.refusal_reason_ownership_join.StageRefusalVocabulary { stage: "v2.compiler.planted", reasons: reasons }]
 }
 
-fn fatal_row(cause: Symbol) -> CauseOwnership {
-  CauseOwnership {
+fn fatal_row(cause: v2.std.node.Symbol) -> v2.workflow.compile_door_cause_ownership.CauseOwnership {
+  v2.workflow.compile_door_cause_ownership.CauseOwnership {
     cause: cause,
-    lane: SharedSelfHostCriticalPath,
+    lane: v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath,
     flip_trigger: "planted control row"
   }
 }
 
 test fn new_reason_without_a_row_refuses() -> Bool {
-  let findings = refusal_reason_ownership_findings(
+  let findings = gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_new_fatal_reason]),
     owners: [],
     debt: [],
     universe_size: 0
   )
-  length(xs: findings) == 1
+  std.algebra.length(xs: findings) == 1
     && any(xs: findings, predicate: fn(f) { is_unowned(f: f, reason: ^planted_new_fatal_reason) })
 }
 
 test fn new_reason_with_a_fatal_row_passes() -> Bool {
-  is_empty(xs: refusal_reason_ownership_findings(
+  std.algebra.is_empty(xs: gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_new_fatal_reason]),
     owners: [fatal_row(cause: ^planted_new_fatal_reason)],
     debt: [],
@@ -129,16 +99,16 @@ test fn new_reason_with_a_fatal_row_passes() -> Bool {
 }
 
 test fn open_debt_admits_a_rostered_reason() -> Bool {
-  is_empty(xs: refusal_reason_ownership_findings(
+  std.algebra.is_empty(xs: gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason]),
     owners: [],
-    debt: [ReasonOwnershipDebt { reason: ^planted_old_reason, standing: DebtOpen }],
+    debt: [gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_old_reason, standing: gunbc.refusal_reason_ownership_join.DebtOpen }],
     universe_size: 1
   ))
 }
 
 test fn debt_row_removed_without_disposition_refuses() -> Bool {
-  let findings = refusal_reason_ownership_findings(
+  let findings = gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason]),
     owners: [],
     debt: [],
@@ -148,51 +118,51 @@ test fn debt_row_removed_without_disposition_refuses() -> Bool {
 }
 
 test fn debt_row_removed_after_producer_deletion_still_refuses() -> Bool {
-  let findings = refusal_reason_ownership_findings(
+  let findings = gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: []),
     owners: [],
     debt: [],
     universe_size: 1
   )
-  length(xs: findings) == 1
+  std.algebra.length(xs: findings) == 1
     && any(xs: findings, predicate: fn(f) { is_resized(f: f, pinned: 1, observed: 0) })
 }
 
 test fn debt_row_added_for_a_new_reason_refuses() -> Bool {
-  let findings = refusal_reason_ownership_findings(
+  let findings = gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason, ^planted_new_fatal_reason]),
     owners: [],
     debt: [
-      ReasonOwnershipDebt { reason: ^planted_old_reason, standing: DebtOpen },
-      ReasonOwnershipDebt { reason: ^planted_new_fatal_reason, standing: DebtOpen }
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_old_reason, standing: gunbc.refusal_reason_ownership_join.DebtOpen },
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_new_fatal_reason, standing: gunbc.refusal_reason_ownership_join.DebtOpen }
     ],
     universe_size: 1
   )
-  length(xs: findings) == 1
+  std.algebra.length(xs: findings) == 1
     && any(xs: findings, predicate: fn(f) { is_resized(f: f, pinned: 1, observed: 2) })
 }
 
 test fn dispositions_discharge_debt_when_their_cause_holds() -> Bool {
-  is_empty(xs: refusal_reason_ownership_findings(
+  std.algebra.is_empty(xs: gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason]),
     owners: [fatal_row(cause: ^planted_old_reason)],
     debt: [
-      ReasonOwnershipDebt { reason: ^planted_old_reason, standing: DischargedByOwnershipRow },
-      ReasonOwnershipDebt { reason: ^planted_deleted_reason, standing: DischargedByProducerDeletion }
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_old_reason, standing: gunbc.refusal_reason_ownership_join.DischargedByOwnershipRow },
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_deleted_reason, standing: gunbc.refusal_reason_ownership_join.DischargedByProducerDeletion }
     ],
     universe_size: 2
   ))
 }
 
 test fn dispositions_refuse_when_their_cause_does_not_hold() -> Bool {
-  let findings = refusal_reason_ownership_findings(
+  let findings = gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
     vocabularies: planted_vocabulary(reasons: [^planted_old_reason, ^planted_owned_reason]),
     owners: [fatal_row(cause: ^planted_owned_reason)],
     debt: [
-      ReasonOwnershipDebt { reason: ^planted_missing_row_reason, standing: DischargedByOwnershipRow },
-      ReasonOwnershipDebt { reason: ^planted_old_reason, standing: DischargedByProducerDeletion },
-      ReasonOwnershipDebt { reason: ^planted_owned_reason, standing: DebtOpen },
-      ReasonOwnershipDebt { reason: ^planted_deleted_reason, standing: DebtOpen }
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_missing_row_reason, standing: gunbc.refusal_reason_ownership_join.DischargedByOwnershipRow },
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_old_reason, standing: gunbc.refusal_reason_ownership_join.DischargedByProducerDeletion },
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_owned_reason, standing: gunbc.refusal_reason_ownership_join.DebtOpen },
+      gunbc.refusal_reason_ownership_join.ReasonOwnershipDebt { reason: ^planted_deleted_reason, standing: gunbc.refusal_reason_ownership_join.DebtOpen }
     ],
     universe_size: 4
   )
@@ -204,10 +174,10 @@ test fn dispositions_refuse_when_their_cause_does_not_hold() -> Bool {
 
 test fn reason_declared_by_two_stages_refuses() -> Bool {
   any(
-    xs: refusal_reason_ownership_findings(
+    xs: gunbc.refusal_reason_ownership_join.refusal_reason_ownership_findings(
       vocabularies: [
-        StageRefusalVocabulary { stage: "v2.compiler.planted_a", reasons: [^planted_new_fatal_reason] },
-        StageRefusalVocabulary { stage: "v2.compiler.planted_b", reasons: [^planted_new_fatal_reason] }
+        gunbc.refusal_reason_ownership_join.StageRefusalVocabulary { stage: "v2.compiler.planted_a", reasons: [^planted_new_fatal_reason] },
+        gunbc.refusal_reason_ownership_join.StageRefusalVocabulary { stage: "v2.compiler.planted_b", reasons: [^planted_new_fatal_reason] }
       ],
       owners: [fatal_row(cause: ^planted_new_fatal_reason)],
       debt: [],
