@@ -88,6 +88,7 @@ pub fn claim_route_universe() -> TargetPattern {
     TargetPattern::SubtreeTargets(vec!["test".to_string(), "claim".to_string()])
 }
 
+#[rustfmt::skip]
 pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
     vec![
         (
@@ -738,7 +739,9 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "clippy".to_string(),
             },
-            TargetProducer::DeclaredOperation { row: "clippy" },
+            TargetProducer::DeclaredOperation {
+                row: "clippy",
+            },
         ),
     ]
 }

@@ -7782,6 +7782,40 @@ mod instrument_registry_generated_falsifier {
             );
         }
     }
+
+    /// A declared-operation label asked to run here refuses at exit 2 and names the missing
+    /// local-provider entry as its trigger; it never runs the declared command on this host. The
+    /// registry's clippy row is that label, and it is the only declared label the route sends remote.
+    #[test]
+    fn a_declared_operation_label_run_here_refuses_and_names_the_missing_local_entry() {
+        let label = "//gunbc/instruments:clippy";
+        let outcome = run_producer(TargetProducer::DeclaredOperation { row: "clippy" }, label);
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused,
+            "{}",
+            outcome.message
+        );
+        assert_eq!(invocation_exit_status(outcome.termination), 2);
+        assert!(
+            outcome.message.contains(label)
+                && outcome.message.contains("`clippy`")
+                && outcome
+                    .message
+                    .contains("no local-provider entry admits a declared row")
+                && outcome.message.contains(
+                    "gunbc.planning.piece.declared_operation_runs_through_the_local_provider"
+                )
+                && outcome.message.contains("nothing ran"),
+            "{}",
+            outcome.message
+        );
+        assert!(operand_is_declared_operation_label(label));
+        assert!(!operand_is_declared_operation_label(
+            "//gunbc/instruments:self-host"
+        ));
+        assert!(!operand_is_declared_operation_label("clippy"));
+    }
 }
 
 #[cfg(test)]

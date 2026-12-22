@@ -407,13 +407,7 @@ pub fn cli_remote_build_host_option_field() -> String {
 }
 
 pub fn cli_remote_build_host_pin_doc() -> Rc<Vec<String>> {
-    Rc::new(vec![
-        "Pin a //test/claim request to one remote-build host. The remote client reads".to_string(),
-        "the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(),
-        "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(),
-        "other name refuses with the roster. Without it the client walks the roster.".to_string(),
-        "Refused with --local, --wet, --record or --fixture-store, which run here.".to_string(),
-    ])
+    Rc::new(vec!["Pin a remote request -- a //test/claim pattern, or a declared-operation label".to_string(), "such as //gunbc/instruments:clippy -- to one remote-build host. The remote".to_string(), "client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(), "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(), "other name refuses with the roster. Without it the client walks the roster.".to_string(), "Refused with --local, --wet, --record or --fixture-store, which run here.".to_string()])
 }
 
 pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
@@ -901,7 +895,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     long: "local".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run remotely by default and refuse when remote does not serve them;".to_string(), "nothing runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
+    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets and declared-operation labels (//gunbc/instruments:clippy) run".to_string(), "remotely by default and refuse when remote does not serve them; nothing".to_string(), "runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no".to_string(), "local-provider entry admits a declared row yet.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: cli_remote_build_host_option_field(),
