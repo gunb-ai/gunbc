@@ -9228,7 +9228,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                     emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, selected_kind: (match call_target {
                       LocallyBoundCallee { name: _, binding: _ } => LocalBinding
                       SelectedNonCallableData { name: _, selected_decl: dd } => (if dd.module_item_kind == ModuleItemDataValue { ModuleData } else { LocalBinding})
-                      _ => ModuleData
+                      _ => SelectedCalleeKind::LocalBinding
                     }), span: span }, module_name: scope.module_name)]))
                   }
                 }
@@ -9268,7 +9268,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               let call_diags = match type_match {
                 Present { value: _ } => []
                 Absent => match bare_data_refusal {
-                  Present { value: _ } => [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, selected_kind: ModuleData, span: span }, module_name: scope.module_name)]
+                  Present { value: _ } => [make_error_node(diagnostic: NonCallableDataValueApplied { name: func_name, selected_kind: SelectedCalleeKind::LocalBinding, span: span }, module_name: scope.module_name)]
                   Absent => match global_bare_callable {
                     Present { value: _ } => []
                     Absent =>

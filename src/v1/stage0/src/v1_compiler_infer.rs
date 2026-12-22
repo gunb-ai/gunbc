@@ -19361,7 +19361,7 @@ match data_value_gate.clone() {
                                                 } else {
                                                     SelectedCalleeKind::LocalBinding
                                                 },
-    _ => SelectedCalleeKind::ModuleData,
+    _ => SelectedCalleeKind::LocalBinding,
 },
     span: span.clone(),
 }), scope.module_name.clone())]))),
@@ -19408,7 +19408,7 @@ let call_diags = match type_match.clone() {
     std::option::Option::None => match bare_data_refusal.clone() {
     Some(_) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::NonCallableDataValueApplied {
     name: func_name.clone(),
-    selected_kind: SelectedCalleeKind::ModuleData,
+    selected_kind: SelectedCalleeKind::LocalBinding,
     span: span.clone(),
 }), scope.module_name.clone())]),
     std::option::Option::None => match global_bare_callable.clone() {
