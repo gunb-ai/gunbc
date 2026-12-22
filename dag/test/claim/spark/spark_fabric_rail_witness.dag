@@ -3,7 +3,7 @@ module test.claim.spark.spark_fabric_rail_witness
 import std.types { Bool, List, NonEmptyStr, String }
 import product.host_identity { host_identity_eq }
 import extdeps.network.ipv4 { render_ipv4_address, ipv4_address_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12, operator_host_srv1 }
+import gunbc.fleet.fleet_host_identity { operator_host_5b57b9, operator_host_6967b0, operator_host_f1a125, operator_host_8d4987, operator_host_srv1 }
 import gunbc.spark.fabric_rail_desired { fabric_rail_desired, fabric_rail_desired_for, fabric_rail_address, fabric_rail_link_gbps }
 import gunbc.spark.fabric_rail_apply { fabric_rail_apply_plans, FabricRailPlansReady, FabricRailPlansRefused }
 import extdeps.netplan.netplan { NetplanDocumentRendered, NetplanDocumentRefused }
@@ -12,13 +12,13 @@ test fn every_fabric_host_has_one_distinct_rail_address_and_others_have_none() -
   length(fabric_rail_desired) == 4
     && all(fabric_rail_desired, d => length(filter(fabric_rail_desired, e => ipv4_address_eq(a: e.address, b: d.address))) == 1)
     && all(fabric_rail_desired, d => starts_with(s: render_ipv4_address(addr: d.address) as String, prefix: "192.168.110."))
-    && (match fabric_rail_address(host: operator_host_srv10) { Present { value: a } => (render_ipv4_address(addr: a) as String) == "192.168.110.15"  Absent => false })
-    && (match fabric_rail_address(host: operator_host_srv12) { Present { value: a } => (render_ipv4_address(addr: a) as String) == "192.168.110.16"  Absent => false })
+    && (match fabric_rail_address(host: operator_host_6967b0) { Present { value: a } => (render_ipv4_address(addr: a) as String) == "192.168.110.15"  Absent => false })
+    && (match fabric_rail_address(host: operator_host_8d4987) { Present { value: a } => (render_ipv4_address(addr: a) as String) == "192.168.110.16"  Absent => false })
     && (match fabric_rail_address(host: operator_host_srv1) { Absent => true  Present { value: _ } => false })
 }
 
 test fn the_netplan_document_addresses_the_leg_and_quiets_its_twin() -> Bool {
-  match fabric_rail_desired_for(host: operator_host_srv11) {
+  match fabric_rail_desired_for(host: operator_host_f1a125) {
     Absent => false
     Present { value: d } =>
       match d.netplan {

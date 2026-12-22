@@ -2,7 +2,7 @@ module test.claim.compute.restricted_request_attempt_witness
 
 import std.types { Bool, Int, String, List, NonEmptyStr }
 import std.optional { Present, Absent }
-import std.algebra { empty_map, map_insert }
+import std.algebra { empty_map, map_insert, string_contains }
 import gunbc.compute.host_capacity { SeatChargeScan, ScanOpen, ScanReturned, ReturnedByRelease }
 import gunbc.compute.restricted_request_attempt {
   RestrictedRequestAttemptHeld, restricted_request_attempt_key, restricted_request_attempt_reference,
@@ -14,8 +14,11 @@ import gunbc.compute.restricted_request_attempt {
   restricted_request_attempt_settlement, SettledByChild, SettleRelease, SettleKeepToTerm, SettleChildReachedItsBound,
   restricted_request_attempt_door_unit, restricted_request_attempt_door_scope, restricted_request_door_result_args, restricted_request_door_standing_of,
   RestrictedRequestDoorStanding, DoorEndedWithinItsBound, DoorReachedItsBound, DoorEndedOtherwise, DoorStandingUnread,
+  SettleChildStoppedAtLegDeadline, SeatFreedAtOnce, SeatKeptAfterStop, RestrictedRequestTransferStop,
+  RestrictedRequestBuildSliceStanding, BuildSliceEmpty, BuildSliceRunning, BuildSliceUnread, restricted_request_build_slice_standing_of,
+  RestrictedRequestChildEnd, ChildEndsAtLegDeadline, ChildEndsAtSeatTerm, restricted_request_attempt_child_end,
 }
-import gunbc.compute.host_capacity { TermUntil }
+import gunbc.compute.host_capacity { TermUntil, TermSeconds }
 
 data w_commit: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -87,13 +90,82 @@ test fn the_door_lists_the_transfer_unit_the_child_launches() -> Bool {
     && (match restricted_request_transfer_standing_of(exit_code: 1, stdout: "", stderr: "Failed to connect to bus") { TransferUnitUnread { reason: _ } => true  _ => false })
 }
 
-fn w_settle_after(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding, door: RestrictedRequestDoorStanding) -> String {
-  match restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }, head: head, standing: _ => standing, door: _ => door) {
+fn w_settle_ending(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding, door: RestrictedRequestDoorStanding, end: RestrictedRequestChildEnd?, stop: RestrictedRequestTransferStop) -> String {
+  match restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld { key: w_key(), ordinal: 5 }, head: head, standing: _ => standing, door: _ => door, end: end, stop_transfer: _ => stop) {
     SettledByChild { generation: _ } => "child"
     SettleRelease => "release"
     SettleKeepToTerm { reason: _ } => "keep"
     SettleChildReachedItsBound { scope } => concat("bound ", scope as String)
+    SettleChildStoppedAtLegDeadline { scope, at, seat } => join(["leg ", scope as String, " ", to_string(value: at as Int), " ", match seat {
+      SeatFreedAtOnce => "freed"
+      SeatKeptAfterStop { reason } => concat("kept ", reason)
+    }], "")
   }
+}
+
+fn w_stopped_gone() -> RestrictedRequestTransferStop {
+  RestrictedRequestTransferStop { exit_code: 0, stderr: "", after: TransferUnitGone, build: BuildSliceEmpty }
+}
+
+fn w_settle_after(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding, door: RestrictedRequestDoorStanding) -> String {
+  w_settle_ending(head: head, standing: standing, door: door, end: Present { value: ChildEndsAtSeatTerm { at: 9000 } }, stop: w_stopped_gone())
+}
+
+fn w_end_word(end: RestrictedRequestChildEnd) -> String {
+  match end {
+    ChildEndsAtLegDeadline { at } => concat("leg ", to_string(value: at as Int))
+    ChildEndsAtSeatTerm { at } => concat("term ", to_string(value: at as Int))
+  }
+}
+
+test fn the_childs_end_is_the_earlier_of_the_requests_leg_deadline_and_its_seats_term() -> Bool {
+  let real_term = restricted_request_attempt_term(accepted_at: 1000, leg_ceiling: 2135, command_seconds: 600)
+  w_end_word(end: restricted_request_attempt_child_end(leg_deadline: 3000, term: TermUntil { expires_at: 9000 }, accepted_at: 1000)) == "leg 3000"
+    && w_end_word(end: restricted_request_attempt_child_end(leg_deadline: 9500, term: TermUntil { expires_at: 9000 }, accepted_at: 1000)) == "term 9000"
+    && w_end_word(end: restricted_request_attempt_child_end(leg_deadline: 3000, term: TermSeconds { seconds: 1500 }, accepted_at: 1000)) == "term 2500"
+    && match real_term {
+      Present { value: term } => w_end_word(end: restricted_request_attempt_child_end(leg_deadline: 1000 + 2135, term: term, accepted_at: 1000)) == "leg 3135"
+      Absent => false
+    }
+}
+
+test fn a_door_stopped_at_its_leg_deadline_frees_the_seat_at_once_only_when_no_build_runs() -> Bool {
+  let scope = restricted_request_attempt_door_scope(attempt: w_door_attempt())
+  let bound = DoorReachedItsBound { scope: scope }
+  let leg = Present { value: ChildEndsAtLegDeadline { at: 3135 } }
+  let freed = concat(concat("leg ", scope as String), " 3135 freed")
+  let live = w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound, end: leg, stop: RestrictedRequestTransferStop { exit_code: 0, stderr: "", after: TransferUnitLive { listing: "gunbc-compile-transfer-x deactivating" }, build: BuildSliceEmpty })
+  let unread = w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound, end: leg, stop: RestrictedRequestTransferStop { exit_code: 5, stderr: "Unit not loaded.", after: TransferUnitUnread { reason: "bus" }, build: BuildSliceEmpty })
+  let building = w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound, end: leg, stop: RestrictedRequestTransferStop { exit_code: 0, stderr: "", after: TransferUnitGone, build: BuildSliceRunning })
+  let slice_unread = w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound, end: leg, stop: RestrictedRequestTransferStop { exit_code: 0, stderr: "", after: TransferUnitGone, build: BuildSliceUnread { reason: "eacces" } })
+  w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitLive { listing: "before the stop" }, door: bound, end: leg, stop: w_stopped_gone()) == freed
+    && w_settle_ending(head: RecordHeadUnread { reason: "eio" }, standing: TransferUnitLive { listing: "before the stop" }, door: bound, end: leg, stop: RestrictedRequestTransferStop { exit_code: 5, stderr: "Unit not loaded.", after: TransferUnitGone, build: BuildSliceEmpty }) == freed
+    && starts_with(s: live, prefix: concat(concat("leg ", scope as String), " 3135 kept "))
+    && string_contains(s: live, pattern: "gunbc-compile-transfer-x deactivating")
+    && starts_with(s: unread, prefix: concat(concat("leg ", scope as String), " 3135 kept "))
+    && string_contains(s: unread, pattern: "the stop exited 5: Unit not loaded.")
+    && starts_with(s: building, prefix: concat(concat("leg ", scope as String), " 3135 kept "))
+    && string_contains(s: building, pattern: "the build slice still runs a build unit")
+    && starts_with(s: slice_unread, prefix: concat(concat("leg ", scope as String), " 3135 kept "))
+    && string_contains(s: slice_unread, pattern: "eacces")
+    && w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: bound, end: none, stop: w_stopped_gone()) == concat("bound ", scope as String)
+    && w_settle_ending(head: RecordHeadAt { generation: 5 }, standing: TransferUnitGone, door: DoorEndedWithinItsBound, end: leg, stop: w_stopped_gone()) == "release"
+}
+
+fn w_slice_word(standing: RestrictedRequestBuildSliceStanding) -> String {
+  match standing {
+    BuildSliceEmpty => "empty"
+    BuildSliceRunning => "running"
+    BuildSliceUnread { reason } => concat("unread ", reason)
+  }
+}
+
+test fn the_build_slices_end_is_read_from_its_cgroup_events_and_anything_unread_is_not_an_end() -> Bool {
+  w_slice_word(standing: restricted_request_build_slice_standing_of(read_success: true, content: "populated 0\nfrozen 0\n", error: "")) == "empty"
+    && w_slice_word(standing: restricted_request_build_slice_standing_of(read_success: true, content: "populated 1\nfrozen 0\n", error: "")) == "running"
+    && starts_with(s: w_slice_word(standing: restricted_request_build_slice_standing_of(read_success: true, content: "frozen 0\n", error: "")), prefix: "unread ")
+    && starts_with(s: w_slice_word(standing: restricted_request_build_slice_standing_of(read_success: true, content: "populated 2\n", error: "")), prefix: "unread ")
+    && string_contains(s: w_slice_word(standing: restricted_request_build_slice_standing_of(read_success: false, content: "populated 0\n", error: "Permission denied")), pattern: "Permission denied")
 }
 
 fn w_settle(head: RestrictedRequestRecordHead, standing: RestrictedRequestTransferStanding) -> String {

@@ -2,20 +2,20 @@ module test.claim.arrival_federation_pair_witness
 
 import test.fixture.machine_identity { fixture_handle, SyntheticGhost }
 import std.types { String }
-import gunbc.fleet.fleet_host_identity { operator_host_srv15, operator_host_mtjade1 }
+import gunbc.fleet.fleet_host_identity { operator_host_021171, operator_host_mtjade1 }
 import gunbc.auth.arrival_federation_pair {
-  srv15_arrival_federation_pair, mtjade1_arrival_federation_pair,
+  host_021171_arrival_federation_pair, mtjade1_arrival_federation_pair,
   arrival_wif_pool_id, arrival_wif_provider_id, arrival_service_account_id,
   arrival_service_account, arrival_environment, arrival_pool_display_name,
   arrival_federation_pair_for_host,
 }
 
-test fn the_srv15_pair_derives_the_names_its_grant_declares() -> Bool {
-  arrival_wif_pool_id(pair: srv15_arrival_federation_pair) as String == "github-srv15-arrival"
-    && arrival_wif_provider_id(pair: srv15_arrival_federation_pair) as String == "github-srv15-arrival-oidc"
-    && arrival_service_account_id(pair: srv15_arrival_federation_pair) as String == "srv15-arrival"
-    && arrival_service_account(pair: srv15_arrival_federation_pair) as String == "srv15-arrival@gunbai-secrets.iam.gserviceaccount.com"
-    && arrival_environment(pair: srv15_arrival_federation_pair) as String == "srv15-arrival"
+test fn the_host_021171_pair_derives_the_names_its_grant_declares() -> Bool {
+  arrival_wif_pool_id(pair: host_021171_arrival_federation_pair) as String == join(["github-", operator_host_021171 as String, "-arrival"], "")
+    && arrival_wif_provider_id(pair: host_021171_arrival_federation_pair) as String == join(["github-", operator_host_021171 as String, "-arrival-oidc"], "")
+    && arrival_service_account_id(pair: host_021171_arrival_federation_pair) as String == join([operator_host_021171 as String, "-arrival"], "")
+    && arrival_service_account(pair: host_021171_arrival_federation_pair) as String == join([operator_host_021171 as String, "-arrival@gunbai-secrets.iam.gserviceaccount.com"], "")
+    && arrival_environment(pair: host_021171_arrival_federation_pair) as String == join([operator_host_021171 as String, "-arrival"], "")
 }
 
 test fn the_mtjade1_pair_is_carried_onto_the_row_unchanged() -> Bool {
@@ -27,8 +27,8 @@ test fn the_mtjade1_pair_is_carried_onto_the_row_unchanged() -> Bool {
 }
 
 test fn the_population_lookup_selects_by_host_and_refuses_an_unknown() -> Bool {
-  match arrival_federation_pair_for_host(host: operator_host_srv15) {
-    Present { value: p } => arrival_environment(pair: p) as String == "srv15-arrival"
+  match arrival_federation_pair_for_host(host: operator_host_021171) {
+    Present { value: p } => arrival_environment(pair: p) as String == join([operator_host_021171 as String, "-arrival"], "")
     Absent => false
   } && match arrival_federation_pair_for_host(host: fixture_handle(key: SyntheticGhost)) {
     Absent => true

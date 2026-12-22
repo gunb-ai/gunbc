@@ -2,14 +2,15 @@ module gunbc.integration_concern.imported_transparent_alias_fold_step_element_lo
 
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+import std.types { CommitSha }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, Integrated, IntegrationConcern, IntegrationEvidence, RequirementEstablished, RetainedExecutionResult, SuspectedCapabilityGap }
 
 data imported_transparent_alias_fold_step_element_loses_use_site_member_denotation: IntegrationConcern = IntegrationConcern {
   identity: "imported_transparent_alias_fold_step_element_loses_use_site_member_denotation",
   kind: SuspectedCapabilityGap {
     model: decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_normalized_at"),
     requirement: "A fold over an imported transparent alias whose body references a type imported from a third module (std.types type List<T> = std.algebra FreeMonoid<T>) types the step element as the use-site member, so projecting a member field inside the fold step (fn(found, e) { found + e.target } over xs: List<Pair>) is accepted at infer, exactly as it is when the fold receiver is the original FreeMonoid or a subject-local alias of the same shape.",
-    standing: RequirementUnestablished { decided_by: "swift-koi-222, by an executed hermetic probe pair on the claim route; the fold over the imported alias is refused on main, so the requirement is asserted as intended behavior but is UNestablished." },
+    standing: RequirementEstablished { by: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted") } },
   },
   affected: FreeSemigroup {
     head: decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame"),
@@ -34,5 +35,22 @@ data imported_transparent_alias_fold_step_element_loses_use_site_member_denotati
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: Integrated {
+    evidence: IntegrationEvidence {
+      integrated_at: "de21a3d6ce3a50039be3463d1208568478a2273c" as CommitSha,
+      superseded: [],
+      replacement: FreeSemigroup {
+        head: decl_ref(module_path: "v2.compiler.resolve", decl_name: "resolve_kernel_type_reading"),
+        tail: [decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_unfolded_at")],
+      },
+      executions: FreeSemigroup {
+        head: RetainedExecutionResult {
+          control: decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted"),
+          run: "gunbc test --local //test/claim/imported_transparent_alias_witness:all",
+          conclusion: "resolve_kernel_type_reading returns NotAKernelTypeReading when dag_kernel_type_binding_optional is Absent in the dag_kernel_kernel_row_declares arm, preserving DeclarationReferenceEdge(std.types.List) so infer_type_alias_unfolded_at unfolds List<Pair> to FreeMonoid<Pair> and instantiates the fold step element to Pair",
+        },
+        tail: [],
+      },
+    },
+  },
 }

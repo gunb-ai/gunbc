@@ -3,13 +3,13 @@ module test.claim.infer_discriminant_identity_waiver
 import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
 
 
-data fullpath_seam_source: String = "module probe_dl_fullpath_seam\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { std.reflection.discriminant(v: AlgebraPrimitive {}) }\n"
+data fullpath_seam_source: String = "module probe_dl_fullpath_seam\nimport v2.std.compilers.target_model { TargetOperatorShape }\nfn f() -> String { std.reflection.discriminant(v: PrefixToken {}) }\n"
 
-data bare_ambient_source: String = "module probe_dl_bare\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { discriminant(v: AlgebraPrimitive {}) }\n"
+data bare_ambient_source: String = "module probe_dl_bare\nimport v2.std.compilers.target_model { TargetOperatorShape }\nfn f() -> String { discriminant(v: PrefixToken {}) }\n"
 
-data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn discriminant<T>(v: T) -> String { \"\" }\nfn f() -> String { discriminant(v: AlgebraPrimitive {}) }\n"
+data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.target_model { TargetOperatorShape }\nfn discriminant<T>(v: T) -> String { \"\" }\nfn f() -> String { discriminant(v: PrefixToken {}) }\n"
 
-data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(AlgebraPrimitive {}) }\n"
+data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { TargetOperatorShape }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(PrefixToken {}) }\n"
 
 fn accepted_by_identity(source: String) -> CompileFixtureRow {
   row_count(
