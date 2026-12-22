@@ -282,10 +282,10 @@ pub fn census_declaration_identity(
 
 pub fn data_value_is_callable(n: Rc<Node>) -> bool {
     match n.type_annotation.clone() {
-        Some(ann) => crate::v1_compiler_infer_types::type_node_is_callable(ann.clone()),
+        Some(ann) => (ann.connective.clone() == Connective::Arrow),
         std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
-                crate::v1_compiler_infer_types::type_node_is_callable(t.clone())
+                (t.connective.clone() == Connective::Arrow)
             }
             _ => false,
         },
