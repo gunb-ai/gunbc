@@ -1,18 +1,15 @@
 module test.fixture.demanded_scope.rest_carrier_wire_rows_grain_consumer_named
 
-import std.types { NonEmptyStr, Int, String }
-import test.fixture.demanded_scope.rest_carrier_wire_rows_grain { RosterCarrierPageWire }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestResult }
 
-fn roster_carrier_page_count_named(org: NonEmptyStr) -> Int uses net: Network {
-  let carrier_is_named: RestResult<String> =
-    RestAnswered { answer: "the carrier identity is spelled by this lexeme" }
+fn roster_carrier_page_count_named(org: std.types.NonEmptyStr) -> Int uses net: Network {
+  let carrier_is_named: extdeps.transports.rest.RestResult<String> =
+    extdeps.transports.rest.RestAnswered { answer: "the carrier identity is spelled by this lexeme" }
   let arm_named = match carrier_is_named {
-    RestAnswered { answer: _ } => 1
-    RestRefused { refusal: _ } => 0
+    extdeps.transports.rest.RestAnswered { answer: _ } => 1
+    extdeps.transports.rest.RestRefused { refusal: _ } => 0
   }
-  match fleetroster.RosterCarrierRest.GetCarrierPage(org: org, per_page: 100) {
-    RestAnswered { answer } => answer.result.total
-    RestRefused { refusal: _ } => arm_named
+  match test.fixture.demanded_scope.rest_carrier_wire_rows_grain.fleetroster.RosterCarrierRest.GetCarrierPage(org: org, per_page: 100) {
+    extdeps.transports.rest.RestAnswered { answer } => answer.result.total
+    extdeps.transports.rest.RestRefused { refusal: _ } => arm_named
   }
 }

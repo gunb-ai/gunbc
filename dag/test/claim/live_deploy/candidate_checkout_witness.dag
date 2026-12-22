@@ -1,41 +1,22 @@
 module test.claim.live_deploy.candidate_checkout_witness
 
-import std.types { Bool, String, List, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.live_deploy.deployed_tree_scope {
-  path_is_deployed,
-}
-import gunbc.live_deploy.candidate {
-  CandidateCheckoutObservation,
-  CheckoutStatusScan,
-  scan_ignored_deployed_paths,
-  CandidateCheckoutClean,
-  CandidateCheckoutDirty,
-  CandidateCheckoutUnobservable,
-  CandidateUnobservableCause,
-  CandidateCheckoutNotClean,
-  CandidateCheckoutStatusRefused,
-  CandidateHeadCommitRefused,
-  candidate_unobservable_detail,
-  scan_checkout_status,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn nul() -> String {
   "\u{0}"
 }
 
-fn status_of(fields: List<String>) -> String {
+fn status_of(fields: std.types.List<String>) -> String {
   join(map(fields, f => concat(f, nul())), "")
 }
 
-fn scan_of(fields: List<String>) -> String {
+fn scan_of(fields: std.types.List<String>) -> String {
   status_of(fields: fields)
 }
 
 test fn empty_status_scans_clean() -> Bool {
-  let s = scan_checkout_status(entries_nul: "")
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: "")
   length(s.staged) == 0
     && length(s.tracked) == 0
     && length(s.untracked) == 0
@@ -44,7 +25,7 @@ test fn empty_status_scans_clean() -> Bool {
 }
 
 test fn an_unstaged_tracked_edit_lands_on_the_tracked_axis_only() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: [" M dag/gunbc/roadmap/roadmap_component.dag"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: [" M dag/gunbc/roadmap/roadmap_component.dag"]))
   length(s.tracked) == 1
     && join(s.tracked, ",") == "dag/gunbc/roadmap/roadmap_component.dag"
     && length(s.staged) == 0
@@ -53,7 +34,7 @@ test fn an_unstaged_tracked_edit_lands_on_the_tracked_axis_only() -> Bool {
 }
 
 test fn a_staged_edit_lands_on_the_staged_axis_only() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: ["M  dag/gunbc/roadmap/roadmap_component.dag"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: ["M  dag/gunbc/roadmap/roadmap_component.dag"]))
   length(s.staged) == 1
     && join(s.staged, ",") == "dag/gunbc/roadmap/roadmap_component.dag"
     && length(s.tracked) == 0
@@ -62,7 +43,7 @@ test fn a_staged_edit_lands_on_the_staged_axis_only() -> Bool {
 }
 
 test fn a_file_staged_and_then_edited_again_lands_on_both_axes() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: ["MM dag/gunbc/roadmap/roadmap_component.dag"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: ["MM dag/gunbc/roadmap/roadmap_component.dag"]))
   length(s.staged) == 1
     && length(s.tracked) == 1
     && join(s.staged, ",") == "dag/gunbc/roadmap/roadmap_component.dag"
@@ -71,7 +52,7 @@ test fn a_file_staged_and_then_edited_again_lands_on_both_axes() -> Bool {
 }
 
 test fn an_untracked_deployed_file_lands_on_the_untracked_axis() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: ["?? dag/gunbc/stowaway.dag"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: ["?? dag/gunbc/stowaway.dag"]))
   length(s.untracked) == 1
     && join(s.untracked, ",") == "dag/gunbc/stowaway.dag"
     && length(s.staged) == 0
@@ -80,7 +61,7 @@ test fn an_untracked_deployed_file_lands_on_the_untracked_axis() -> Bool {
 }
 
 test fn an_untracked_file_under_an_excluded_prefix_is_not_a_deployed_path() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: [
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: [
     "?? target/release/gunbc",
     "?? .git/COMMIT_EDITMSG",
   ]))
@@ -88,20 +69,20 @@ test fn an_untracked_file_under_an_excluded_prefix_is_not_a_deployed_path() -> B
 }
 
 test fn an_untracked_file_outside_the_excluded_prefixes_is_a_deployed_path() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: ["?? targets_of_opportunity.dag"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: ["?? targets_of_opportunity.dag"]))
   length(s.untracked) == 1 && join(s.untracked, ",") == "targets_of_opportunity.dag"
 }
 
 test fn the_prefix_filter_matches_segments_not_character_runs() -> Bool {
-  path_is_deployed(path: "targetish/x.dag")
-    && path_is_deployed(path: "dag/target/x.dag")
-    && !path_is_deployed(path: "target/x.dag")
-    && !path_is_deployed(path: "target")
-    && !path_is_deployed(path: ".git/config")
+  gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "targetish/x.dag")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/target/x.dag")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "target/x.dag")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "target")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".git/config")
 }
 
 test fn a_rename_consumes_its_source_field_without_inventing_a_record() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: [
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: [
     "R  dag/gunbc/new_name.dag",
     "dag/gunbc/old_name.dag",
   ]))
@@ -114,7 +95,7 @@ test fn a_rename_consumes_its_source_field_without_inventing_a_record() -> Bool 
 }
 
 test fn a_rename_source_that_looks_like_a_record_is_still_consumed_as_a_source() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: [
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: [
     "R  dag/gunbc/new_name.dag",
     "ab cdef",
   ]))
@@ -125,31 +106,31 @@ test fn a_rename_source_that_looks_like_a_record_is_still_consumed_as_a_source()
 }
 
 test fn a_rename_record_with_no_source_field_leaves_the_scan_expecting_one() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: ["R  dag/gunbc/new_name.dag"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: ["R  dag/gunbc/new_name.dag"]))
   s.expect_rename_source
 }
 
 test fn a_field_that_is_neither_record_nor_source_is_malformed() -> Bool {
-  let s = scan_checkout_status(entries_nul: scan_of(fields: ["nonsense"]))
+  let s = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: scan_of(fields: ["nonsense"]))
   s.malformed
 }
 
 test fn an_ignored_file_inside_a_source_root_is_a_deployed_path() -> Bool {
-  let scanned = scan_ignored_deployed_paths(
+  let scanned = gunbc.live_deploy.candidate.scan_ignored_deployed_paths(
     paths_nul: scan_of(fields: ["src/v2/test/claim/manual/sg2_scratch_probe.dag"])
   )
   join(scanned, ",") == "src/v2/test/claim/manual/sg2_scratch_probe.dag"
 }
 
 test fn an_ignored_file_under_an_excluded_prefix_is_not_a_deployed_path() -> Bool {
-  let scanned = scan_ignored_deployed_paths(
+  let scanned = gunbc.live_deploy.candidate.scan_ignored_deployed_paths(
     paths_nul: scan_of(fields: ["target/release/gunbc", "target/debug/build/x/out"])
   )
   length(scanned) == 0
 }
 
 test fn the_ignored_scan_keeps_deployed_paths_and_drops_excluded_ones() -> Bool {
-  let scanned = scan_ignored_deployed_paths(paths_nul: scan_of(fields: [
+  let scanned = gunbc.live_deploy.candidate.scan_ignored_deployed_paths(paths_nul: scan_of(fields: [
     ".env",
     "target/release/gunbc",
     ".gunbc/ledger.json",
@@ -161,16 +142,16 @@ test fn the_ignored_scan_keeps_deployed_paths_and_drops_excluded_ones() -> Bool 
 }
 
 test fn an_ignored_path_under_a_targetish_directory_is_still_deployed() -> Bool {
-  let scanned = scan_ignored_deployed_paths(paths_nul: scan_of(fields: ["targetish/x.dag"]))
+  let scanned = gunbc.live_deploy.candidate.scan_ignored_deployed_paths(paths_nul: scan_of(fields: ["targetish/x.dag"]))
   join(scanned, ",") == "targetish/x.dag"
 }
 
 test fn no_ignored_files_yields_no_deployed_paths() -> Bool {
-  length(scan_ignored_deployed_paths(paths_nul: "")) == 0
+  length(gunbc.live_deploy.candidate.scan_ignored_deployed_paths(paths_nul: "")) == 0
 }
 
 test fn the_not_clean_refusal_names_every_axis_and_its_paths() -> Bool {
-  let d = candidate_unobservable_detail(cause: CandidateCheckoutNotClean {
+  let d = gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: gunbc.live_deploy.candidate.CandidateCheckoutNotClean {
     tracked_changes: ["dag/a.dag"],
     staged_changes: ["dag/b.dag"],
     untracked_deployed_paths: ["dag/c.dag"],
@@ -188,7 +169,7 @@ test fn the_not_clean_refusal_names_every_axis_and_its_paths() -> Bool {
 }
 
 test fn an_empty_axis_is_named_rather_than_dropped() -> Bool {
-  let d = candidate_unobservable_detail(cause: CandidateCheckoutNotClean {
+  let d = gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: gunbc.live_deploy.candidate.CandidateCheckoutNotClean {
     tracked_changes: [],
     staged_changes: ["dag/b.dag"],
     untracked_deployed_paths: [],
@@ -201,8 +182,8 @@ test fn an_empty_axis_is_named_rather_than_dropped() -> Bool {
 }
 
 test fn the_status_refusal_is_distinct_from_the_not_clean_refusal() -> Bool {
-  let refused = candidate_unobservable_detail(cause: CandidateCheckoutStatusRefused { detail: "boom" })
-  let head = candidate_unobservable_detail(cause: CandidateHeadCommitRefused)
+  let refused = gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: gunbc.live_deploy.candidate.CandidateCheckoutStatusRefused { detail: "boom" })
+  let head = gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: gunbc.live_deploy.candidate.CandidateHeadCommitRefused)
   string_contains(s: refused, pattern: "CandidateCheckoutStatusRefused")
     && string_contains(s: refused, pattern: "boom")
     && !string_contains(s: refused, pattern: "CandidateCheckoutNotClean")
@@ -210,40 +191,40 @@ test fn the_status_refusal_is_distinct_from_the_not_clean_refusal() -> Bool {
 }
 
 test fn the_bootstrap_receipt_channels_are_not_deployed() -> Bool {
-  !path_is_deployed(path: ".gunbc-converge-receipts/receipt-446101-0")
-    && !path_is_deployed(path: ".gunbc-build-receipts/receipt-1-0")
-    && path_is_deployed(path: ".gunbc-converge-receiptsx/y")
+  !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".gunbc-converge-receipts/receipt-446101-0")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".gunbc-build-receipts/receipt-1-0")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".gunbc-converge-receiptsx/y")
 }
 
 test fn agent_session_and_local_tool_state_is_not_deployed() -> Bool {
-  !path_is_deployed(path: ".claude")
-    && !path_is_deployed(path: ".claude/settings.local.json")
-    && !path_is_deployed(path: ".claude/worktrees/agent-a08ba29cba32fef1b/dag/x.dag")
-    && !path_is_deployed(path: ".gunbc/state.json")
-    && !path_is_deployed(path: "target-codex/debug/x")
-    && !path_is_deployed(path: ".cargo-home/registry/x")
+  !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".claude")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".claude/settings.local.json")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".claude/worktrees/agent-a08ba29cba32fef1b/dag/x.dag")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".gunbc/state.json")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "target-codex/debug/x")
+    && !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".cargo-home/registry/x")
 }
 
 test fn the_env_family_and_the_read_source_root_probe_are_still_refused() -> Bool {
-  path_is_deployed(path: ".env")
-    && path_is_deployed(path: ".env.local")
-    && path_is_deployed(path: ".env.production.local")
-    && path_is_deployed(path: "src/v2/test/claim/manual/sg2_scratch_probe.dag")
+  gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".env")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".env.local")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".env.production.local")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "src/v2/test/claim/manual/sg2_scratch_probe.dag")
 }
 
 test fn the_appended_dotted_prefixes_still_match_segments_not_character_runs() -> Bool {
-  path_is_deployed(path: ".claudex/x.dag")
-    && path_is_deployed(path: "dag/.claude/x.dag")
-    && path_is_deployed(path: "target-codexish/x")
+  gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: ".claudex/x.dag")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/.claude/x.dag")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "target-codexish/x")
 }
 
 test fn the_recurring_failure_mode_roster_is_excluded_as_a_file_and_authored_rows_ship() -> Bool {
-  !path_is_deployed(path: "dag/gunbc/recurring_failure_mode/roster.dag")
-    && path_is_deployed(path: "dag/gunbc/recurring_failure_mode/empty_capture_read_as_clean_result.dag")
+  !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/gunbc/recurring_failure_mode/roster.dag")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/gunbc/recurring_failure_mode/empty_capture_read_as_clean_result.dag")
 }
 
 test fn the_derived_rung_drop_roster_is_excluded_as_a_file_not_a_prefix() -> Bool {
-  !path_is_deployed(path: "dag/gunbc/rung_drop/roster.dag")
-    && path_is_deployed(path: "dag/gunbc/rung_drop/self_host_emit_derisk_claim_unobserved.dag")
-    && path_is_deployed(path: "dag/gunbc/rung_drop/roster.dag.bak")
+  !gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/gunbc/rung_drop/roster.dag")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/gunbc/rung_drop/self_host_emit_derisk_claim_unobserved.dag")
+    && gunbc.live_deploy.deployed_tree_scope.path_is_deployed(path: "dag/gunbc/rung_drop/roster.dag.bak")
 }

@@ -1,79 +1,63 @@
 module test.claim.supermicro_h11ssl_unit1_hand_install_witness
 
-import std.types { Bool }
-import std.optional { Present, Absent }
-import extdeps.network.ipv4 { Ipv4Parsed, Ipv4ParseFailed, parse_ipv4_address, ipv4_address_eq, render_ipv4_address }
-import gunbc.machine_intake.supermicro_h11ssl_first_contact { supermicro_h11ssl_first_contact_receipt }
-import gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt {
-  supermicro_h11ssl_unit1_hand_install,
-  supermicro_h11ssl_unit1_install_media_held,
-  supermicro_h11ssl_unit1_hand_install_open_obligations,
-  supermicro_h11ssl_unit1_tracked_fields,
-  supermicro_h11ssl_unit1_install_media_tracked_fields,
-  supermicro_h11ssl_unit1_disk_layout_tracked_fields,
-  supermicro_h11ssl_unit1_system_state_tracked_fields,
-  supermicro_h11ssl_unit1_relayed_day_is_day_granularity,
-  hand_install_field_figure,
-  hand_install_completed_step,
-}
 
 test fn w_the_install_is_recorded_as_a_declared_ruling_not_a_completed_effect() -> Bool {
-  match supermicro_h11ssl_unit1_hand_install.realization {
+  match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.realization {
     DeclaredByOperator { ruled_on: d, relayed: r } =>
       d == "2026-10-24"
         && !(r as String == "")
-        && supermicro_h11ssl_unit1_relayed_day_is_day_granularity(d)
+        && gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_relayed_day_is_day_granularity(d)
     Completed { performed: _ } => false
   }
-    && match hand_install_completed_step(supermicro_h11ssl_unit1_hand_install.realization) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.hand_install_completed_step(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.realization) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 test fn w_unrelayed_media_reads_absent_not_default() -> Bool {
-  match supermicro_h11ssl_unit1_install_media_held(supermicro_h11ssl_unit1_hand_install.install_media) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_install_media_held(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.install_media) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn w_open_fields_are_the_checklist_each_with_an_obligation() -> Bool {
-  let open = supermicro_h11ssl_unit1_hand_install_open_obligations()
-  let tracked = supermicro_h11ssl_unit1_tracked_fields()
+  let open = gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install_open_obligations()
+  let tracked = gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_tracked_fields()
   count(open) == 9
     && all(open, o => !(o as String == ""))
     && count(tracked) == 9
-    && count(supermicro_h11ssl_unit1_install_media_tracked_fields(supermicro_h11ssl_unit1_hand_install.install_media)) == 3
-    && count(supermicro_h11ssl_unit1_disk_layout_tracked_fields(supermicro_h11ssl_unit1_hand_install.disk_layout)) == 2
-    && count(supermicro_h11ssl_unit1_system_state_tracked_fields(supermicro_h11ssl_unit1_hand_install.system_state)) == 3
+    && count(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_install_media_tracked_fields(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.install_media)) == 3
+    && count(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_disk_layout_tracked_fields(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.disk_layout)) == 2
+    && count(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_system_state_tracked_fields(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.system_state)) == 3
 }
 
 test fn w_the_day_guard_refuses_instant_shapes() -> Bool {
-  supermicro_h11ssl_unit1_relayed_day_is_day_granularity("2026-10-24")
-    && !supermicro_h11ssl_unit1_relayed_day_is_day_granularity("2026-10-24T00:00:00Z")
+  gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_relayed_day_is_day_granularity("2026-10-24")
+    && !gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_relayed_day_is_day_granularity("2026-10-24T00:00:00Z")
 }
 
 test fn w_the_relayed_companion_report_is_distinguishable_from_the_unknowns() -> Bool {
-  match hand_install_field_figure(supermicro_h11ssl_unit1_hand_install.companion_hardware_report) {
-    Present { value: f } => !(f.value as String == "")
-    Absent => false
+  match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.hand_install_field_figure(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.companion_hardware_report) {
+    std.optional.Present { value: f } => !(f.value as String == "")
+    std.optional.Absent => false
   }
-    && match hand_install_field_figure(supermicro_h11ssl_unit1_hand_install.system_state.hostname) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.hand_install_field_figure(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.system_state.hostname) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match hand_install_field_figure(supermicro_h11ssl_unit1_hand_install.operator_stated_phase) {
-      Absent => true
-      Present { value: _ } => false
+    && match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.hand_install_field_figure(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.operator_stated_phase) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 test fn w_the_receipt_keys_on_the_bmc_252_unit() -> Bool {
-  match parse_ipv4_address(supermicro_h11ssl_first_contact_receipt.bmc_address as String) {
-    Ipv4Parsed { address: a } => ipv4_address_eq(a: a, b: supermicro_h11ssl_unit1_hand_install.bmc_ipv4)
-    Ipv4ParseFailed { error: _ } => false
+  match extdeps.network.ipv4.parse_ipv4_address(gunbc.machine_intake.supermicro_h11ssl_first_contact.supermicro_h11ssl_first_contact_receipt.bmc_address as String) {
+    extdeps.network.ipv4.Ipv4Parsed { address: a } => extdeps.network.ipv4.ipv4_address_eq(a: a, b: gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.bmc_ipv4)
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => false
   }
-    && supermicro_h11ssl_unit1_hand_install.unit_key == "supermicro-h11ssl-unit1"
-    && (render_ipv4_address(supermicro_h11ssl_unit1_hand_install.bmc_ipv4) as String) == "192.168.1.252"
+    && gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.unit_key == "supermicro-h11ssl-unit1"
+    && (extdeps.network.ipv4.render_ipv4_address(gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.supermicro_h11ssl_unit1_hand_install.bmc_ipv4) as String) == "192.168.1.252"
 }

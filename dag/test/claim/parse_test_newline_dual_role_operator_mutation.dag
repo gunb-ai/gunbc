@@ -1,99 +1,51 @@
 module test.claim.parse_test_newline_dual_role_operator_mutation
 
-import v2.compiler.parse { PreparedGrammar, parse_module_prepared, prepare_grammar }
-import v2.std.diagnostic { Outcome }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_grammar }
-import std.algebra { fold_list }
-import v2.std.grammar {
-  AfterLineBreak,
-  Choice,
-  Expect,
-  GrammarExpr,
-  GrammarExprFold,
-  GrammarProduction,
-  GrammarRoot,
-  InfixTable,
-  LiteralTerminal,
-  ModeledGrammar,
-  Nonterminal,
-  Optional,
-  ParseGrammar,
-  NotPredicate,
-  RefuseOnMatch,
-  Repeat,
-  Sequence,
-  StampClass,
-  Terminal,
-  VoidGrammar,
-  fold_grammar_expr
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.parse_refusal_reason {
-  DataValueMissingAfterEq,
-  FnExpressionBodyMissingAfterEq,
-  KeywordAsPathSegment,
-  KeywordAsValueName,
-  LayoutUnknownWithoutSource,
-  NewlineBeforeDualRoleOperator,
-  NonAssociativeOperatorChain,
-  ParseRefusalReason
-}
-import v2.std.integer { Int }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import v2.test.claim.parse.newline_dual_role_operator_parse {
-  newline_minus_after_block_source,
-  newline_minus_after_operand_source,
-  same_line_minus_source
-}
 
-fn strip_refusals(expr: GrammarExpr) -> GrammarExpr {
-  fold_grammar_expr(
+fn strip_refusals(expr: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.fold_grammar_expr(
     expr: expr,
-    algebra: GrammarExprFold {
-      terminal: fn(token_class, stamp) { Terminal { token_class: token_class, stamp: stamp } },
-      literal_terminal: fn(token_class, lexeme) { LiteralTerminal { token_class: token_class, lexeme: lexeme } },
-      nonterminal: fn(production) { Nonterminal { production: production } },
-      sequence: fn(l, r) { Sequence { left: l, right: r } },
-      choice: fn(l, r) { Choice { left: l, right: r } },
-      optional: fn(e) { Optional { element: e } },
-      repeat: fn(e) { Repeat { element: e } },
-      expect: fn(e, reason) { Expect { element: e, reason: reason } },
+    algebra: v2.std.grammar.GrammarExprFold {
+      terminal: fn(token_class, stamp) { v2.std.grammar.Terminal { token_class: token_class, stamp: stamp } },
+      literal_terminal: fn(token_class, lexeme) { v2.std.grammar.LiteralTerminal { token_class: token_class, lexeme: lexeme } },
+      nonterminal: fn(production) { v2.std.grammar.Nonterminal { production: production } },
+      sequence: fn(l, r) { v2.std.grammar.Sequence { left: l, right: r } },
+      choice: fn(l, r) { v2.std.grammar.Choice { left: l, right: r } },
+      optional: fn(e) { v2.std.grammar.Optional { element: e } },
+      repeat: fn(e) { v2.std.grammar.Repeat { element: e } },
+      expect: fn(e, reason) { v2.std.grammar.Expect { element: e, reason: reason } },
       refuse_on_match: fn(e, reason) {
         if is_newline_refusal(reason: reason) {
-          Terminal { token_class: ^newline_mutation_no_token_carries_this_class, stamp: StampClass }
+          v2.std.grammar.Terminal { token_class: ^newline_mutation_no_token_carries_this_class, stamp: v2.std.grammar.StampClass }
         } else {
-          RefuseOnMatch { element: e, reason: reason }
+          v2.std.grammar.RefuseOnMatch { element: e, reason: reason }
         }
       },
-      after_line_break: fn(e) { AfterLineBreak { element: e } },
-      not_predicate: fn(e) { NotPredicate { element: e } },
-      infix_table: fn(operand, guard, operators) { InfixTable { operand: operand, continuation_guard: guard, operators: operators } }
+      after_line_break: fn(e) { v2.std.grammar.AfterLineBreak { element: e } },
+      not_predicate: fn(e) { v2.std.grammar.NotPredicate { element: e } },
+      infix_table: fn(operand, guard, operators) { v2.std.grammar.InfixTable { operand: operand, continuation_guard: guard, operators: operators } }
     }
   )
 }
 
-fn is_newline_refusal(reason: ParseRefusalReason) -> Bool {
+fn is_newline_refusal(reason: v2.std.parse_refusal_reason.ParseRefusalReason) -> Bool {
   match reason {
-    NewlineBeforeDualRoleOperator => true
-    FnExpressionBodyMissingAfterEq => false
-    DataValueMissingAfterEq => false
-    LayoutUnknownWithoutSource => false
-    KeywordAsPathSegment => false
+    v2.std.parse_refusal_reason.NewlineBeforeDualRoleOperator => true
+    v2.std.parse_refusal_reason.FnExpressionBodyMissingAfterEq => false
+    v2.std.parse_refusal_reason.DataValueMissingAfterEq => false
+    v2.std.parse_refusal_reason.LayoutUnknownWithoutSource => false
+    v2.std.parse_refusal_reason.KeywordAsPathSegment => false
     LetInExpressionDropped => false
     DeclarationMarkerNotTest => false
-    KeywordAsValueName => false
+    v2.std.parse_refusal_reason.KeywordAsValueName => false
     TokenStartsNotIncreasing => false
-    NonAssociativeOperatorChain => false
+    v2.std.parse_refusal_reason.NonAssociativeOperatorChain => false
   }
 }
 
-fn newline_refusal_arm_count(expr: GrammarExpr) -> Int {
-  fold_grammar_expr(
+fn newline_refusal_arm_count(expr: v2.std.grammar.GrammarExpr) -> Int {
+  v2.std.grammar.fold_grammar_expr(
     expr: expr,
-    algebra: GrammarExprFold {
+    algebra: v2.std.grammar.GrammarExprFold {
       terminal: fn(_, _) { 0 },
       literal_terminal: fn(_, _) { 0 },
       nonterminal: fn(_) { 0 },
@@ -110,23 +62,23 @@ fn newline_refusal_arm_count(expr: GrammarExpr) -> Int {
   )
 }
 
-fn no_productions() -> List<GrammarProduction> {
+fn no_productions() -> List<v2.std.grammar.GrammarProduction> {
   []
 }
 
-fn mutant_grammar() -> ParseGrammar {
-  match dag_grammar() {
-    ModeledGrammar { root: r } =>
-      ModeledGrammar {
-        root: GrammarRoot {
+fn mutant_grammar() -> v2.std.grammar.ParseGrammar {
+  match v2.extdeps.languages.dag.dag_grammar() {
+    v2.std.grammar.ModeledGrammar { root: r } =>
+      v2.std.grammar.ModeledGrammar {
+        root: v2.std.grammar.GrammarRoot {
           start: r.start,
-          productions: fold_list(xs: r.productions, empty: no_productions(), cons: fn(acc, prod) {
-            concat(acc, [GrammarProduction { name: prod.name, expression: strip_refusals(expr: prod.expression), emitted: prod.emitted }])
+          productions: std.algebra.fold_list(xs: r.productions, empty: no_productions(), cons: fn(acc, prod) {
+            concat(acc, [v2.std.grammar.GrammarProduction { name: prod.name, expression: strip_refusals(expr: prod.expression), emitted: prod.emitted }])
           }),
           sync_tokens: r.sync_tokens
         }
       }
-    VoidGrammar => VoidGrammar
+    v2.std.grammar.VoidGrammar => v2.std.grammar.VoidGrammar
   }
 }
 
@@ -135,29 +87,29 @@ type RefusalArmCensus {
 }
 
 fn nlm_refusal_arm_census() -> RefusalArmCensus {
-  match dag_grammar() {
-    ModeledGrammar { root: r } =>
+  match v2.extdeps.languages.dag.dag_grammar() {
+    v2.std.grammar.ModeledGrammar { root: r } =>
       RefusalArmCensus {
-        newline: fold_list(xs: r.productions, empty: 0, cons: fn(acc, prod) { acc + newline_refusal_arm_count(expr: prod.expression) })
+        newline: std.algebra.fold_list(xs: r.productions, empty: 0, cons: fn(acc, prod) { acc + newline_refusal_arm_count(expr: prod.expression) })
       }
-    VoidGrammar => RefusalArmCensus { newline: 0 }
+    v2.std.grammar.VoidGrammar => RefusalArmCensus { newline: 0 }
   }
 }
 
-fn nlm_mutant_prepared() -> Outcome<PreparedGrammar> {
-  prepare_grammar(grammar: mutant_grammar())
+fn nlm_mutant_prepared() -> v2.std.diagnostic.Outcome<v2.compiler.parse.PreparedGrammar> {
+  v2.compiler.parse.prepare_grammar(grammar: mutant_grammar())
 }
 
-fn accepts_prepared(text: String, file: Symbol, prepared: Outcome<PreparedGrammar>) -> Bool {
+fn accepts_prepared(text: String, file: v2.std.node.Symbol, prepared: v2.std.diagnostic.Outcome<v2.compiler.parse.PreparedGrammar>) -> Bool {
   match prepared {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: p, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: p, diagnostics: _ } =>
       match tokenize(text: text, file: file, rules: dag_lex()) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: stream, diagnostics: _ } =>
-          match parse_module_prepared(tokens: stream, prepared: p) {
-            Accepted { value: _, diagnostics: _ } => true
-            Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: p) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
       }
   }
@@ -168,13 +120,13 @@ test fn witness_the_live_grammar_carries_the_newline_refusal() -> Bool {
 }
 
 test fn witness_without_the_refusal_a_next_line_minus_after_an_operand_merges_RED() -> Bool {
-  accepts_prepared(text: newline_minus_after_operand_source, file: ^nlm_plain, prepared: nlm_mutant_prepared())
+  accepts_prepared(text: v2.test.claim.parse.newline_dual_role_operator_parse.newline_minus_after_operand_source, file: ^nlm_plain, prepared: nlm_mutant_prepared())
 }
 
 test fn witness_without_the_refusal_a_next_line_minus_after_a_block_merges_RED() -> Bool {
-  accepts_prepared(text: newline_minus_after_block_source, file: ^nlm_block, prepared: nlm_mutant_prepared())
+  accepts_prepared(text: v2.test.claim.parse.newline_dual_role_operator_parse.newline_minus_after_block_source, file: ^nlm_block, prepared: nlm_mutant_prepared())
 }
 
 test fn witness_without_the_refusal_a_same_line_minus_still_parses() -> Bool {
-  accepts_prepared(text: same_line_minus_source, file: ^nlm_same, prepared: nlm_mutant_prepared())
+  accepts_prepared(text: v2.test.claim.parse.newline_dual_role_operator_parse.same_line_minus_source, file: ^nlm_same, prepared: nlm_mutant_prepared())
 }

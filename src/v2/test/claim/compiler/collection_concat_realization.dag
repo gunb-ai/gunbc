@@ -1,25 +1,8 @@
 module v2.test.claim.compiler.collection_concat_realization
 
-import v2.compiler.fold_lowering { collection_roster_carrier_type, collection_roster_primitive_call_signature_in, CollectionRosterRow, NotARosterPrimitiveCallRow, RosterFreeMonoidPrimitiveCall, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_row_optional, collection_roster_primitive_call_signature_at, collection_roster_signature_arrow }
-import v2.compiler.infer { infer_roster_reference_facts, InferFormalMatched, InferFormalShapeMismatch, infer_formals_from_domain, infer_match_generic_formal, infer_type_instantiated }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer_tree, fmi_reason }
-import std.types { Bool, List }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason, node_locus }
-import v2.test.claim.compiler.compile_eval_thesis_proof { compile_eval_thesis_termination_proof }
-import v2.std.qualified_name { declaration_reference_node, declaration_reference_path_optional, parameter_reference_path_optional, qualified_name_last_segment, qualified_name_to_dotted_string }
-import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, positional_child_target_nodes, Atom, Edge, Instantiation, Node, Positional, TypeNode, node_subtree_nodes, node_synthetic, symbol_intern_lexeme, NotADeclaration }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.std.list_introduction { list_introduction_head_path }
-import v2.extdeps.languages.dag { dag_binding_denotation }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.primitives { CarrierSensitive, concat_contract }
-import std.algebra { Cons, Empty, NamedTemplate, list_at_optional }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
@@ -32,27 +15,27 @@ type CcaRouteReading {
 }
 
 fn cca_route_reading() -> CcaRouteReading {
-  match fmi_assemble(src: cca_route_source) {
-    Rejected { diagnostics: _ } => CcaRouteReading { row_references: 0, parameter_named_concat_bound: false, infer_accepted: false }
-    Accepted { value: tree, diagnostics: _ } =>
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: cca_route_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => CcaRouteReading { row_references: 0, parameter_named_concat_bound: false, infer_accepted: false }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       CcaRouteReading {
-        row_references: fold(node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
-          match declaration_reference_path_optional(node: n) {
-            Present { value: p } => if qualified_name_to_dotted_string(qn: p) == cca_row_path { acc + 1 } else { acc }
-            Absent => acc
+        row_references: fold(v2.std.node.node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
+          match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+            std.optional.Present { value: p } => if v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == cca_row_path { acc + 1 } else { acc }
+            std.optional.Absent => acc
           }
         }),
-        parameter_named_concat_bound: fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
-          acc || (match parameter_reference_path_optional(node: n) {
-            Present { value: p } =>
-              match qualified_name_last_segment(qn: p) {
-                Present { value: leaf } => leaf == ^concat
-                Absent => false
+        parameter_named_concat_bound: fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
+          acc || (match v2.std.qualified_name.parameter_reference_path_optional(node: n) {
+            std.optional.Present { value: p } =>
+              match v2.std.qualified_name.qualified_name_last_segment(qn: p) {
+                std.optional.Present { value: leaf } => leaf == ^concat
+                std.optional.Absent => false
               }
-            Absent => false
+            std.optional.Absent => false
           })
         }),
-        infer_accepted: fmi_reason(o: fmi_infer_tree(tree: tree)) == ^accepted
+        infer_accepted: v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)) == ^accepted
       }
   }
 }
@@ -62,107 +45,107 @@ test fn cca_route_runs_on_the_real_path() -> Bool {
   r.row_references == 1 && r.parameter_named_concat_bound && r.infer_accepted
 }
 
-fn cca_formals() -> List<Node> {
-  match collection_roster_primitive_call_row_optional(head: ^concat) {
-    Absent => Empty
-    Present { value: row } =>
-      match collection_roster_signature_arrow(row: row) {
-        Absent => Empty
-        Present { value: arrow } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
-            Absent => Empty
-            Present { value: domain } =>
-              match infer_formals_from_domain(domain: domain) {
-                Absent => Empty
-                Present { value: formals } => fold(formals, init: Empty, f: fn(acc, formal) { Cons { head: formal.declared, tail: acc } })
+fn cca_formals() -> std.types.List<v2.std.node.Node> {
+  match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: ^concat) {
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: row } =>
+      match v2.compiler.fold_lowering.collection_roster_signature_arrow(row: row) {
+        std.optional.Absent => std.algebra.Empty
+        std.optional.Present { value: arrow } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 0) {
+            std.optional.Absent => std.algebra.Empty
+            std.optional.Present { value: domain } =>
+              match v2.compiler.infer.infer_formals_from_domain(domain: domain) {
+                std.optional.Absent => std.algebra.Empty
+                std.optional.Present { value: formals } => fold(formals, init: std.algebra.Empty, f: fn(acc, formal) { std.algebra.Cons { head: formal.declared, tail: acc } })
               }
           }
       }
   }
 }
 
-fn cca_int_type() -> Node {
-  match dag_binding_denotation(sym: ^dag_binding_type_int) {
-    Present { value: t } => t
-    Absent => node_synthetic(kind: TypeNode { connective: Atom { identity: ^dag_binding_type_int } }, children: [])
+fn cca_int_type() -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_binding_denotation(sym: ^dag_binding_type_int) {
+    std.optional.Present { value: t } => t
+    std.optional.Absent => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_type_int } }, children: [])
   }
 }
 
-fn cca_pair_type() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^cca_pair } }, children: [])
+fn cca_pair_type() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^cca_pair } }, children: [])
 }
 
-fn cca_list_of(element: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Instantiation },
+fn cca_list_of(element: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: list_introduction_head_path(), occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
-      Edge { label: Positional, target: element, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: v2.std.list_introduction.list_introduction_head_path(), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: element, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
 test fn cca_signature_is_two_formals_over_one_carrier() -> Bool {
   match cca_formals() {
-    Cons { head: a, tail: Cons { head: b, tail: Empty } } => node_same_occurrence(a: a, b: collection_roster_carrier_type()) && node_same_occurrence(a: a, b: b)
+    std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: std.algebra.Empty } } => v2.std.node.node_same_occurrence(a: a, b: v2.compiler.fold_lowering.collection_roster_carrier_type()) && v2.std.node.node_same_occurrence(a: a, b: b)
     _ => false
   }
 }
 
 test fn cca_mismatched_element_instantiates_to_a_different_list() -> Bool {
-  match list_at_optional(xs: cca_formals(), index: 0) {
-    Absent => false
-    Present { value: formal } =>
-      match infer_match_generic_formal(formal: formal, produced: cca_list_of(element: cca_pair_type()), type_params: [^collection_roster_carrier], instances: Empty, declarations: empty_symbol_index()) {
-        InferFormalShapeMismatch => false
-        InferFormalMatched { instances: bound } =>
-          node_same_occurrence(a: infer_type_instantiated(t: formal, instances: bound), b: cca_list_of(element: cca_pair_type()))
-            && !node_same_occurrence(a: infer_type_instantiated(t: formal, instances: bound), b: cca_list_of(element: cca_int_type()))
+  match std.algebra.list_at_optional(xs: cca_formals(), index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: formal } =>
+      match v2.compiler.infer.infer_match_generic_formal(formal: formal, produced: cca_list_of(element: cca_pair_type()), type_params: [^collection_roster_carrier], instances: std.algebra.Empty, declarations: v2.std.symbol_index.empty_symbol_index()) {
+        v2.compiler.infer.InferFormalShapeMismatch => false
+        v2.compiler.infer.InferFormalMatched { instances: bound } =>
+          v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: formal, instances: bound), b: cca_list_of(element: cca_pair_type()))
+            && !v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_type_instantiated(t: formal, instances: bound), b: cca_list_of(element: cca_int_type()))
       }
   }
 }
 
 test fn cca_bound_row_is_the_concat_primitive_at_log_cost() -> Bool {
-  let row_is_concat = match collection_roster_primitive_call_row_optional(head: symbol_intern_lexeme(lexeme: concat_contract.name)) {
-    Present { value: r } => r.template.name == concat_contract.name
-    Absent => false
+  let row_is_concat = match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: v2.std.node.symbol_intern_lexeme(lexeme: std.primitives.concat_contract.name)) {
+    std.optional.Present { value: r } => r.template.name == std.primitives.concat_contract.name
+    std.optional.Absent => false
   }
-  row_is_concat && match concat_contract.carrier_cost {
-    CarrierSensitive { ephemeral_work: _, persistent_work: w } => w == "log(n + m)"
+  row_is_concat && match std.primitives.concat_contract.carrier_cost {
+    std.primitives.CarrierSensitive { ephemeral_work: _, persistent_work: w } => w == "log(n + m)"
     _ => false
   }
 }
 
 test fn cca_signature_lookup_tells_a_primitive_row_from_a_fold_row() -> Bool {
-  (match collection_roster_primitive_call_signature_at(path: "std.algebra.collection_concat_shape") {
-    RosterPrimitiveCallSignature { arrow: _ } => true
-    RosterPrimitiveCallSignatureUnreadable => false
-    NotARosterPrimitiveCallRow => false
-  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.collection_map_shape") {
-    NotARosterPrimitiveCallRow => true
-    RosterPrimitiveCallSignature { arrow: _ } => false
-    RosterPrimitiveCallSignatureUnreadable => false
+  (match v2.compiler.fold_lowering.collection_roster_primitive_call_signature_at(path: "std.algebra.collection_concat_shape") {
+    v2.compiler.fold_lowering.RosterPrimitiveCallSignature { arrow: _ } => true
+    v2.compiler.fold_lowering.RosterPrimitiveCallSignatureUnreadable => false
+    v2.compiler.fold_lowering.NotARosterPrimitiveCallRow => false
+  }) && (match v2.compiler.fold_lowering.collection_roster_primitive_call_signature_at(path: "std.algebra.collection_map_shape") {
+    v2.compiler.fold_lowering.NotARosterPrimitiveCallRow => true
+    v2.compiler.fold_lowering.RosterPrimitiveCallSignature { arrow: _ } => false
+    v2.compiler.fold_lowering.RosterPrimitiveCallSignatureUnreadable => false
   })
 }
 
-fn cca_unreadable_row() -> CollectionRosterRow {
-  CollectionRosterRow {
-    head: symbol_intern_lexeme(lexeme: "cca_unreadable"),
-    template: { name: "cca_unreadable", param_types: [], return_type: NamedTemplate { name: "cca_no_such_kernel_type" }, size_effect: none, cost_shape: none, callback_element_position: none },
-    row: DeclarationRef { module_path: "v2.test.claim.compiler.collection_concat_realization", decl_name: "cca_unreadable_row", field: WholeDeclaration },
-    form: RosterFreeMonoidPrimitiveCall
+fn cca_unreadable_row() -> v2.compiler.fold_lowering.CollectionRosterRow {
+  v2.compiler.fold_lowering.CollectionRosterRow {
+    head: v2.std.node.symbol_intern_lexeme(lexeme: "cca_unreadable"),
+    template: { name: "cca_unreadable", param_types: [], return_type: std.algebra.NamedTemplate { name: "cca_no_such_kernel_type" }, size_effect: none, cost_shape: none, callback_element_position: none },
+    row: std.decl_ref.DeclarationRef { module_path: "v2.test.claim.compiler.collection_concat_realization", decl_name: "cca_unreadable_row", field: std.decl_ref.WholeDeclaration },
+    form: v2.compiler.fold_lowering.RosterFreeMonoidPrimitiveCall
   }
 }
 
 test fn cca_unreadable_roster_row_refuses_at_infer_located() -> Bool {
-  let reference = node_synthetic(kind: TypeNode { connective: Atom { identity: ^cca_unreadable_reference } }, children: [])
-  let lookup = collection_roster_primitive_call_signature_in(rows: [cca_unreadable_row()], path: "v2.test.claim.compiler.collection_concat_realization.cca_unreadable_row")
+  let reference = v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^cca_unreadable_reference } }, children: [])
+  let lookup = v2.compiler.fold_lowering.collection_roster_primitive_call_signature_in(rows: [cca_unreadable_row()], path: "v2.test.claim.compiler.collection_concat_realization.cca_unreadable_row")
   (match lookup {
-    RosterPrimitiveCallSignatureUnreadable => true
-    RosterPrimitiveCallSignature { arrow: _ } => false
-    NotARosterPrimitiveCallRow => false
-  }) && (match infer_roster_reference_facts(lookup: lookup, n: reference, descent_proof: compile_eval_thesis_termination_proof()) {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^infer_reason_roster_row_signature_unreadable
-    Accepted { value: _, diagnostics: _ } => false
+    v2.compiler.fold_lowering.RosterPrimitiveCallSignatureUnreadable => true
+    v2.compiler.fold_lowering.RosterPrimitiveCallSignature { arrow: _ } => false
+    v2.compiler.fold_lowering.NotARosterPrimitiveCallRow => false
+  }) && (match v2.compiler.infer.infer_roster_reference_facts(lookup: lookup, n: reference, descent_proof: v2.test.claim.compiler.compile_eval_thesis_proof.compile_eval_thesis_termination_proof()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_reason_roster_row_signature_unreadable
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   })
 }

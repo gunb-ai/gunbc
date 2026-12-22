@@ -1,18 +1,9 @@
 module test.claim.compute.digest_batches_batching_wet_witness
 
-import std.types { Bool, Int, String, List }
-import std.algebra { string_contains, take_prefix, skip }
-import std.process { ProcessExit }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.compute.work_provider_local {
-  SubjectDigestsReading, SubjectDigestsRead, SubjectDigestsRefused, compute_digest_batch, compute_digest_batches
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn wet_names(total: Int, index: Int) -> List<String> {
+fn wet_names(total: Int, index: Int) -> std.types.List<String> {
   if index >= total {
     []
   } else {
@@ -20,20 +11,20 @@ fn wet_names(total: Int, index: Int) -> List<String> {
   }
 }
 
-fn wet_plant(dir: String, names: List<String>) -> Bool {
-  !any(names, name => Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
+fn wet_plant(dir: String, names: std.types.List<String>) -> Bool {
+  !any(names, name => extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
 }
 
-fn wet_hexes(reading: SubjectDigestsReading) -> List<String> {
+fn wet_hexes(reading: gunbc.compute.work_provider_local.SubjectDigestsReading) -> std.types.List<String> {
   match reading {
-    SubjectDigestsRead { digests } => map(digests, d => d.hex as String)
-    SubjectDigestsRefused { detail: _ } => []
+    gunbc.compute.work_provider_local.SubjectDigestsRead { digests } => map(digests, d => d.hex as String)
+    gunbc.compute.work_provider_local.SubjectDigestsRefused { detail: _ } => []
   }
 }
 
-fn wet_batched_equals_single(dir: String, names: List<String>) -> Bool {
-  let batched = wet_hexes(reading: compute_digest_batches(directory: dir, paths: names))
-  let single = wet_hexes(reading: compute_digest_batch(directory: dir, paths: names))
+fn wet_batched_equals_single(dir: String, names: std.types.List<String>) -> Bool {
+  let batched = wet_hexes(reading: gunbc.compute.work_provider_local.compute_digest_batches(directory: dir, paths: names))
+  let single = wet_hexes(reading: gunbc.compute.work_provider_local.compute_digest_batch(directory: dir, paths: names))
   count(batched) == count(names) && batched == single
 }
 
@@ -46,11 +37,11 @@ fn wet_boundary_holds(dir: String) -> Bool {
   let names = sort_by(wet_names(201, 0), n => n)
   let planted = wet_plant(dir: dir, names: names)
   let equal = wet_batched_equals_single(dir: dir, names: names)
-  let head_batch = take_prefix(names, 200)
-  let tail_batch = skip(xs: names, n: 200)
-  let batched = wet_hexes(reading: compute_digest_batches(directory: dir, paths: names))
-  let head_hexes = wet_hexes(reading: compute_digest_batch(directory: dir, paths: head_batch))
-  let tail_hexes = wet_hexes(reading: compute_digest_batch(directory: dir, paths: tail_batch))
+  let head_batch = std.algebra.take_prefix(names, 200)
+  let tail_batch = std.algebra.skip(xs: names, n: 200)
+  let batched = wet_hexes(reading: gunbc.compute.work_provider_local.compute_digest_batches(directory: dir, paths: names))
+  let head_hexes = wet_hexes(reading: gunbc.compute.work_provider_local.compute_digest_batch(directory: dir, paths: head_batch))
+  let tail_hexes = wet_hexes(reading: gunbc.compute.work_provider_local.compute_digest_batch(directory: dir, paths: tail_batch))
   planted && equal && count(batched) == 201 && batched == concat(head_hexes, tail_hexes)
 }
 
@@ -58,47 +49,47 @@ fn wet_exact_batch_holds(dir: String) -> Bool {
   let names = sort_by(wet_names(200, 0), n => n)
   wet_plant(dir: dir, names: names)
     && wet_batched_equals_single(dir: dir, names: names)
-    && count(wet_hexes(reading: compute_digest_batches(directory: dir, paths: names))) == 200
+    && count(wet_hexes(reading: gunbc.compute.work_provider_local.compute_digest_batches(directory: dir, paths: names))) == 200
 }
 
 fn wet_empty_holds(dir: String) -> Bool {
-  match compute_digest_batches(directory: dir, paths: []) {
-    SubjectDigestsRead { digests } => count(digests) == 0
-    SubjectDigestsRefused { detail: _ } => false
+  match gunbc.compute.work_provider_local.compute_digest_batches(directory: dir, paths: []) {
+    gunbc.compute.work_provider_local.SubjectDigestsRead { digests } => count(digests) == 0
+    gunbc.compute.work_provider_local.SubjectDigestsRefused { detail: _ } => false
   }
 }
 
 fn wet_later_refusal_holds(dir: String) -> Bool {
   let names = sort_by(wet_names(250, 0), n => n)
-  let withheld = join(take_prefix(skip(xs: names, n: 200), 1), "")
-  let first_batch = take_prefix(names, 200)
+  let withheld = join(std.algebra.take_prefix(std.algebra.skip(xs: names, n: 200), 1), "")
+  let first_batch = std.algebra.take_prefix(names, 200)
   let to_write = filter(names, name => name != withheld)
-  let planted = !any(to_write, name => Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
+  let planted = !any(to_write, name => extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/", name], ""), content: join([name, "\n"], "")).success == false)
   count(to_write) == 249
     && planted
     && !any(first_batch, name => name == withheld)
-    && match compute_digest_batches(directory: dir, paths: first_batch) {
-         SubjectDigestsRead { digests } => count(digests) == 200
-         SubjectDigestsRefused { detail: _ } => false
+    && match gunbc.compute.work_provider_local.compute_digest_batches(directory: dir, paths: first_batch) {
+         gunbc.compute.work_provider_local.SubjectDigestsRead { digests } => count(digests) == 200
+         gunbc.compute.work_provider_local.SubjectDigestsRefused { detail: _ } => false
        }
-    && match compute_digest_batches(directory: dir, paths: names) {
-         SubjectDigestsRead { digests: _ } => false
-         SubjectDigestsRefused { detail } => match compute_digest_batch(directory: dir, paths: names) {
-           SubjectDigestsRead { digests: _ } => false
-           SubjectDigestsRefused { detail: single_detail } => detail == single_detail
-             && string_contains(s: detail, pattern: "sha256sum exited")
+    && match gunbc.compute.work_provider_local.compute_digest_batches(directory: dir, paths: names) {
+         gunbc.compute.work_provider_local.SubjectDigestsRead { digests: _ } => false
+         gunbc.compute.work_provider_local.SubjectDigestsRefused { detail } => match gunbc.compute.work_provider_local.compute_digest_batch(directory: dir, paths: names) {
+           gunbc.compute.work_provider_local.SubjectDigestsRead { digests: _ } => false
+           gunbc.compute.work_provider_local.SubjectDigestsRefused { detail: single_detail } => detail == single_detail
+             && std.algebra.string_contains(s: detail, pattern: "sha256sum exited")
          }
        }
 }
 
 fn wet_stage(holds: fn(String) -> Bool) -> Bool {
-  let stage = shell.Mktemp.Dir()
+  let stage = extdeps.shell.shell.Mktemp.Dir()
   if stage.success == false {
     false
   } else {
     let dir = stage.path as String
     let held = holds(dir)
-    let removed = shell.Remove.RecursiveForce(path: stage.path)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage.path)
     held && removed.success
   }
 }

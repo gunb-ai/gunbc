@@ -1,97 +1,45 @@
 module gunbc.fleet.fleet_intent
 
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7, operator_host_33d28b, operator_host_021171, operator_host_c7692b }
-import extdeps.storage.western_digital { wd_black_sn850x_2tb_catalog }
-import extdeps.storage.samsung { samsung_970_evo_plus_2tb_catalog, samsung_970_evo_500gb_catalog }
-import extdeps.storage.types {
-  StorageDevice,
-  nvme_storage_device,
-  BareDevice,
-  PersistenceKind,
-  Persistent,
-  StorageMedium,
-  Nvme,
-}
-import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
-import extdeps.cpu.amd { epyc_7702p_catalog }
-import extdeps.container.engine {
-  ContainerEngineDeployed,
-  ContainerEngineDeployment,
-  ContainerEngineDeploymentRefused,
-  RootlessDaemon,
-  container_engine_deployment,
-}
-import extdeps.container.docker_engine { docker_engine }
-import extdeps.cpu.types { CpuFacts, CpuDeploymentFacts }
-import extdeps.cpu { cpu_facts_threads, cpu_facts_sustained_per_thread_hz }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_catalog }
-import extdeps.boards.supermicro_h11ssl { supermicro_h11ssl_catalog }
-import extdeps.memory.types { MemoryKind, Dram, HostMemoryPopulation, MemoryPopulationRow }
-import extdeps.memory.sk_hynix { hma82gr7afr4n_vk_catalog }
-import extdeps.memory.samsung { m393a8g40d40_crb0q_catalog }
-import extdeps.memory { memory_population_row_bytes, host_memory_population_nominal_bytes }
-import extdeps.gpu.types { GpuFacts, AcceleratorFacts, GpuRuntime }
-import extdeps.toolchain.types { ToolchainCapability }
-import extdeps.cache.sccache { sccache_toolchain_capability }
-import product.network_topology { NetworkLocality, NetworkInterface, NetworkAddressability }
-import product.host_identity { HostIdentity }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.boards.types { ServerBaseboard }
-import extdeps.bmc.endpoint { BmcEndpoint, Redfish, Ipmi }
-import std.credentials { CredentialFlow, Stored }
-import std.measure { hertz, ByteSize, byte_size, byte_size_count, Bandwidth, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value, Nano, measure_count, Nanosecond, nanosecond, nanosecond_count }
-import std.os.types { OperatingSystemSurface, Linux, Posix, PosixProcess }
-import std.types { List, NonEmptyStr, Bool, Int, String, Float, brand }
-import std.realization_schedule {
-  CostAccount, CostAxis, CostAxisMeasured, CostAxisUnestablished,
-  CostTimeAxis, CostTimeMeasured, CostTimeUnestablished,
-}
-import std.realization_measurement {
-  cost_account_measured_from_time_and_space,
-  cost_axis_add_time, cost_axis_peak_space,
-}
-import std.nat { Nat }
 
 type IsolationBoundary = SharedHostHome | PerJobFilesystem | ContainerHermetic | Vm
 
-type WorkUnitId = NonEmptyStr where brand("WorkUnitId")
+type WorkUnitId = std.types.NonEmptyStr where brand("WorkUnitId")
 
-type ProviderIdentity = NonEmptyStr where brand("ProviderIdentity")
+type ProviderIdentity = std.types.NonEmptyStr where brand("ProviderIdentity")
 
 type MemoryDevice {
-  capacity: ByteSize
-  memory_kind: MemoryKind
-  bandwidth: Bandwidth?
+  capacity: std.measure.ByteSize
+  memory_kind: extdeps.memory.types.MemoryKind
+  bandwidth: std.measure.Bandwidth?
 }
 
 type StorageMount {
-  mount_path: NonEmptyStr
-  device: StorageDevice
-  lifecycle: PersistenceKind
+  mount_path: std.types.NonEmptyStr
+  device: extdeps.storage.types.StorageDevice
+  lifecycle: extdeps.storage.types.PersistenceKind
 }
 
 type ProcessorKind
-  = CpuProcessor { cpu: CpuFacts }
-  | GpuProcessor { gpu: GpuFacts }
-  | AcceleratorProcessor { accelerator: AcceleratorFacts }
+  = CpuProcessor { cpu: extdeps.cpu.types.CpuFacts }
+  | GpuProcessor { gpu: extdeps.gpu.types.GpuFacts }
+  | AcceleratorProcessor { accelerator: extdeps.gpu.types.AcceleratorFacts }
 
 type ExecutionSurface {
-  os: OperatingSystemSurface
+  os: std.os.types.OperatingSystemSurface
   isolation: IsolationBoundary
-  container_engine: ContainerEngineDeployment?
-  toolchains: List<ToolchainCapability>
-  mounted_storage: List<StorageMount>
-  network: List<NetworkInterface>
+  container_engine: extdeps.container.engine.ContainerEngineDeployment?
+  toolchains: std.types.List<extdeps.toolchain.types.ToolchainCapability>
+  mounted_storage: std.types.List<StorageMount>
+  network: std.types.List<product.network_topology.NetworkInterface>
 }
 
 type ComputeHost {
-  identity: HostIdentity
-  baseboard: ServerBaseboard?
-  processors: List<ProcessorKind>
-  memory: List<MemoryDevice>
-  storage: List<StorageDevice>
-  network_interfaces: List<NetworkInterface>
+  identity: product.host_identity.HostIdentity
+  baseboard: extdeps.boards.types.ServerBaseboard?
+  processors: std.types.List<ProcessorKind>
+  memory: std.types.List<MemoryDevice>
+  storage: std.types.List<extdeps.storage.types.StorageDevice>
+  network_interfaces: std.types.List<product.network_topology.NetworkInterface>
 }
 
 fn host_hardware_census_of(host: ComputeHost) -> HostHardwareCensus {
@@ -107,22 +55,22 @@ type HostHardwareCensus {
 }
 
 type ProcessorAxis
-  = ProcessorsSurveyed { rows: List<ProcessorKind> }
+  = ProcessorsSurveyed { rows: std.types.List<ProcessorKind> }
   | ProcessorsUnread
 
 type MemoryAxis
-  = MemorySurveyed { rows: List<MemoryDevice> }
+  = MemorySurveyed { rows: std.types.List<MemoryDevice> }
   | MemoryUnread
 
 
-fn processor_axis(rows: List<ProcessorKind>) -> ProcessorAxis {
+fn processor_axis(rows: std.types.List<ProcessorKind>) -> ProcessorAxis {
   match rows.first() {
     Absent => ProcessorsUnread
     Present { value: _ } => ProcessorsSurveyed { rows: rows }
   }
 }
 
-fn memory_axis(rows: List<MemoryDevice>) -> MemoryAxis {
+fn memory_axis(rows: std.types.List<MemoryDevice>) -> MemoryAxis {
   match rows.first() {
     Absent => MemoryUnread
     Present { value: _ } => MemorySurveyed { rows: rows }
@@ -130,10 +78,10 @@ fn memory_axis(rows: List<MemoryDevice>) -> MemoryAxis {
 }
 
 
-fn processor_rows_thread_total(rows: List<ProcessorKind>) -> HardwareThreadCount {
-  hardware_thread_count(count: fold(rows, init: 0, f: (acc, kind) =>
+fn processor_rows_thread_total(rows: std.types.List<ProcessorKind>) -> std.measure.HardwareThreadCount {
+  std.measure.hardware_thread_count(count: fold(rows, init: 0, f: (acc, kind) =>
     match kind {
-      CpuProcessor { cpu: c } => acc + hardware_thread_count_value(t: cpu_facts_threads(cpu: c))
+      CpuProcessor { cpu: c } => acc + std.measure.hardware_thread_count_value(t: extdeps.cpu.cpu_facts_threads(cpu: c))
       GpuProcessor { gpu: _ } => acc
       AcceleratorProcessor { accelerator: _ } => acc
     }
@@ -141,9 +89,9 @@ fn processor_rows_thread_total(rows: List<ProcessorKind>) -> HardwareThreadCount
 }
 
 type PrimaryCpuStanding
-  = PrimaryCpuMeasured { cpu: CpuFacts }
-  | PrimaryCpuAbsentFromSurvey { host: HostIdentity }
-  | PrimaryCpuCensusUnread { host: HostIdentity }
+  = PrimaryCpuMeasured { cpu: extdeps.cpu.types.CpuFacts }
+  | PrimaryCpuAbsentFromSurvey { host: product.host_identity.HostIdentity }
+  | PrimaryCpuCensusUnread { host: product.host_identity.HostIdentity }
 
 fn compute_host_primary_cpu(host: ComputeHost) -> PrimaryCpuStanding {
   let census = host_hardware_census_of(host: host)
@@ -163,8 +111,8 @@ fn compute_host_primary_cpu(host: ComputeHost) -> PrimaryCpuStanding {
 }
 
 type CpuThreadRead
-  = CpuThreadsMeasured { threads: HardwareThreadCount }
-  | CpuThreadsCensusUnread { host: HostIdentity }
+  = CpuThreadsMeasured { threads: std.measure.HardwareThreadCount }
+  | CpuThreadsCensusUnread { host: product.host_identity.HostIdentity }
 
 fn compute_host_cpu_threads(host: ComputeHost) -> CpuThreadRead {
   let census = host_hardware_census_of(host: host)
@@ -176,8 +124,8 @@ fn compute_host_cpu_threads(host: ComputeHost) -> CpuThreadRead {
 }
 
 type HostRamRead
-  = HostRamMeasured { bytes: ByteSize }
-  | HostRamCensusUnread { host: HostIdentity }
+  = HostRamMeasured { bytes: std.measure.ByteSize }
+  | HostRamCensusUnread { host: product.host_identity.HostIdentity }
 
 fn compute_host_ram_bytes_total(host: ComputeHost) -> HostRamRead {
   let census = host_hardware_census_of(host: host)
@@ -185,24 +133,24 @@ fn compute_host_ram_bytes_total(host: ComputeHost) -> HostRamRead {
     MemoryUnread => HostRamCensusUnread { host: host.identity }
     MemorySurveyed { rows: rows } =>
       HostRamMeasured {
-        bytes: byte_size(
+        bytes: std.measure.byte_size(
           rows
             |> fold(
               init: 0,
-              f: (acc, dev) => acc + byte_size_count(dev.capacity),
+              f: (acc, dev) => acc + std.measure.byte_size_count(dev.capacity),
             ),
         )
       }
   }
 }
 
-fn memory_devices_from_population(pop: HostMemoryPopulation) -> List<MemoryDevice> {
+fn memory_devices_from_population(pop: extdeps.memory.types.HostMemoryPopulation) -> std.types.List<MemoryDevice> {
   pop.rows
     |> map(
       row =>
         MemoryDevice {
-          capacity: memory_population_row_bytes(row: row),
-          memory_kind: Dram,
+          capacity: extdeps.memory.memory_population_row_bytes(row: row),
+          memory_kind: extdeps.memory.types.Dram,
           bandwidth: none,
         }
     )
@@ -216,23 +164,23 @@ type MeasurementConfidence
 type PerformanceReceipt {
   provider: ProviderIdentity
   work_shape: WorkUnitId
-  cost: CostAccount<Nano>
+  cost: std.realization_schedule.CostAccount<std.measure.Nano>
   cpu_seconds: Float?
   sample_count: Int
   measurement_context: ExecutionSurface
   confidence: MeasurementConfidence
-  cache_state_summary: NonEmptyStr?
+  cache_state_summary: std.types.NonEmptyStr?
 }
 
 data host_v1_interpreter_provider: ProviderIdentity = "host:v1-interpreter"
 
 data host_v1_interpreter_execution_surface: ExecutionSurface = ExecutionSurface {
-  os: OperatingSystemSurface {
-    kernel: Linux,
+  os: std.os.types.OperatingSystemSurface {
+    kernel: std.os.types.Linux,
     distro_or_product: none,
     version: none,
-    filesystem_semantics: Posix,
-    process_semantics: PosixProcess,
+    filesystem_semantics: std.os.types.Posix,
+    process_semantics: std.os.types.PosixProcess,
   },
   isolation: SharedHostHome,
   container_engine: none,
@@ -243,13 +191,13 @@ data host_v1_interpreter_execution_surface: ExecutionSurface = ExecutionSurface 
 
 fn performance_receipt_host_single_sample(
   work_shape: WorkUnitId,
-  wall_time: Nanosecond,
-  space: ByteSize,
+  wall_time: std.measure.Nanosecond,
+  space: std.measure.ByteSize,
 ) -> PerformanceReceipt {
   PerformanceReceipt {
     provider: host_v1_interpreter_provider,
     work_shape: work_shape,
-    cost: cost_account_measured_from_time_and_space(time: wall_time, space: space),
+    cost: std.realization_measurement.cost_account_measured_from_time_and_space(time: wall_time, space: space),
     cpu_seconds: none,
     sample_count: 1,
     measurement_context: host_v1_interpreter_execution_surface,
@@ -258,117 +206,117 @@ fn performance_receipt_host_single_sample(
   }
 }
 
-fn performance_receipts_total_time(receipts: List<PerformanceReceipt>) -> CostTimeAxis<Nano> {
+fn performance_receipts_total_time(receipts: std.types.List<PerformanceReceipt>) -> std.realization_schedule.CostTimeAxis<std.measure.Nano> {
   if receipts.length() == 0 {
-    CostTimeUnestablished
+    std.realization_schedule.CostTimeUnestablished
   } else {
     fold(
       receipts,
-      init: CostTimeMeasured { value: nanosecond(count: 0) },
-      f: (acc, receipt) => cost_axis_add_time(acc: acc, term: receipt.cost.time)
+      init: std.realization_schedule.CostTimeMeasured { value: std.measure.nanosecond(count: 0) },
+      f: (acc, receipt) => std.realization_measurement.cost_axis_add_time(acc: acc, term: receipt.cost.time)
     )
   }
 }
 
-fn performance_receipts_peak_space(receipts: List<PerformanceReceipt>) -> CostAxis<ByteSize> {
+fn performance_receipts_peak_space(receipts: std.types.List<PerformanceReceipt>) -> std.realization_schedule.CostAxis<std.measure.ByteSize> {
   if receipts.length() == 0 {
-    CostAxisUnestablished
+    std.realization_schedule.CostAxisUnestablished
   } else {
     fold(
       receipts,
-      init: CostAxisMeasured { value: byte_size(count: 0) },
-      f: (acc, receipt) => cost_axis_peak_space(acc: acc, term: receipt.cost.space)
+      init: std.realization_schedule.CostAxisMeasured { value: std.measure.byte_size(count: 0) },
+      f: (acc, receipt) => std.realization_measurement.cost_axis_peak_space(acc: acc, term: receipt.cost.space)
     )
   }
 }
 
-fn cost_account_from_performance_receipts(receipts: List<PerformanceReceipt>) -> CostAccount<Nano> {
-  CostAccount {
+fn cost_account_from_performance_receipts(receipts: std.types.List<PerformanceReceipt>) -> std.realization_schedule.CostAccount<std.measure.Nano> {
+  std.realization_schedule.CostAccount {
     time: performance_receipts_total_time(receipts: receipts),
     space: performance_receipts_peak_space(receipts: receipts),
-    power: CostAxisUnestablished,
+    power: std.realization_schedule.CostAxisUnestablished,
   }
 }
 
-data fleet_intent_cpu: CpuFacts = CpuFacts {
-  catalog: altra_max_m12830_catalog,
-  deployment: CpuDeploymentFacts { sustained_per_thread_hz: hertz(3000000000) },
+data fleet_intent_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.ampere.altra_max_m12830_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: std.measure.hertz(3000000000) },
 }
 
-data fleet_intent_os_surface: OperatingSystemSurface = OperatingSystemSurface {
-  kernel: Linux,
+data fleet_intent_os_surface: std.os.types.OperatingSystemSurface = std.os.types.OperatingSystemSurface {
+  kernel: std.os.types.Linux,
   distro_or_product: none,
   version: none,
-  filesystem_semantics: Posix,
-  process_semantics: PosixProcess,
+  filesystem_semantics: std.os.types.Posix,
+  process_semantics: std.os.types.PosixProcess,
 }
 
-data srv1_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: asrock_altrad8ud_1l2t_catalog,
-  bmc: BmcEndpoint { host: "192.168.0.16", protocol: Redfish },
+data srv1_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.0.16", protocol: extdeps.bmc.endpoint.Redfish },
 }
-data srv2_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: asrock_altrad8ud_1l2t_catalog,
-  bmc: BmcEndpoint { host: "192.168.0.15", protocol: Redfish },
+data srv2_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.0.15", protocol: extdeps.bmc.endpoint.Redfish },
 }
-data srv3_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: asrock_altrad8ud_1l2t_catalog,
-  bmc: BmcEndpoint { host: "192.168.0.23", protocol: Redfish },
+data srv3_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.0.23", protocol: extdeps.bmc.endpoint.Redfish },
 }
-data srv4_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: asrock_altrad8ud_1l2t_catalog,
-  bmc: BmcEndpoint { host: "192.168.0.24", protocol: Redfish },
+data srv4_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.0.24", protocol: extdeps.bmc.endpoint.Redfish },
 }
-data host_021171_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: asrock_altrad8ud_1l2t_catalog,
-  bmc: BmcEndpoint { host: "192.168.0.48", protocol: Redfish },
+data host_021171_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.0.48", protocol: extdeps.bmc.endpoint.Redfish },
 }
 
-data srv1_nvme0: StorageDevice = nvme_storage_device(
-  catalog: wd_black_sn850x_2tb_catalog,
-  persistence: Persistent,
+data srv1_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.types.nvme_storage_device(
+  catalog: extdeps.storage.western_digital.wd_black_sn850x_2tb_catalog,
+  persistence: extdeps.storage.types.Persistent,
 )
-data srv2_nvme0: StorageDevice = nvme_storage_device(
-  catalog: wd_black_sn850x_2tb_catalog,
-  persistence: Persistent,
+data srv2_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.types.nvme_storage_device(
+  catalog: extdeps.storage.western_digital.wd_black_sn850x_2tb_catalog,
+  persistence: extdeps.storage.types.Persistent,
 )
-data srv3_nvme0: StorageDevice = nvme_storage_device(
-  catalog: samsung_970_evo_plus_2tb_catalog,
-  persistence: Persistent,
+data srv3_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.types.nvme_storage_device(
+  catalog: extdeps.storage.samsung.samsung_970_evo_plus_2tb_catalog,
+  persistence: extdeps.storage.types.Persistent,
 )
-data srv4_nvme0: StorageDevice = nvme_storage_device(
-  catalog: samsung_970_evo_500gb_catalog,
-  persistence: Persistent,
+data srv4_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.types.nvme_storage_device(
+  catalog: extdeps.storage.samsung.samsung_970_evo_500gb_catalog,
+  persistence: extdeps.storage.types.Persistent,
 )
 
 data fleet_host_memory_nominal_vs_usable_note: String = "Two DISTINCT memory facts for fleet hosts, must not be conflated: (1) NOMINAL DIMM population — every host's memory derives from per-DIMM BMC Redfish observations through HostMemoryPopulation rows (module x stick_count). srv1, srv3 and srv4 carry 8 x 64 GiB Samsung (512 GiB each) as of 2026-08-22; srv2 alone still carries 8 x 16 GiB Hynix from its 2026-07-16 observation, because its 64 GiB install failed memory training and was reverted (see gunbc.host.host_memory_qualification). The srv3/srv4 rows are authenticated Redfish reads taken 2026-08-22; srv1's is operator-relayed at the population grain with no independent read, a WEAKER evidence class carried in prose only -- the row's shape is identical to the measured hosts', so nothing downstream can tell them apart. The fleet is HETEROGENEOUS as of that date, and srv2 must not inherit any widened commitment derived from the other three. (2) OS-USABLE budget — the MemTotal-shaped CI runner budget authority, which is a SEPARATE fact with its own provenance requirement.\n\nTHE UPGRADE MAKES THE SPLIT LOAD-BEARING RATHER THAN PEDANTIC, so it is restated here in the direction the mistake would now be made. The temptation before was to write 128 GiB nominal over a 125 GiB usable figure, a 3 GiB error. The temptation NOW is to write 512 GiB over it, a 387 GiB error, on the two hosts where a conservation wall would spend it. A management controller reports what is installed; only the kernel reports what is usable after firmware and kernel reservations. EVERY enrolled host now carries a MEASURED current-boot MemTotal in gunbc.host.host_memory_observation: srv3 and srv4 read over SSH 2026-08-22 (about 502.25 GiB each), srv1 and srv2 on 2026-08-23, at which point the borrowed fleet-wide lower bound had no host left to lend to and was deleted (gunbc_ci_conservative_lower_bound_retired_note). THE 512-VERSUS-502 GAP IS THE WHOLE POINT OF THE SPLIT: about 10 GiB per host disappears between what the management controller reports installed and what the kernel reports usable, and a wall spending nominal would overcommit by that much on every upgraded host. That bound was dissolved by exactly what it named -- one ordinary /proc/meminfo read per host -- and by nothing that can be reached over Redfish, which is why the nominal-versus-usable split above survives it: the Redfish population fact and the kernel usable fact remain two facts whether or not either is currently measured."
 
 data srv1_memory_population_observation_2026_07_16_note: String = "srv1 BMC 192.168.1.183 Redfish observation 2026-07-16 (rotated cred, operator-supplied): MemorySummary TotalSystemMemoryGiB=128; per-DIMM dimm0..dimm7 all HMA82GR7AFR4N-VK RankCount=1 DataWidthBits=64 BusWidthBits=72 CapacityMiB=16384 OperatingSpeedMhz=2666 (×8). Uniform 8-stick population of the existing cited row hma82gr7afr4n_vk_catalog (AFR4N=x4 1R) totals 128 GiB — dissolves the gibibyte(128) placeholder."
 
-data srv1_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data srv1_memory_population: extdeps.memory.types.HostMemoryPopulation = extdeps.memory.types.HostMemoryPopulation {
   rows: [
-    MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 8 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
   ],
 }
 
 data srv2_memory_population_observation_note: String = "srv2 BMC 192.168.1.184 Redfish observation 2026-07-16 (rotated cred, operator-supplied): MemorySummary TotalSystemMemoryGiB=128; per-DIMM dimm0..dimm7 all HMA82GR7AFR4N-VK RankCount=1 DataWidthBits=64 BusWidthBits=72 CapacityMiB=16384 OperatingSpeedMhz=2666 (×8). Uniform 8-stick population of the existing cited row hma82gr7afr4n_vk_catalog (AFR4N=x4 1R) totals 128 GiB — dissolves the gibibyte(128) placeholder."
 
-data srv2_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data srv2_memory_population: extdeps.memory.types.HostMemoryPopulation = extdeps.memory.types.HostMemoryPopulation {
   rows: [
-    MemoryPopulationRow { module: hma82gr7afr4n_vk_catalog, stick_count: 8 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, stick_count: 8 },
   ],
 }
 
 data srv3_memory_population_observation_2026_08_22_note: String = "srv3 BMC 192.168.1.192 Redfish observation 2026-08-22T20:15:38Z, taken through the rotated credential in Secret Manager (bmc-srv3-admin). MemorySummary TotalSystemMemoryGiB=512; per-DIMM dimm0..dimm7 ALL M393A8G40D40-CRB CapacityMiB=65536 OperatingSpeedMhz=2133 RankCount=2 Manufacturer=Samsung, eight distinct serial numbers, banks DDR4_A1 through H1 (one per channel). Uniform 8-stick population of m393a8g40d40_crb0q_catalog totals 512 GiB.\n\nTHE READ WAS TAKEN MID-BOOT AND THAT IS WHY THE TIMESTAMP IS PRECISE. At 20:14:31 the same endpoint still reported 128 GiB and the old Hynix parts with BootProgress=None; the host had powered on at 20:13:15 after a blackout and had not completed POST. It reported SystemHardwareInitializationComplete at 20:15:05 and 512 GiB at 20:15:38. A reader who catches this endpoint before POST completes gets the PREVIOUS population with no indication it is stale, which is a live trap for exactly this kind of observation and is recorded so the next observer waits for BootProgress rather than trusting a quiet answer.\n\nOPERATING SPEED IS THE PART'S RATING, NOT A DOWNTRAIN. 2133 is what this DDR4-2133 module is specified at; the fleet moved 2666 -> 2133 by installing it. That is a real bandwidth reduction bought for 4x capacity and it is a trade the operator made deliberately, not a fault to chase.\n\nREDFISH RankCount=2 IS RECORDED HERE AND NOT IN THE CATALOG ROW. It is an observation of this host's controller enumeration; the module's logical rank organization is the OEM's fact and lives in extdeps.memory.samsung. See that row's note for why the two are not competing answers."
 
-data srv3_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data srv3_memory_population: extdeps.memory.types.HostMemoryPopulation = extdeps.memory.types.HostMemoryPopulation {
   rows: [
-    MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 8 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
   ],
 }
 
 data srv1_host: ComputeHost = ComputeHost {
-  identity: operator_host_srv1,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   baseboard: Present { value: srv1_baseboard },
   processors: [CpuProcessor { cpu: fleet_intent_cpu }],
   memory: memory_devices_from_population(pop: srv1_memory_population),
@@ -376,7 +324,7 @@ data srv1_host: ComputeHost = ComputeHost {
   network_interfaces: [],
 }
 data srv2_host: ComputeHost = ComputeHost {
-  identity: operator_host_srv2,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_srv2,
   baseboard: Present { value: srv2_baseboard },
   processors: [CpuProcessor { cpu: fleet_intent_cpu }],
   memory: memory_devices_from_population(pop: srv2_memory_population),
@@ -384,7 +332,7 @@ data srv2_host: ComputeHost = ComputeHost {
   network_interfaces: [],
 }
 data srv3_host: ComputeHost = ComputeHost {
-  identity: operator_host_srv3,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_srv3,
   baseboard: Present { value: srv3_baseboard },
   processors: [CpuProcessor { cpu: fleet_intent_cpu }],
   memory: memory_devices_from_population(pop: srv3_memory_population),
@@ -394,14 +342,14 @@ data srv3_host: ComputeHost = ComputeHost {
 
 data srv4_memory_population_observation_note: String = "srv4 BMC 192.168.1.195 Redfish observation 2026-08-22, taken between 19:46Z and 20:15Z (the exact minute was not recorded at read time and is NOT reconstructed here -- the window is bounded below by the 19:45:57Z correctable-ECC entry this session read first and above by the srv3 read at 20:15:38Z). srv3 carries a precise timestamp because its read was taken against a live boot transition and the clock mattered; this one was not, and a fabricated second would be worth less than an honest window. Taken through the rotated credential in Secret Manager (bmc-srv4-admin) -- the authenticated read this host's deferral named as its dissolution condition, so that scaffold is RETIRED by this row rather than carried forward. MemorySummary TotalSystemMemoryGiB=512; per-DIMM dimm0..dimm7 ALL M393A8G40D40-CRB CapacityMiB=65536 OperatingSpeedMhz=2133 RankCount=2 Manufacturer=Samsung, eight distinct serials, banks DDR4_A1 through H1, every module State=Enabled Health=OK and system HealthRollup=OK.\n\nTHE DEFERRAL'S OWN INSTRUCTION SAID TO DECODE AGAINST THE SK HYNIX CATALOG AND THAT INSTRUCTION IS SUPERSEDED, which is worth saying because following it literally would have produced a wrong row. It was written when the expected finding was srv1's uniform Hynix population; what is actually installed is a Samsung part that had no catalog row at all until 2026-08-22. The deferral was right that srv1's population must not be assumed, and wrong about which catalog the answer would come from.\n\nONE CORRECTABLE ECC EVENT IS ON RECORD FOR THIS POPULATION, logged 2026-08-22T19:45:57Z on Socket 0 / Channel 0 / DIMM 0 (bank 13, row 166, column 96), about three minutes after an unclean restart following a power blackout. It was corrected by ECC and no uncorrectable event accompanied it. It is recorded here rather than left in the BMC log because it is the only memory event this population has produced and because a repeat at the same bank/row/column would distinguish a marginal device from a single upset -- see gunbc.host.host_memory_qualification for the qualification standing this does not by itself change."
 
-data srv4_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data srv4_memory_population: extdeps.memory.types.HostMemoryPopulation = extdeps.memory.types.HostMemoryPopulation {
   rows: [
-    MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 8 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
   ],
 }
 
 data srv4_host: ComputeHost = ComputeHost {
-  identity: operator_host_srv4,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_srv4,
   baseboard: Present { value: srv4_baseboard },
   processors: [CpuProcessor { cpu: fleet_intent_cpu }],
   memory: memory_devices_from_population(pop: srv4_memory_population),
@@ -409,18 +357,18 @@ data srv4_host: ComputeHost = ComputeHost {
   network_interfaces: [],
 }
 
-data supermicro_h11ssl_unit3_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: supermicro_h11ssl_catalog,
-  bmc: BmcEndpoint { host: "192.168.1.249", protocol: Ipmi },
+data supermicro_h11ssl_unit3_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.1.249", protocol: extdeps.bmc.endpoint.Ipmi },
 }
 
-data supermicro_h11ssl_unit3_cpu: CpuFacts = CpuFacts {
-  catalog: epyc_7702p_catalog,
-  deployment: CpuDeploymentFacts { sustained_per_thread_hz: epyc_7702p_catalog.nominal_sustained_per_thread_hz },
+data supermicro_h11ssl_unit3_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.amd.epyc_7702p_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: extdeps.cpu.amd.epyc_7702p_catalog.nominal_sustained_per_thread_hz },
 }
 
 data supermicro_h11ssl_unit3_host: ComputeHost = ComputeHost {
-  identity: operator_host_e2d4b7,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
   baseboard: Present { value: supermicro_h11ssl_unit3_baseboard },
   processors: [CpuProcessor { cpu: supermicro_h11ssl_unit3_cpu }],
   memory: [],
@@ -429,7 +377,7 @@ data supermicro_h11ssl_unit3_host: ComputeHost = ComputeHost {
 }
 
 data srv14_host: ComputeHost = ComputeHost {
-  identity: operator_host_srv14,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
   baseboard: Present { value: srv14_baseboard },
   processors: [CpuProcessor { cpu: srv14_cpu }],
   memory: srv14_memory_devices,
@@ -437,36 +385,36 @@ data srv14_host: ComputeHost = ComputeHost {
   network_interfaces: [],
 }
 
-data srv14_baseboard: ServerBaseboard = ServerBaseboard {
-  catalog: asrock_altrad8ud_1l2t_catalog,
-  bmc: BmcEndpoint { host: "192.168.0.20", protocol: Redfish },
+data srv14_baseboard: extdeps.boards.types.ServerBaseboard = extdeps.boards.types.ServerBaseboard {
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+  bmc: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.0.20", protocol: extdeps.bmc.endpoint.Redfish },
 }
 
-data srv14_cpu: CpuFacts = CpuFacts {
-  catalog: altra_q8030_catalog,
-  deployment: CpuDeploymentFacts { sustained_per_thread_hz: hertz(3000000000) },
+data srv14_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.ampere.altra_q8030_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: std.measure.hertz(3000000000) },
 }
 
-data srv14_memory_devices: List<MemoryDevice> = [
-  MemoryDevice { capacity: byte_size(68719476736), memory_kind: Dram, bandwidth: none },
-  MemoryDevice { capacity: byte_size(68719476736), memory_kind: Dram, bandwidth: none },
-  MemoryDevice { capacity: byte_size(68719476736), memory_kind: Dram, bandwidth: none },
-  MemoryDevice { capacity: byte_size(68719476736), memory_kind: Dram, bandwidth: none },
+data srv14_memory_devices: std.types.List<MemoryDevice> = [
+  MemoryDevice { capacity: std.measure.byte_size(68719476736), memory_kind: extdeps.memory.types.Dram, bandwidth: none },
+  MemoryDevice { capacity: std.measure.byte_size(68719476736), memory_kind: extdeps.memory.types.Dram, bandwidth: none },
+  MemoryDevice { capacity: std.measure.byte_size(68719476736), memory_kind: extdeps.memory.types.Dram, bandwidth: none },
+  MemoryDevice { capacity: std.measure.byte_size(68719476736), memory_kind: extdeps.memory.types.Dram, bandwidth: none },
 ]
 
-data srv14_nvme0: StorageDevice = BareDevice {
-  capacity: byte_size(512110190592),
-  medium: Nvme,
+data srv14_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.types.BareDevice {
+  capacity: std.measure.byte_size(512110190592),
+  medium: extdeps.storage.types.Nvme,
   serial: Absent,
   read_bandwidth: Absent,
   write_bandwidth: Absent,
-  persistence: Persistent,
+  persistence: extdeps.storage.types.Persistent,
 }
 
-data fleet_intent_known_hosts: List<ComputeHost> = [srv1_host, srv2_host, srv3_host, srv4_host, srv14_host]
+data fleet_intent_known_hosts: std.types.List<ComputeHost> = [srv1_host, srv2_host, srv3_host, srv4_host, srv14_host]
 
 data sam_host: ComputeHost = ComputeHost {
-  identity: operator_host_33d28b,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
   baseboard: none,
   processors: [CpuProcessor { cpu: fleet_intent_cpu }],
   memory: [],
@@ -475,7 +423,7 @@ data sam_host: ComputeHost = ComputeHost {
 }
 
 data john_tok_host: ComputeHost = ComputeHost {
-  identity: operator_host_c7692b,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
   baseboard: none,
   processors: [CpuProcessor { cpu: fleet_intent_cpu }],
   memory: [],
@@ -484,7 +432,7 @@ data john_tok_host: ComputeHost = ComputeHost {
 }
 
 data host_021171_host: ComputeHost = ComputeHost {
-  identity: operator_host_021171,
+  identity: gunbc.fleet.fleet_host_identity.operator_host_021171,
   baseboard: Present { value: host_021171_baseboard },
   processors: [CpuProcessor { cpu: host_021171_cpu }],
   memory: memory_devices_from_population(pop: host_021171_memory_population),
@@ -492,32 +440,32 @@ data host_021171_host: ComputeHost = ComputeHost {
   network_interfaces: [],
 }
 
-data host_021171_cpu: CpuFacts = CpuFacts {
-  catalog: altra_q8030_catalog,
-  deployment: CpuDeploymentFacts { sustained_per_thread_hz: hertz(3000000000) },
+data host_021171_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.ampere.altra_q8030_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: std.measure.hertz(3000000000) },
 }
 
-data host_021171_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data host_021171_memory_population: extdeps.memory.types.HostMemoryPopulation = extdeps.memory.types.HostMemoryPopulation {
   rows: [
-    MemoryPopulationRow { module: m393a8g40d40_crb0q_catalog, stick_count: 4 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 4 },
   ],
 }
 
-data host_021171_nvme0: StorageDevice = BareDevice {
-  capacity: byte_size(1000204886016),
-  medium: Nvme,
+data host_021171_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.types.BareDevice {
+  capacity: std.measure.byte_size(1000204886016),
+  medium: extdeps.storage.types.Nvme,
   serial: Absent,
   read_bandwidth: Absent,
   write_bandwidth: Absent,
-  persistence: Persistent,
+  persistence: extdeps.storage.types.Persistent,
 }
 
-data fleet_intent_supplied_hosts: List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host, host_021171_host, john_tok_host])
+data fleet_intent_supplied_hosts: std.types.List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host, host_021171_host, john_tok_host])
 
-fn fleet_container_engine_deployment() -> ContainerEngineDeployment? {
-  match container_engine_deployment(engine: docker_engine, privilege_mode: RootlessDaemon) {
-    ContainerEngineDeployed { deployment: deployment } => Present { value: deployment }
-    ContainerEngineDeploymentRefused { refusal: _ } => none
+fn fleet_container_engine_deployment() -> extdeps.container.engine.ContainerEngineDeployment? {
+  match extdeps.container.engine.container_engine_deployment(engine: extdeps.container.docker_engine.docker_engine, privilege_mode: extdeps.container.engine.RootlessDaemon) {
+    extdeps.container.engine.ContainerEngineDeployed { deployment: deployment } => Present { value: deployment }
+    extdeps.container.engine.ContainerEngineDeploymentRefused { refusal: _ } => none
   }
 }
 
@@ -526,7 +474,7 @@ fn fleet_intent_execution_surface() -> ExecutionSurface {
     os: fleet_intent_os_surface,
     isolation: PerJobFilesystem,
     container_engine: fleet_container_engine_deployment(),
-    toolchains: [sccache_toolchain_capability],
+    toolchains: [extdeps.cache.sccache.sccache_toolchain_capability],
     mounted_storage: [],
     network: [],
   }

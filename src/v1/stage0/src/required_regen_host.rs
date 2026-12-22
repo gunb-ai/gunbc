@@ -1246,15 +1246,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_reference_emitter_acquires_its_seed_and_imported_provider() {
+    fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
         let root =
             workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
         let seed = root.join("src/v1/fixture.dag");
         let provider = root.join("dag/provider/used.dag");
         fs::create_dir_all(seed.parent().unwrap()).unwrap();
         fs::create_dir_all(provider.parent().unwrap()).unwrap();
-        let seed_text =
-            "module probe.fixture\nimport provider.used { answer }\n\ndata result: Int = answer\n";
+        let seed_text = r#"module v1.compiler.seed_host_policy
+import provider.used { answer }
+
+data seed_rust_module_inputs: List<String> = ["provider.host"]
+data result: Int = answer
+"#;
+        let host = root.join("dag/provider/host.dag");
+        let host_text = "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n";
+        let leaf = root.join("dag/provider/leaf.dag");
+        let leaf_text = "module provider.leaf\ndata base: Int = 42\n";
+        fs::write(&host, host_text).unwrap();
+        fs::write(&leaf, leaf_text).unwrap();
         let provider_text = "module provider.used\n\ndata answer: Int = 41\n";
         fs::write(&seed, seed_text).unwrap();
         fs::write(&provider, provider_text).unwrap();
@@ -1267,10 +1277,22 @@ mod tests {
         let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
         let sources = super::super::regen_input_sources(&root);
         let builds = super::super::entry_resolve::whole_pool_index_builds_on_this_thread() - before;
+        fs::write(
+            &seed,
+            seed_text.replace("provider.host", "provider.missing"),
+        )
+        .unwrap();
+        let missing = super::super::regen_input_sources(&root);
+        fs::write(&seed, seed_text.replace(r#"["provider.host"]"#, "[]")).unwrap();
+        let empty = super::super::regen_input_sources(&root);
         fs::remove_dir_all(root).unwrap();
+        assert!(missing.unwrap_err().contains("provider.missing"));
+        assert!(empty.unwrap_err().contains("seed_rust_module_inputs"));
         assert_eq!(
             sources.unwrap(),
             [
+                (super::super::repo_rel(&host), host_text.to_owned()),
+                (super::super::repo_rel(&leaf), leaf_text.to_owned()),
                 (super::super::repo_rel(&provider), provider_text.to_owned()),
                 (super::super::repo_rel(&seed), seed_text.to_owned()),
             ]

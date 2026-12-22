@@ -1,26 +1,19 @@
 module test.claim.shell.shell_dag_compile_pool_slice_install_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import gunbc.host.host_effect_realize { compile_pool_slice_install_staging, CompilePoolInstallReady, CompilePoolInstallRefused }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import gunbc.host.host_disk_reclaim_units { reclaim_service_unit_file }
-import std.materialization_ladder { string_list_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data shell_control_words: List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
+data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
 
-data shell_programming_words: List<String> = ["set -e", "||", "&&", "2>/dev/null"]
+data shell_programming_words: std.types.List<String> = ["set -e", "||", "&&", "2>/dev/null"]
 
-fn install_operation_text(command: ArgvCommand) -> String {
-  join(argv_words(command: command), " ")
+fn install_operation_text(command: extdeps.exec.command.ArgvCommand) -> String {
+  join(extdeps.exec.command.argv_words(command: command), " ")
 }
 
 fn install_surface_of(slice_unit: String) -> String {
-  match compile_pool_slice_install_staging(slice_unit: slice_unit as NonEmptyStr) {
-    CompilePoolInstallReady { stage_write: w, install: i, daemon_reload: r, start: s, discard_stage: d } =>
+  match gunbc.host.host_effect_realize.compile_pool_slice_install_staging(slice_unit: slice_unit as std.types.NonEmptyStr) {
+    gunbc.host.host_effect_realize.CompilePoolInstallReady { stage_write: w, install: i, daemon_reload: r, start: s, discard_stage: d } =>
       join(
         [
           install_operation_text(command: w),
@@ -31,7 +24,7 @@ fn install_surface_of(slice_unit: String) -> String {
         ],
         "\n",
       )
-    CompilePoolInstallRefused { reason: _ } => "staging refused"
+    gunbc.host.host_effect_realize.CompilePoolInstallRefused { reason: _ } => "staging refused"
   }
 }
 
@@ -48,24 +41,24 @@ test fn adversarial_slice_unit_name_renders_no_shell_control_word() -> Bool {
 }
 
 test fn install_body_installs_the_declared_unit() -> Bool {
-  match compile_pool_slice_install_staging(slice_unit: "gunbc-compile-pool.slice" as NonEmptyStr) {
-    CompilePoolInstallReady { stage_write: _, install: i, daemon_reload: _, start: s, discard_stage: _ } =>
-      string_list_contains(xs: argv_words(command: i), wanted: "/etc/systemd/system/gunbc-compile-pool.slice")
-        && string_list_contains(xs: argv_words(command: s), wanted: "gunbc-compile-pool.slice")
-        && string_contains(s: serialize_systemd_unit_file(file: reclaim_service_unit_file()), pattern: "[Unit]")
-    CompilePoolInstallRefused { reason: _ } => false
+  match gunbc.host.host_effect_realize.compile_pool_slice_install_staging(slice_unit: "gunbc-compile-pool.slice" as std.types.NonEmptyStr) {
+    gunbc.host.host_effect_realize.CompilePoolInstallReady { stage_write: _, install: i, daemon_reload: _, start: s, discard_stage: _ } =>
+      std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: i), wanted: "/etc/systemd/system/gunbc-compile-pool.slice")
+        && std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: s), wanted: "gunbc-compile-pool.slice")
+        && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.host.host_disk_reclaim_units.reclaim_service_unit_file()), pattern: "[Unit]")
+    gunbc.host.host_effect_realize.CompilePoolInstallRefused { reason: _ } => false
   }
 }
 
 test fn install_body_starts_never_restarts() -> Bool {
-  match compile_pool_slice_install_staging(slice_unit: "gunbc-compile-pool.slice" as NonEmptyStr) {
-    CompilePoolInstallReady { stage_write: w, install: i, daemon_reload: r, start: s, discard_stage: d } =>
-      string_list_contains(xs: argv_words(command: s), wanted: "start")
-        && !string_list_contains(xs: argv_words(command: w), wanted: "restart")
-        && !string_list_contains(xs: argv_words(command: i), wanted: "restart")
-        && !string_list_contains(xs: argv_words(command: r), wanted: "restart")
-        && !string_list_contains(xs: argv_words(command: s), wanted: "restart")
-        && !string_list_contains(xs: argv_words(command: d), wanted: "restart")
-    CompilePoolInstallRefused { reason: _ } => false
+  match gunbc.host.host_effect_realize.compile_pool_slice_install_staging(slice_unit: "gunbc-compile-pool.slice" as std.types.NonEmptyStr) {
+    gunbc.host.host_effect_realize.CompilePoolInstallReady { stage_write: w, install: i, daemon_reload: r, start: s, discard_stage: d } =>
+      std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: s), wanted: "start")
+        && !std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: w), wanted: "restart")
+        && !std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: i), wanted: "restart")
+        && !std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: r), wanted: "restart")
+        && !std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: s), wanted: "restart")
+        && !std.materialization_ladder.string_list_contains(xs: extdeps.exec.command.argv_words(command: d), wanted: "restart")
+    gunbc.host.host_effect_realize.CompilePoolInstallRefused { reason: _ } => false
   }
 }

@@ -1,6 +1,5 @@
 module test.claim.infer_discriminant_identity_waiver
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
 
 
 data fullpath_seam_source: String = "module probe_dl_fullpath_seam\nimport v2.std.compilers.target_model { TargetOperatorShape }\nfn f() -> String { std.reflection.discriminant(v: PrefixToken {}) }\n"
@@ -11,49 +10,49 @@ data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.
 
 data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { TargetOperatorShape }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(PrefixToken {}) }\n"
 
-fn accepted_by_identity(source: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+fn accepted_by_identity(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-fn refuses_with_one_missing_field(source: String) -> CompileFixtureRow {
-  let fixture = single_module_fixture(source: inline_fixture_module(content: source))
-  rows_all(rows: [
-    row_count(
+fn refuses_with_one_missing_field(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let fixture = gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fixture,
-      selector: selector_classes(classes: ["MissingField"], severity: severity_blocking()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["MissingField"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-      measure: measure_occurrences()
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
     ),
-    row_count(
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fixture,
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-      measure: measure_occurrences()
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
     ),
   ])
 }
 
-test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> CompileFixtureRow {
+test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   accepted_by_identity(source: fullpath_seam_source)
 }
 
-test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> CompileFixtureRow {
+test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   accepted_by_identity(source: bare_ambient_source)
 }
 
-test fn homonym_discriminant_tag_probe_still_refuses() -> CompileFixtureRow {
+test fn homonym_discriminant_tag_probe_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refuses_with_one_missing_field(source: homonym_source)
 }
 
-test fn local_binding_discriminant_tag_probe_still_refuses() -> CompileFixtureRow {
+test fn local_binding_discriminant_tag_probe_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refuses_with_one_missing_field(source: local_binding_source)
 }
 

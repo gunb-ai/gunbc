@@ -1,11 +1,5 @@
 module gunbc.design.salience
 
-import std.types { Int, String, Bool, List }
-import extdeps.languages.css.values {
-  CssLength, css_px,
-  CssLengthUnit, Px, Rem, Ch, Em, Vw, Percent, css_length_unit_token,
-}
-import gunbc.design.material { TimingToken, settle_spring }
 
 type SalienceRole
   = SalienceGround
@@ -87,8 +81,8 @@ fn salience_budget(role: SalienceRole) -> SalienceBudget {
 }
 
 type EmissionSpec {
-  core_radius: CssLength
-  corona_radius: CssLength
+  core_radius: extdeps.languages.css.values.CssLength
+  corona_radius: extdeps.languages.css.values.CssLength
   core_alpha_pct: Int
   corona_alpha_pct: Int
 }
@@ -96,14 +90,14 @@ type EmissionSpec {
 data emission_corona_alpha_max_pct: Int = 25
 data emission_corona_radius_max_px: Int = 48
 
-fn length_is_px(l: CssLength) -> Bool {
+fn length_is_px(l: extdeps.languages.css.values.CssLength) -> Bool {
   match l.unit {
-    Px => true
-    Rem => false
-    Ch => false
-    Em => false
-    Vw => false
-    Percent => false
+    extdeps.languages.css.values.Px => true
+    extdeps.languages.css.values.Rem => false
+    extdeps.languages.css.values.Ch => false
+    extdeps.languages.css.values.Em => false
+    extdeps.languages.css.values.Vw => false
+    extdeps.languages.css.values.Percent => false
   }
 }
 
@@ -139,8 +133,8 @@ fn emission_for(role: SalienceRole, spec: EmissionSpec, discriminator: String) -
     } else {
       if !emission_spec_units_comparable(spec: spec) {
         EmissionUnitNotComparable {
-          core_unit: css_length_unit_token(u: spec.core_radius.unit),
-          corona_unit: css_length_unit_token(u: spec.corona_radius.unit),
+          core_unit: extdeps.languages.css.values.css_length_unit_token(u: spec.core_radius.unit),
+          corona_unit: extdeps.languages.css.values.css_length_unit_token(u: spec.corona_radius.unit),
         }
       } else {
         if emission_envelope(spec: spec) {
@@ -183,12 +177,12 @@ fn role_is_critical(role: SalienceRole) -> Bool {
   }
 }
 
-fn count_roles_where(assignments: List<SalienceAssignment>, admits: fn(SalienceRole) -> Bool) -> Int {
+fn count_roles_where(assignments: std.types.List<SalienceAssignment>, admits: fn(SalienceRole) -> Bool) -> Int {
   fold(assignments, init: 0, f: (acc, a) =>
     if admits(a.role) { acc + 1 } else { acc })
 }
 
-fn region_focal_admission(region: String, assignments: List<SalienceAssignment>) -> FocalAdmission {
+fn region_focal_admission(region: String, assignments: std.types.List<SalienceAssignment>) -> FocalAdmission {
   let focal_count = count_roles_where(assignments: assignments, admits: r => role_is_focal(role: r))
   let critical_count = count_roles_where(assignments: assignments, admits: r => role_is_critical(role: r))
   if focal_count > 1 {
@@ -199,9 +193,9 @@ fn region_focal_admission(region: String, assignments: List<SalienceAssignment>)
 }
 
 type AttractionField {
-  activation_radius: CssLength
-  max_travel: CssLength
-  settle: TimingToken
+  activation_radius: extdeps.languages.css.values.CssLength
+  max_travel: extdeps.languages.css.values.CssLength
+  settle: gunbc.design.material.TimingToken
 }
 
 data attraction_travel_max_px: Int = 14
@@ -219,9 +213,9 @@ fn attraction_envelope(f: AttractionField) -> Bool {
 }
 
 data focal_attraction: AttractionField = AttractionField {
-  activation_radius: css_px(150),
-  max_travel: css_px(12),
-  settle: settle_spring,
+  activation_radius: extdeps.languages.css.values.css_px(150),
+  max_travel: extdeps.languages.css.values.css_px(12),
+  settle: gunbc.design.material.settle_spring,
 }
 
 data reduced_motion_note: String = "REDUCED MOTION PRESERVES THE DISTINCTION, NOT THE DECORATION. Because emission and physical motion are enhancement channels granted only alongside a non-emission discriminator (emission_for refuses a grant with none), a reduced-motion or no-emission rendering keeps every selection, state, and operability fact intact by construction — the discriminator channel is what carries them. Muting the spectacle can therefore never mute the truth."

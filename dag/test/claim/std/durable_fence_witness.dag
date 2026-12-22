@@ -1,45 +1,35 @@
 module test.claim.std.durable_fence_witness
 
-import std.types { NonEmptyStr, String, Bool, Int }
-import std.content_hash { ContentHash, content_hash_of_value }
-import std.durable_compare_and_set { CasGeneration }
-import std.durable_fence {
-  Fence, ClaimedFence, FenceVerdict, ClaimedFenceVerdict, fence_verdict, claimed_fence_verdict,
-  fence_generation_count,
-  FenceCurrent, FenceForeignScope, FenceForeignResource, FenceGenerationStale,
-  FenceUnclaimed, FenceClaimDifferent, FenceClaimIncomparable,
-  FenceScope, FenceResource,
-}
 
 fn mk_fence(
-  scope: NonEmptyStr,
-  resource: NonEmptyStr,
+  scope: std.types.NonEmptyStr,
+  resource: std.types.NonEmptyStr,
   generation: Int,
-) -> Fence {
-  Fence {
-    counter_scope: (scope as String) as FenceScope,
-    resource: (resource as String) as FenceResource,
+) -> std.durable_fence.Fence {
+  std.durable_fence.Fence {
+    counter_scope: (scope as String) as std.durable_fence.FenceScope,
+    resource: (resource as String) as std.durable_fence.FenceResource,
     generation: generation,
   }
 }
 
 fn mk_claimed(
-  scope: NonEmptyStr,
-  resource: NonEmptyStr,
+  scope: std.types.NonEmptyStr,
+  resource: std.types.NonEmptyStr,
   generation: Int,
-  claim: NonEmptyStr,
-) -> ClaimedFence {
-  ClaimedFence {
+  claim: std.types.NonEmptyStr,
+) -> std.durable_fence.ClaimedFence {
+  std.durable_fence.ClaimedFence {
     fence: mk_fence(scope: scope, resource: resource, generation: generation),
-    claim: content_hash_of_value(value: claim),
+    claim: std.content_hash.content_hash_of_value(value: claim),
   }
 }
 
-fn current_fence() -> Fence {
+fn current_fence() -> std.durable_fence.Fence {
   mk_fence(scope: "product.fabric.execution", resource: "lease-attempt-1", generation: 9)
 }
 
-fn current_claimed() -> ClaimedFence {
+fn current_claimed() -> std.durable_fence.ClaimedFence {
   mk_claimed(
     scope: "product.fabric.execution",
     resource: "lease-attempt-1",
@@ -48,25 +38,25 @@ fn current_claimed() -> ClaimedFence {
   )
 }
 
-fn verdict_label(v: FenceVerdict) -> String {
+fn verdict_label(v: std.durable_fence.FenceVerdict) -> String {
   match v {
-    FenceCurrent => "current"
-    FenceForeignScope { presented: _, current: _ } => "foreign-scope"
-    FenceForeignResource { presented: _, current: _ } => "foreign-resource"
-    FenceGenerationStale { presented: _, current: _ } => "generation-stale"
+    std.durable_fence.FenceCurrent => "current"
+    std.durable_fence.FenceForeignScope { presented: _, current: _ } => "foreign-scope"
+    std.durable_fence.FenceForeignResource { presented: _, current: _ } => "foreign-resource"
+    std.durable_fence.FenceGenerationStale { presented: _, current: _ } => "generation-stale"
   }
 }
 
-fn claimed_verdict_label(v: ClaimedFenceVerdict) -> String {
+fn claimed_verdict_label(v: std.durable_fence.ClaimedFenceVerdict) -> String {
   match v {
-    FenceUnclaimed { verdict: core } => verdict_label(v: core)
-    FenceClaimDifferent => "claim-different"
-    FenceClaimIncomparable => "claim-incomparable"
+    std.durable_fence.FenceUnclaimed { verdict: core } => verdict_label(v: core)
+    std.durable_fence.FenceClaimDifferent => "claim-different"
+    std.durable_fence.FenceClaimIncomparable => "claim-incomparable"
   }
 }
 
 test fn a_matching_fence_is_current() -> Bool {
-    verdict_label(v: fence_verdict(current: current_fence(), presented: current_fence())) == "current"
+    verdict_label(v: std.durable_fence.fence_verdict(current: current_fence(), presented: current_fence())) == "current"
   }
 
 test fn a_foreign_scope_is_refused_even_at_the_same_generation() -> Bool {
@@ -75,26 +65,26 @@ test fn a_foreign_scope_is_refused_even_at_the_same_generation() -> Bool {
       resource: "lease-attempt-1",
       generation: 9,
     )
-    verdict_label(v: fence_verdict(current: current_fence(), presented: other_family)) == "foreign-scope"
+    verdict_label(v: std.durable_fence.fence_verdict(current: current_fence(), presented: other_family)) == "foreign-scope"
   }
 
 test fn a_superseded_generation_is_stale() -> Bool {
     let stale = mk_fence(scope: "product.fabric.execution", resource: "lease-attempt-1", generation: 8)
-    verdict_label(v: fence_verdict(current: current_fence(), presented: stale)) == "generation-stale"
+    verdict_label(v: std.durable_fence.fence_verdict(current: current_fence(), presented: stale)) == "generation-stale"
   }
 
 test fn a_foreign_resource_is_refused() -> Bool {
     let f = mk_fence(scope: "product.fabric.execution", resource: "lease-attempt-9", generation: 9)
-    verdict_label(v: fence_verdict(current: current_fence(), presented: f)) == "foreign-resource"
+    verdict_label(v: std.durable_fence.fence_verdict(current: current_fence(), presented: f)) == "foreign-resource"
   }
 
 test fn the_generation_count_is_the_shared_counter() -> Bool {
-    fence_generation_count(fence: current_fence()) == 9
+    std.durable_fence.fence_generation_count(fence: current_fence()) == 9
   }
 
 test fn a_matching_claimed_fence_is_current() -> Bool {
     claimed_verdict_label(
-      v: claimed_fence_verdict(current: current_claimed(), presented: current_claimed()),
+      v: std.durable_fence.claimed_fence_verdict(current: current_claimed(), presented: current_claimed()),
     ) == "current"
   }
 
@@ -105,7 +95,7 @@ test fn a_different_claim_is_refused() -> Bool {
       generation: 9,
       claim: "srv3-slot-7",
     )
-    claimed_verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other_slice)) == "claim-different"
+    claimed_verdict_label(v: std.durable_fence.claimed_fence_verdict(current: current_claimed(), presented: other_slice)) == "claim-different"
   }
 
 test fn a_claimed_fence_of_a_foreign_scope_is_refused_before_its_claim() -> Bool {
@@ -115,7 +105,7 @@ test fn a_claimed_fence_of_a_foreign_scope_is_refused_before_its_claim() -> Bool
       generation: 9,
       claim: "srv3-slot-7",
     )
-    claimed_verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other)) == "foreign-scope"
+    claimed_verdict_label(v: std.durable_fence.claimed_fence_verdict(current: current_claimed(), presented: other)) == "foreign-scope"
   }
 
 test fn a_claimed_fence_is_stale_only_after_identity_and_claim_match() -> Bool {
@@ -125,5 +115,5 @@ test fn a_claimed_fence_is_stale_only_after_identity_and_claim_match() -> Bool {
       generation: 8,
       claim: "srv3-slot-2",
     )
-    claimed_verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: stale)) == "generation-stale"
+    claimed_verdict_label(v: std.durable_fence.claimed_fence_verdict(current: current_claimed(), presented: stale)) == "generation-stale"
   }

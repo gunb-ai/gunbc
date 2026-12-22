@@ -1,64 +1,8 @@
 module v2.test.claim.native_route.native_refusal_detail
 
-import v2.compiler.native_test_vocabulary {
-  NativeRouteMemberRow, native_route_member_row_text,
-  NativeTestFileRefusal,
-  NativeTestPassed,
-  NativeTestRefused,
-  NativeTestReturnedFalse,
-  NativeTestReturnedOther,
-  NativeTestStage,
-  NativeTestStageContext,
-  NativeTestStageEntry,
-  NativeTestStageEval,
-  NativeTestStageExecutionUnavailable,
-  NativeTestStagePrepare,
-  NativeTestVerdict
-}
-import v2.compiler.source_root_eval {
-  NativeLaneModuleContextRowsDecided,
-  NativeLaneModuleResolveRowsDecided,
-  NativeLaneModuleResolved,
-  NativeLaneModuleResolution,
-  NativeLaneUniverseModule,
-  NativeTestContext,
-  native_lane_file_refusal_index,
-  native_lane_module_resolution,
-  native_test_context_from_ingest
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
 
-import v2.std.integer { Int }
-import std.algebra { Cons, Empty, count_where, fold_list, length }
-import v2.std.artifact { Artifact, SourceFile }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic {
-  Accepted,
-  DeclarationLocus,
-  Diagnostic,
-  InvariantPortLocus,
-  NodeLocus,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  SourcePortLocus,
-  Textual,
-  diagnostics_fatal,
-  diagnostics_fatal_reason,
-  ExternalContractUnknown,
-  Unavailable,
-  node_locus
-}
-import v2.std.lens_verdict { lens_verdict_diagnostic_locus_text }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, Atom, Conj, TypeNode, node_synthetic, symbol_intern_lexeme }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.text { String }
-import std.occurrence_identity { OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ndp_shadow_outer_source: String = "module v2.ndp.shadow\n\nimport std.types { Bool, Map }\n\nfn twin_value(p: Bool) -> Bool { p }\n"
 
@@ -82,16 +26,16 @@ data ndp_baduser_source: String = "module v2.ndp.baduser\n\nimport std.types { B
 
 data ndp_clean_source: String = "module v2.ndp.clean\n\nimport std.types { Bool }\n\nfn clean_value(p: Bool) -> Bool { p }\n"
 
-fn ndp_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn ndp_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data ndp_ingest: SourceRootIngest = [
+data ndp_ingest: v2.compiler.source_authority.SourceRootIngest = [
   ndp_read(source: ndp_shadow_outer_source, id: ^ndp_shadow_outer_artifact, unit: ^ndp_shadow_outer_cu, path: "dag/ndp_shadow.dag"),
   ndp_read(source: ndp_shadow_inner_source, id: ^ndp_shadow_inner_artifact, unit: ^ndp_shadow_inner_cu, path: "dag/ndp_shadow_inner.dag"),
   ndp_read(source: ndp_shadow_leaf_source, id: ^ndp_shadow_leaf_artifact, unit: ^ndp_shadow_leaf_cu, path: "dag/ndp_shadow_leaf.dag"),
@@ -105,53 +49,53 @@ data ndp_ingest: SourceRootIngest = [
   ndp_read(source: ndp_clean_source, id: ^ndp_clean_artifact, unit: ^ndp_clean_cu, path: "dag/ndp_clean.dag")
 ]
 
-fn ndp_universe_module(module: String, path: Symbol, declaration: String) -> NativeLaneUniverseModule {
-  NativeLaneUniverseModule { module: module, path: path, declarations: [declaration] }
+fn ndp_universe_module(module: String, path: v2.std.node.Symbol, declaration: String) -> v2.compiler.source_root_eval.NativeLaneUniverseModule {
+  v2.compiler.source_root_eval.NativeLaneUniverseModule { module: module, path: path, declarations: [declaration] }
 }
 
 type NdpResolutions
   = NdpContextRefused
   | NdpResolutionsDecided {
-      shadow: NativeLaneModuleResolution
-      collision: NativeLaneModuleResolution
-      unbound: NativeLaneModuleResolution
-      clean: NativeLaneModuleResolution
-      ancestor: NativeLaneModuleResolution
-      provider_user: NativeLaneModuleResolution
+      shadow: v2.compiler.source_root_eval.NativeLaneModuleResolution
+      collision: v2.compiler.source_root_eval.NativeLaneModuleResolution
+      unbound: v2.compiler.source_root_eval.NativeLaneModuleResolution
+      clean: v2.compiler.source_root_eval.NativeLaneModuleResolution
+      ancestor: v2.compiler.source_root_eval.NativeLaneModuleResolution
+      provider_user: v2.compiler.source_root_eval.NativeLaneModuleResolution
     }
 
 fn ndp_resolutions() -> NdpResolutions {
-  match native_test_context_from_ingest(ingest: ndp_ingest) {
-    Rejected { diagnostics: _ } => NdpContextRefused
-    Accepted { value: context, diagnostics: _ } => {
-      let index = native_lane_file_refusal_index(refusals: context.file_refusals)
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ndp_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => NdpContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } => {
+      let index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
       NdpResolutionsDecided {
-        shadow: native_lane_module_resolution(
+        shadow: v2.compiler.source_root_eval.native_lane_module_resolution(
           context: context,
           refusal_index: index,
           entry: ndp_universe_module(module: "v2.ndp.shadow.inner.leaf", path: ^ndp_shadow_leaf_cu, declaration: "leaf_value")
         ).resolution,
-        collision: native_lane_module_resolution(
+        collision: v2.compiler.source_root_eval.native_lane_module_resolution(
           context: context,
           refusal_index: index,
           entry: ndp_universe_module(module: "v2.ndq.user", path: ^ndp_collision_user_cu, declaration: "user_value")
         ).resolution,
-        unbound: native_lane_module_resolution(
+        unbound: v2.compiler.source_root_eval.native_lane_module_resolution(
           context: context,
           refusal_index: index,
           entry: ndp_universe_module(module: "v2.ndp.unbound", path: ^ndp_unbound_cu, declaration: "unbound_value")
         ).resolution,
-        clean: native_lane_module_resolution(
+        clean: v2.compiler.source_root_eval.native_lane_module_resolution(
           context: context,
           refusal_index: index,
           entry: ndp_universe_module(module: "v2.ndp.clean", path: ^ndp_clean_cu, declaration: "clean_value")
         ).resolution,
-        ancestor: native_lane_module_resolution(
+        ancestor: v2.compiler.source_root_eval.native_lane_module_resolution(
           context: context,
           refusal_index: index,
           entry: ndp_universe_module(module: "v2.ndp.shadow.inner.ancestor", path: ^ndp_ancestor_cu, declaration: "ancestor_value")
         ).resolution,
-        provider_user: native_lane_module_resolution(
+        provider_user: v2.compiler.source_root_eval.native_lane_module_resolution(
           context: context,
           refusal_index: index,
           entry: ndp_universe_module(module: "v2.ndp.baduser", path: ^ndp_baduser_cu, declaration: "user_value")
@@ -161,128 +105,128 @@ fn ndp_resolutions() -> NdpResolutions {
   }
 }
 
-fn ndp_prepare_row(resolution: NativeLaneModuleResolution) -> Optional<NativeRouteMemberRow> {
+fn ndp_prepare_row(resolution: v2.compiler.source_root_eval.NativeLaneModuleResolution) -> std.optional.Optional<v2.compiler.native_test_vocabulary.NativeRouteMemberRow> {
   match resolution {
-    NativeLaneModuleResolveRowsDecided { rows: rows } =>
-      if length(xs: rows) == 1 {
-        fold_list(xs: rows, empty: optional_absent(), cons: fn(_acc, row) { optional_present(value: row) })
+    v2.compiler.source_root_eval.NativeLaneModuleResolveRowsDecided { rows: rows } =>
+      if std.algebra.length(xs: rows) == 1 {
+        std.algebra.fold_list(xs: rows, empty: std.optional.optional_absent(), cons: fn(_acc, row) { std.optional.optional_present(value: row) })
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    NativeLaneModuleContextRowsDecided { rows: _ } => optional_absent()
-    NativeLaneModuleResolved { resolved: _ } => optional_absent()
+    v2.compiler.source_root_eval.NativeLaneModuleContextRowsDecided { rows: _ } => std.optional.optional_absent()
+    v2.compiler.source_root_eval.NativeLaneModuleResolved { resolved: _ } => std.optional.optional_absent()
   }
 }
 
-fn ndp_prepare_refusal(row: NativeRouteMemberRow) -> Optional<NonEmptyDiagnostics> {
+fn ndp_prepare_refusal(row: v2.compiler.native_test_vocabulary.NativeRouteMemberRow) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match row.verdict {
-    NativeTestRefused { stage: stage, diagnostics: d } =>
+    v2.compiler.native_test_vocabulary.NativeTestRefused { stage: stage, diagnostics: d } =>
       match stage {
-        NativeTestStagePrepare => optional_present(value: d)
-        NativeTestStageContext => optional_absent()
-        NativeTestStageEntry => optional_absent()
-        NativeTestStageEval => optional_absent()
-        NativeTestStageExecutionUnavailable => optional_absent()
+        v2.compiler.native_test_vocabulary.NativeTestStagePrepare => std.optional.optional_present(value: d)
+        v2.compiler.native_test_vocabulary.NativeTestStageContext => std.optional.optional_absent()
+        v2.compiler.native_test_vocabulary.NativeTestStageEntry => std.optional.optional_absent()
+        v2.compiler.native_test_vocabulary.NativeTestStageEval => std.optional.optional_absent()
+        v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable => std.optional.optional_absent()
       }
-    NativeTestTyped => optional_absent()
-    NativeTestPassed => optional_absent()
-    NativeTestReturnedFalse => optional_absent()
-    NativeTestReturnedOther => optional_absent()
+    NativeTestTyped => std.optional.optional_absent()
+    v2.compiler.native_test_vocabulary.NativeTestPassed => std.optional.optional_absent()
+    v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => std.optional.optional_absent()
+    v2.compiler.native_test_vocabulary.NativeTestReturnedOther => std.optional.optional_absent()
   }
 }
 
-fn ndp_diagnostics_list(d: NonEmptyDiagnostics) -> List<Diagnostic> {
-  Cons { head: d.head, tail: d.tail }
+fn ndp_diagnostics_list(d: v2.std.diagnostic.NonEmptyDiagnostics) -> List<v2.std.diagnostic.Diagnostic> {
+  std.algebra.Cons { head: d.head, tail: d.tail }
 }
 
-fn ndp_chain_has_reason(d: NonEmptyDiagnostics, reason: Symbol) -> Bool {
+fn ndp_chain_has_reason(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
   any(xs: ndp_diagnostics_list(d: d), predicate: fn(diag) { diag.reason == reason })
 }
 
-fn ndp_chain_names_competing_declaration(d: NonEmptyDiagnostics, dotted: String) -> Bool {
+fn ndp_chain_names_competing_declaration(d: v2.std.diagnostic.NonEmptyDiagnostics, dotted: String) -> Bool {
   any(xs: ndp_diagnostics_list(d: d), predicate: fn(diag) {
     diag.reason == ^resolve_ambiguous_competing_declaration
       && match diag.at {
-        DeclarationLocus { declaration: declaration } =>
-          declaration == qualified_name_from_dotted_string(dotted: dotted)
-        Textual { file: _, extent: _ } => false
-        NodeLocus { anchor: _ } => false
-        SourcePortLocus { anchor: _, file: _, extent: _ } => false
-        InvariantPortLocus { anchor: _, invariant: _ } => false
+        v2.std.diagnostic.DeclarationLocus { declaration: declaration } =>
+          declaration == v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
+        v2.std.diagnostic.Textual { file: _, extent: _ } => false
+        v2.std.diagnostic.NodeLocus { anchor: _ } => false
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => false
+        v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
       }
   })
 }
 
-fn ndp_competing_declaration_count(d: NonEmptyDiagnostics) -> Int {
-  count_where(xs: ndp_diagnostics_list(d: d), predicate: fn(diag) {
+fn ndp_competing_declaration_count(d: v2.std.diagnostic.NonEmptyDiagnostics) -> Int {
+  std.algebra.count_where(xs: ndp_diagnostics_list(d: d), predicate: fn(diag) {
     diag.reason == ^resolve_ambiguous_competing_declaration
   })
 }
 
-fn ndp_fatal_is_at_minted_occurrence(d: NonEmptyDiagnostics) -> Bool {
-  let fatal = diagnostics_fatal(d: d)
+fn ndp_fatal_is_at_minted_occurrence(d: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
+  let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
   match fatal.at {
-    NodeLocus { anchor: a } =>
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
       match a.at.node.occurrence_id {
-        OccurrenceMinted { id: _ } => true
-        OccurrenceProjected { id: _, caused_by: _ } => true
-        OccurrencePending { caused_by: _ } => true
-        OccurrenceSynthetic => false
+        std.occurrence_identity.OccurrenceMinted { id: _ } => true
+        std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => true
+        std.occurrence_identity.OccurrencePending { caused_by: _ } => true
+        std.occurrence_identity.OccurrenceSynthetic => false
       }
-    Textual { file: _, extent: _ } => false
-    SourcePortLocus { anchor: _, file: _, extent: _ } => false
-    InvariantPortLocus { anchor: _, invariant: _ } => false
-    DeclarationLocus { declaration: _ } => false
+    v2.std.diagnostic.Textual { file: _, extent: _ } => false
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => false
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
+    v2.std.diagnostic.DeclarationLocus { declaration: _ } => false
   }
 }
 
-fn ndp_shadow_refusal() -> Optional<NonEmptyDiagnostics> {
+fn ndp_shadow_refusal() -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match ndp_resolutions() {
-    NdpContextRefused => optional_absent()
+    NdpContextRefused => std.optional.optional_absent()
     NdpResolutionsDecided { shadow: shadow, collision: _, unbound: _, clean: _, ancestor: _, provider_user: _ } =>
       match ndp_prepare_row(resolution: shadow) {
-        Absent => optional_absent()
-        Present { value: row } => ndp_prepare_refusal(row: row)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: row } => ndp_prepare_refusal(row: row)
       }
   }
 }
 
-fn ndp_collision_refusal() -> Optional<NonEmptyDiagnostics> {
+fn ndp_collision_refusal() -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match ndp_resolutions() {
-    NdpContextRefused => optional_absent()
+    NdpContextRefused => std.optional.optional_absent()
     NdpResolutionsDecided { shadow: _, collision: collision, unbound: _, clean: _, ancestor: _, provider_user: _ } =>
       match ndp_prepare_row(resolution: collision) {
-        Absent => optional_absent()
-        Present { value: row } => ndp_prepare_refusal(row: row)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: row } => ndp_prepare_refusal(row: row)
       }
   }
 }
 
-fn ndp_unbound_refusal() -> Optional<NonEmptyDiagnostics> {
+fn ndp_unbound_refusal() -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match ndp_resolutions() {
-    NdpContextRefused => optional_absent()
+    NdpContextRefused => std.optional.optional_absent()
     NdpResolutionsDecided { shadow: _, collision: _, unbound: unbound, clean: _, ancestor: _, provider_user: _ } =>
       match ndp_prepare_row(resolution: unbound) {
-        Absent => optional_absent()
-        Present { value: row } => ndp_prepare_refusal(row: row)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: row } => ndp_prepare_refusal(row: row)
       }
   }
 }
 
 test fn unbound_reference_row_locates_its_source_occurrence_holds() -> Bool {
   match ndp_unbound_refusal() {
-    Absent => false
-    Present { value: d } =>
-      diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
         && ndp_fatal_is_at_minted_occurrence(d: d)
   }
 }
 
 test fn shadowed_reference_row_names_lookup_class_and_both_competing_declarations_holds() -> Bool {
   match ndp_shadow_refusal() {
-    Absent => false
-    Present { value: d } =>
-      diagnostics_fatal_reason(d: d) == ^resolve_reason_ambiguous_symbol
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_ambiguous_symbol
         && ndp_chain_has_reason(d: d, reason: ^resolve_ambiguous_on_lexical_chain)
         && ndp_chain_names_competing_declaration(d: d, dotted: "v2.ndp.shadow.inner.twin_value")
         && ndp_chain_names_competing_declaration(d: d, dotted: "v2.ndp.shadow.twin_value")
@@ -292,9 +236,9 @@ test fn shadowed_reference_row_names_lookup_class_and_both_competing_declaration
 
 test fn a_bare_name_bound_on_no_chain_is_unbound_not_ambiguous_holds() -> Bool {
   match ndp_collision_refusal() {
-    Absent => false
-    Present { value: d } =>
-      diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
         && !ndp_chain_has_reason(d: d, reason: ^resolve_ambiguous_on_lexical_chain)
         && ndp_competing_declaration_count(d: d) == 0
   }
@@ -305,9 +249,9 @@ test fn operator_line_names_subject_stage_cause_and_competing_declaration_holds(
     NdpContextRefused => false
     NdpResolutionsDecided { shadow: shadow, collision: _, unbound: _, clean: _, ancestor: _, provider_user: _ } =>
       match ndp_prepare_row(resolution: shadow) {
-        Absent => false
-        Present { value: row } => {
-          let line = native_route_member_row_text(row: row)
+        std.optional.Absent => false
+        std.optional.Present { value: row } => {
+          let line = v2.compiler.native_test_vocabulary.native_route_member_row_text(row: row)
           string_contains(s: line, pattern: "v2.ndp.shadow.inner.leaf.leaf_value refused at prepare cause=resolve_reason_ambiguous_symbol")
             && string_contains(s: line, pattern: "resolve_ambiguous_competing_declaration @ declaration v2.ndp.shadow.twin_value")
             && string_contains(s: line, pattern: "resolve_ambiguous_competing_declaration @ declaration v2.ndp.shadow.inner.twin_value")
@@ -318,17 +262,17 @@ test fn operator_line_names_subject_stage_cause_and_competing_declaration_holds(
 
 test fn operator_line_renders_the_source_occurrence_holds() -> Bool {
   match ndp_unbound_refusal() {
-    Absent => false
-    Present { value: d } =>
-      string_contains(s: lens_verdict_diagnostic_locus_text(d: diagnostics_fatal(d: d)), pattern: "node occurrence #")
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      string_contains(s: v2.std.lens_verdict.lens_verdict_diagnostic_locus_text(d: v2.std.diagnostic.diagnostics_fatal(d: d)), pattern: "node occurrence #")
   }
 }
 
 test fn operator_line_names_the_refused_symbol_holds() -> Bool {
   match ndp_unbound_refusal() {
-    Absent => false
-    Present { value: d } =>
-      string_contains(s: lens_verdict_diagnostic_locus_text(d: diagnostics_fatal(d: d)), pattern: " \"ndp_absent_callee\">")
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      string_contains(s: v2.std.lens_verdict.lens_verdict_diagnostic_locus_text(d: v2.std.diagnostic.diagnostics_fatal(d: d)), pattern: " \"ndp_absent_callee\">")
   }
 }
 
@@ -337,9 +281,9 @@ test fn operator_line_names_the_authored_span_and_unbound_name_holds() -> Bool {
     NdpContextRefused => false
     NdpResolutionsDecided { shadow: _, collision: _, unbound: unbound, clean: _, ancestor: _, provider_user: _ } =>
       match ndp_prepare_row(resolution: unbound) {
-        Absent => false
-        Present { value: row } => {
-          let line = native_route_member_row_text(row: row)
+        std.optional.Absent => false
+        std.optional.Present { value: row } => {
+          let line = v2.compiler.native_test_vocabulary.native_route_member_row_text(row: row)
           string_contains(s: line, pattern: "dag/ndp_unbound.dag")
             && string_contains(s: line, pattern: "bytes ")
             && string_contains(s: line, pattern: "\"ndp_absent_callee\"")
@@ -348,9 +292,9 @@ test fn operator_line_names_the_authored_span_and_unbound_name_holds() -> Bool {
   }
 }
 
-fn ndp_provider_user_row() -> Optional<NativeRouteMemberRow> {
+fn ndp_provider_user_row() -> std.optional.Optional<v2.compiler.native_test_vocabulary.NativeRouteMemberRow> {
   match ndp_resolutions() {
-    NdpContextRefused => optional_absent()
+    NdpContextRefused => std.optional.optional_absent()
     NdpResolutionsDecided { shadow: _, collision: _, unbound: _, clean: _, ancestor: _, provider_user: provider_user } =>
       ndp_prepare_row(resolution: provider_user)
   }
@@ -358,9 +302,9 @@ fn ndp_provider_user_row() -> Optional<NativeRouteMemberRow> {
 
 test fn operator_line_names_the_refused_providers_first_cause_holds() -> Bool {
   match ndp_provider_user_row() {
-    Absent => false
-    Present { value: row } => {
-      let line = native_route_member_row_text(row: row)
+    std.optional.Absent => false
+    std.optional.Present { value: row } => {
+      let line = v2.compiler.native_test_vocabulary.native_route_member_row_text(row: row)
       string_contains(s: line, pattern: "cause=resolve_reason_declarer_refused")
         && string_contains(s: line, pattern: "dag/ndp_badprov.dag")
         && string_contains(s: line, pattern: "\"ndp_provider_absent\"")
@@ -374,18 +318,18 @@ test fn clean_module_resolves_holds() -> Bool {
     NdpContextRefused => false
     NdpResolutionsDecided { shadow: _, collision: _, unbound: _, clean: clean, ancestor: _, provider_user: _ } =>
       match clean {
-        NativeLaneModuleResolved { resolved: _ } => true
-        NativeLaneModuleContextRowsDecided { rows: _ } => false
-        NativeLaneModuleResolveRowsDecided { rows: _ } => false
+        v2.compiler.source_root_eval.NativeLaneModuleResolved { resolved: _ } => true
+        v2.compiler.source_root_eval.NativeLaneModuleContextRowsDecided { rows: _ } => false
+        v2.compiler.source_root_eval.NativeLaneModuleResolveRowsDecided { rows: _ } => false
       }
   }
 }
 
 fn atom_locus_text(lexeme: String) -> String {
-  lens_verdict_diagnostic_locus_text(d: Diagnostic {
+  v2.std.lens_verdict.lens_verdict_diagnostic_locus_text(d: v2.std.diagnostic.Diagnostic {
     reason: ^native_refusal_detail_quoting_probe,
-    at: node_locus(node: node_synthetic(kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } }, children: [])),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: lexeme) } }, children: [])),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   })
 }
 
@@ -405,29 +349,29 @@ test fn newline_cr_and_esc_become_visible_escapes_holds() -> Bool {
 }
 
 test fn a_composite_anchor_renders_unchanged_holds() -> Bool {
-  lens_verdict_diagnostic_locus_text(d: Diagnostic {
+  v2.std.lens_verdict.lens_verdict_diagnostic_locus_text(d: v2.std.diagnostic.Diagnostic {
     reason: ^native_refusal_detail_quoting_probe,
-    at: node_locus(node: node_synthetic(kind: TypeNode { connective: Conj }, children: [])),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }) == "<synthetic node occurrence>"
 }
 
-fn ndp_ancestor_refusal() -> Optional<NonEmptyDiagnostics> {
+fn ndp_ancestor_refusal() -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match ndp_resolutions() {
-    NdpContextRefused => optional_absent()
+    NdpContextRefused => std.optional.optional_absent()
     NdpResolutionsDecided { shadow: _, collision: _, unbound: _, clean: _, ancestor: ancestor, provider_user: _ } =>
       match ndp_prepare_row(resolution: ancestor) {
-        Absent => optional_absent()
-        Present { value: row } => ndp_prepare_refusal(row: row)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: row } => ndp_prepare_refusal(row: row)
       }
   }
 }
 
 test fn a_bare_name_declared_only_in_ancestor_modules_is_unbound_holds() -> Bool {
   match ndp_ancestor_refusal() {
-    Absent => false
-    Present { value: d } =>
-      diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
         && !ndp_chain_has_reason(d: d, reason: ^resolve_ambiguous_on_lexical_chain)
         && ndp_competing_declaration_count(d: d) == 0
   }

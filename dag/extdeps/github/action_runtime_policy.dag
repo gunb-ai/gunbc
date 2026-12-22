@@ -1,26 +1,19 @@
 module extdeps.github.action_runtime_policy
 
-import std.types { Int, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.action_release {
-  ActionExecutionMechanism, JavaScriptAction, CompositeAction, DockerAction,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.action_runtime_policy",
       decl_name: "github_actions_execution_disposition",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,22 +21,22 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type PlatformActionExecutionDisposition
-  = PlatformExecutesExact { declared: ActionExecutionMechanism }
+  = PlatformExecutesExact { declared: extdeps.github.action_release.ActionExecutionMechanism }
   | PlatformForcedSubstitution {
-      declared: ActionExecutionMechanism,
-      realized: ActionExecutionMechanism,
-      policy_authority: ExternalAuthority
+      declared: extdeps.github.action_release.ActionExecutionMechanism,
+      realized: extdeps.github.action_release.ActionExecutionMechanism,
+      policy_authority: extdeps.external_authority.ExternalAuthority
     }
-  | PlatformRefusesDeclaration { declared: ActionExecutionMechanism, reason: NonEmptyStr }
-  | PlatformDispositionUnmodeled { declared: ActionExecutionMechanism }
+  | PlatformRefusesDeclaration { declared: extdeps.github.action_release.ActionExecutionMechanism, reason: std.types.NonEmptyStr }
+  | PlatformDispositionUnmodeled { declared: extdeps.github.action_release.ActionExecutionMechanism }
 
 type NodeRuntimePolicyEpoch {
-  effective_from: NonEmptyStr
-  minimum_runner_version: NonEmptyStr
+  effective_from: std.types.NonEmptyStr
+  minimum_runner_version: std.types.NonEmptyStr
   default_node_major: Int
-  substituted_node_majors: List<Int>
-  override_variable: NonEmptyStr
-  authority: ExternalAuthority
+  substituted_node_majors: std.types.List<Int>
+  override_variable: std.types.NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 data node24_default_epoch: NodeRuntimePolicyEpoch = NodeRuntimePolicyEpoch {
@@ -55,21 +48,21 @@ data node24_default_epoch: NodeRuntimePolicyEpoch = NodeRuntimePolicyEpoch {
   authority: extdeps_external_authority_anchor,
 }
 
-fn github_actions_execution_disposition(epoch: NodeRuntimePolicyEpoch, declared: ActionExecutionMechanism) -> PlatformActionExecutionDisposition {
+fn github_actions_execution_disposition(epoch: NodeRuntimePolicyEpoch, declared: extdeps.github.action_release.ActionExecutionMechanism) -> PlatformActionExecutionDisposition {
   match declared {
-    JavaScriptAction { node_major: n } =>
+    extdeps.github.action_release.JavaScriptAction { node_major: n } =>
       if n == epoch.default_node_major {
         PlatformExecutesExact { declared: declared }
       } else if any(epoch.substituted_node_majors, m => m == n) {
         PlatformForcedSubstitution {
           declared: declared,
-          realized: JavaScriptAction { node_major: epoch.default_node_major },
+          realized: extdeps.github.action_release.JavaScriptAction { node_major: epoch.default_node_major },
           policy_authority: epoch.authority,
         }
       } else {
         PlatformDispositionUnmodeled { declared: declared }
       }
-    CompositeAction { nested: _ } => PlatformExecutesExact { declared: declared }
-    DockerAction { image: _ } => PlatformExecutesExact { declared: declared }
+    extdeps.github.action_release.CompositeAction { nested: _ } => PlatformExecutesExact { declared: declared }
+    extdeps.github.action_release.DockerAction { image: _ } => PlatformExecutesExact { declared: declared }
   }
 }

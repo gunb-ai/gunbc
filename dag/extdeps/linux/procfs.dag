@@ -1,19 +1,9 @@
 module extdeps.linux.procfs
 
-import std.types { NonEmptyStr, List, Bool, Unit, Int, String }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import std.os.types { KernelFamily, Linux, Darwin, WindowsNt, LinuxGuestOnWindows }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.linux.proc_field_grammar {
-proc_meminfo_path, proc_self_stat_path, proc_self_status_path, proc_self_cgroup_path, proc_net_unix_path, proc_net_tcp_path, proc_net_tcp6_path, proc_swaps_path, proc_sys_kernel_hostname_path, proc_net_pnp_path, proc_self_mountinfo_path, proc_uptime_path
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc.5.html"
   }
 }
@@ -36,48 +26,48 @@ data procfs_stat_path: String = "/proc/stat"
 
 fn procfs_status_effective_uid(content: String) -> Int? {
   fold(split(s: content, delimiter: "\n"), init: none, f: (acc, line) => match acc {
-    Present { value: _ } => acc
-    Absent => if !starts_with(s: line, prefix: "Uid:") { none } else {
-      let ids = split(s: trim(s: substring(s: line, start: 4, end: string_length(s: line))), delimiter: "\t") |> filter(f => f != "")
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if !starts_with(s: line, prefix: "Uid:") { none } else {
+      let ids = split(s: std.algebra.trim(s: substring(s: line, start: 4, end: string_length(s: line))), delimiter: "\t") |> filter(f => f != "")
       if length(ids) != 4 { none } else { match ids.skip(n: 1) |> first {
-        Absent => none
-        Present { value: e } =>
+        std.optional.Absent => none
+        std.optional.Present { value: e } =>
           if e == "" || !all(e |> chars, cp => cp >= 48 && cp <= 57) { none } else { parse_int(s: e) }
       } }
     }
   })
 }
 
-fn procfs_status_supplementary_gids(content: String) -> List<Int>? {
+fn procfs_status_supplementary_gids(content: String) -> std.types.List<Int>? {
   fold(split(s: content, delimiter: "\n"), init: none, f: (acc, line) => match acc {
-    Present { value: _ } => acc
-    Absent => if !starts_with(s: line, prefix: "Groups:") { none } else {
-      let ids = split(s: trim(s: substring(s: line, start: 7, end: string_length(s: line))), delimiter: " ") |> filter(f => f != "")
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if !starts_with(s: line, prefix: "Groups:") { none } else {
+      let ids = split(s: std.algebra.trim(s: substring(s: line, start: 7, end: string_length(s: line))), delimiter: " ") |> filter(f => f != "")
       if any(ids, e => !all(e |> chars, cp => cp >= 48 && cp <= 57)) { none } else {
-        Present { value: flat_map(ids, e => match parse_int(s: e) { Present { value: n } => [n], Absent => [] as List<Int> }) }
+        std.optional.Present { value: flat_map(ids, e => match parse_int(s: e) { std.optional.Present { value: n } => [n], std.optional.Absent => [] as std.types.List<Int> }) }
       }
     }
   })
 }
 
-fn procfs_path_literal(p: ProcfsPath) -> NonEmptyStr {
+fn procfs_path_literal(p: ProcfsPath) -> std.types.NonEmptyStr {
   match p {
-    ProcMeminfo => proc_meminfo_path
-    ProcSelfStat => proc_self_stat_path
-    ProcSelfStatus => proc_self_status_path
-    ProcSelfCgroup => proc_self_cgroup_path
-    ProcNetUnix => proc_net_unix_path
-    ProcNetTcp => proc_net_tcp_path
-    ProcNetTcp6 => proc_net_tcp6_path
-    ProcSwaps => proc_swaps_path
-    ProcSysKernelHostname => proc_sys_kernel_hostname_path
-    ProcNetPnp => proc_net_pnp_path
-    ProcSelfMountinfo => proc_self_mountinfo_path
-    ProcUptime => proc_uptime_path
+    ProcMeminfo => extdeps.linux.proc_field_grammar.proc_meminfo_path
+    ProcSelfStat => extdeps.linux.proc_field_grammar.proc_self_stat_path
+    ProcSelfStatus => extdeps.linux.proc_field_grammar.proc_self_status_path
+    ProcSelfCgroup => extdeps.linux.proc_field_grammar.proc_self_cgroup_path
+    ProcNetUnix => extdeps.linux.proc_field_grammar.proc_net_unix_path
+    ProcNetTcp => extdeps.linux.proc_field_grammar.proc_net_tcp_path
+    ProcNetTcp6 => extdeps.linux.proc_field_grammar.proc_net_tcp6_path
+    ProcSwaps => extdeps.linux.proc_field_grammar.proc_swaps_path
+    ProcSysKernelHostname => extdeps.linux.proc_field_grammar.proc_sys_kernel_hostname_path
+    ProcNetPnp => extdeps.linux.proc_field_grammar.proc_net_pnp_path
+    ProcSelfMountinfo => extdeps.linux.proc_field_grammar.proc_self_mountinfo_path
+    ProcUptime => extdeps.linux.proc_field_grammar.proc_uptime_path
   }
 }
 
-data procfs_paths_read_by_this_repository: List<ProcfsPath> = [
+data procfs_paths_read_by_this_repository: std.types.List<ProcfsPath> = [
   ProcMeminfo,
   ProcSelfStat,
   ProcSelfStatus,
@@ -143,7 +133,7 @@ service linux.Procfs {
 
   operation ReadBootId {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -161,7 +151,7 @@ service linux.Procfs {
 
   operation ReadPidStat {
     requires none
-    input { pid: NonEmptyStr }
+    input { pid: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -215,7 +205,7 @@ service linux.Procfs {
 
   operation ReadPidCgroup {
     requires none
-    input { pid: NonEmptyStr }
+    input { pid: std.types.NonEmptyStr }
     output {
       value: String from "stdout"
       success: Bool from "exit_success"
@@ -232,18 +222,18 @@ service linux.Procfs {
   }
 }
 
-fn kernel_provides_procfs(kernel: KernelFamily) -> Bool {
+fn kernel_provides_procfs(kernel: std.os.types.KernelFamily) -> Bool {
   match kernel {
-    Linux => true
-    LinuxGuestOnWindows => true
-    Darwin => false
-    WindowsNt => false
+    std.os.types.Linux => true
+    std.os.types.LinuxGuestOnWindows => true
+    std.os.types.Darwin => false
+    std.os.types.WindowsNt => false
   }
 }
 
 type ProcfsPathProvision
   = ProvidedByEveryLinuxKernel
-  | ProvidedWhenConfigured { option: NonEmptyStr }
+  | ProvidedWhenConfigured { option: std.types.NonEmptyStr }
   | ProvisionNotYetQualified
 
 fn procfs_path_provision(p: ProcfsPath) -> ProcfsPathProvision {
@@ -255,7 +245,7 @@ fn procfs_path_provision(p: ProcfsPath) -> ProcfsPathProvision {
     ProcNetUnix => ProvisionNotYetQualified
     ProcSwaps => ProvisionNotYetQualified
     ProcSysKernelHostname => ProvisionNotYetQualified
-    ProcNetPnp => ProvidedWhenConfigured { option: "CONFIG_IP_PNP" as NonEmptyStr }
+    ProcNetPnp => ProvidedWhenConfigured { option: "CONFIG_IP_PNP" as std.types.NonEmptyStr }
     ProcSelfMountinfo => ProvisionNotYetQualified
     ProcUptime => ProvisionNotYetQualified
     ProcNetTcp => ProvisionNotYetQualified
@@ -265,11 +255,11 @@ fn procfs_path_provision(p: ProcfsPath) -> ProcfsPathProvision {
 
 type ProcfsAvailability
   = ProcfsAvailable
-  | ProcfsConditionalOnKernelConfig { path: ProcfsPath, option: NonEmptyStr }
+  | ProcfsConditionalOnKernelConfig { path: ProcfsPath, option: std.types.NonEmptyStr }
   | ProcfsProvisionUnqualified { path: ProcfsPath }
-  | ProcfsAbsentOnKernel { kernel: KernelFamily, path: ProcfsPath }
+  | ProcfsAbsentOnKernel { kernel: std.os.types.KernelFamily, path: ProcfsPath }
 
-fn procfs_availability(kernel: KernelFamily, path: ProcfsPath) -> ProcfsAvailability {
+fn procfs_availability(kernel: std.os.types.KernelFamily, path: ProcfsPath) -> ProcfsAvailability {
   if kernel_provides_procfs(kernel: kernel) {
     match procfs_path_provision(p: path) {
       ProvidedByEveryLinuxKernel => ProcfsAvailable
@@ -281,16 +271,16 @@ fn procfs_availability(kernel: KernelFamily, path: ProcfsPath) -> ProcfsAvailabi
   }
 }
 
-fn kernel_family_label(kernel: KernelFamily) -> NonEmptyStr {
+fn kernel_family_label(kernel: std.os.types.KernelFamily) -> std.types.NonEmptyStr {
   match kernel {
-    Linux => "Linux"
-    LinuxGuestOnWindows => "LinuxGuestOnWindows"
-    Darwin => "Darwin"
-    WindowsNt => "WindowsNt"
+    std.os.types.Linux => "Linux"
+    std.os.types.LinuxGuestOnWindows => "LinuxGuestOnWindows"
+    std.os.types.Darwin => "Darwin"
+    std.os.types.WindowsNt => "WindowsNt"
   }
 }
 
-fn procfs_absence_reason(kernel: KernelFamily, path: ProcfsPath) -> NonEmptyStr {
+fn procfs_absence_reason(kernel: std.os.types.KernelFamily, path: ProcfsPath) -> std.types.NonEmptyStr {
   concat(
     concat(
       concat("procfs path ", procfs_path_literal(p: path) as String),
@@ -300,7 +290,7 @@ fn procfs_absence_reason(kernel: KernelFamily, path: ProcfsPath) -> NonEmptyStr 
       kernel_family_label(kernel: kernel) as String,
       ": procfs is a Linux kernel pseudo-filesystem (proc.5), so this observation is unanswerable on this platform rather than failed — do not fabricate a value and do not report a source that was never read"
     )
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn procfs_availability_is_available(a: ProcfsAvailability) -> Bool {
@@ -312,21 +302,21 @@ fn procfs_availability_is_available(a: ProcfsAvailability) -> Bool {
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.procfs",
       decl_name: "procfs_paths_read_by_this_repository",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.linux.procfs.extdeps_external_authority_anchor,
   further_citations: [nfsroot_ip_autoconfiguration_authority]
 }
 
-data nfsroot_ip_autoconfiguration_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nfsroot_ip_autoconfiguration_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/nfs/nfsroot.html"
   }
 }

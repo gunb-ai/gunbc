@@ -1,60 +1,50 @@
 module test.claim.r2_delivery_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.optional { Absent }
-import std.delivery { settled_by_answer, proven_not_sent, uncertain, may_resend_non_idempotent, is_settled, is_open }
-import gunbc.cloudflare.r2_staged_transfer {
-  R2ObjectStored, R2ObjectAlreadyPresent, R2PutStoreRefused, r2_put_verdict_needs_readback,
-}
-import gunbc.cloudflare.r2_origin_object {
-  OriginObjectStored, OriginObjectAlreadyPresent, OriginPutStoreRefused, OriginPutUnanswered,
-  origin_put_outcome_admitted,
-}
 
 test fn an_unknown_r2_put_is_carried_and_never_re_issued() -> Bool {
-  let v = uncertain(cause: "the PUT may have committed, no verdict" as NonEmptyStr)
-  !is_settled(d: v)
-    && !may_resend_non_idempotent(d: v)
-    && is_open(d: v)
-    && r2_put_verdict_needs_readback(verdict: v)
+  let v = std.delivery.uncertain(cause: "the PUT may have committed, no verdict" as std.types.NonEmptyStr)
+  !std.delivery.is_settled(d: v)
+    && !std.delivery.may_resend_non_idempotent(d: v)
+    && std.delivery.is_open(d: v)
+    && gunbc.cloudflare.r2_staged_transfer.r2_put_verdict_needs_readback(verdict: v)
 }
 
 test fn a_transport_absent_r2_put_is_proven_not_sent_and_re_triable() -> Bool {
-  let v = proven_not_sent(cause: "the transport was absent; the PUT never left" as NonEmptyStr)
-  may_resend_non_idempotent(d: v)
-    && !is_open(d: v)
-    && !r2_put_verdict_needs_readback(verdict: v)
+  let v = std.delivery.proven_not_sent(cause: "the transport was absent; the PUT never left" as std.types.NonEmptyStr)
+  std.delivery.may_resend_non_idempotent(d: v)
+    && !std.delivery.is_open(d: v)
+    && !gunbc.cloudflare.r2_staged_transfer.r2_put_verdict_needs_readback(verdict: v)
 }
 
 test fn a_target_refused_r2_put_is_answered_not_a_resend_licence() -> Bool {
-  let v = settled_by_answer(answer: R2PutStoreRefused { cause: "the store refused the PUT with 403" as NonEmptyStr })
-  !may_resend_non_idempotent(d: v)
-    && !is_open(d: v)
-    && !r2_put_verdict_needs_readback(verdict: v)
+  let v = std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: "the store refused the PUT with 403" as std.types.NonEmptyStr })
+  !std.delivery.may_resend_non_idempotent(d: v)
+    && !std.delivery.is_open(d: v)
+    && !gunbc.cloudflare.r2_staged_transfer.r2_put_verdict_needs_readback(verdict: v)
 }
 
 test fn stored_is_settled_and_already_present_owes_a_content_readback() -> Bool {
-  let stored = settled_by_answer(answer: R2ObjectStored { tag: Absent })
-  let occupied = settled_by_answer(answer: R2ObjectAlreadyPresent)
-  is_settled(d: stored)
-    && !may_resend_non_idempotent(d: stored)
-    && !r2_put_verdict_needs_readback(verdict: stored)
-    && is_settled(d: occupied)
-    && r2_put_verdict_needs_readback(verdict: occupied)
+  let stored = std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: std.optional.Absent })
+  let occupied = std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent)
+  std.delivery.is_settled(d: stored)
+    && !std.delivery.may_resend_non_idempotent(d: stored)
+    && !gunbc.cloudflare.r2_staged_transfer.r2_put_verdict_needs_readback(verdict: stored)
+    && std.delivery.is_settled(d: occupied)
+    && gunbc.cloudflare.r2_staged_transfer.r2_put_verdict_needs_readback(verdict: occupied)
 }
 
 test fn origin_admitted_is_the_carriers_settled_fact() -> Bool {
-  let stored = settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr })
-  let occupied = settled_by_answer(answer: OriginObjectAlreadyPresent { key: "k" as NonEmptyStr })
-  let target_refused = settled_by_answer(answer: OriginPutStoreRefused { key: "k" as NonEmptyStr, cause: "refused" as NonEmptyStr })
-  let not_sent = proven_not_sent(cause: OriginPutUnanswered { key: "k" as NonEmptyStr, cause: "absent" as NonEmptyStr })
-  let lost = uncertain(cause: OriginPutUnanswered { key: "k" as NonEmptyStr, cause: "lost" as NonEmptyStr })
-  origin_put_outcome_admitted(d: stored)
-    && origin_put_outcome_admitted(d: occupied)
-    && !origin_put_outcome_admitted(d: target_refused)
-    && !origin_put_outcome_admitted(d: not_sent)
-    && !origin_put_outcome_admitted(d: lost)
-    && !may_resend_non_idempotent(d: lost)
-    && may_resend_non_idempotent(d: not_sent)
-    && !may_resend_non_idempotent(d: target_refused)
+  let stored = std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_origin_object.OriginObjectStored { key: "k" as std.types.NonEmptyStr })
+  let occupied = std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_origin_object.OriginObjectAlreadyPresent { key: "k" as std.types.NonEmptyStr })
+  let target_refused = std.delivery.settled_by_answer(answer: gunbc.cloudflare.r2_origin_object.OriginPutStoreRefused { key: "k" as std.types.NonEmptyStr, cause: "refused" as std.types.NonEmptyStr })
+  let not_sent = std.delivery.proven_not_sent(cause: gunbc.cloudflare.r2_origin_object.OriginPutUnanswered { key: "k" as std.types.NonEmptyStr, cause: "absent" as std.types.NonEmptyStr })
+  let lost = std.delivery.uncertain(cause: gunbc.cloudflare.r2_origin_object.OriginPutUnanswered { key: "k" as std.types.NonEmptyStr, cause: "lost" as std.types.NonEmptyStr })
+  gunbc.cloudflare.r2_origin_object.origin_put_outcome_admitted(d: stored)
+    && gunbc.cloudflare.r2_origin_object.origin_put_outcome_admitted(d: occupied)
+    && !gunbc.cloudflare.r2_origin_object.origin_put_outcome_admitted(d: target_refused)
+    && !gunbc.cloudflare.r2_origin_object.origin_put_outcome_admitted(d: not_sent)
+    && !gunbc.cloudflare.r2_origin_object.origin_put_outcome_admitted(d: lost)
+    && !std.delivery.may_resend_non_idempotent(d: lost)
+    && std.delivery.may_resend_non_idempotent(d: not_sent)
+    && !std.delivery.may_resend_non_idempotent(d: target_refused)
 }

@@ -1,60 +1,45 @@
 module test.claim.integer_signed_grounding_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.nat { Nat, Zero, Succ }
-import std.algebra { GroupCompletion, Ordering, Less, Equal, Greater }
-import std.integer { NonNegative, Negative, int_compare, int_add, int_sub, int_of_group_completion, group_completion_of_int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.literal_elaboration {
-  KernelGroundingArm, GroundedConstructorShape, GroundedFieldShape, FieldAtGroundedNatural, FieldNotAtGroundedNatural,
-  SignedViewReading, SignedViewAgrees, SignedViewDisagrees, SignedArity, SignedArmsCoincide, SignedArmNotDeclared, SignedArmPayloadNotSole,
-  SignedPayloadNotNatural, SignedPayloadsDiffer, SignedCarrierNotACoproduct, DeclaredCoproduct, DeclaredNotACoproduct,
-  signed_view_reading, declaration_is_grounded_natural,
-  KernelGrounding, KernelIntLiteral, PeanoGroundingView, UnboundedNaturals, UnboundedIntegers, integer_extent_admits,
-  kernel_grounding_crossing, CrossingTotalWidening, CrossingRefused, CarrierNotGrounded, CarrierGroundedTwice, ExtentNotIncluded
-}
-import gunbc.structural_realization_bindings { kernel_grounding_rows }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn nonnegative_of(x: Nat) -> std.integer.Int { NonNegative { n: x } }
-fn negative_of(x: Nat) -> std.integer.Int { Negative { pred: x } }
+fn nonnegative_of(x: std.nat.Nat) -> std.integer.Int { std.integer.NonNegative { n: x } }
+fn negative_of(x: std.nat.Nat) -> std.integer.Int { std.integer.Negative { pred: x } }
 
 fn is_negative(i: std.integer.Int) -> Bool {
   match i {
-    NonNegative { n: _ } => false
-    Negative { pred: _ } => true
+    std.integer.NonNegative { n: _ } => false
+    std.integer.Negative { pred: _ } => true
   }
 }
 
 fn is_negative_arms_reversed(i: std.integer.Int) -> Bool {
   match i {
-    Negative { pred: _ } => true
-    NonNegative { n: _ } => false
+    std.integer.Negative { pred: _ } => true
+    std.integer.NonNegative { n: _ } => false
   }
 }
 
-fn payload_of(i: std.integer.Int) -> Nat {
+fn payload_of(i: std.integer.Int) -> std.nat.Nat {
   match i {
-    NonNegative { n: v } => v
-    Negative { pred: p } => p
+    std.integer.NonNegative { n: v } => v
+    std.integer.Negative { pred: p } => p
   }
 }
 
-fn payload_of_arms_reversed(i: std.integer.Int) -> Nat {
+fn payload_of_arms_reversed(i: std.integer.Int) -> std.nat.Nat {
   match i {
-    Negative { pred: p } => p
-    NonNegative { n: v } => v
+    std.integer.Negative { pred: p } => p
+    std.integer.NonNegative { n: v } => v
   }
 }
 
 fn describe(i: std.integer.Int) -> String {
   match i {
-    NonNegative { n: Zero } => "zero"
-    NonNegative { n: Succ { prev: k } } => if k == 0 { "one" } else { "above one" }
-    Negative { pred: Zero } => "minus one"
-    Negative { pred: Succ { prev: k } } => if k == 0 { "minus two" } else { "below minus two" }
+    std.integer.NonNegative { n: std.nat.Zero } => "zero"
+    std.integer.NonNegative { n: std.nat.Succ { prev: k } } => if k == 0 { "one" } else { "above one" }
+    std.integer.Negative { pred: std.nat.Zero } => "minus one"
+    std.integer.Negative { pred: std.nat.Succ { prev: k } } => if k == 0 { "minus two" } else { "below minus two" }
   }
 }
 
@@ -100,155 +85,155 @@ test fn machine_endpoints_round_trip() -> Bool {
 }
 
 test fn order_is_by_denoted_value() -> Bool {
-  int_compare(a: negative_of(x: 2), b: negative_of(x: 1)) == Less
-    && int_compare(a: negative_of(x: 1), b: nonnegative_of(x: 0)) == Less
-    && int_compare(a: nonnegative_of(x: 0), b: negative_of(x: 0)) == Greater
-    && int_compare(a: negative_of(x: 4), b: 0 - 5) == Equal
+  std.integer.int_compare(a: negative_of(x: 2), b: negative_of(x: 1)) == std.algebra.Less
+    && std.integer.int_compare(a: negative_of(x: 1), b: nonnegative_of(x: 0)) == std.algebra.Less
+    && std.integer.int_compare(a: nonnegative_of(x: 0), b: negative_of(x: 0)) == std.algebra.Greater
+    && std.integer.int_compare(a: negative_of(x: 4), b: 0 - 5) == std.algebra.Equal
 }
 
 test fn subtraction_at_the_machine_endpoints_is_exact() -> Bool {
-  int_sub(a: machine_min, b: machine_min) == 0
-    && int_sub(a: 0 - 1, b: machine_min) == machine_max
-    && int_sub(a: 0, b: machine_max) == machine_min + 1
-    && int_sub(a: machine_max, b: machine_max) == 0
+  std.integer.int_sub(a: machine_min, b: machine_min) == 0
+    && std.integer.int_sub(a: 0 - 1, b: machine_min) == machine_max
+    && std.integer.int_sub(a: 0, b: machine_max) == machine_min + 1
+    && std.integer.int_sub(a: machine_max, b: machine_max) == 0
 }
 
 test fn ring_operations_cross_zero() -> Bool {
-  int_add(a: negative_of(x: 2), b: nonnegative_of(x: 5)) == 2
-    && int_sub(a: nonnegative_of(x: 1), b: nonnegative_of(x: 4)) == negative_of(x: 2)
+  std.integer.int_add(a: negative_of(x: 2), b: nonnegative_of(x: 5)) == 2
+    && std.integer.int_sub(a: nonnegative_of(x: 1), b: nonnegative_of(x: 4)) == negative_of(x: 2)
 }
 
 test fn group_completion_normalizes_onto_the_carrier() -> Bool {
-  let two = int_of_group_completion(g: GroupCompletion { pos: 2, neg: 0 })
-  let also_two = int_of_group_completion(g: GroupCompletion { pos: 4, neg: 2 })
-  let minus_three = int_of_group_completion(g: GroupCompletion { pos: 1, neg: 4 })
-  let canonical = group_completion_of_int(i: also_two)
-  let canonical_negative = group_completion_of_int(i: minus_three)
+  let two = std.integer.int_of_group_completion(g: std.algebra.GroupCompletion { pos: 2, neg: 0 })
+  let also_two = std.integer.int_of_group_completion(g: std.algebra.GroupCompletion { pos: 4, neg: 2 })
+  let minus_three = std.integer.int_of_group_completion(g: std.algebra.GroupCompletion { pos: 1, neg: 4 })
+  let canonical = std.integer.group_completion_of_int(i: also_two)
+  let canonical_negative = std.integer.group_completion_of_int(i: minus_three)
   two == nonnegative_of(x: 2) && also_two == two
     && minus_three == negative_of(x: 2)
     && canonical.pos == 2 && canonical.neg == 0
     && canonical_negative.pos == 0 && canonical_negative.neg == 3
-    && int_of_group_completion(g: group_completion_of_int(i: 0 - 9)) == 0 - 9
-    && int_of_group_completion(g: group_completion_of_int(i: 0)) == 0
-    && int_of_group_completion(g: GroupCompletion { pos: 0, neg: 1 }) == negative_of(x: 0)
+    && std.integer.int_of_group_completion(g: std.integer.group_completion_of_int(i: 0 - 9)) == 0 - 9
+    && std.integer.int_of_group_completion(g: std.integer.group_completion_of_int(i: 0)) == 0
+    && std.integer.int_of_group_completion(g: std.algebra.GroupCompletion { pos: 0, neg: 1 }) == negative_of(x: 0)
 }
 
 test fn group_completion_at_the_largest_representable_negative() -> Bool {
-  let g = group_completion_of_int(i: machine_min + 1)
-  g.pos == 0 && g.neg == 9223372036854775807 && int_of_group_completion(g: g) == machine_min + 1
+  let g = std.integer.group_completion_of_int(i: machine_min + 1)
+  g.pos == 0 && g.neg == 9223372036854775807 && std.integer.int_of_group_completion(g: g) == machine_min + 1
 }
 
-fn nat_ref() -> DeclarationRef { decl_ref(module_path: "std.nat", decl_name: "Nat") }
-fn arm(constructor: String, payload: String) -> KernelGroundingArm { KernelGroundingArm { constructor: constructor as NonEmptyStr, payload: payload as NonEmptyStr } }
-fn natural_field(name: String) -> GroundedFieldShape { GroundedFieldShape { field: name, declared_at: FieldAtGroundedNatural { natural: nat_ref() } } }
-fn ctor(name: String, fields: List<GroundedFieldShape>) -> GroundedConstructorShape { GroundedConstructorShape { constructor: name, fields: fields } }
+fn nat_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.nat", decl_name: "Nat") }
+fn arm(constructor: String, payload: String) -> std.literal_elaboration.KernelGroundingArm { std.literal_elaboration.KernelGroundingArm { constructor: constructor as std.types.NonEmptyStr, payload: payload as std.types.NonEmptyStr } }
+fn natural_field(name: String) -> std.literal_elaboration.GroundedFieldShape { std.literal_elaboration.GroundedFieldShape { field: name, declared_at: std.literal_elaboration.FieldAtGroundedNatural { natural: nat_ref() } } }
+fn ctor(name: String, fields: std.types.List<std.literal_elaboration.GroundedFieldShape>) -> std.literal_elaboration.GroundedConstructorShape { std.literal_elaboration.GroundedConstructorShape { constructor: name, fields: fields } }
 
-fn agrees(r: SignedViewReading) -> Bool {
+fn agrees(r: std.literal_elaboration.SignedViewReading) -> Bool {
   match r {
-    SignedViewAgrees { natural: n } => declaration_ref_eq(a: n, b: nat_ref())
-    SignedViewDisagrees { reason: _ } => false
+    std.literal_elaboration.SignedViewAgrees { natural: n } => std.decl_ref.declaration_ref_eq(a: n, b: nat_ref())
+    std.literal_elaboration.SignedViewDisagrees { reason: _ } => false
   }
 }
 
-fn int_arms_over(constructors: List<GroundedConstructorShape>) -> SignedViewReading {
-  signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "Negative", payload: "pred"), declared: DeclaredCoproduct { constructors: constructors })
+fn int_arms_over(constructors: std.types.List<std.literal_elaboration.GroundedConstructorShape>) -> std.literal_elaboration.SignedViewReading {
+  std.literal_elaboration.signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "Negative", payload: "pred"), declared: std.literal_elaboration.DeclaredCoproduct { constructors: constructors })
 }
 
 test fn the_declared_view_agrees_with_int_in_either_order() -> Bool {
   agrees(r: int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [natural_field(name: "pred")])]))
     && agrees(r: int_arms_over(constructors: [ctor(name: "Negative", fields: [natural_field(name: "pred")]), ctor(name: "NonNegative", fields: [natural_field(name: "n")])]))
-    && declaration_is_grounded_natural(rows: kernel_grounding_rows, d: nat_ref())
-    && !declaration_is_grounded_natural(rows: kernel_grounding_rows, d: decl_ref(module_path: "std.integer", decl_name: "Int"))
+    && std.literal_elaboration.declaration_is_grounded_natural(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, d: nat_ref())
+    && !std.literal_elaboration.declaration_is_grounded_natural(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, d: std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "Int"))
 }
 
 test fn a_view_naming_one_constructor_twice_refuses() -> Bool {
-  match signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "NonNegative", payload: "n"), declared: DeclaredCoproduct { constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [natural_field(name: "pred")])] }) {
-    SignedViewDisagrees { reason: SignedArmsCoincide { constructor: c } } => c == "NonNegative"
+  match std.literal_elaboration.signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "NonNegative", payload: "n"), declared: (std.literal_elaboration.DeclaredCoproduct { constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [natural_field(name: "pred")])] })) {
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedArmsCoincide { constructor: c } } => c == "NonNegative"
     _ => false
   }
 }
 
 test fn a_view_naming_an_undeclared_constructor_refuses() -> Bool {
   match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Minus", fields: [natural_field(name: "pred")])]) {
-    SignedViewDisagrees { reason: SignedArmNotDeclared { constructor: c } } => c == "Negative"
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedArmNotDeclared { constructor: c } } => c == "Negative"
     _ => false
   }
 }
 
 test fn a_view_naming_the_wrong_payload_refuses() -> Bool {
   let renamed = match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [natural_field(name: "p")])]) {
-    SignedViewDisagrees { reason: SignedArmPayloadNotSole { constructor: c, payload: f } } => c == "Negative" && f == "pred"
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedArmPayloadNotSole { constructor: c, payload: f } } => c == "Negative" && f == "pred"
     _ => false
   }
   let two_fields = match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n"), natural_field(name: "m")]), ctor(name: "Negative", fields: [natural_field(name: "pred")])]) {
-    SignedViewDisagrees { reason: SignedArmPayloadNotSole { constructor: c, payload: _ } } => c == "NonNegative"
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedArmPayloadNotSole { constructor: c, payload: _ } } => c == "NonNegative"
     _ => false
   }
   renamed && two_fields
 }
 
 test fn a_payload_not_at_a_grounded_natural_refuses() -> Bool {
-  match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [GroundedFieldShape { field: "pred", declared_at: FieldNotAtGroundedNatural }])]) {
-    SignedViewDisagrees { reason: SignedPayloadNotNatural { constructor: c, payload: _ } } => c == "Negative"
+  match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [(std.literal_elaboration.GroundedFieldShape { field: "pred", declared_at: std.literal_elaboration.FieldNotAtGroundedNatural })])]) {
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedPayloadNotNatural { constructor: c, payload: _ } } => c == "Negative"
     _ => false
   }
 }
 
 test fn payloads_at_different_naturals_refuse() -> Bool {
-  let other = GroundedFieldShape { field: "pred", declared_at: FieldAtGroundedNatural { natural: decl_ref(module_path: "test.fixture.elsewhere", decl_name: "Nat") } }
+  let other = std.literal_elaboration.GroundedFieldShape { field: "pred", declared_at: std.literal_elaboration.FieldAtGroundedNatural { natural: std.decl_ref.decl_ref(module_path: "test.fixture.elsewhere", decl_name: "Nat") } }
   match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [other])]) {
-    SignedViewDisagrees { reason: SignedPayloadsDiffer } => true
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedPayloadsDiffer } => true
     _ => false
   }
 }
 
 test fn a_declaration_that_is_not_a_coproduct_refuses() -> Bool {
-  match signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "Negative", payload: "pred"), declared: DeclaredNotACoproduct) {
-    SignedViewDisagrees { reason: SignedCarrierNotACoproduct } => true
+  match std.literal_elaboration.signed_view_reading(nonnegative: arm(constructor: "NonNegative", payload: "n"), negative: arm(constructor: "Negative", payload: "pred"), declared: std.literal_elaboration.DeclaredNotACoproduct) {
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedCarrierNotACoproduct } => true
     _ => false
   }
 }
 
 test fn a_third_constructor_refuses() -> Bool {
   match int_arms_over(constructors: [ctor(name: "NonNegative", fields: [natural_field(name: "n")]), ctor(name: "Negative", fields: [natural_field(name: "pred")]), ctor(name: "Infinity", fields: [])]) {
-    SignedViewDisagrees { reason: SignedArity { constructor_count: c } } => c == 3
+    std.literal_elaboration.SignedViewDisagrees { reason: std.literal_elaboration.SignedArity { constructor_count: c } } => c == 3
     _ => false
   }
 }
 
-fn structural_int_ref() -> DeclarationRef {
-  decl_ref(module_path: "std.integer", decl_name: "Int")
+fn structural_int_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "Int")
 }
 
 test fn the_naturals_widen_onto_the_integers_and_not_back() -> Bool {
-  (match kernel_grounding_crossing(rows: kernel_grounding_rows, from: nat_ref(), to: structural_int_ref()) {
-    CrossingTotalWidening => true
-    CrossingRefused { cause: _ } => false
+  (match std.literal_elaboration.kernel_grounding_crossing(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, from: nat_ref(), to: structural_int_ref()) {
+    std.literal_elaboration.CrossingTotalWidening => true
+    std.literal_elaboration.CrossingRefused { cause: _ } => false
   })
-    && (match kernel_grounding_crossing(rows: kernel_grounding_rows, from: structural_int_ref(), to: nat_ref()) {
-      CrossingRefused { cause: ExtentNotIncluded { from: f, to: t } } => declaration_ref_eq(a: f, b: structural_int_ref()) && declaration_ref_eq(a: t, b: nat_ref())
+    && (match std.literal_elaboration.kernel_grounding_crossing(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, from: structural_int_ref(), to: nat_ref()) {
+      std.literal_elaboration.CrossingRefused { cause: std.literal_elaboration.ExtentNotIncluded { from: f, to: t } } => std.decl_ref.declaration_ref_eq(a: f, b: structural_int_ref()) && std.decl_ref.declaration_ref_eq(a: t, b: nat_ref())
       _ => false
     })
 }
 
 test fn a_declaration_no_row_grounds_has_no_crossing() -> Bool {
-  let foreign = decl_ref(module_path: "test.claim.integer_signed_grounding_witness", decl_name: "Nat")
-  match kernel_grounding_crossing(rows: kernel_grounding_rows, from: foreign, to: structural_int_ref()) {
-    CrossingRefused { cause: CarrierNotGrounded { carrier: c } } => declaration_ref_eq(a: c, b: foreign)
+  let foreign = std.decl_ref.decl_ref(module_path: "test.claim.integer_signed_grounding_witness", decl_name: "Nat")
+  match std.literal_elaboration.kernel_grounding_crossing(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, from: foreign, to: structural_int_ref()) {
+    std.literal_elaboration.CrossingRefused { cause: std.literal_elaboration.CarrierNotGrounded { carrier: c } } => std.decl_ref.declaration_ref_eq(a: c, b: foreign)
     _ => false
   }
 }
 
 test fn a_carrier_two_rows_ground_has_no_unique_crossing() -> Bool {
-  let twice = KernelGrounding { source_kind: KernelIntLiteral, carrier: nat_ref(), extent: UnboundedNaturals, view: PeanoGroundingView }
-  match kernel_grounding_crossing(rows: [twice, twice], from: nat_ref(), to: structural_int_ref()) {
-    CrossingRefused { cause: CarrierGroundedTwice { carrier: c } } => declaration_ref_eq(a: c, b: nat_ref())
+  let twice = std.literal_elaboration.KernelGrounding { source_kind: std.literal_elaboration.KernelIntLiteral, carrier: nat_ref(), extent: std.integer_interval.UnboundedNaturals, view: std.literal_elaboration.PeanoGroundingView }
+  match std.literal_elaboration.kernel_grounding_crossing(rows: [twice, twice], from: nat_ref(), to: structural_int_ref()) {
+    std.literal_elaboration.CrossingRefused { cause: std.literal_elaboration.CarrierGroundedTwice { carrier: c } } => std.decl_ref.declaration_ref_eq(a: c, b: nat_ref())
     _ => false
   }
 }
 
 test fn an_extent_admits_exactly_its_integers() -> Bool {
-  integer_extent_admits(extent: UnboundedNaturals, value: 0)
-    && !integer_extent_admits(extent: UnboundedNaturals, value: 0 - 1)
-    && integer_extent_admits(extent: UnboundedIntegers, value: 0 - 1)
+  std.integer_interval.integer_extent_admits(extent: std.integer_interval.UnboundedNaturals, value: 0)
+    && !std.integer_interval.integer_extent_admits(extent: std.integer_interval.UnboundedNaturals, value: 0 - 1)
+    && std.integer_interval.integer_extent_admits(extent: std.integer_interval.UnboundedIntegers, value: 0 - 1)
 }

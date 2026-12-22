@@ -1,61 +1,34 @@
 module v2.test.lens_common.infer_fixture
 
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.compiler.body_lowering_fold { type_declaration_modifiers_covering_no_modules }
-import std.optional { optional_absent }
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.resolve { empty_module_outcome_index, module_outcome_index, module_outcome_module, ClosureProviderRefusal, ModuleOutcome, ResolvedTree }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.compiler.infer { DerivedGrounding, InferredFacts, InferredTree, infer_facts_lookup_miss_diagnostic }
-import v2.std.cardinality { RankingComponent }
-import std.types { Map }
-import v2.std.constraints {
-  CanonicalGrounding,
-  CanonicalGroundingWitness
-}
-import v2.std.node { Atom, Node, Symbol, TypeNode, NotADeclaration }
-import std.optional { Present }
-import v2.std.witness { Holds, StructuralPropertyWitness, Witness, witness_from_optional }
 
-import v2.compiler.body_lowering_fold { body_lower_callable_arrow }
-import v2.std.arrow_signature { declared_signature }
-import v2.std.node_query { binder_edge, field_projection_node }
-import v2.extdeps.languages.dag { dag_int_literal_node_from_lexeme }
-import v2.std.symbol_index { SymbolIndex, symbol_index_insert, symbol_index_mark_module_root }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, parameter_reference_node, qualified_name_last_segment }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted }
-import v2.std.node { Authored, ComputationNode, Conj, Edge, Positional, Transform }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.optional { Absent, optional_present }
-import std.algebra { Cons, list_append, list_map, empty_map }
 
-fn claim_resolved_tree_without_declarations(root: Node) -> ResolvedTree {
-  ResolvedTree { root: root, symbol_index: empty_symbol_index(), resolved_declarations: empty_symbol_index(), occurrence_resolutions: empty_map(), duplicate_binding_records: [], module_outcomes: [], outcome_index: empty_module_outcome_index(), member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(), constructing_module: optional_absent() }
+fn claim_resolved_tree_without_declarations(root: v2.std.node.Node) -> v2.compiler.resolve.ResolvedTree {
+  v2.compiler.resolve.ResolvedTree { root: root, symbol_index: v2.std.symbol_index.empty_symbol_index(), resolved_declarations: v2.std.symbol_index.empty_symbol_index(), occurrence_resolutions: std.algebra.empty_map(), duplicate_binding_records: [], module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(), member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(), constructing_module: std.optional.optional_absent() }
 }
 
-fn claim_atom_node(s: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: s } },
+fn claim_atom_node(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
 fn claim_canonical_grounding(
-  type_symbol: Symbol,
-  algebra_symbol: Symbol,
-) -> CanonicalGrounding {
+  type_symbol: v2.std.node.Symbol,
+  algebra_symbol: v2.std.node.Symbol,
+) -> v2.std.constraints.CanonicalGrounding {
   let resolved = claim_atom_node(s: type_symbol)
   let algebra = claim_atom_node(s: algebra_symbol)
-  CanonicalGrounding {
+  v2.std.constraints.CanonicalGrounding {
     node: resolved,
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_being_canonical,
         evidence: algebra
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
         evidence: resolved
       }
@@ -64,32 +37,32 @@ fn claim_canonical_grounding(
 }
 
 fn claim_inferred_facts_witness(
-  grounding: CanonicalGrounding,
-  descent: Witness<v2.std.cardinality.LexicographicDescent>
-) -> InferredFacts {
-  InferredFacts {
-    grounding: DerivedGrounding { grounding: grounding },
+  grounding: v2.std.constraints.CanonicalGrounding,
+  descent: v2.std.witness.Witness<v2.std.cardinality.LexicographicDescent>
+) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.DerivedGrounding { grounding: grounding },
     descent: descent,
-    denotation: optional_absent(),
+    denotation: std.optional.optional_absent(),
     type_instances: [],
-    refinement_carrier: optional_absent(),
+    refinement_carrier: std.optional.optional_absent(),
   }
 }
 
 fn claim_inferred_facts_from_nodes(
-  resolved: Node,
-  algebra: Node,
-  descent: Witness<v2.std.cardinality.LexicographicDescent>
-) -> InferredFacts {
+  resolved: v2.std.node.Node,
+  algebra: v2.std.node.Node,
+  descent: v2.std.witness.Witness<v2.std.cardinality.LexicographicDescent>
+) -> v2.compiler.inferred_tree.InferredFacts {
   claim_inferred_facts_witness(
-    grounding: CanonicalGrounding {
+    grounding: v2.std.constraints.CanonicalGrounding {
       node: resolved,
-      witness: CanonicalGroundingWitness {
-        structural: StructuralPropertyWitness {
+      witness: v2.std.constraints.CanonicalGroundingWitness {
+        structural: v2.std.witness.StructuralPropertyWitness {
           property: ^constraint_property_being_canonical,
           evidence: algebra
         },
-        closedness: StructuralPropertyWitness {
+        closedness: v2.std.witness.StructuralPropertyWitness {
           property: ^constraint_property_candidate_set_closedness,
           evidence: resolved
         }
@@ -100,16 +73,16 @@ fn claim_inferred_facts_from_nodes(
 }
 
 fn claim_inferred_facts(
-  type_symbol: Symbol,
-  algebra_symbol: Symbol,
-  descent_symbol: Symbol,
-) -> InferredFacts {
+  type_symbol: v2.std.node.Symbol,
+  algebra_symbol: v2.std.node.Symbol,
+  descent_symbol: v2.std.node.Symbol,
+) -> v2.compiler.inferred_tree.InferredFacts {
   claim_inferred_facts_witness(
     grounding: claim_canonical_grounding(
       type_symbol: type_symbol,
       algebra_symbol: algebra_symbol,
     ),
-    descent: Holds {
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
         strictly_decreasing: v2.std.cardinality.RankingComponent { measured: descent_symbol }
@@ -118,170 +91,170 @@ fn claim_inferred_facts(
   )
 }
 
-fn claim_inferred_facts_map(facts: InferredFacts) -> PartialFunction<Node, InferredFacts> {
+fn claim_inferred_facts_map(facts: v2.compiler.inferred_tree.InferredFacts) -> PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
   PartialFunction {
     lookup: fn(_) {
-      Present { value: facts }
+      std.optional.Present { value: facts }
     }
   }
 }
 
-fn claim_inferred_tree(root: Node, facts: InferredFacts) -> InferredTree {
-  InferredTree {
+fn claim_inferred_tree(root: v2.std.node.Node, facts: v2.compiler.inferred_tree.InferredFacts) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: root,
     facts: claim_inferred_facts_map(facts: facts)
   }
 }
 
-fn claim_inferred_facts_for_tree(tree: InferredTree, node: Node) -> Witness<InferredFacts> {
-  witness_from_optional(opt: tree.facts.lookup(node), absent: infer_facts_lookup_miss_diagnostic(key: node))
+fn claim_inferred_facts_for_tree(tree: v2.compiler.inferred_tree.InferredTree, node: v2.std.node.Node) -> v2.std.witness.Witness<v2.compiler.inferred_tree.InferredFacts> {
+  v2.std.witness.witness_from_optional(opt: tree.facts.lookup(node), absent: v2.compiler.infer.infer_facts_lookup_miss_diagnostic(key: node))
 }
 
 
 type ClaimParam {
-  name: Symbol
-  type_node: Node
+  name: v2.std.node.Symbol
+  type_node: v2.std.node.Node
 }
 
-fn claim_minted(n: Int) -> NodeOccurrenceIdentity {
-  OccurrenceMinted { id: OccurrenceId { value: n } }
+fn claim_minted(n: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: n } }
 }
 
-fn claim_minted_atom(identity: Symbol, n: Int) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: identity } }, children: [], occurrence_id: claim_minted(n: n) }
+fn claim_minted_atom(identity: v2.std.node.Symbol, n: Int) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [], occurrence_id: claim_minted(n: n) }
 }
 
-fn claim_int_literal(lexeme: String, n: Int) -> Node {
-  match dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: claim_minted(n: n)) {
-    Accepted { value: literal, diagnostics: _ } => literal
-    Rejected { diagnostics: _ } => claim_minted_atom(identity: ^claim_int_literal_refused, n: n)
+fn claim_int_literal(lexeme: String, n: Int) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: claim_minted(n: n)) {
+    v2.std.diagnostic.Accepted { value: literal, diagnostics: _ } => literal
+    v2.std.diagnostic.Rejected { diagnostics: _ } => claim_minted_atom(identity: ^claim_int_literal_refused, n: n)
   }
 }
 
-fn claim_callable_arrow(site: Int, params: List<ClaimParam>, codomain: Node, body: Node) -> Node {
+fn claim_callable_arrow(site: Int, params: List<ClaimParam>, codomain: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
   let source = claim_minted_atom(identity: ^claim_supplied_site, n: site)
-  let signature = declared_signature(
-    params: list_map(xs: params, f: fn(p) { binder_edge(name: p.name, type_node: p.type_node) }),
+  let signature = v2.std.arrow_signature.declared_signature(
+    params: std.algebra.list_map(xs: params, f: fn(p) { v2.std.node_query.binder_edge(name: p.name, type_node: p.type_node) }),
     source: source
   )
-  body_lower_callable_arrow(
+  v2.compiler.body_lowering_fold.body_lower_callable_arrow(
     source: source,
     domain: signature.domain,
     codomain: codomain,
     order_edge: signature.order,
     type_param_edges: [],
-    body: optional_present(value: body)
+    body: std.optional.optional_present(value: body)
   )
 }
 
-fn claim_parameter_entries(index: SymbolIndex, callee_path: QualifiedName, params: List<ClaimParam>) -> SymbolIndex {
+fn claim_parameter_entries(index: v2.std.symbol_index.SymbolIndex, callee_path: v2.std.qualified_name.QualifiedName, params: List<ClaimParam>) -> v2.std.symbol_index.SymbolIndex {
   fold(params, init: index, f: fn(acc, p) {
-    symbol_index_insert(index: acc, qualified_path: list_append(left: callee_path, right: [p.name]), resolved: p.type_node)
+    v2.std.symbol_index.symbol_index_insert(index: acc, qualified_path: std.algebra.list_append(left: callee_path, right: [p.name]), resolved: p.type_node)
   })
 }
 
 fn claim_resolved_call_tree(
-  callee_path: QualifiedName,
-  callee: Symbol,
+  callee_path: v2.std.qualified_name.QualifiedName,
+  callee: v2.std.node.Symbol,
   params: List<ClaimParam>,
-  codomain: Node,
-  body: Node,
-  actuals: List<Edge>,
+  codomain: v2.std.node.Node,
+  body: v2.std.node.Node,
+  actuals: List<v2.std.node.Edge>,
   reference_site: Int
-) -> ResolvedTree {
+) -> v2.compiler.resolve.ResolvedTree {
   let declaration = claim_callable_arrow(site: 1, params: params, codomain: codomain, body: body)
-  ResolvedTree {
-    root: Node {
-      kind: TypeNode { connective: Conj },
+  v2.compiler.resolve.ResolvedTree {
+    root: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
-        Edge { label: Authored { name: callee }, target: declaration, declaration: NotADeclaration },
-        Edge {
-          label: Authored { name: ^claim_supplied_call },
-          target: Node {
-            kind: ComputationNode { behavior: Transform },
-            children: Cons {
-              head: Edge { label: Positional, target: declaration_reference_node(qn: callee_path, occurrence_id: claim_minted(n: reference_site)), declaration: NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Authored { name: callee }, target: declaration, declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge {
+          label: v2.std.node.Authored { name: ^claim_supplied_call },
+          target: v2.std.node.Node {
+            kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+            children: std.algebra.Cons {
+              head: v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: callee_path, occurrence_id: claim_minted(n: reference_site)), declaration: v2.std.node.NotADeclaration },
               tail: actuals
             },
-            occurrence_id: OccurrenceSynthetic
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
           },
-          declaration: NotADeclaration
+          declaration: v2.std.node.NotADeclaration
         }
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
-    symbol_index: empty_symbol_index(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
     resolved_declarations: claim_parameter_entries(
-      index: symbol_index_insert(index: empty_symbol_index(), qualified_path: callee_path, resolved: declaration),
+      index: v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: callee_path, resolved: declaration),
       callee_path: callee_path,
       params: params
     ),
-    occurrence_resolutions: empty_map(), duplicate_binding_records: [],
-    module_outcomes: [], outcome_index: empty_module_outcome_index(),
-    member_kinds: no_member_declaration_kinds(),
-    type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(), constructing_module: optional_absent()
+    occurrence_resolutions: std.algebra.empty_map(), duplicate_binding_records: [],
+    module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(), constructing_module: std.optional.optional_absent()
   }
 }
 
 
 type ClaimRecord {
-  path: QualifiedName
+  path: v2.std.qualified_name.QualifiedName
   fields: List<ClaimParam>
   site: Int
 }
 
-fn claim_record_declaration(r: ClaimRecord) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: list_map(xs: r.fields, f: fn(p) { binder_edge(name: p.name, type_node: p.type_node) }),
+fn claim_record_declaration(r: ClaimRecord) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: std.algebra.list_map(xs: r.fields, f: fn(p) { v2.std.node_query.binder_edge(name: p.name, type_node: p.type_node) }),
     occurrence_id: claim_minted(n: r.site)
   }
 }
 
 fn claim_resolved_projection_tree(
   records: List<ClaimRecord>,
-  unavailable: List<ModuleOutcome>,
-  fn_path: QualifiedName,
-  fn_name: Symbol,
+  unavailable: List<v2.compiler.resolve.ModuleOutcome>,
+  fn_path: v2.std.qualified_name.QualifiedName,
+  fn_name: v2.std.node.Symbol,
   param: ClaimParam,
-  codomain: Node,
-  field: Symbol
-) -> ResolvedTree {
-  let projection = field_projection_node(
-    base: parameter_reference_node(qn: list_append(left: fn_path, right: [param.name]), occurrence_id: claim_minted(n: 31)),
+  codomain: v2.std.node.Node,
+  field: v2.std.node.Symbol
+) -> v2.compiler.resolve.ResolvedTree {
+  let projection = v2.std.node_query.field_projection_node(
+    base: v2.std.qualified_name.parameter_reference_node(qn: std.algebra.list_append(left: fn_path, right: [param.name]), occurrence_id: claim_minted(n: 31)),
     field: claim_minted_atom(identity: field, n: 32),
     source: claim_minted_atom(identity: ^claim_supplied_projection, n: 30)
   )
   let declaration = claim_callable_arrow(site: 1, params: [param], codomain: codomain, body: projection)
-  let with_records = fold(records, init: empty_symbol_index(), f: fn(acc, r) {
-    symbol_index_insert(index: acc, qualified_path: r.path, resolved: claim_record_declaration(r: r))
+  let with_records = fold(records, init: v2.std.symbol_index.empty_symbol_index(), f: fn(acc, r) {
+    v2.std.symbol_index.symbol_index_insert(index: acc, qualified_path: r.path, resolved: claim_record_declaration(r: r))
   })
-  ResolvedTree {
-    root: Node {
-      kind: TypeNode { connective: Conj },
-      children: list_append(
-        left: list_map(xs: records, f: fn(r) { Edge { label: Authored { name: claim_path_leaf(path: r.path) }, target: claim_record_declaration(r: r), declaration: NotADeclaration } }),
-        right: [Edge { label: Authored { name: fn_name }, target: declaration, declaration: NotADeclaration }]
+  v2.compiler.resolve.ResolvedTree {
+    root: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: std.algebra.list_append(
+        left: std.algebra.list_map(xs: records, f: fn(r) { v2.std.node.Edge { label: v2.std.node.Authored { name: claim_path_leaf(path: r.path) }, target: claim_record_declaration(r: r), declaration: v2.std.node.NotADeclaration } }),
+        right: [v2.std.node.Edge { label: v2.std.node.Authored { name: fn_name }, target: declaration, declaration: v2.std.node.NotADeclaration }]
       ),
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
-    symbol_index: fold(unavailable, init: empty_symbol_index(), f: fn(acc, o) { symbol_index_mark_module_root(index: acc, qualified_path: module_outcome_module(o: o)) }),
+    symbol_index: fold(unavailable, init: v2.std.symbol_index.empty_symbol_index(), f: fn(acc, o) { v2.std.symbol_index.symbol_index_mark_module_root(index: acc, qualified_path: v2.compiler.resolve.module_outcome_module(o: o)) }),
     resolved_declarations: claim_parameter_entries(
-      index: symbol_index_insert(index: with_records, qualified_path: fn_path, resolved: declaration),
+      index: v2.std.symbol_index.symbol_index_insert(index: with_records, qualified_path: fn_path, resolved: declaration),
       callee_path: fn_path,
       params: [param]
     ),
-    occurrence_resolutions: empty_map(), duplicate_binding_records: [],
+    occurrence_resolutions: std.algebra.empty_map(), duplicate_binding_records: [],
     module_outcomes: unavailable,
-    outcome_index: module_outcome_index(outcomes: unavailable),
-    member_kinds: no_member_declaration_kinds(),
-    type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(), constructing_module: optional_absent()
+    outcome_index: v2.compiler.resolve.module_outcome_index(outcomes: unavailable),
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(), constructing_module: std.optional.optional_absent()
   }
 }
 
-fn claim_path_leaf(path: QualifiedName) -> Symbol {
-  match qualified_name_last_segment(qn: path) {
-    Present { value: leaf } => leaf
-    Absent => ^claim_empty_path
+fn claim_path_leaf(path: v2.std.qualified_name.QualifiedName) -> v2.std.node.Symbol {
+  match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+    std.optional.Present { value: leaf } => leaf
+    std.optional.Absent => ^claim_empty_path
   }
 }

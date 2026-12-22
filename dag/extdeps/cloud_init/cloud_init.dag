@@ -1,41 +1,37 @@
 module extdeps.cloud_init.cloud_init
 
-import std.types { String, NonEmptyStr, Bool, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloudinit.readthedocs.io/en/latest/howto/disable_cloud_init.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud_init.cloud_init",
       decl_name: "CloudInitDisposition",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data cloud_init_disabled_marker_path: NonEmptyStr = "/etc/cloud/cloud-init.disabled"
+data cloud_init_disabled_marker_path: std.types.NonEmptyStr = "/etc/cloud/cloud-init.disabled"
 
-data cloud_init_reenable_argv_shape: List<NonEmptyStr> = ["cloud-init", "clean", "--machine-id"]
+data cloud_init_reenable_argv_shape: std.types.List<std.types.NonEmptyStr> = ["cloud-init", "clean", "--machine-id"]
 
 type CloudInitDisposition
   = CloudInitEnabled
-  | CloudInitDisabledByMarkerFile { path: NonEmptyStr, reason: NonEmptyStr }
+  | CloudInitDisabledByMarkerFile { path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | CloudInitDisabledByKernelCmdline
 
-data ubuntu_live_installer_disable_marker_text: NonEmptyStr = "Disabled by Ubuntu live installer after first boot."
+data ubuntu_live_installer_disable_marker_text: std.types.NonEmptyStr = "Disabled by Ubuntu live installer after first boot."
 
-data cloud_init_installer_config_paths: List<NonEmptyStr> = [
+data cloud_init_installer_config_paths: std.types.List<std.types.NonEmptyStr> = [
   "/etc/cloud/cloud.cfg.d/90-installer-network.cfg",
   "/etc/cloud/cloud.cfg.d/99-installer.cfg",
 ]
@@ -48,7 +44,7 @@ fn cloud_init_is_disabled(d: CloudInitDisposition) -> Bool {
   }
 }
 
-data cloud_init_generated_netplan_path: NonEmptyStr = "/etc/netplan/50-cloud-init.yaml"
+data cloud_init_generated_netplan_path: std.types.NonEmptyStr = "/etc/netplan/50-cloud-init.yaml"
 
 type CloudInitGeneratedFileState
   = RegeneratedEachBoot
@@ -62,13 +58,13 @@ fn cloud_init_generated_file_state(d: CloudInitDisposition) -> CloudInitGenerate
   }
 }
 
-data cloud_init_network_config_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cloud_init_network_config_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.cloud-init.io/en/latest/reference/network-config.html"
   }
 }
 
-data cloud_init_system_config_dir: NonEmptyStr = "/etc/cloud/cloud.cfg.d"
+data cloud_init_system_config_dir: std.types.NonEmptyStr = "/etc/cloud/cloud.cfg.d"
 
-data cloud_init_network_config_disabled_text: NonEmptyStr = "network: \{config: disabled}\n"
+data cloud_init_network_config_disabled_text: std.types.NonEmptyStr = "network: \{config: disabled}\n"

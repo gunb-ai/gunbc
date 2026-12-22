@@ -1,184 +1,146 @@
 module extdeps.bmc.pid_control_semantic_identity
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decimal { ExactDecimal, exact_decimal_wire }
-import std.measure { measure_count }
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.languages.json.emit {
-  JsonKeyValue,
-  JsonValue,
-  json_array,
-  json_kv,
-  json_object,
-  json_string,
-  serialize_json,
-}
-import extdeps.bmc.pid_control_program {
-  ActuatorController,
-  BmcFanControlProgram,
-  DbusBoundsDisposition,
-  DbusBoundsIgnored,
-  DbusBoundsUnstated,
-  DbusBoundsUsed,
-  DemandCurvePoint,
-  FanTachometerSensor,
-  ProgramSensor,
-  ProgramSensorRole,
-  ProgramZone,
-  SensorBoundsDeclared,
-  SensorBoundsUnstated,
-  SensorDrivesOutput,
-  SensorReadOnly,
-  SensorReadingBounds,
-  SensorTimeoutDeclared,
-  SensorTimeoutUnstated,
-  TemperatureSensor,
-  ThermalDemandController,
-  ZoneDemandValue,
-  phosphor_pid_control_external_authority_anchor,
-}
-import extdeps.external_authority { ExternalAuthority }
 
-data extdeps_external_authority_anchor: ExternalAuthority = phosphor_pid_control_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.bmc.pid_control_program.phosphor_pid_control_external_authority_anchor
 
-fn decimal_json(value: ExactDecimal) -> JsonValue {
-  json_string(s: exact_decimal_wire(d: value))
+fn decimal_json(value: std.decimal.ExactDecimal) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_string(s: std.decimal.exact_decimal_wire(d: value))
 }
 
-fn demand_json(value: ZoneDemandValue) -> JsonValue {
+fn demand_json(value: extdeps.bmc.pid_control_program.ZoneDemandValue) -> extdeps.languages.json.emit.JsonValue {
   decimal_json(value: value.magnitude)
 }
 
-fn sensor_role_json(role: ProgramSensorRole) -> JsonValue {
+fn sensor_role_json(role: extdeps.bmc.pid_control_program.ProgramSensorRole) -> extdeps.languages.json.emit.JsonValue {
   match role {
-    FanTachometerSensor => json_string(s: "fan_tachometer")
-    TemperatureSensor => json_string(s: "temperature")
+    extdeps.bmc.pid_control_program.FanTachometerSensor => extdeps.languages.json.emit.json_string(s: "fan_tachometer")
+    extdeps.bmc.pid_control_program.TemperatureSensor => extdeps.languages.json.emit.json_string(s: "temperature")
   }
 }
 
-fn dbus_bounds_json(disposition: DbusBoundsDisposition) -> JsonValue {
+fn dbus_bounds_json(disposition: extdeps.bmc.pid_control_program.DbusBoundsDisposition) -> extdeps.languages.json.emit.JsonValue {
   match disposition {
-    DbusBoundsIgnored => json_string(s: "ignored")
-    DbusBoundsUsed => json_string(s: "used")
-    DbusBoundsUnstated => json_string(s: "unstated")
+    extdeps.bmc.pid_control_program.DbusBoundsIgnored => extdeps.languages.json.emit.json_string(s: "ignored")
+    extdeps.bmc.pid_control_program.DbusBoundsUsed => extdeps.languages.json.emit.json_string(s: "used")
+    extdeps.bmc.pid_control_program.DbusBoundsUnstated => extdeps.languages.json.emit.json_string(s: "unstated")
   }
 }
 
-fn sensor_bounds_json(bounds: SensorReadingBounds) -> JsonValue {
+fn sensor_bounds_json(bounds: extdeps.bmc.pid_control_program.SensorReadingBounds) -> extdeps.languages.json.emit.JsonValue {
   match bounds {
-    SensorBoundsUnstated => json_string(s: "unstated")
-    SensorBoundsDeclared { minimum, maximum } =>
-      json_object(members: [
-        json_kv(key: "minimum", value: decimal_json(value: minimum)),
-        json_kv(key: "maximum", value: decimal_json(value: maximum)),
+    extdeps.bmc.pid_control_program.SensorBoundsUnstated => extdeps.languages.json.emit.json_string(s: "unstated")
+    extdeps.bmc.pid_control_program.SensorBoundsDeclared { minimum, maximum } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "minimum", value: decimal_json(value: minimum)),
+        extdeps.languages.json.emit.json_kv(key: "maximum", value: decimal_json(value: maximum)),
       ])
   }
 }
 
-fn sensor_timeout_json(timeout: SensorTimeout) -> JsonValue {
+fn sensor_timeout_json(timeout: SensorTimeout) -> extdeps.languages.json.emit.JsonValue {
   match timeout {
-    SensorTimeoutUnstated => json_string(s: "unstated")
-    SensorTimeoutDeclared { seconds } => decimal_json(value: measure_count(m: seconds))
+    extdeps.bmc.pid_control_program.SensorTimeoutUnstated => extdeps.languages.json.emit.json_string(s: "unstated")
+    extdeps.bmc.pid_control_program.SensorTimeoutDeclared { seconds } => decimal_json(value: std.measure.measure_count(m: seconds))
   }
 }
 
-fn sensor_actuation_json(sensor: ProgramSensor) -> JsonValue {
+fn sensor_actuation_json(sensor: extdeps.bmc.pid_control_program.ProgramSensor) -> extdeps.languages.json.emit.JsonValue {
   match sensor.actuation {
-    SensorReadOnly => json_string(s: "read_only")
-    SensorDrivesOutput { write_path } => json_string(s: write_path)
+    extdeps.bmc.pid_control_program.SensorReadOnly => extdeps.languages.json.emit.json_string(s: "read_only")
+    extdeps.bmc.pid_control_program.SensorDrivesOutput { write_path } => extdeps.languages.json.emit.json_string(s: write_path)
   }
 }
 
-fn sensor_json(sensor: ProgramSensor) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: sensor.name as String)),
-    json_kv(key: "role", value: sensor_role_json(role: sensor.role)),
-    json_kv(key: "read_path", value: json_string(s: sensor.read_path as String)),
-    json_kv(key: "actuation", value: sensor_actuation_json(sensor: sensor)),
-    json_kv(key: "bounds", value: sensor_bounds_json(bounds: sensor.bounds)),
-    json_kv(key: "dbus_bounds", value: dbus_bounds_json(disposition: sensor.dbus_bounds)),
-    json_kv(key: "timeout", value: sensor_timeout_json(timeout: sensor.timeout)),
+fn sensor_json(sensor: extdeps.bmc.pid_control_program.ProgramSensor) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: sensor.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "role", value: sensor_role_json(role: sensor.role)),
+    extdeps.languages.json.emit.json_kv(key: "read_path", value: extdeps.languages.json.emit.json_string(s: sensor.read_path as String)),
+    extdeps.languages.json.emit.json_kv(key: "actuation", value: sensor_actuation_json(sensor: sensor)),
+    extdeps.languages.json.emit.json_kv(key: "bounds", value: sensor_bounds_json(bounds: sensor.bounds)),
+    extdeps.languages.json.emit.json_kv(key: "dbus_bounds", value: dbus_bounds_json(disposition: sensor.dbus_bounds)),
+    extdeps.languages.json.emit.json_kv(key: "timeout", value: sensor_timeout_json(timeout: sensor.timeout)),
   ])
 }
 
-fn curve_point_json(point: DemandCurvePoint) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "index", value: json_string(s: to_string(point.index))),
-    json_kv(key: "reading", value: decimal_json(value: measure_count(m: point.reading))),
-    json_kv(key: "output", value: demand_json(value: point.output)),
+fn curve_point_json(point: extdeps.bmc.pid_control_program.DemandCurvePoint) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "index", value: extdeps.languages.json.emit.json_string(s: to_string(point.index))),
+    extdeps.languages.json.emit.json_kv(key: "reading", value: decimal_json(value: std.measure.measure_count(m: point.reading))),
+    extdeps.languages.json.emit.json_kv(key: "output", value: demand_json(value: point.output)),
   ])
 }
 
-fn inputs_json(inputs: List<NonEmptyStr>) -> JsonValue {
-  json_array(elements: map(inputs, input => json_string(s: input as String)))
+fn inputs_json(inputs: std.types.List<std.types.NonEmptyStr>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_array(elements: map(inputs, input => extdeps.languages.json.emit.json_string(s: input as String)))
 }
 
-fn thermal_controller_json(controller: ThermalDemandController) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: controller.name as String)),
-    json_kv(key: "inputs", value: inputs_json(inputs: controller.inputs)),
-    json_kv(key: "setpoint", value: decimal_json(value: measure_count(m: controller.setpoint))),
-    json_kv(key: "failsafe_output", value: demand_json(value: controller.failsafe_output)),
-    json_kv(key: "sample_period", value: decimal_json(value: measure_count(m: controller.sample_period))),
-    json_kv(key: "positive_hysteresis", value: decimal_json(value: measure_count(m: controller.positive_hysteresis))),
-    json_kv(key: "negative_hysteresis", value: decimal_json(value: measure_count(m: controller.negative_hysteresis))),
-    json_kv(key: "is_ceiling", value: json_string(s: if controller.is_ceiling { "true" } else { "false" })),
-    json_kv(key: "curve", value: json_array(elements: map(controller.curve, point => curve_point_json(point: point)))),
+fn thermal_controller_json(controller: extdeps.bmc.pid_control_program.ThermalDemandController) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: controller.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "inputs", value: inputs_json(inputs: controller.inputs)),
+    extdeps.languages.json.emit.json_kv(key: "setpoint", value: decimal_json(value: std.measure.measure_count(m: controller.setpoint))),
+    extdeps.languages.json.emit.json_kv(key: "failsafe_output", value: demand_json(value: controller.failsafe_output)),
+    extdeps.languages.json.emit.json_kv(key: "sample_period", value: decimal_json(value: std.measure.measure_count(m: controller.sample_period))),
+    extdeps.languages.json.emit.json_kv(key: "positive_hysteresis", value: decimal_json(value: std.measure.measure_count(m: controller.positive_hysteresis))),
+    extdeps.languages.json.emit.json_kv(key: "negative_hysteresis", value: decimal_json(value: std.measure.measure_count(m: controller.negative_hysteresis))),
+    extdeps.languages.json.emit.json_kv(key: "is_ceiling", value: extdeps.languages.json.emit.json_string(s: if controller.is_ceiling { "true" } else { "false" })),
+    extdeps.languages.json.emit.json_kv(key: "curve", value: extdeps.languages.json.emit.json_array(elements: map(controller.curve, point => curve_point_json(point: point)))),
   ])
 }
 
-fn actuator_controller_json(controller: ActuatorController) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "name", value: json_string(s: controller.name as String)),
-    json_kv(key: "inputs", value: inputs_json(inputs: controller.inputs)),
-    json_kv(
+fn actuator_controller_json(controller: extdeps.bmc.pid_control_program.ActuatorController) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: controller.name as String)),
+    extdeps.languages.json.emit.json_kv(key: "inputs", value: inputs_json(inputs: controller.inputs)),
+    extdeps.languages.json.emit.json_kv(
       key: "configured_setpoint_unused_by_runtime",
       value: decimal_json(value: controller.configured_setpoint_unused_by_runtime),
     ),
-    json_kv(key: "sample_period", value: decimal_json(value: measure_count(m: controller.sample_period))),
-    json_kv(key: "proportional", value: decimal_json(value: controller.gains.proportional)),
-    json_kv(key: "integral", value: decimal_json(value: controller.gains.integral)),
-    json_kv(key: "derivative", value: decimal_json(value: controller.gains.derivative)),
-    json_kv(key: "feed_forward_gain", value: decimal_json(value: controller.feed_forward.gain)),
-    json_kv(key: "feed_forward_offset", value: demand_json(value: controller.feed_forward.offset)),
-    json_kv(key: "integral_limit_minimum", value: decimal_json(value: controller.integral_limits.minimum)),
-    json_kv(key: "integral_limit_maximum", value: decimal_json(value: controller.integral_limits.maximum)),
-    json_kv(key: "output_limit_minimum", value: demand_json(value: controller.output_limits.minimum)),
-    json_kv(key: "output_limit_maximum", value: demand_json(value: controller.output_limits.maximum)),
-    json_kv(key: "slew_negative", value: decimal_json(value: controller.slew.negative_coefficient)),
-    json_kv(key: "slew_positive", value: decimal_json(value: controller.slew.positive_coefficient)),
+    extdeps.languages.json.emit.json_kv(key: "sample_period", value: decimal_json(value: std.measure.measure_count(m: controller.sample_period))),
+    extdeps.languages.json.emit.json_kv(key: "proportional", value: decimal_json(value: controller.gains.proportional)),
+    extdeps.languages.json.emit.json_kv(key: "integral", value: decimal_json(value: controller.gains.integral)),
+    extdeps.languages.json.emit.json_kv(key: "derivative", value: decimal_json(value: controller.gains.derivative)),
+    extdeps.languages.json.emit.json_kv(key: "feed_forward_gain", value: decimal_json(value: controller.feed_forward.gain)),
+    extdeps.languages.json.emit.json_kv(key: "feed_forward_offset", value: demand_json(value: controller.feed_forward.offset)),
+    extdeps.languages.json.emit.json_kv(key: "integral_limit_minimum", value: decimal_json(value: controller.integral_limits.minimum)),
+    extdeps.languages.json.emit.json_kv(key: "integral_limit_maximum", value: decimal_json(value: controller.integral_limits.maximum)),
+    extdeps.languages.json.emit.json_kv(key: "output_limit_minimum", value: demand_json(value: controller.output_limits.minimum)),
+    extdeps.languages.json.emit.json_kv(key: "output_limit_maximum", value: demand_json(value: controller.output_limits.maximum)),
+    extdeps.languages.json.emit.json_kv(key: "slew_negative", value: decimal_json(value: controller.slew.negative_coefficient)),
+    extdeps.languages.json.emit.json_kv(key: "slew_positive", value: decimal_json(value: controller.slew.positive_coefficient)),
   ])
 }
 
-fn zone_json(zone: ProgramZone) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "id", value: json_string(s: to_string(zone.id))),
-    json_kv(key: "minimum_thermal_output", value: demand_json(value: zone.minimum_thermal_output)),
-    json_kv(key: "failsafe_output", value: demand_json(value: zone.failsafe_output)),
-    json_kv(key: "cycle_interval_ms", value: decimal_json(value: measure_count(m: zone.cycle_interval))),
-    json_kv(key: "update_thermals_ms", value: decimal_json(value: measure_count(m: zone.update_thermals_interval))),
-    json_kv(
+fn zone_json(zone: extdeps.bmc.pid_control_program.ProgramZone) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_string(s: to_string(zone.id))),
+    extdeps.languages.json.emit.json_kv(key: "minimum_thermal_output", value: demand_json(value: zone.minimum_thermal_output)),
+    extdeps.languages.json.emit.json_kv(key: "failsafe_output", value: demand_json(value: zone.failsafe_output)),
+    extdeps.languages.json.emit.json_kv(key: "cycle_interval_ms", value: decimal_json(value: std.measure.measure_count(m: zone.cycle_interval))),
+    extdeps.languages.json.emit.json_kv(key: "update_thermals_ms", value: decimal_json(value: std.measure.measure_count(m: zone.update_thermals_interval))),
+    extdeps.languages.json.emit.json_kv(
       key: "thermal_demand_controllers",
-      value: json_array(elements: map(zone.thermal_demand_controllers, c => thermal_controller_json(controller: c))),
+      value: extdeps.languages.json.emit.json_array(elements: map(zone.thermal_demand_controllers, c => thermal_controller_json(controller: c))),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "actuator_controllers",
-      value: json_array(elements: map(zone.actuator_controllers, c => actuator_controller_json(controller: c))),
+      value: extdeps.languages.json.emit.json_array(elements: map(zone.actuator_controllers, c => actuator_controller_json(controller: c))),
     ),
   ])
 }
 
-fn program_json(program: BmcFanControlProgram) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "sensors", value: json_array(elements: map(program.sensors, s => sensor_json(sensor: s)))),
-    json_kv(key: "zones", value: json_array(elements: map(program.zones, z => zone_json(zone: z)))),
+fn program_json(program: extdeps.bmc.pid_control_program.BmcFanControlProgram) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "sensors", value: extdeps.languages.json.emit.json_array(elements: map(program.sensors, s => sensor_json(sensor: s)))),
+    extdeps.languages.json.emit.json_kv(key: "zones", value: extdeps.languages.json.emit.json_array(elements: map(program.zones, z => zone_json(zone: z)))),
   ])
 }
 
-fn semantic_program_rendering(program: BmcFanControlProgram) -> String {
-  serialize_json(v: program_json(program: program))
+fn semantic_program_rendering(program: extdeps.bmc.pid_control_program.BmcFanControlProgram) -> String {
+  extdeps.languages.json.emit.serialize_json(v: program_json(program: program))
 }
 
-fn semantic_program_digest(program: BmcFanControlProgram) -> ContentHash {
-  content_hash_of_value(value: semantic_program_rendering(program: program) as NonEmptyStr)
+fn semantic_program_digest(program: extdeps.bmc.pid_control_program.BmcFanControlProgram) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: semantic_program_rendering(program: program) as std.types.NonEmptyStr)
 }

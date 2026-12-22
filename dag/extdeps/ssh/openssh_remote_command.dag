@@ -1,41 +1,36 @@
 module extdeps.ssh.openssh_remote_command
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Absent, Optional, Present }
-import std.algebra { list_head, trim }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority }
 
-data openssh_client_command_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data openssh_client_command_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openssh/openssh-portable/blob/V_9_6_P1/ssh.c"
   }
 }
 
-data openssh_server_command_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data openssh_server_command_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openssh/openssh-portable/blob/V_9_6_P1/session.c"
   }
 }
 
-fn openssh_remote_command_string(arguments: List<String>) -> String {
+fn openssh_remote_command_string(arguments: std.types.List<String>) -> String {
   join(arguments, " ")
 }
 
-fn openssh_remote_command_execution(login_shell: String, command: String) -> List<String> {
+fn openssh_remote_command_execution(login_shell: String, command: String) -> std.types.List<String> {
   [login_shell, "-c", command]
 }
 
 type OpenSshRemoteCommandRelease {
-  release_name: NonEmptyStr
-  client_source: ExternalAuthority
-  server_source: ExternalAuthority
-  version_source: ExternalAuthority
+  release_name: std.types.NonEmptyStr
+  client_source: extdeps.external_authority.ExternalAuthority
+  server_source: extdeps.external_authority.ExternalAuthority
+  version_source: extdeps.external_authority.ExternalAuthority
 }
 
-data openssh_remote_command_releases: List<OpenSshRemoteCommandRelease> = [
+data openssh_remote_command_releases: std.types.List<OpenSshRemoteCommandRelease> = [
   OpenSshRemoteCommandRelease {
     release_name: "9.6p1"
     client_source: openssh_client_command_authority
@@ -44,27 +39,27 @@ data openssh_remote_command_releases: List<OpenSshRemoteCommandRelease> = [
   },
   OpenSshRemoteCommandRelease {
     release_name: "10.0p2"
-    client_source: ExternalAuthority { uri: Uri { scheme: Https locator: "github.com/openssh/openssh-portable/blob/V_10_0_P2/ssh.c" } }
-    server_source: ExternalAuthority { uri: Uri { scheme: Https locator: "github.com/openssh/openssh-portable/blob/V_10_0_P2/session.c" } }
-    version_source: ExternalAuthority { uri: Uri { scheme: Https locator: "github.com/openssh/openssh-portable/blob/V_10_0_P2/version.h" } }
+    client_source: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https locator: "github.com/openssh/openssh-portable/blob/V_10_0_P2/ssh.c" } }
+    server_source: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https locator: "github.com/openssh/openssh-portable/blob/V_10_0_P2/session.c" } }
+    version_source: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https locator: "github.com/openssh/openssh-portable/blob/V_10_0_P2/version.h" } }
   },
 ]
 
-fn openssh_remote_command_release_covered(release_name: NonEmptyStr) -> Bool {
+fn openssh_remote_command_release_covered(release_name: std.types.NonEmptyStr) -> Bool {
   any(openssh_remote_command_releases, r => r.release_name == release_name)
 }
 
-data openssh_version_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data openssh_version_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openssh/openssh-portable/blob/V_9_6_P1/version.h"
   }
 }
 
 fn openssh_first_field(text: String, delimiter: String) -> String {
-  match list_head(xs: split(s: text, delimiter: delimiter)) {
-    Present { value: f } => f
-    Absent => ""
+  match std.algebra.list_head(xs: split(s: text, delimiter: delimiter)) {
+    std.optional.Present { value: f } => f
+    std.optional.Absent => ""
   }
 }
 
@@ -72,14 +67,14 @@ fn openssh_release_token(text: String) -> String {
   openssh_first_field(text: openssh_first_field(text: text, delimiter: " "), delimiter: ",")
 }
 
-fn openssh_release_of_version_output(output: String) -> NonEmptyStr? {
-  let lines = filter(map(split(s: output, delimiter: "\n"), l => trim(s: l)), l => starts_with(s: l, prefix: "OpenSSH_"))
-  if length(lines) != 1 { Absent } else {
-    match list_head(xs: lines) {
-      Absent => Absent
-      Present { value: line } => {
+fn openssh_release_of_version_output(output: String) -> std.types.NonEmptyStr? {
+  let lines = filter(map(split(s: output, delimiter: "\n"), l => std.algebra.trim(s: l)), l => starts_with(s: l, prefix: "OpenSSH_"))
+  if length(lines) != 1 { std.optional.Absent } else {
+    match std.algebra.list_head(xs: lines) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: line } => {
         let release_name = openssh_release_token(text: substring(s: line, start: 8, end: string_length(s: line)))
-        if release_name == "" { Absent } else { Present { value: release_name as NonEmptyStr } }
+        if release_name == "" { std.optional.Absent } else { std.optional.Present { value: release_name as std.types.NonEmptyStr } }
       }
     }
   }
@@ -103,6 +98,6 @@ service openssh.Client {
   }
 }
 
-fn openssh_server_version_argv(binary: NonEmptyStr) -> List<String> {
+fn openssh_server_version_argv(binary: std.types.NonEmptyStr) -> std.types.List<String> {
   [binary as String, "-V"]
 }

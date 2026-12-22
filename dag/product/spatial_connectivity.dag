@@ -1,26 +1,16 @@
 module product.spatial_connectivity
 
-import std.types { Bool, List, NonEmptyStr, brand }
-import std.algebra { Empty, Cons }
-import std.integer { Int }
-import std.orthogonal_topology {
-  EnclosedSpace, space_walls,
-  WallOverlap, shared_wall_region,
-}
-import product.placement_supply { RoomIdentity }
-import product.spatial_world { World, PlacedSpace, world_rooms }
-import std.optional { Present, Absent }
 
-type OpeningIdentity = NonEmptyStr where brand("OpeningIdentity")
+type OpeningIdentity = std.types.NonEmptyStr where brand("OpeningIdentity")
 
 type ReachabilityEndpoint
   = TraversalStart
   | TraversalTarget
 
 type ConnectivityRefusal
-  = OpeningRoomMissing { identity: RoomIdentity }
-  | OpeningJoinsRoomToItself { identity: RoomIdentity }
-  | OpeningRoomsShareNoWall { first: RoomIdentity, second: RoomIdentity }
+  = OpeningRoomMissing { identity: product.placement_supply.RoomIdentity }
+  | OpeningJoinsRoomToItself { identity: product.placement_supply.RoomIdentity }
+  | OpeningRoomsShareNoWall { first: product.placement_supply.RoomIdentity, second: product.placement_supply.RoomIdentity }
   | OpeningOutsideSharedWall {
       opening: OpeningIdentity,
       along_low: Int,
@@ -34,7 +24,7 @@ type ConnectivityRefusal
     }
   | OpeningHasNoArea { opening: OpeningIdentity }
   | OpeningDeclaredTwice { opening: OpeningIdentity }
-  | ReachabilityEndpointMissing { identity: RoomIdentity, role: ReachabilityEndpoint }
+  | ReachabilityEndpointMissing { identity: product.placement_supply.RoomIdentity, role: ReachabilityEndpoint }
 
 type ConnectivityConstruction<T>
   = ConnectivityReady { value: T }
@@ -42,8 +32,8 @@ type ConnectivityConstruction<T>
 
 type Opening {
   identity: OpeningIdentity
-  first: RoomIdentity
-  second: RoomIdentity
+  first: product.placement_supply.RoomIdentity
+  second: product.placement_supply.RoomIdentity
   along_low: Int
   along_high: Int
   sill: Int
@@ -51,10 +41,10 @@ type Opening {
 }
 
 type OpeningPlan sole_constructor {
-  openings: List<Opening>
+  openings: std.types.List<Opening>
 }
 
-fn room_identity_eq(a: RoomIdentity, b: RoomIdentity) -> Bool {
+fn room_identity_eq(a: product.placement_supply.RoomIdentity, b: product.placement_supply.RoomIdentity) -> Bool {
   (a as String) == (b as String)
 }
 
@@ -62,45 +52,45 @@ fn opening_identity_eq(a: OpeningIdentity, b: OpeningIdentity) -> Bool {
   (a as String) == (b as String)
 }
 
-fn find_room(w: World, identity: RoomIdentity) -> PlacedSpace? {
-  fold(world_rooms(w: w), init: none, f: (acc, r) =>
+fn find_room(w: product.spatial_world.World, identity: product.placement_supply.RoomIdentity) -> product.spatial_world.PlacedSpace? {
+  fold(product.spatial_world.world_rooms(w: w), init: none, f: (acc, r) =>
     match acc {
-      Present { value: found } => Present { value: found }
-      Absent => if room_identity_eq(a: r.identity, b: identity) { Present { value: r } } else { none }
+      std.optional.Present { value: found } => std.optional.Present { value: found }
+      std.optional.Absent => if room_identity_eq(a: r.identity, b: identity) { std.optional.Present { value: r } } else { none }
     })
 }
 
-fn region_contains(region: WallOverlap, along_low: Int, along_high: Int, sill: Int, head: Int) -> Bool {
+fn region_contains(region: std.orthogonal_topology.WallOverlap, along_low: Int, along_high: Int, sill: Int, head: Int) -> Bool {
   region.along_low <= along_low
     && along_high <= region.along_high
     && region.low <= sill
     && head <= region.high
 }
 
-fn some_shared_region_contains(a: EnclosedSpace, b: EnclosedSpace, o: Opening) -> Bool {
-  let b_walls = space_walls(s: b)
-  fold(space_walls(s: a), init: false, f: (acc, wa) =>
+fn some_shared_region_contains(a: std.orthogonal_topology.EnclosedSpace, b: std.orthogonal_topology.EnclosedSpace, o: Opening) -> Bool {
+  let b_walls = std.orthogonal_topology.space_walls(s: b)
+  fold(std.orthogonal_topology.space_walls(s: a), init: false, f: (acc, wa) =>
     acc || fold(b_walls, init: false, f: (inner, wb) =>
       inner ||
-        match shared_wall_region(a: wa, b: wb) {
-          Absent => false
-          Present { value: region } =>
+        match std.orthogonal_topology.shared_wall_region(a: wa, b: wb) {
+          std.optional.Absent => false
+          std.optional.Present { value: region } =>
             region_contains(region: region, along_low: o.along_low, along_high: o.along_high, sill: o.sill, head: o.head)
         }))
 }
 
-fn rooms_share_any_wall(a: EnclosedSpace, b: EnclosedSpace) -> Bool {
-  let b_walls = space_walls(s: b)
-  fold(space_walls(s: a), init: false, f: (acc, wa) =>
+fn rooms_share_any_wall(a: std.orthogonal_topology.EnclosedSpace, b: std.orthogonal_topology.EnclosedSpace) -> Bool {
+  let b_walls = std.orthogonal_topology.space_walls(s: b)
+  fold(std.orthogonal_topology.space_walls(s: a), init: false, f: (acc, wa) =>
     acc || fold(b_walls, init: false, f: (inner, wb) =>
       inner ||
-        match shared_wall_region(a: wa, b: wb) {
-          Absent => false
-          Present { value: _ } => true
+        match std.orthogonal_topology.shared_wall_region(a: wa, b: wb) {
+          std.optional.Absent => false
+          std.optional.Present { value: _ } => true
         }))
 }
 
-fn admit_opening(w: World, o: Opening) -> ConnectivityConstruction<Opening> {
+fn admit_opening(w: product.spatial_world.World, o: Opening) -> ConnectivityConstruction<Opening> {
   if o.along_low >= o.along_high || o.sill >= o.head {
     ConnectivityRefused { cause: OpeningHasNoArea { opening: o.identity } }
   } else {
@@ -108,11 +98,11 @@ fn admit_opening(w: World, o: Opening) -> ConnectivityConstruction<Opening> {
       ConnectivityRefused { cause: OpeningJoinsRoomToItself { identity: o.first } }
     } else {
       match find_room(w: w, identity: o.first) {
-        Absent => ConnectivityRefused { cause: OpeningRoomMissing { identity: o.first } }
-        Present { value: ra } =>
+        std.optional.Absent => ConnectivityRefused { cause: OpeningRoomMissing { identity: o.first } }
+        std.optional.Present { value: ra } =>
           match find_room(w: w, identity: o.second) {
-            Absent => ConnectivityRefused { cause: OpeningRoomMissing { identity: o.second } }
-            Present { value: rb } =>
+            std.optional.Absent => ConnectivityRefused { cause: OpeningRoomMissing { identity: o.second } }
+            std.optional.Present { value: rb } =>
               if !rooms_share_any_wall(a: ra.space, b: rb.space) {
                 ConnectivityRefused { cause: OpeningRoomsShareNoWall { first: o.first, second: o.second } }
               } else {
@@ -128,24 +118,24 @@ fn admit_opening(w: World, o: Opening) -> ConnectivityConstruction<Opening> {
   }
 }
 
-fn first_shared_region(a: EnclosedSpace, b: EnclosedSpace) -> WallOverlap? {
-  let b_walls = space_walls(s: b)
-  fold(space_walls(s: a), init: none, f: (acc, wa) =>
+fn first_shared_region(a: std.orthogonal_topology.EnclosedSpace, b: std.orthogonal_topology.EnclosedSpace) -> std.orthogonal_topology.WallOverlap? {
+  let b_walls = std.orthogonal_topology.space_walls(s: b)
+  fold(std.orthogonal_topology.space_walls(s: a), init: none, f: (acc, wa) =>
     match acc {
-      Present { value: r } => Present { value: r }
-      Absent =>
+      std.optional.Present { value: r } => std.optional.Present { value: r }
+      std.optional.Absent =>
         fold(b_walls, init: none, f: (inner, wb) =>
           match inner {
-            Present { value: r } => Present { value: r }
-            Absent => shared_wall_region(a: wa, b: wb)
+            std.optional.Present { value: r } => std.optional.Present { value: r }
+            std.optional.Absent => std.orthogonal_topology.shared_wall_region(a: wa, b: wb)
           })
     })
 }
 
-fn widest_mismatch(a: EnclosedSpace, b: EnclosedSpace, o: Opening) -> ConnectivityRefusal {
+fn widest_mismatch(a: std.orthogonal_topology.EnclosedSpace, b: std.orthogonal_topology.EnclosedSpace, o: Opening) -> ConnectivityRefusal {
   match first_shared_region(a: a, b: b) {
-    Absent => OpeningRoomsShareNoWall { first: o.first, second: o.second }
-    Present { value: region } =>
+    std.optional.Absent => OpeningRoomsShareNoWall { first: o.first, second: o.second }
+    std.optional.Present { value: region } =>
       OpeningOutsideSharedWall {
         opening: o.identity,
         along_low: o.along_low,
@@ -161,41 +151,41 @@ fn widest_mismatch(a: EnclosedSpace, b: EnclosedSpace, o: Opening) -> Connectivi
 }
 
 type PlanAcc {
-  admitted: List<Opening>
+  admitted: std.types.List<Opening>
   refusal: ConnectivityRefusal?
 }
 
-fn count_openings_named(openings: List<Opening>, wanted: OpeningIdentity) -> Int {
+fn count_openings_named(openings: std.types.List<Opening>, wanted: OpeningIdentity) -> Int {
   fold(openings, init: 0, f: (n, o) => if opening_identity_eq(a: o.identity, b: wanted) { n + 1 } else { n })
 }
 
-fn opening_plan(w: World, openings: List<Opening>) -> ConnectivityConstruction<OpeningPlan> {
+fn opening_plan(w: product.spatial_world.World, openings: std.types.List<Opening>) -> ConnectivityConstruction<OpeningPlan> {
   let acc = fold(openings, init: PlanAcc { admitted: [], refusal: none }, f: (a, o) =>
     match a.refusal {
-      Present { value: c } => PlanAcc { admitted: a.admitted, refusal: Present { value: c } }
-      Absent =>
+      std.optional.Present { value: c } => PlanAcc { admitted: a.admitted, refusal: std.optional.Present { value: c } }
+      std.optional.Absent =>
         if count_openings_named(openings: openings, wanted: o.identity) > 1 {
-          PlanAcc { admitted: a.admitted, refusal: Present { value: OpeningDeclaredTwice { opening: o.identity } } }
+          PlanAcc { admitted: a.admitted, refusal: std.optional.Present { value: OpeningDeclaredTwice { opening: o.identity } } }
         } else {
           match admit_opening(w: w, o: o) {
-            ConnectivityRefused { cause: c } => PlanAcc { admitted: a.admitted, refusal: Present { value: c } }
+            ConnectivityRefused { cause: c } => PlanAcc { admitted: a.admitted, refusal: std.optional.Present { value: c } }
             ConnectivityReady { value: ok } => PlanAcc { admitted: concat(a.admitted, [ok]), refusal: none }
           }
         }
     })
   match acc.refusal {
-    Present { value: c } => ConnectivityRefused { cause: c }
-    Absent => ConnectivityReady { value: OpeningPlan { openings: acc.admitted } }
+    std.optional.Present { value: c } => ConnectivityRefused { cause: c }
+    std.optional.Absent => ConnectivityReady { value: OpeningPlan { openings: acc.admitted } }
   }
 }
 
-fn plan_openings(p: OpeningPlan) -> List<Opening> { p.openings }
+fn plan_openings(p: OpeningPlan) -> std.types.List<Opening> { p.openings }
 
-fn contains_room(rooms: List<RoomIdentity>, wanted: RoomIdentity) -> Bool {
+fn contains_room(rooms: std.types.List<product.placement_supply.RoomIdentity>, wanted: product.placement_supply.RoomIdentity) -> Bool {
   fold(rooms, init: false, f: (hit, r) => hit || room_identity_eq(a: r, b: wanted))
 }
 
-fn relax_once(reached: List<RoomIdentity>, openings: List<Opening>) -> List<RoomIdentity> {
+fn relax_once(reached: std.types.List<product.placement_supply.RoomIdentity>, openings: std.types.List<Opening>) -> std.types.List<product.placement_supply.RoomIdentity> {
   fold(openings, init: reached, f: (acc, o) =>
     if contains_room(rooms: acc, wanted: o.first) && !contains_room(rooms: acc, wanted: o.second) {
       concat(acc, [o.second])
@@ -208,47 +198,47 @@ fn relax_once(reached: List<RoomIdentity>, openings: List<Opening>) -> List<Room
     })
 }
 
-fn reachable_from(w: World, p: OpeningPlan, start: RoomIdentity) -> ConnectivityConstruction<List<RoomIdentity>> {
+fn reachable_from(w: product.spatial_world.World, p: OpeningPlan, start: product.placement_supply.RoomIdentity) -> ConnectivityConstruction<std.types.List<product.placement_supply.RoomIdentity>> {
   match find_room(w: w, identity: start) {
-    Absent => ConnectivityRefused { cause: ReachabilityEndpointMissing { identity: start, role: TraversalStart } }
-    Present { value: _ } =>
+    std.optional.Absent => ConnectivityRefused { cause: ReachabilityEndpointMissing { identity: start, role: TraversalStart } }
+    std.optional.Present { value: _ } =>
       ConnectivityReady {
-        value: fold(world_rooms(w: w), init: [start], f: (reached, _) =>
+        value: fold(product.spatial_world.world_rooms(w: w), init: [start], f: (reached, _) =>
           relax_once(reached: reached, openings: plan_openings(p: p)))
       }
   }
 }
 
-fn rooms_are_connected(w: World, p: OpeningPlan, from: RoomIdentity, to: RoomIdentity) -> ConnectivityConstruction<Bool> {
+fn rooms_are_connected(w: product.spatial_world.World, p: OpeningPlan, from: product.placement_supply.RoomIdentity, to: product.placement_supply.RoomIdentity) -> ConnectivityConstruction<Bool> {
   match reachable_from(w: w, p: p, start: from) {
     ConnectivityRefused { cause: c } => ConnectivityRefused { cause: c }
     ConnectivityReady { value: reached } =>
       match find_room(w: w, identity: to) {
-        Absent => ConnectivityRefused { cause: ReachabilityEndpointMissing { identity: to, role: TraversalTarget } }
-        Present { value: _ } => ConnectivityReady { value: contains_room(rooms: reached, wanted: to) }
+        std.optional.Absent => ConnectivityRefused { cause: ReachabilityEndpointMissing { identity: to, role: TraversalTarget } }
+        std.optional.Present { value: _ } => ConnectivityReady { value: contains_room(rooms: reached, wanted: to) }
       }
   }
 }
 
-fn unreachable_room(w: World, p: OpeningPlan) -> RoomIdentity? {
-  match world_rooms(w: w) {
-    Empty => none
-    Cons { head: first, tail: _ } =>
+fn unreachable_room(w: product.spatial_world.World, p: OpeningPlan) -> product.placement_supply.RoomIdentity? {
+  match product.spatial_world.world_rooms(w: w) {
+    std.algebra.Empty => none
+    std.algebra.Cons { head: first, tail: _ } =>
       match reachable_from(w: w, p: p, start: first.identity) {
         ConnectivityRefused { cause: _ } => none
         ConnectivityReady { value: reached } =>
-          fold(world_rooms(w: w), init: none, f: (acc, r) =>
+          fold(product.spatial_world.world_rooms(w: w), init: none, f: (acc, r) =>
             match acc {
-              Present { value: i } => Present { value: i }
-              Absent => if contains_room(rooms: reached, wanted: r.identity) { none } else { Present { value: r.identity } }
+              std.optional.Present { value: i } => std.optional.Present { value: i }
+              std.optional.Absent => if contains_room(rooms: reached, wanted: r.identity) { none } else { std.optional.Present { value: r.identity } }
             })
       }
   }
 }
 
-fn world_is_connected(w: World, p: OpeningPlan) -> Bool {
+fn world_is_connected(w: product.spatial_world.World, p: OpeningPlan) -> Bool {
   match unreachable_room(w: w, p: p) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }

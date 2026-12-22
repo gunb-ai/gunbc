@@ -1,23 +1,15 @@
 module test.claim.roadmap.roadmap_belt_tick_local_cause_witness
 
-import std.types { Bool }
-import std.algebra { string_contains }
-import gunbc.roadmap.roadmap_belt_tick_cli {
-  LabServePairVerdict,
-  PairServeRefused,
-  ReleaseBindingUnobserved,
-  with_local_cause_kept,
-}
 
 test fn witness_the_local_cause_survives_the_ssh_observation() -> Bool {
-  let refused = PairServeRefused {
-    binding: ReleaseBindingUnobserved { cause: "fatal: not a git repository" },
+  let refused = gunbc.live_deploy.release_binding.PairServeRefused {
+    binding: gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fatal: not a git repository" },
     reason: "unobserved",
   }
-  match with_local_cause_kept(verdict: refused, local_cause: "hostname srv9 does not name this machine") {
-    PairServeRefused { binding: ReleaseBindingUnobserved { cause: c }, reason: _ } =>
-      string_contains(s: c, pattern: "hostname srv9 does not name this machine")
-        && string_contains(s: c, pattern: "fatal: not a git repository")
+  match gunbc.roadmap.roadmap_belt_tick_cli.with_local_cause_kept(verdict: refused, local_cause: "hostname srv9 does not name this machine") {
+    gunbc.live_deploy.release_binding.PairServeRefused { binding: gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: c }, reason: _ } =>
+      std.algebra.string_contains(s: c, pattern: "hostname srv9 does not name this machine")
+        && std.algebra.string_contains(s: c, pattern: "fatal: not a git repository")
     _ => false
   }
 }

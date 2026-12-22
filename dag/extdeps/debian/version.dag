@@ -1,15 +1,9 @@
 module extdeps.debian.version
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.decimal { decimal_digit_char }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.debian.org/doc/debian-policy/ch-controlfields.html#version"
   }
 }
@@ -24,31 +18,31 @@ fn version_chars_admitted(s: String, i: Int) -> Bool {
   if i >= string_length(s: s) { true }
   else {
     let c = char_at(s: s, pos: i)
-    (decimal_digit_char(ch: c) || c == "~" || rank_in(order: version_letter_order, c: c, i: 0) >= 0 || rank_in(order: version_punctuation_order, c: c, i: 0) >= 0)
+    (std.decimal.decimal_digit_char(ch: c) || c == "~" || rank_in(order: version_letter_order, c: c, i: 0) >= 0 || rank_in(order: version_punctuation_order, c: c, i: 0) >= 0)
       && version_chars_admitted(s: s, i: i + 1)
   }
 }
 
 fn parse_debian_version(text: String) -> DebianVersion? {
-  let t = trim(s: text)
+  let t = std.algebra.trim(s: text)
   if t == "" || !version_chars_admitted(s: t, i: 0) { none } else {
-    let colon: List<String> = t.split(delimiter: ":")
+    let colon: std.types.List<String> = t.split(delimiter: ":")
     let epoch_and_rest = if count(colon) >= 2 {
       match colon.first() {
-        Present { value: e } => match parse_int(s: e) {
-          Present { value: n } => Present { value: DebianVersion { epoch: n, upstream: join(skip(colon, 1), ":"), revision: "" } }
-          Absent => none
+        std.optional.Present { value: e } => match parse_int(s: e) {
+          std.optional.Present { value: n } => std.optional.Present { value: DebianVersion { epoch: n, upstream: join(skip(colon, 1), ":"), revision: "" } }
+          std.optional.Absent => none
         }
-        Absent => none
+        std.optional.Absent => none
       }
-    } else { Present { value: DebianVersion { epoch: 0, upstream: t, revision: "" } } }
+    } else { std.optional.Present { value: DebianVersion { epoch: 0, upstream: t, revision: "" } } }
     match epoch_and_rest {
-      Absent => none
-      Present { value: v } => {
-        let dash: List<String> = v.upstream.split(delimiter: "-")
+      std.optional.Absent => none
+      std.optional.Present { value: v } => {
+        let dash: std.types.List<String> = v.upstream.split(delimiter: "-")
         if count(dash) >= 2 {
-          Present { value: DebianVersion { epoch: v.epoch, upstream: join(take(dash, count(dash) - 1), "-"), revision: match skip(dash, count(dash) - 1).first() { Present { value: r } => r  Absent => "" } } }
-        } else { Present { value: v } }
+          std.optional.Present { value: DebianVersion { epoch: v.epoch, upstream: join(take(dash, count(dash) - 1), "-"), revision: match skip(dash, count(dash) - 1).first() { std.optional.Present { value: r } => r  std.optional.Absent => "" } } }
+        } else { std.optional.Present { value: v } }
       }
     }
   }
@@ -81,8 +75,8 @@ fn rest(s: String) -> String {
 fn cmp_non_digit(a: String, b: String) -> Int {
   let ca = first_char(s: a)
   let cb = first_char(s: b)
-  let a_end = ca == "" || decimal_digit_char(ch: ca)
-  let b_end = cb == "" || decimal_digit_char(ch: cb)
+  let a_end = ca == "" || std.decimal.decimal_digit_char(ch: ca)
+  let b_end = cb == "" || std.decimal.decimal_digit_char(ch: cb)
   if a_end && b_end { 0 }
   else {
     let oa = if a_end { 0 } else { char_order(c: ca) }
@@ -93,12 +87,12 @@ fn cmp_non_digit(a: String, b: String) -> Int {
 
 fn digit_prefix(s: String) -> String {
   let c = first_char(s: s)
-  if c != "" && decimal_digit_char(ch: c) { concat(c, digit_prefix(s: rest(s: s))) } else { "" }
+  if c != "" && std.decimal.decimal_digit_char(ch: c) { concat(c, digit_prefix(s: rest(s: s))) } else { "" }
 }
 
 fn non_digit_prefix_len(s: String) -> Int {
   let c = first_char(s: s)
-  if c == "" || decimal_digit_char(ch: c) { 0 } else { 1 + non_digit_prefix_len(s: rest(s: s)) }
+  if c == "" || std.decimal.decimal_digit_char(ch: c) { 0 } else { 1 + non_digit_prefix_len(s: rest(s: s)) }
 }
 
 fn strip_leading_zeros(s: String) -> String {
@@ -152,55 +146,55 @@ type DebianAlternative {
 type DebianVersionConstraint { op: DebianRelationOp, version: String }
 
 fn parse_relation_op(text: String) -> DebianRelationOp? {
-  if text == "<<" { Present { value: RelEarlier } }
-  else if text == "<=" { Present { value: RelEarlierEqual } }
-  else if text == "=" { Present { value: RelExact } }
-  else if text == ">=" { Present { value: RelLaterEqual } }
-  else if text == ">>" { Present { value: RelLater } }
+  if text == "<<" { std.optional.Present { value: RelEarlier } }
+  else if text == "<=" { std.optional.Present { value: RelEarlierEqual } }
+  else if text == "=" { std.optional.Present { value: RelExact } }
+  else if text == ">=" { std.optional.Present { value: RelLaterEqual } }
+  else if text == ">>" { std.optional.Present { value: RelLater } }
   else { none }
 }
 
 fn parse_debian_alternative(text: String) -> DebianAlternative? {
-  let t = trim(s: text)
-  let open: List<String> = t.split(delimiter: "(")
-  let name_part = trim(s: match open.first() { Present { value: n } => n  Absent => "" })
-  let name = trim(s: match name_part.split(delimiter: ":").first() { Present { value: n } => n  Absent => "" })
+  let t = std.algebra.trim(s: text)
+  let open: std.types.List<String> = t.split(delimiter: "(")
+  let name_part = std.algebra.trim(s: match open.first() { std.optional.Present { value: n } => n  std.optional.Absent => "" })
+  let name = std.algebra.trim(s: match name_part.split(delimiter: ":").first() { std.optional.Present { value: n } => n  std.optional.Absent => "" })
   if name == "" { none }
-  else if count(open) == 1 { Present { value: DebianAlternative { package: name, constraint: none } } }
+  else if count(open) == 1 { std.optional.Present { value: DebianAlternative { package: name, constraint: none } } }
   else {
-    let inner = trim(s: match skip(open, 1).first() { Present { value: i } => i.replace(")", "")  Absent => "" })
+    let inner = std.algebra.trim(s: match skip(open, 1).first() { std.optional.Present { value: i } => i.replace(")", "")  std.optional.Absent => "" })
     let words = filter(inner.split(delimiter: " "), w => w != "")
     match words.first() {
-      Absent => none
-      Present { value: op_text } => match parse_relation_op(text: op_text) {
-        Absent => none
-        Present { value: op } => match skip(words, 1).first() {
-          Absent => none
-          Present { value: v } => Present { value: DebianAlternative { package: name, constraint: Present { value: DebianVersionConstraint { op: op, version: v } } } }
+      std.optional.Absent => none
+      std.optional.Present { value: op_text } => match parse_relation_op(text: op_text) {
+        std.optional.Absent => none
+        std.optional.Present { value: op } => match skip(words, 1).first() {
+          std.optional.Absent => none
+          std.optional.Present { value: v } => std.optional.Present { value: DebianAlternative { package: name, constraint: std.optional.Present { value: DebianVersionConstraint { op: op, version: v } } } }
         }
       }
     }
   }
 }
 
-fn parse_debian_relationships(field: String) -> List<List<DebianAlternative>>? {
-  let relations = filter(field.split(delimiter: ","), r => trim(s: r) != "")
-  fold(relations, init: Present { value: [] }, f: (acc, relation) => match acc {
-    Absent => none
-    Present { value: done } => {
+fn parse_debian_relationships(field: String) -> std.types.List<std.types.List<DebianAlternative>>? {
+  let relations = filter(field.split(delimiter: ","), r => std.algebra.trim(s: r) != "")
+  fold(relations, init: std.optional.Present { value: [] }, f: (acc, relation) => match acc {
+    std.optional.Absent => none
+    std.optional.Present { value: done } => {
       let alts = map(relation.split(delimiter: "|"), a => parse_debian_alternative(text: a))
-      if count(filter(alts, a => match a { Absent => true  Present { value: _ } => false })) > 0 { none }
-      else { Present { value: done + [flat_map(alts, a => match a { Present { value: x } => [x]  Absent => [] })] } }
+      if count(filter(alts, a => match a { std.optional.Absent => true  std.optional.Present { value: _ } => false })) > 0 { none }
+      else { std.optional.Present { value: done + [flat_map(alts, a => match a { std.optional.Present { value: x } => [x]  std.optional.Absent => [] })] } }
     }
   })
 }
 
 fn constraint_satisfied(constraint: DebianVersionConstraint, candidate: String) -> Bool {
   match parse_debian_version(text: candidate) {
-    Absent => false
-    Present { value: have } => match parse_debian_version(text: constraint.version) {
-      Absent => false
-      Present { value: want } => {
+    std.optional.Absent => false
+    std.optional.Present { value: have } => match parse_debian_version(text: constraint.version) {
+      std.optional.Absent => false
+      std.optional.Present { value: want } => {
         let c = compare_debian_versions(a: have, b: want)
         match constraint.op {
           RelEarlier => c < 0

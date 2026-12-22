@@ -1,47 +1,22 @@
 module gunbc.machine_intake.bmc_rotation_route
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.scoped_authorization {
-  AttemptIdentity, AuthorizationRequest, AuthorizationScope, AuthorizedAction, ScopedAuthorization,
-  AuthorizationPending, AuthorizationGranted, AuthorizationDenied, authorization_scope_eq, intent_frame_head,
-}
-import std.effect_grant { NamespacePosition, ServiceOpTree, Write }
-import std.integer { int_to_decimal_string }
-import std.optional { Absent, Present }
-import std.algebra { length }
-import std.disposition { Disposition, Terminal }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref, declaration_ref_eq }
-import std.content_hash { ContentHash, content_hash_of_value, content_hash_equal }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcControllerEndpoint, BmcFirmwareFamily, OpenBmc, SupermicroAten }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq }
-import extdeps.bmc.access_profile { BmcAccessSurface }
-import extdeps.bmc.ipmi_channel {
-  IpmiUserId, IpmiUserChannelAccess, IpmiChannelPrivilegeLimit, IpmiChannelNumber,
-  IpmiPrivilegeCallback, IpmiPrivilegeUser, IpmiPrivilegeOperator, IpmiPrivilegeAdministrator, IpmiPrivilegeOem, IpmiPrivilegeNoAccess,
-}
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.machine_intake.bmc_credential_policy { PublishedCredentialChangeForced, bmc_credential_policy_key_eq }
-import gunbc.bmc.bmc_implementation_dispatch { bmc_firmware_factory_account }
-import gunbc.bmc_model { BmcWorld, bmc_ipmi_set_user_password, bmc_ipmi_user_accepts, bmc_ipmi_set_user_access, bmc_ipmi_get_user_access }
 
-data bmc_rotation_route_disposition: Disposition = Terminal {
-  reason: "The rotation route standing is the terminal form of the AccessDiscover route answer (docs/plans/managed-host-untangle.md, cut O1a): one sealed standing per controller and firmware build, bound to the evidence that grounds it, and the separate qualification effect that is the only crossing from a candidate to an executed-request grounding. It replaces the family-keyed rotation answer that gunbc.bmc.bmc_implementation_dispatch used to give; nothing here is staged pending a different construction." as NonEmptyStr,
+data bmc_rotation_route_disposition: std.disposition.Disposition = std.disposition.Terminal {
+  reason: "The rotation route standing is the terminal form of the AccessDiscover route answer (docs/plans/managed-host-untangle.md, cut O1a): one sealed standing per controller and firmware build, bound to the evidence that grounds it, and the separate qualification effect that is the only crossing from a candidate to an executed-request grounding. It replaces the family-keyed rotation answer that gunbc.bmc.bmc_implementation_dispatch used to give; nothing here is staged pending a different construction." as std.types.NonEmptyStr,
 }
 
 type BmcAccountWriteRequest
-  = IpmiSetUserPassword { user: IpmiUserId }
-  | IpmiSetUserPrivilegeLimit { access: IpmiUserChannelAccess }
-  | RedfishAccountPasswordWrite { account: NonEmptyStr, transport_operation: DeclarationRef, action_shape: DeclarationRef }
+  = IpmiSetUserPassword { user: extdeps.bmc.ipmi_channel.IpmiUserId }
+  | IpmiSetUserPrivilegeLimit { access: extdeps.bmc.ipmi_channel.IpmiUserChannelAccess }
+  | RedfishAccountPasswordWrite { account: std.types.NonEmptyStr, transport_operation: std.decl_ref.DeclarationRef, action_shape: std.decl_ref.DeclarationRef }
 
 type RouteCandidateEvidence
-  = ObservedSurfaceRead { surface: BmcAccessSurface, receipt: EvidenceRef }
-  | PublicStandardOperation { authority: ExternalAuthority }
+  = ObservedSurfaceRead { surface: extdeps.bmc.access_profile.BmcAccessSurface, receipt: gunbc.machine_intake.receipt.EvidenceRef }
+  | PublicStandardOperation { authority: extdeps.external_authority.ExternalAuthority }
 
 type BmcRotationRouteGrounding
-  = RouteGroundedByExecutedRequest { request: BmcAccountWriteRequest, request_receipt: EvidenceRef, response_receipt: EvidenceRef, effect: RouteEffectStanding }
-  | RouteGroundedByCitedSource { request: BmcAccountWriteRequest, citation: ExternalAuthority }
+  = RouteGroundedByExecutedRequest { request: BmcAccountWriteRequest, request_receipt: gunbc.machine_intake.receipt.EvidenceRef, response_receipt: gunbc.machine_intake.receipt.EvidenceRef, effect: RouteEffectStanding }
+  | RouteGroundedByCitedSource { request: BmcAccountWriteRequest, citation: extdeps.external_authority.ExternalAuthority }
   | RouteQualificationCandidate { request: BmcAccountWriteRequest, evidence: RouteCandidateEvidence }
   | RouteUngrounded
 
@@ -50,18 +25,18 @@ type RouteEffectStanding
   | AcceptedEffectUnobserved
 
 type BmcRotationRouteStanding sole_constructor {
-  endpoint: BmcControllerEndpoint
-  firmware: BmcFirmwareReleaseIdentity
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
   grounding: BmcRotationRouteGrounding
 }
 
-fn rotation_route_ungrounded(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity) -> BmcRotationRouteStanding {
+fn rotation_route_ungrounded(endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> BmcRotationRouteStanding {
   BmcRotationRouteStanding { endpoint: endpoint, firmware: firmware, grounding: RouteUngrounded }
 }
 
 fn rotation_route_candidate(
-  endpoint: BmcControllerEndpoint,
-  firmware: BmcFirmwareReleaseIdentity,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   request: BmcAccountWriteRequest,
   evidence: RouteCandidateEvidence,
 ) -> BmcRotationRouteStanding {
@@ -73,15 +48,15 @@ fn rotation_route_candidate(
 }
 
 fn rotation_route_from_committed_execution(
-  endpoint: BmcControllerEndpoint,
-  firmware: BmcFirmwareReleaseIdentity,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   request: BmcAccountWriteRequest,
-  request_receipt: EvidenceRef,
-  response_receipt: EvidenceRef,
+  request_receipt: gunbc.machine_intake.receipt.EvidenceRef,
+  response_receipt: gunbc.machine_intake.receipt.EvidenceRef,
   effect: RouteEffectStanding,
 ) -> BmcRotationRouteStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route_evidence", decl_name: "mtcollins1_rotation_route_standing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_rotation_route_evidence", decl_name: "mtcollins1_rotation_route_standing"),
   ]
 {
   BmcRotationRouteStanding {
@@ -92,28 +67,28 @@ fn rotation_route_from_committed_execution(
 }
 
 fn rotation_route_from_citation(
-  endpoint: BmcControllerEndpoint,
-  firmware: BmcFirmwareReleaseIdentity,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   request: BmcAccountWriteRequest,
-  citation: ExternalAuthority,
+  citation: extdeps.external_authority.ExternalAuthority,
 ) -> BmcRotationRouteStanding
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "cited_route_at"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_cited_route_admits_apply_and_is_bound_to_its_build"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_rotation_approval_for_one_controller_does_not_admit_another"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "lockout_verdict"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "cited_password_route_at"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "cited_root_route"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness", decl_name: "root_route"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "cited_lab_route_managed_user"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "cited_lab_route_published_user"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "cited_lab_route_managed_user_previous_build"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "cited_mtjade1_managed_route"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "cited_mtjade1_published_route"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "an_open_channel_is_closed_only_over_a_grounded_channel_access_route"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "the_channel_close_readback_is_bound_to_the_observed_run_and_account"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "one_approval_admits_exactly_the_convergence_it_names"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "a_planned_channel_close_is_applied_read_back_and_converges"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_forced_first_rotation_witness", decl_name: "cited_route_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_cited_route_admits_apply_and_is_bound_to_its_build"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_rotation_approval_for_one_controller_does_not_admit_another"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "lockout_verdict"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "cited_password_route_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_shared_store_witness", decl_name: "cited_root_route"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_served_lockout_witness", decl_name: "root_route"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "cited_lab_route_managed_user"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "cited_lab_route_published_user"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "cited_lab_route_managed_user_previous_build"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "cited_mtjade1_managed_route"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "cited_mtjade1_published_route"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "an_open_channel_is_closed_only_over_a_grounded_channel_access_route"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "the_channel_close_readback_is_bound_to_the_observed_run_and_account"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "one_approval_admits_exactly_the_convergence_it_names"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_secure_state_witness", decl_name: "a_planned_channel_close_is_applied_read_back_and_converges"),
   ]
 {
   BmcRotationRouteStanding {
@@ -124,8 +99,8 @@ fn rotation_route_from_citation(
 }
 
 type HistoricalRotationRouteObservation {
-  observed_endpoint: BmcControllerEndpoint
-  firmware: BmcFirmwareReleaseIdentity
+  observed_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
   request: BmcAccountWriteRequest
   evidence: RouteCandidateEvidence
 }
@@ -139,13 +114,13 @@ fn rotation_route_is_grounded(standing: BmcRotationRouteStanding) -> Bool {
   }
 }
 
-fn account_write_request_text(request: BmcAccountWriteRequest) -> NonEmptyStr {
+fn account_write_request_text(request: BmcAccountWriteRequest) -> std.types.NonEmptyStr {
   match request {
-    IpmiSetUserPassword { user: u } => join(["IPMI Set User Password (App 47h) user ", to_string(u as Int)], "") as NonEmptyStr
+    IpmiSetUserPassword { user: u } => join(["IPMI Set User Password (App 47h) user ", to_string(u as Int)], "") as std.types.NonEmptyStr
     IpmiSetUserPrivilegeLimit { access: a } =>
-      join(["IPMI Set User Access, privilege limit only (App 43h, byte 1 bit 7 clear) user ", to_string(a.user as Int), " channel ", to_string(a.channel as Int), " privilege ", canonical_ipmi_privilege(privilege: a.privilege)], "") as NonEmptyStr
+      join(["IPMI Set User Access, privilege limit only (App 43h, byte 1 bit 7 clear) user ", to_string(a.user as Int), " channel ", to_string(a.channel as Int), " privilege ", canonical_ipmi_privilege(privilege: a.privilege)], "") as std.types.NonEmptyStr
     RedfishAccountPasswordWrite { account: acct, transport_operation: op, action_shape: _ } =>
-      join(["Redfish account password write of account ", acct as String, " via ", op.module_path as String, " ", op.decl_name as String], "") as NonEmptyStr
+      join(["Redfish account password write of account ", acct as String, " via ", op.module_path as String, " ", op.decl_name as String], "") as std.types.NonEmptyStr
   }
 }
 
@@ -171,7 +146,7 @@ fn account_write_request_eq(a: BmcAccountWriteRequest, b: BmcAccountWriteRequest
         IpmiSetUserPassword { user: _ } => false
         IpmiSetUserPrivilegeLimit { access: _ } => false
         RedfishAccountPasswordWrite { account: ab, transport_operation: ob, action_shape: sb } =>
-          (aa as String) == (ab as String) && declaration_ref_eq(a: oa, b: ob) && declaration_ref_eq(a: sa, b: sb)
+          (aa as String) == (ab as String) && std.decl_ref.declaration_ref_eq(a: oa, b: ob) && std.decl_ref.declaration_ref_eq(a: sa, b: sb)
       }
   }
 }
@@ -195,36 +170,36 @@ fn account_write_request_same_operation(a: BmcAccountWriteRequest, b: BmcAccount
         IpmiSetUserPassword { user: _ } => false
         IpmiSetUserPrivilegeLimit { access: _ } => false
         RedfishAccountPasswordWrite { account: _, transport_operation: ob, action_shape: sb } =>
-          declaration_ref_eq(a: oa, b: ob) && declaration_ref_eq(a: sa, b: sb)
+          std.decl_ref.declaration_ref_eq(a: oa, b: ob) && std.decl_ref.declaration_ref_eq(a: sa, b: sb)
       }
   }
 }
 
-fn canonical_ipmi_privilege(privilege: IpmiChannelPrivilegeLimit) -> String {
+fn canonical_ipmi_privilege(privilege: extdeps.bmc.ipmi_channel.IpmiChannelPrivilegeLimit) -> String {
   match privilege {
-    IpmiPrivilegeCallback => "callback"
-    IpmiPrivilegeUser => "user"
-    IpmiPrivilegeOperator => "operator"
-    IpmiPrivilegeAdministrator => "administrator"
-    IpmiPrivilegeOem => "oem"
-    IpmiPrivilegeNoAccess => "no-access"
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeCallback => "callback"
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeUser => "user"
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeOperator => "operator"
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator => "administrator"
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeOem => "oem"
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeNoAccess => "no-access"
   }
 }
 
 
 fn canonical_component(text: String) -> String {
-  join([to_string(length(text)), ":", text], "")
+  join([to_string(std.algebra.length(text)), ":", text], "")
 }
 
-fn canonical_decl_field(field: DeclField) -> String {
+fn canonical_decl_field(field: std.decl_ref.DeclField) -> String {
   match field {
-    WholeDeclaration => "W;"
-    NamedField { field_name: n } => join(["N", canonical_component(text: n as String)], "")
-    TypeParameter { name: n } => join(["T", canonical_component(text: n as String)], "")
+    std.decl_ref.WholeDeclaration => "W;"
+    std.decl_ref.NamedField { field_name: n } => join(["N", canonical_component(text: n as String)], "")
+    std.decl_ref.TypeParameter { name: n } => join(["T", canonical_component(text: n as String)], "")
   }
 }
 
-fn canonical_decl_ref(r: DeclarationRef) -> String {
+fn canonical_decl_ref(r: std.decl_ref.DeclarationRef) -> String {
   join([canonical_component(text: r.module_path as String), canonical_component(text: r.decl_name as String), canonical_decl_field(field: r.field)], "")
 }
 
@@ -238,27 +213,27 @@ fn canonical_account_write_request(request: BmcAccountWriteRequest) -> String {
   }
 }
 
-fn canonical_firmware_family(family: BmcFirmwareFamily) -> String {
+fn canonical_firmware_family(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> String {
   match family {
-    OpenBmc => "openbmc"
-    AmiMegaRac => "ami-megarac"
-    SupermicroAten => "supermicro-aten"
+    extdeps.bmc.endpoint.OpenBmc => "openbmc"
+    extdeps.bmc.endpoint.AmiMegaRac => "ami-megarac"
+    extdeps.bmc.endpoint.SupermicroAten => "supermicro-aten"
   }
 }
 
 type RouteQualificationSubject {
-  endpoint: BmcControllerEndpoint
-  firmware: BmcFirmwareReleaseIdentity
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
   request: BmcAccountWriteRequest
 }
 
 fn route_qualification_subject_eq(a: RouteQualificationSubject, b: RouteQualificationSubject) -> Bool {
   (a.endpoint.host as String) == (b.endpoint.host as String)
-    && bmc_firmware_release_identity_eq(a: a.firmware, b: b.firmware)
+    && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: a.firmware, b: b.firmware)
     && account_write_request_eq(a: a.request, b: b.request)
 }
 
-fn route_subject_identity(subject: RouteQualificationSubject) -> NonEmptyStr {
+fn route_subject_identity(subject: RouteQualificationSubject) -> std.types.NonEmptyStr {
   join(
     [
       "gunbc.bmc.rotation-route/v1;",
@@ -268,7 +243,7 @@ fn route_subject_identity(subject: RouteQualificationSubject) -> NonEmptyStr {
       canonical_account_write_request(request: subject.request),
     ],
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn route_subject_of(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest) -> RouteQualificationSubject {
@@ -281,9 +256,9 @@ type BmcAccountWritePurpose
   | QualifyByRotation
 
 type BmcAccountWriteApproval {
-  controller: BmcControllerEndpoint
-  firmware: BmcFirmwareReleaseIdentity
-  writes: List<BmcAccountWriteRequest>
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+  writes: std.types.List<BmcAccountWriteRequest>
   purpose: BmcAccountWritePurpose
 }
 
@@ -295,11 +270,11 @@ fn approved_write_subject(approval: BmcAccountWriteApproval, request: BmcAccount
   RouteQualificationSubject { endpoint: approval.controller, firmware: approval.firmware, request: request }
 }
 
-fn bmc_account_write_purpose_text(purpose: BmcAccountWritePurpose) -> NonEmptyStr {
+fn bmc_account_write_purpose_text(purpose: BmcAccountWritePurpose) -> std.types.NonEmptyStr {
   match purpose {
-    QualifyRoute => "qualify-route" as NonEmptyStr
-    RotateCredential => "rotate-credential" as NonEmptyStr
-    QualifyByRotation => "qualify-by-rotation" as NonEmptyStr
+    QualifyRoute => "qualify-route" as std.types.NonEmptyStr
+    RotateCredential => "rotate-credential" as std.types.NonEmptyStr
+    QualifyByRotation => "qualify-by-rotation" as std.types.NonEmptyStr
   }
 }
 
@@ -326,7 +301,7 @@ fn bmc_account_write_purpose_covers(approved: BmcAccountWritePurpose, required: 
   }
 }
 
-fn bmc_account_write_identity(approval: BmcAccountWriteApproval) -> NonEmptyStr {
+fn bmc_account_write_identity(approval: BmcAccountWriteApproval) -> std.types.NonEmptyStr {
   join(
     concat(
       [
@@ -335,86 +310,86 @@ fn bmc_account_write_identity(approval: BmcAccountWriteApproval) -> NonEmptyStr 
         canonical_component(text: approval.controller.host as String),
         canonical_component(text: canonical_firmware_family(family: approval.firmware.family)),
         canonical_component(text: approval.firmware.raw_version as String),
-        canonical_component(text: to_string(length(approval.writes))),
+        canonical_component(text: to_string(std.algebra.length(approval.writes))),
       ],
       map(approval.writes, w => canonical_component(text: canonical_account_write_request(request: w))),
     ),
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn bmc_account_write_scope(subject: RouteQualificationSubject) -> AuthorizationScope {
+fn bmc_account_write_scope(subject: RouteQualificationSubject) -> std.scoped_authorization.AuthorizationScope {
   let controller = subject.endpoint.host as String
   match subject.request {
     RedfishAccountPasswordWrite { account: a, transport_operation: _, action_shape: _ } =>
-      AuthorizationScope {
-        verb: Write,
-        resource: NamespacePosition { tree: ServiceOpTree { service: "redfish" }, path: [controller, "redfish", "v1", "AccountService", "Accounts", a as String] },
-        action: "redfish.account.password.set" as AuthorizedAction,
+      std.scoped_authorization.AuthorizationScope {
+        verb: std.effect_grant.Write,
+        resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "redfish" }, path: [controller, "redfish", "v1", "AccountService", "Accounts", a as String] },
+        action: "redfish.account.password.set" as std.scoped_authorization.AuthorizedAction,
       }
     IpmiSetUserPassword { user: u } =>
-      AuthorizationScope {
-        verb: Write,
-        resource: NamespacePosition { tree: ServiceOpTree { service: "ipmi" }, path: [controller, "user", int_to_decimal_string(value: u as Int), "password"] },
-        action: "ipmi.user.password.set" as AuthorizedAction,
+      std.scoped_authorization.AuthorizationScope {
+        verb: std.effect_grant.Write,
+        resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "ipmi" }, path: [controller, "user", std.integer.int_to_decimal_string(value: u as Int), "password"] },
+        action: "ipmi.user.password.set" as std.scoped_authorization.AuthorizedAction,
       }
     IpmiSetUserPrivilegeLimit { access: x } =>
-      AuthorizationScope {
-        verb: Write,
-        resource: NamespacePosition { tree: ServiceOpTree { service: "ipmi" }, path: [controller, "channel", int_to_decimal_string(value: x.channel as Int), "user", int_to_decimal_string(value: x.user as Int), "access"] },
-        action: "ipmi.user.channel-access.set" as AuthorizedAction,
+      std.scoped_authorization.AuthorizationScope {
+        verb: std.effect_grant.Write,
+        resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "ipmi" }, path: [controller, "channel", std.integer.int_to_decimal_string(value: x.channel as Int), "user", std.integer.int_to_decimal_string(value: x.user as Int), "access"] },
+        action: "ipmi.user.channel-access.set" as std.scoped_authorization.AuthorizedAction,
       }
   }
 }
 
-fn bmc_account_write_scopes(approval: BmcAccountWriteApproval) -> List<AuthorizationScope> {
+fn bmc_account_write_scopes(approval: BmcAccountWriteApproval) -> std.types.List<std.scoped_authorization.AuthorizationScope> {
   map(approval.writes, w => bmc_account_write_scope(subject: approved_write_subject(approval: approval, request: w)))
 }
 
-data bmc_account_write_intent_schema: NonEmptyStr = "gunbc.machine_intake.bmc-account-write/v1" as NonEmptyStr
+data bmc_account_write_intent_schema: std.types.NonEmptyStr = "gunbc.machine_intake.bmc-account-write/v1" as std.types.NonEmptyStr
 
-fn bmc_account_write_intent_text(approval: BmcAccountWriteApproval) -> NonEmptyStr? {
-  if length(approval.writes) == 0 {
+fn bmc_account_write_intent_text(approval: BmcAccountWriteApproval) -> std.types.NonEmptyStr? {
+  if std.algebra.length(approval.writes) == 0 {
     none
   } else {
     bmc_account_write_framed(approval: approval)
   }
 }
 
-fn bmc_account_write_framed(approval: BmcAccountWriteApproval) -> NonEmptyStr? {
-  match intent_frame_head(schema: bmc_account_write_intent_schema, scopes: bmc_account_write_scopes(approval: approval)) {
-    Absent => none
-    Present { value: head } => Present { value: join([head, "\n", bmc_account_write_identity(approval: approval) as String], "") as NonEmptyStr }
+fn bmc_account_write_framed(approval: BmcAccountWriteApproval) -> std.types.NonEmptyStr? {
+  match std.scoped_authorization.intent_frame_head(schema: bmc_account_write_intent_schema, scopes: bmc_account_write_scopes(approval: approval)) {
+    std.optional.Absent => none
+    std.optional.Present { value: head } => std.optional.Present { value: join([head, "\n", bmc_account_write_identity(approval: approval) as String], "") as std.types.NonEmptyStr }
   }
 }
 
-fn bmc_account_write_intent_hash(approval: BmcAccountWriteApproval) -> ContentHash? {
+fn bmc_account_write_intent_hash(approval: BmcAccountWriteApproval) -> std.content_hash.ContentHash? {
   match bmc_account_write_intent_text(approval: approval) {
-    Absent => none
-    Present { value: t } => Present { value: content_hash_of_value(value: t) }
+    std.optional.Absent => none
+    std.optional.Present { value: t } => std.optional.Present { value: std.content_hash.content_hash_of_value(value: t) }
   }
 }
 
-fn scopes_are_exactly(granted: List<AuthorizationScope>, derived: List<AuthorizationScope>) -> Bool {
-  length(granted) == length(derived)
-    && all(derived, d => any(granted, g => authorization_scope_eq(a: g, b: d)))
-    && all(granted, g => any(derived, d => authorization_scope_eq(a: g, b: d)))
+fn scopes_are_exactly(granted: std.types.List<std.scoped_authorization.AuthorizationScope>, derived: std.types.List<std.scoped_authorization.AuthorizationScope>) -> Bool {
+  std.algebra.length(granted) == std.algebra.length(derived)
+    && all(derived, d => any(granted, g => std.scoped_authorization.authorization_scope_eq(a: g, b: d)))
+    && all(granted, g => any(derived, d => std.scoped_authorization.authorization_scope_eq(a: g, b: d)))
 }
 
 fn bmc_account_write_authorization_request(
-  escalation_id: NonEmptyStr,
+  escalation_id: std.types.NonEmptyStr,
   approval: BmcAccountWriteApproval,
-) -> AuthorizationRequest<BmcAccountWriteApproval>? {
+) -> std.scoped_authorization.AuthorizationRequest<BmcAccountWriteApproval>? {
   match bmc_account_write_intent_hash(approval: approval) {
-    Absent => none
-    Present { value: h } =>
-      Present {
-        value: AuthorizationRequest {
+    std.optional.Absent => none
+    std.optional.Present { value: h } =>
+      std.optional.Present {
+        value: std.scoped_authorization.AuthorizationRequest {
           escalation_id: escalation_id,
           scopes: bmc_account_write_scopes(approval: approval),
           subject: approval,
-          purpose: join(["Approve one BMC account convergence: ", bmc_account_write_identity(approval: approval) as String], "") as NonEmptyStr,
-          attempt: escalation_id as AttemptIdentity,
+          purpose: join(["Approve one BMC account convergence: ", bmc_account_write_identity(approval: approval) as String], "") as std.types.NonEmptyStr,
+          attempt: escalation_id as std.scoped_authorization.AttemptIdentity,
           intent_hash: h,
           destructive: false,
         },
@@ -423,37 +398,37 @@ fn bmc_account_write_authorization_request(
 }
 
 type BmcWriteApprovalRefusal
-  = BmcWriteApprovalNotGranted { escalation_id: NonEmptyStr }
-  | BmcWriteApprovalDenied { reason: NonEmptyStr }
-  | BmcWriteApprovalForAnotherPurpose { approved: NonEmptyStr, required: NonEmptyStr }
-  | BmcWriteApprovalForAnotherSubject { approved: NonEmptyStr, requested: NonEmptyStr }
-  | BmcWriteApprovalIntentNotItsSubject { approved: NonEmptyStr }
-  | BmcWriteApprovalScopesNotItsSubject { approved: NonEmptyStr }
-  | BmcWriteNotEntailedByTheApproval { approved: NonEmptyStr, requested: NonEmptyStr }
-  | BmcWriteApprovalQualifyByRotationIsOneWrite { approved: NonEmptyStr }
+  = BmcWriteApprovalNotGranted { escalation_id: std.types.NonEmptyStr }
+  | BmcWriteApprovalDenied { reason: std.types.NonEmptyStr }
+  | BmcWriteApprovalForAnotherPurpose { approved: std.types.NonEmptyStr, required: std.types.NonEmptyStr }
+  | BmcWriteApprovalForAnotherSubject { approved: std.types.NonEmptyStr, requested: std.types.NonEmptyStr }
+  | BmcWriteApprovalIntentNotItsSubject { approved: std.types.NonEmptyStr }
+  | BmcWriteApprovalScopesNotItsSubject { approved: std.types.NonEmptyStr }
+  | BmcWriteNotEntailedByTheApproval { approved: std.types.NonEmptyStr, requested: std.types.NonEmptyStr }
+  | BmcWriteApprovalQualifyByRotationIsOneWrite { approved: std.types.NonEmptyStr }
 
 type BmcWriteApprovalReading
-  = BmcWriteApproved { attempt: AttemptIdentity, granted_by: NonEmptyStr }
+  = BmcWriteApproved { attempt: std.scoped_authorization.AttemptIdentity, granted_by: std.types.NonEmptyStr }
   | BmcWriteApprovalRefused { cause: BmcWriteApprovalRefusal }
 
 fn read_bmc_write_approval(
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
   subject: RouteQualificationSubject,
   required: BmcAccountWritePurpose,
 ) -> BmcWriteApprovalReading {
   match approval {
-    AuthorizationPending { request: r } => BmcWriteApprovalRefused { cause: BmcWriteApprovalNotGranted { escalation_id: r.escalation_id } }
-    AuthorizationDenied { escalation_id: _, denied_by: _, denied_at: _, reason: why } => BmcWriteApprovalRefused { cause: BmcWriteApprovalDenied { reason: why } }
-    AuthorizationGranted { grant: g, claim: _ } =>
+    std.scoped_authorization.AuthorizationPending { request: r } => BmcWriteApprovalRefused { cause: BmcWriteApprovalNotGranted { escalation_id: r.escalation_id } }
+    std.scoped_authorization.AuthorizationDenied { escalation_id: _, denied_by: _, denied_at: _, reason: why } => BmcWriteApprovalRefused { cause: BmcWriteApprovalDenied { reason: why } }
+    std.scoped_authorization.AuthorizationGranted { grant: g, claim: _ } =>
       if !bmc_account_write_purpose_covers(approved: g.subject.purpose, required: required) {
         BmcWriteApprovalRefused { cause: BmcWriteApprovalForAnotherPurpose { approved: bmc_account_write_purpose_text(purpose: g.subject.purpose), required: bmc_account_write_purpose_text(purpose: required) } }
-      } else if (g.subject.controller.host as String) != (subject.endpoint.host as String) || !bmc_firmware_release_identity_eq(a: g.subject.firmware, b: subject.firmware) {
+      } else if (g.subject.controller.host as String) != (subject.endpoint.host as String) || !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: g.subject.firmware, b: subject.firmware) {
         BmcWriteApprovalRefused { cause: BmcWriteApprovalForAnotherSubject { approved: bmc_account_write_identity(approval: g.subject), requested: route_subject_identity(subject: subject) } }
-      } else if (match g.subject.purpose { QualifyByRotation => length(g.subject.writes) != 1  QualifyRoute => false  RotateCredential => false }) {
+      } else if (match g.subject.purpose { QualifyByRotation => std.algebra.length(g.subject.writes) != 1  QualifyRoute => false  RotateCredential => false }) {
         BmcWriteApprovalRefused { cause: BmcWriteApprovalQualifyByRotationIsOneWrite { approved: bmc_account_write_identity(approval: g.subject) } }
       } else if !any(g.subject.writes, w => account_write_request_eq(a: w, b: subject.request)) {
         BmcWriteApprovalRefused { cause: BmcWriteNotEntailedByTheApproval { approved: bmc_account_write_identity(approval: g.subject), requested: route_subject_identity(subject: subject) } }
-      } else if !(match bmc_account_write_intent_hash(approval: g.subject) { Absent => false  Present { value: h } => content_hash_equal(left: g.intent_hash, right: h) }) {
+      } else if !(match bmc_account_write_intent_hash(approval: g.subject) { std.optional.Absent => false  std.optional.Present { value: h } => std.content_hash.content_hash_equal(left: g.intent_hash, right: h) }) {
         BmcWriteApprovalRefused { cause: BmcWriteApprovalIntentNotItsSubject { approved: bmc_account_write_identity(approval: g.subject) } }
       } else if !scopes_are_exactly(granted: g.scopes, derived: bmc_account_write_scopes(approval: g.subject)) {
         BmcWriteApprovalRefused { cause: BmcWriteApprovalScopesNotItsSubject { approved: bmc_account_write_identity(approval: g.subject) } }
@@ -465,8 +440,8 @@ fn read_bmc_write_approval(
 
 type RouteQualificationLiveResponse sole_constructor {
   subject: RouteQualificationSubject
-  request_receipt: EvidenceRef
-  response_receipt: EvidenceRef
+  request_receipt: gunbc.machine_intake.receipt.EvidenceRef
+  response_receipt: gunbc.machine_intake.receipt.EvidenceRef
   completed: Bool
   readback_accepted: Bool
   effect: RouteEffectStanding
@@ -474,8 +449,8 @@ type RouteQualificationLiveResponse sole_constructor {
 
 type ModeledRouteQualificationResponse sole_constructor {
   subject: RouteQualificationSubject
-  request_receipt: EvidenceRef
-  response_receipt: EvidenceRef
+  request_receipt: gunbc.machine_intake.receipt.EvidenceRef
+  response_receipt: gunbc.machine_intake.receipt.EvidenceRef
   completed: Bool
   readback_accepted: Bool
   effect: RouteEffectStanding
@@ -486,35 +461,35 @@ fn effect_of(before_matched: Bool, after_matched: Bool) -> RouteEffectStanding {
 }
 
 type DryRouteQualificationStep {
-  world: BmcWorld
+  world: gunbc.bmc_model.BmcWorld
   response: ModeledRouteQualificationResponse?
 }
 
-fn dry_route_qualification_request(world: BmcWorld, subject: RouteQualificationSubject, password: String) -> DryRouteQualificationStep {
+fn dry_route_qualification_request(world: gunbc.bmc_model.BmcWorld, subject: RouteQualificationSubject, password: String) -> DryRouteQualificationStep {
   match subject.request {
     RedfishAccountPasswordWrite { account: _, transport_operation: _, action_shape: _ } => DryRouteQualificationStep { world: world, response: none }
     IpmiSetUserPrivilegeLimit { access: x } => {
-      let before = match bmc_ipmi_get_user_access(world: world, user: x.user, channel: x.channel) {
-        Present { value: p } => p == x.privilege
-        Absent => false
+      let before = match gunbc.bmc_model.bmc_ipmi_get_user_access(world: world, user: x.user, channel: x.channel) {
+        std.optional.Present { value: p } => p == x.privilege
+        std.optional.Absent => false
       }
-      let step = bmc_ipmi_set_user_access(world: world, access: x)
-      let accepted = match bmc_ipmi_get_user_access(world: step.world, user: x.user, channel: x.channel) {
-        Present { value: p } => p == x.privilege
-        Absent => false
+      let step = gunbc.bmc_model.bmc_ipmi_set_user_access(world: world, access: x)
+      let accepted = match gunbc.bmc_model.bmc_ipmi_get_user_access(world: step.world, user: x.user, channel: x.channel) {
+        std.optional.Present { value: p } => p == x.privilege
+        std.optional.Absent => false
       }
-      let request_text = join(["modeled ", account_write_request_text(request: subject.request) as String, " at ", subject.endpoint.host as String, " firmware ", subject.firmware.raw_version as String], "") as NonEmptyStr
+      let request_text = join(["modeled ", account_write_request_text(request: subject.request) as String, " at ", subject.endpoint.host as String, " firmware ", subject.firmware.raw_version as String], "") as std.types.NonEmptyStr
       let response_text = join(
         [request_text as String, " -> completed=", if step.completed { "true" } else { "false" }, " get-user-access=", if accepted { "matches" } else { "differs" }],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
       DryRouteQualificationStep {
         world: step.world,
-        response: Present {
+        response: std.optional.Present {
           value: ModeledRouteQualificationResponse {
             subject: subject,
-            request_receipt: EvidenceRef { label: request_text, digest: content_hash_of_value(value: request_text) },
-            response_receipt: EvidenceRef { label: response_text, digest: content_hash_of_value(value: response_text) },
+            request_receipt: gunbc.machine_intake.receipt.EvidenceRef { label: request_text, digest: std.content_hash.content_hash_of_value(value: request_text) },
+            response_receipt: gunbc.machine_intake.receipt.EvidenceRef { label: response_text, digest: std.content_hash.content_hash_of_value(value: response_text) },
             completed: step.completed,
             readback_accepted: accepted,
             effect: effect_of(before_matched: before, after_matched: accepted),
@@ -523,21 +498,21 @@ fn dry_route_qualification_request(world: BmcWorld, subject: RouteQualificationS
       }
     }
     IpmiSetUserPassword { user: u } => {
-      let before = bmc_ipmi_user_accepts(world: world, user: u, password: password)
-      let step = bmc_ipmi_set_user_password(world: world, user: u, password: password)
-      let accepted = bmc_ipmi_user_accepts(world: step.world, user: u, password: password)
-      let request_text = join(["modeled ", account_write_request_text(request: subject.request) as String, " at ", subject.endpoint.host as String, " firmware ", subject.firmware.raw_version as String, ", password length ", to_string(length(password))], "") as NonEmptyStr
+      let before = gunbc.bmc_model.bmc_ipmi_user_accepts(world: world, user: u, password: password)
+      let step = gunbc.bmc_model.bmc_ipmi_set_user_password(world: world, user: u, password: password)
+      let accepted = gunbc.bmc_model.bmc_ipmi_user_accepts(world: step.world, user: u, password: password)
+      let request_text = join(["modeled ", account_write_request_text(request: subject.request) as String, " at ", subject.endpoint.host as String, " firmware ", subject.firmware.raw_version as String, ", password length ", to_string(std.algebra.length(password))], "") as std.types.NonEmptyStr
       let response_text = join(
         [request_text as String, " -> completed=", if step.completed { "true" } else { "false" }, " readback=", if accepted { "accepted" } else { "refused" }],
         "",
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
       DryRouteQualificationStep {
         world: step.world,
-        response: Present {
+        response: std.optional.Present {
           value: ModeledRouteQualificationResponse {
             subject: subject,
-            request_receipt: EvidenceRef { label: request_text, digest: content_hash_of_value(value: request_text) },
-            response_receipt: EvidenceRef { label: response_text, digest: content_hash_of_value(value: response_text) },
+            request_receipt: gunbc.machine_intake.receipt.EvidenceRef { label: request_text, digest: std.content_hash.content_hash_of_value(value: request_text) },
+            response_receipt: gunbc.machine_intake.receipt.EvidenceRef { label: response_text, digest: std.content_hash.content_hash_of_value(value: response_text) },
             completed: step.completed,
             readback_accepted: accepted,
             effect: effect_of(before_matched: before, after_matched: accepted),
@@ -553,39 +528,39 @@ type RouteQualificationRefusal
   | QualificationApprovalRefused { cause: BmcWriteApprovalRefusal }
   | QualificationResponseForAnotherSubject { answered: RouteQualificationSubject, candidate: RouteQualificationSubject }
   | QualificationRequestUnrealized
-  | QualificationRequestNotCompleted { response_receipt: EvidenceRef }
-  | QualificationReadbackRefused { response_receipt: EvidenceRef }
+  | QualificationRequestNotCompleted { response_receipt: gunbc.machine_intake.receipt.EvidenceRef }
+  | QualificationReadbackRefused { response_receipt: gunbc.machine_intake.receipt.EvidenceRef }
 
-fn qualification_approval_refusal(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, approval: ScopedAuthorization<BmcAccountWriteApproval>) -> RouteQualificationRefusal? {
+fn qualification_approval_refusal(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>) -> RouteQualificationRefusal? {
   match read_bmc_write_approval(approval: approval, subject: route_subject_of(standing: standing, request: request), required: QualifyRoute) {
-    BmcWriteApprovalRefused { cause: c } => Present { value: QualificationApprovalRefused { cause: c } }
+    BmcWriteApprovalRefused { cause: c } => std.optional.Present { value: QualificationApprovalRefused { cause: c } }
     BmcWriteApproved { attempt: _, granted_by: _ } => none
   }
 }
 
 fn route_qualification_refusal(
   standing: BmcRotationRouteStanding,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
   answered: RouteQualificationSubject,
-  response_receipt: EvidenceRef,
+  response_receipt: gunbc.machine_intake.receipt.EvidenceRef,
   completed: Bool,
   readback_accepted: Bool,
 ) -> RouteQualificationRefusal? {
   match standing.grounding {
-    RouteGroundedByExecutedRequest { request: _, request_receipt: _, response_receipt: _, effect: _ } => Present { value: QualificationSubjectNotACandidate }
-    RouteGroundedByCitedSource { request: _, citation: _ } => Present { value: QualificationSubjectNotACandidate }
-    RouteUngrounded => Present { value: QualificationSubjectNotACandidate }
+    RouteGroundedByExecutedRequest { request: _, request_receipt: _, response_receipt: _, effect: _ } => std.optional.Present { value: QualificationSubjectNotACandidate }
+    RouteGroundedByCitedSource { request: _, citation: _ } => std.optional.Present { value: QualificationSubjectNotACandidate }
+    RouteUngrounded => std.optional.Present { value: QualificationSubjectNotACandidate }
     RouteQualificationCandidate { request: req, evidence: _ } =>
       match qualification_approval_refusal(standing: standing, request: req, approval: approval) {
-        Present { value: refusal } => Present { value: refusal }
-        Absent => {
+        std.optional.Present { value: refusal } => std.optional.Present { value: refusal }
+        std.optional.Absent => {
           let candidate = RouteQualificationSubject { endpoint: standing.endpoint, firmware: standing.firmware, request: req }
           if !route_qualification_subject_eq(a: answered, b: candidate) {
-            Present { value: QualificationResponseForAnotherSubject { answered: answered, candidate: candidate } }
+            std.optional.Present { value: QualificationResponseForAnotherSubject { answered: answered, candidate: candidate } }
           } else if !completed {
-            Present { value: QualificationRequestNotCompleted { response_receipt: response_receipt } }
+            std.optional.Present { value: QualificationRequestNotCompleted { response_receipt: response_receipt } }
           } else if !readback_accepted {
-            Present { value: QualificationReadbackRefused { response_receipt: response_receipt } }
+            std.optional.Present { value: QualificationReadbackRefused { response_receipt: response_receipt } }
           } else {
             none
           }
@@ -594,12 +569,12 @@ fn route_qualification_refusal(
   }
 }
 
-fn candidate_refusal_without_response(standing: BmcRotationRouteStanding, approval: ScopedAuthorization<BmcAccountWriteApproval>) -> RouteQualificationRefusal {
+fn candidate_refusal_without_response(standing: BmcRotationRouteStanding, approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>) -> RouteQualificationRefusal {
   match standing.grounding {
     RouteQualificationCandidate { request: req, evidence: _ } =>
       match qualification_approval_refusal(standing: standing, request: req, approval: approval) {
-        Present { value: refusal } => refusal
-        Absent => QualificationRequestUnrealized
+        std.optional.Present { value: refusal } => refusal
+        std.optional.Absent => QualificationRequestUnrealized
       }
     RouteGroundedByExecutedRequest { request: _, request_receipt: _, response_receipt: _, effect: _ } => QualificationSubjectNotACandidate
     RouteGroundedByCitedSource { request: _, citation: _ } => QualificationSubjectNotACandidate
@@ -613,15 +588,15 @@ type RouteQualificationOutcome
 
 fn qualify_rotation_route(
   standing: BmcRotationRouteStanding,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
   response: RouteQualificationLiveResponse?,
 ) -> RouteQualificationOutcome {
   match response {
-    Absent => RouteQualificationRefused { standing: standing, cause: candidate_refusal_without_response(standing: standing, approval: approval) }
-    Present { value: r } =>
+    std.optional.Absent => RouteQualificationRefused { standing: standing, cause: candidate_refusal_without_response(standing: standing, approval: approval) }
+    std.optional.Present { value: r } =>
       match route_qualification_refusal(standing: standing, approval: approval, answered: r.subject, response_receipt: r.response_receipt, completed: r.completed, readback_accepted: r.readback_accepted) {
-        Present { value: refusal } => RouteQualificationRefused { standing: standing, cause: refusal }
-        Absent =>
+        std.optional.Present { value: refusal } => RouteQualificationRefused { standing: standing, cause: refusal }
+        std.optional.Absent =>
           RouteQualified {
             standing: BmcRotationRouteStanding {
               endpoint: standing.endpoint,
@@ -634,28 +609,28 @@ fn qualify_rotation_route(
 }
 
 type ModeledRouteQualificationVerdict
-  = ModeledQualificationWouldQualify { subject: RouteQualificationSubject, request_receipt: EvidenceRef, response_receipt: EvidenceRef, effect: RouteEffectStanding }
+  = ModeledQualificationWouldQualify { subject: RouteQualificationSubject, request_receipt: gunbc.machine_intake.receipt.EvidenceRef, response_receipt: gunbc.machine_intake.receipt.EvidenceRef, effect: RouteEffectStanding }
   | ModeledQualificationRefused { cause: RouteQualificationRefusal }
 
 fn classify_modeled_route_qualification(
   standing: BmcRotationRouteStanding,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
   response: ModeledRouteQualificationResponse?,
 ) -> ModeledRouteQualificationVerdict {
   match response {
-    Absent => ModeledQualificationRefused { cause: candidate_refusal_without_response(standing: standing, approval: approval) }
-    Present { value: r } =>
+    std.optional.Absent => ModeledQualificationRefused { cause: candidate_refusal_without_response(standing: standing, approval: approval) }
+    std.optional.Present { value: r } =>
       match route_qualification_refusal(standing: standing, approval: approval, answered: r.subject, response_receipt: r.response_receipt, completed: r.completed, readback_accepted: r.readback_accepted) {
-        Present { value: refusal } => ModeledQualificationRefused { cause: refusal }
-        Absent => ModeledQualificationWouldQualify { subject: r.subject, request_receipt: r.request_receipt, response_receipt: r.response_receipt, effect: r.effect }
+        std.optional.Present { value: refusal } => ModeledQualificationRefused { cause: refusal }
+        std.optional.Absent => ModeledQualificationWouldQualify { subject: r.subject, request_receipt: r.request_receipt, response_receipt: r.response_receipt, effect: r.effect }
       }
   }
 }
 
 type AdmittedRouteQualificationRequest sole_constructor {
   subject: RouteQualificationSubject
-  attempt: AttemptIdentity
-  decided_by: NonEmptyStr
+  attempt: std.scoped_authorization.AttemptIdentity
+  decided_by: std.types.NonEmptyStr
 }
 
 type RouteQualificationRequestRefusal
@@ -669,20 +644,20 @@ type RouteQualificationRequestAdmission
 
 fn admit_route_qualification_request(
   standing: BmcRotationRouteStanding,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
   readback: ManagedAdministratorReadback?,
 ) -> RouteQualificationRequestAdmission {
   match standing.grounding {
     RouteQualificationCandidate { request: req, evidence: _ } =>
       match qualification_approval_refusal(standing: standing, request: req, approval: approval) {
-        Present { value: refusal } => RouteQualificationRequestRefused { cause: QualificationRequestRefusedByClassifier { cause: refusal } }
-        Absent =>
+        std.optional.Present { value: refusal } => RouteQualificationRequestRefused { cause: QualificationRequestRefusedByClassifier { cause: refusal } }
+        std.optional.Absent =>
           match read_bmc_write_approval(approval: approval, subject: route_subject_of(standing: standing, request: req), required: QualifyRoute) {
             BmcWriteApprovalRefused { cause: c } => RouteQualificationRequestRefused { cause: QualificationRequestRefusedByClassifier { cause: QualificationApprovalRefused { cause: c } } }
             BmcWriteApproved { attempt: attempt, granted_by: by } =>
               match qualification_retention_refusal(standing: standing, request: req, readback: readback, approved_attempt: attempt) {
-                Present { value: c } => RouteQualificationRequestRefused { cause: QualificationRequestWouldLeaveNoAdministrator { cause: c } }
-                Absent =>
+                std.optional.Present { value: c } => RouteQualificationRequestRefused { cause: QualificationRequestWouldLeaveNoAdministrator { cause: c } }
+                std.optional.Absent =>
                   RouteQualificationRequestAdmitted {
                     request: AdmittedRouteQualificationRequest {
                       subject: RouteQualificationSubject { endpoint: standing.endpoint, firmware: standing.firmware, request: req },
@@ -699,20 +674,20 @@ fn admit_route_qualification_request(
   }
 }
 
-fn qualification_retention_refusal(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, readback: ManagedAdministratorReadback?, approved_attempt: AttemptIdentity) -> AdministratorRetentionRefusal? {
+fn qualification_retention_refusal(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, readback: ManagedAdministratorReadback?, approved_attempt: std.scoped_authorization.AttemptIdentity) -> AdministratorRetentionRefusal? {
   match administrator_retention_refusal(standing: standing, request: request, readback: readback, approved_attempt: approved_attempt) {
-    Present { value: c } => Present { value: c }
-    Absent =>
+    std.optional.Present { value: c } => std.optional.Present { value: c }
+    std.optional.Absent =>
       match request {
         IpmiSetUserPrivilegeLimit { access: x } =>
           if lowers_privilege(privilege: x.privilege) {
             none
           } else {
             match readback {
-              Absent => Present { value: ManagedReadbackAbsent }
-              Present { value: r } =>
+              std.optional.Absent => std.optional.Present { value: ManagedReadbackAbsent }
+              std.optional.Present { value: r } =>
                 if (r.managed_user as Int) != (x.user as Int) {
-                  Present { value: QualificationTargetIsNotTheManagedAccount { target: x.user, managed_user: r.managed_user } }
+                  std.optional.Present { value: QualificationTargetIsNotTheManagedAccount { target: x.user, managed_user: r.managed_user } }
                 } else {
                   none
                 }
@@ -726,7 +701,7 @@ fn qualification_retention_refusal(standing: BmcRotationRouteStanding, request: 
 
 fn candidate_request(standing: BmcRotationRouteStanding) -> BmcAccountWriteRequest? {
   match standing.grounding {
-    RouteQualificationCandidate { request: r, evidence: _ } => Present { value: r }
+    RouteQualificationCandidate { request: r, evidence: _ } => std.optional.Present { value: r }
     RouteGroundedByExecutedRequest { request: _, request_receipt: _, response_receipt: _, effect: _ } => none
     RouteGroundedByCitedSource { request: _, citation: _ } => none
     RouteUngrounded => none
@@ -741,138 +716,138 @@ fn is_password_request(request: BmcAccountWriteRequest) -> Bool {
   }
 }
 
-fn admit_password_route_qualification(standing: BmcRotationRouteStanding, approval: ScopedAuthorization<BmcAccountWriteApproval>) -> RouteQualificationRequestAdmission {
+fn admit_password_route_qualification(standing: BmcRotationRouteStanding, approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>) -> RouteQualificationRequestAdmission {
   match candidate_request(standing: standing) {
-    Present { value: r } =>
+    std.optional.Present { value: r } =>
       if is_password_request(request: r) {
         admit_route_qualification_request(standing: standing, approval: approval, readback: none)
       } else {
         RouteQualificationRequestRefused { cause: QualificationRequestForAnotherOperation { candidate: r } }
       }
-    Absent => admit_route_qualification_request(standing: standing, approval: approval, readback: none)
+    std.optional.Absent => admit_route_qualification_request(standing: standing, approval: approval, readback: none)
   }
 }
 
 fn admit_privilege_limit_route_qualification(
   standing: BmcRotationRouteStanding,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
   readback: ManagedAdministratorReadback?,
 ) -> RouteQualificationRequestAdmission {
   match candidate_request(standing: standing) {
-    Present { value: r } =>
+    std.optional.Present { value: r } =>
       if is_password_request(request: r) {
         RouteQualificationRequestRefused { cause: QualificationRequestForAnotherOperation { candidate: r } }
       } else {
         admit_route_qualification_request(standing: standing, approval: approval, readback: readback)
       }
-    Absent => admit_route_qualification_request(standing: standing, approval: approval, readback: readback)
+    std.optional.Absent => admit_route_qualification_request(standing: standing, approval: approval, readback: readback)
   }
 }
 
-data route_qualification_live_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when a live realization of the route-qualification request mints RouteQualificationLiveResponse in this module from a transport call against the controller made ONLY from an AdmittedRouteQualificationRequest whose pre-write receipt satisfied managed_administrator_readback_live_frontier in full (goal-bound account authentication and subject binding, unique channel/user evidence, pre-write ordering) (admit_password_route_qualification or admit_privilege_limit_route_qualification, so every pre-write guard including the same-run administrator-retention receipt has held) and, for a privilege-limit request, issued in the privilege-limit-only mode of Set User Access, bound to the exact RouteQualificationSubject it was made against, with its effect standing computed from an ESTABLISHED pre-write reading of the target that DIFFERS from the requested value and a post-write readback that MATCHES it (EffectObserved), and AcceptedEffectUnobserved otherwise -- a missing or unread pre-state is never evidence of a difference, under that controller's own operator go-ahead admitted through gunbc.auth.approval_gate (read_bmc_write_approval), with request and response bytes committed as content-addressed evidence, and qualify_rotation_route is called with it; until then RouteQualificationLiveResponse has no mint and no candidate can be grounded by qualification. NOT satisfied by the dry realization over gunbc.bmc_model BmcWorld (its ModeledRouteQualificationResponse cannot construct a standing), by a workflow entry that has not executed, or by a receipt that names no controller and build" as NonEmptyStr,
+data route_qualification_live_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when a live realization of the route-qualification request mints RouteQualificationLiveResponse in this module from a transport call against the controller made ONLY from an AdmittedRouteQualificationRequest whose pre-write receipt satisfied managed_administrator_readback_live_frontier in full (goal-bound account authentication and subject binding, unique channel/user evidence, pre-write ordering) (admit_password_route_qualification or admit_privilege_limit_route_qualification, so every pre-write guard including the same-run administrator-retention receipt has held) and, for a privilege-limit request, issued in the privilege-limit-only mode of Set User Access, bound to the exact RouteQualificationSubject it was made against, with its effect standing computed from an ESTABLISHED pre-write reading of the target that DIFFERS from the requested value and a post-write readback that MATCHES it (EffectObserved), and AcceptedEffectUnobserved otherwise -- a missing or unread pre-state is never evidence of a difference, under that controller's own operator go-ahead admitted through gunbc.auth.approval_gate (read_bmc_write_approval), with request and response bytes committed as content-addressed evidence, and qualify_rotation_route is called with it; until then RouteQualificationLiveResponse has no mint and no candidate can be grounded by qualification. NOT satisfied by the dry realization over gunbc.bmc_model BmcWorld (its ModeledRouteQualificationResponse cannot construct a standing), by a workflow entry that has not executed, or by a receipt that names no controller and build" as std.types.NonEmptyStr,
 )
 
 type RotationApplyAdmission
-  = RotationApplyAdmitted { standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, decided_by: NonEmptyStr }
+  = RotationApplyAdmitted { standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, decided_by: std.types.NonEmptyStr }
   | RotationApplyRouteNotGrounded { standing: BmcRotationRouteStanding }
-  | RotationApplyRouteForAnotherController { route_endpoint: BmcControllerEndpoint, target_endpoint: BmcControllerEndpoint }
-  | RotationApplyRouteForAnotherBuild { route_firmware: BmcFirmwareReleaseIdentity, target_firmware: BmcFirmwareReleaseIdentity }
+  | RotationApplyRouteForAnotherController { route_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint, target_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | RotationApplyRouteForAnotherBuild { route_firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, target_firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
   | RotationApplyRouteForAnotherOperation { grounded: BmcAccountWriteRequest, requested: BmcAccountWriteRequest }
   | RotationApplyRouteEffectUnobserved { standing: BmcRotationRouteStanding }
   | RotationApplyApprovalRefused { cause: BmcWriteApprovalRefusal }
-  | RotationApplyWouldLeaveNoAdministrator { channel: IpmiChannelNumber, cause: AdministratorRetentionRefusal }
+  | RotationApplyWouldLeaveNoAdministrator { channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber, cause: AdministratorRetentionRefusal }
 
 type ManagedAdministratorReadback sole_constructor {
-  endpoint: BmcControllerEndpoint
-  firmware: BmcFirmwareReleaseIdentity
-  attempt: AttemptIdentity
-  managed_user: IpmiUserId
-  access: List<IpmiUserChannelAccess>
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
+  attempt: std.scoped_authorization.AttemptIdentity
+  managed_user: extdeps.bmc.ipmi_channel.IpmiUserId
+  access: std.types.List<extdeps.bmc.ipmi_channel.IpmiUserChannelAccess>
 }
 
 fn managed_administrator_readback_fixture(
-  endpoint: BmcControllerEndpoint,
-  firmware: BmcFirmwareReleaseIdentity,
-  attempt: AttemptIdentity,
-  managed_user: IpmiUserId,
-  access: List<IpmiUserChannelAccess>,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  managed_user: extdeps.bmc.ipmi_channel.IpmiUserId,
+  access: std.types.List<extdeps.bmc.ipmi_channel.IpmiUserChannelAccess>,
 ) -> ManagedAdministratorReadback
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_channel_access_write_that_could_lock_out_every_administrator_is_unplannable"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_readback_from_another_controller_or_build_does_not_unlock_a_close"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_duplicated_managed_readback_row_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "the_prewrite_admission_admits_only_with_the_same_run_receipt"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "an_accept_only_grounding_does_not_admit_the_closing_write"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "the_idempotent_qualification_requires_the_target_pair_to_already_hold_the_value"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_channel_access_write_that_could_lock_out_every_administrator_is_unplannable"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_readback_from_another_controller_or_build_does_not_unlock_a_close"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "a_duplicated_managed_readback_row_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "the_prewrite_admission_admits_only_with_the_same_run_receipt"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "an_accept_only_grounding_does_not_admit_the_closing_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "the_idempotent_qualification_requires_the_target_pair_to_already_hold_the_value"),
   ]
 {
   ManagedAdministratorReadback { endpoint: endpoint, firmware: firmware, attempt: attempt, managed_user: managed_user, access: access }
 }
 
 fn managed_administrator_readback_projected(
-  endpoint: BmcControllerEndpoint,
-  firmware: BmcFirmwareReleaseIdentity,
-  attempt: AttemptIdentity,
-  managed_user: IpmiUserId,
-  access: List<IpmiUserChannelAccess>,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  managed_user: extdeps.bmc.ipmi_channel.IpmiUserId,
+  access: std.types.List<extdeps.bmc.ipmi_channel.IpmiUserChannelAccess>,
 ) -> ManagedAdministratorReadback
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "project_managed_administrator_readback"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "project_managed_administrator_readback"),
   ]
 {
   ManagedAdministratorReadback { endpoint: endpoint, firmware: firmware, attempt: attempt, managed_user: managed_user, access: access }
 }
 
-data managed_administrator_readback_live_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when the BmcAccountStateObservation that managed_administrator_readback_projected is projected from is itself minted ONLY from a live read in the same run (gunbc.machine_intake.bmc_secure bmc_secure_state_live_read_frontier), against the controller, that establishes ALL of: (1) successful authentication of the GOAL-BOUND managed account (the account the BmcSecure goal names, bound to the machine/intake subject), so the reading is that account's and not a cached or supplied row; (2) the endpoint and the firmware build observed in that run, and the run's attempt; (3) a Get User Access result for every (channel, user) pair it carries, unique per pair, with the response bytes committed as content-addressed evidence; (4) an observer-clock time ordered BEFORE the write the readback admits. Missing, unreadable, duplicated or conflicting, stale, other-controller, other-build or other-account readings refuse. Until then the only observations a readback is projected from are the dry realization's, so no live privilege-limit write can be planned. NOT satisfied by the witness fixture, by a reading from another run, by a cached access row, or by a reading timed after the write" as NonEmptyStr,
+data managed_administrator_readback_live_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when the BmcAccountStateObservation that managed_administrator_readback_projected is projected from is itself minted ONLY from a live read in the same run (gunbc.machine_intake.bmc_secure bmc_secure_state_live_read_frontier), against the controller, that establishes ALL of: (1) successful authentication of the GOAL-BOUND managed account (the account the BmcSecure goal names, bound to the machine/intake subject), so the reading is that account's and not a cached or supplied row; (2) the endpoint and the firmware build observed in that run, and the run's attempt; (3) a Get User Access result for every (channel, user) pair it carries, unique per pair, with the response bytes committed as content-addressed evidence; (4) an observer-clock time ordered BEFORE the write the readback admits. Missing, unreadable, duplicated or conflicting, stale, other-controller, other-build or other-account readings refuse. Until then the only observations a readback is projected from are the dry realization's, so no live privilege-limit write can be planned. NOT satisfied by the witness fixture, by a reading from another run, by a cached access row, or by a reading timed after the write" as std.types.NonEmptyStr,
 )
 
 type AdministratorRetentionRefusal
   = ManagedReadbackAbsent
-  | ManagedReadbackFromAnotherController { readback: BmcControllerEndpoint, route: BmcControllerEndpoint }
-  | ManagedReadbackFromAnotherBuild { readback: BmcFirmwareReleaseIdentity, route: BmcFirmwareReleaseIdentity }
-  | ManagedReadbackFromAnotherRun { readback: AttemptIdentity, approved: AttemptIdentity }
-  | ManagedAccountIsTheClosedAccount { user: IpmiUserId }
-  | ManagedAccountNotAdministratorOnChannel { managed_user: IpmiUserId }
-  | ManagedReadbackDuplicateRow { managed_user: IpmiUserId, count: Int }
-  | QualificationTargetIsNotTheManagedAccount { target: IpmiUserId, managed_user: IpmiUserId }
+  | ManagedReadbackFromAnotherController { readback: extdeps.bmc.endpoint.BmcControllerEndpoint, route: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | ManagedReadbackFromAnotherBuild { readback: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, route: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | ManagedReadbackFromAnotherRun { readback: std.scoped_authorization.AttemptIdentity, approved: std.scoped_authorization.AttemptIdentity }
+  | ManagedAccountIsTheClosedAccount { user: extdeps.bmc.ipmi_channel.IpmiUserId }
+  | ManagedAccountNotAdministratorOnChannel { managed_user: extdeps.bmc.ipmi_channel.IpmiUserId }
+  | ManagedReadbackDuplicateRow { managed_user: extdeps.bmc.ipmi_channel.IpmiUserId, count: Int }
+  | QualificationTargetIsNotTheManagedAccount { target: extdeps.bmc.ipmi_channel.IpmiUserId, managed_user: extdeps.bmc.ipmi_channel.IpmiUserId }
 
-fn lowers_privilege(privilege: IpmiChannelPrivilegeLimit) -> Bool {
+fn lowers_privilege(privilege: extdeps.bmc.ipmi_channel.IpmiChannelPrivilegeLimit) -> Bool {
   match privilege {
-    IpmiPrivilegeAdministrator => false
-    IpmiPrivilegeCallback => true
-    IpmiPrivilegeUser => true
-    IpmiPrivilegeOperator => true
-    IpmiPrivilegeOem => true
-    IpmiPrivilegeNoAccess => true
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator => false
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeCallback => true
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeUser => true
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeOperator => true
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeOem => true
+    extdeps.bmc.ipmi_channel.IpmiPrivilegeNoAccess => true
   }
 }
 
-fn administrator_retention_refusal(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, readback: ManagedAdministratorReadback?, approved_attempt: AttemptIdentity) -> AdministratorRetentionRefusal? {
+fn administrator_retention_refusal(standing: BmcRotationRouteStanding, request: BmcAccountWriteRequest, readback: ManagedAdministratorReadback?, approved_attempt: std.scoped_authorization.AttemptIdentity) -> AdministratorRetentionRefusal? {
   match request {
     IpmiSetUserPassword { user: _ } => none
     RedfishAccountPasswordWrite { account: _, transport_operation: _, action_shape: _ } => none
     IpmiSetUserPrivilegeLimit { access: x } =>
         match readback {
-          Absent => Present { value: ManagedReadbackAbsent }
-          Present { value: r } =>
+          std.optional.Absent => std.optional.Present { value: ManagedReadbackAbsent }
+          std.optional.Present { value: r } =>
             if (r.endpoint.host as String) != (standing.endpoint.host as String) {
-              Present { value: ManagedReadbackFromAnotherController { readback: r.endpoint, route: standing.endpoint } }
-            } else if !bmc_firmware_release_identity_eq(a: r.firmware, b: standing.firmware) {
-              Present { value: ManagedReadbackFromAnotherBuild { readback: r.firmware, route: standing.firmware } }
+              std.optional.Present { value: ManagedReadbackFromAnotherController { readback: r.endpoint, route: standing.endpoint } }
+            } else if !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.firmware, b: standing.firmware) {
+              std.optional.Present { value: ManagedReadbackFromAnotherBuild { readback: r.firmware, route: standing.firmware } }
             } else if (r.attempt as String) != (approved_attempt as String) {
-              Present { value: ManagedReadbackFromAnotherRun { readback: r.attempt, approved: approved_attempt } }
+              std.optional.Present { value: ManagedReadbackFromAnotherRun { readback: r.attempt, approved: approved_attempt } }
             } else if lowers_privilege(privilege: x.privilege) && (r.managed_user as Int) == (x.user as Int) {
-              Present { value: ManagedAccountIsTheClosedAccount { user: x.user } }
+              std.optional.Present { value: ManagedAccountIsTheClosedAccount { user: x.user } }
             } else {
               let rows = filter(r.access, a => (a.user as Int) == (r.managed_user as Int) && (a.channel as Int) == (x.channel as Int))
-              if length(rows) > 1 {
-                Present { value: ManagedReadbackDuplicateRow { managed_user: r.managed_user, count: length(rows) } }
+              if std.algebra.length(rows) > 1 {
+                std.optional.Present { value: ManagedReadbackDuplicateRow { managed_user: r.managed_user, count: std.algebra.length(rows) } }
               } else if any(rows, a => !lowers_privilege(privilege: a.privilege)) {
                 none
               } else {
-                Present { value: ManagedAccountNotAdministratorOnChannel { managed_user: r.managed_user } }
+                std.optional.Present { value: ManagedAccountNotAdministratorOnChannel { managed_user: r.managed_user } }
               }
             }
         }
@@ -899,14 +874,14 @@ fn route_effect_observed(standing: BmcRotationRouteStanding) -> Bool {
 }
 
 fn rotation_route_executed_fixture(
-  endpoint: BmcControllerEndpoint,
-  firmware: BmcFirmwareReleaseIdentity,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   request: BmcAccountWriteRequest,
-  receipt: EvidenceRef,
+  receipt: gunbc.machine_intake.receipt.EvidenceRef,
   effect: RouteEffectStanding,
 ) -> BmcRotationRouteStanding
   admit_callers: [
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "an_accept_only_grounding_does_not_admit_the_closing_write"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_rotation_route_witness", decl_name: "an_accept_only_grounding_does_not_admit_the_closing_write"),
   ]
 {
   BmcRotationRouteStanding {
@@ -918,8 +893,8 @@ fn rotation_route_executed_fixture(
 
 fn grounded_request(standing: BmcRotationRouteStanding) -> BmcAccountWriteRequest? {
   match standing.grounding {
-    RouteGroundedByExecutedRequest { request: r, request_receipt: _, response_receipt: _, effect: _ } => Present { value: r }
-    RouteGroundedByCitedSource { request: r, citation: _ } => Present { value: r }
+    RouteGroundedByExecutedRequest { request: r, request_receipt: _, response_receipt: _, effect: _ } => std.optional.Present { value: r }
+    RouteGroundedByCitedSource { request: r, citation: _ } => std.optional.Present { value: r }
     RouteQualificationCandidate { request: _, evidence: _ } => none
     RouteUngrounded => none
   }
@@ -927,18 +902,18 @@ fn grounded_request(standing: BmcRotationRouteStanding) -> BmcAccountWriteReques
 
 fn admit_rotation_apply(
   standing: BmcRotationRouteStanding,
-  target_endpoint: BmcControllerEndpoint,
-  target_firmware: BmcFirmwareReleaseIdentity,
+  target_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  target_firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
   request: BmcAccountWriteRequest,
   managed_readback: ManagedAdministratorReadback?,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
 ) -> RotationApplyAdmission {
   match grounded_request(standing: standing) {
-    Absent => RotationApplyRouteNotGrounded { standing: standing }
-    Present { value: grounded } =>
+    std.optional.Absent => RotationApplyRouteNotGrounded { standing: standing }
+    std.optional.Present { value: grounded } =>
       if (standing.endpoint.host as String) != (target_endpoint.host as String) {
         RotationApplyRouteForAnotherController { route_endpoint: standing.endpoint, target_endpoint: target_endpoint }
-      } else if !bmc_firmware_release_identity_eq(a: standing.firmware, b: target_firmware) {
+      } else if !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: standing.firmware, b: target_firmware) {
         RotationApplyRouteForAnotherBuild { route_firmware: standing.firmware, target_firmware: target_firmware }
       } else if !account_write_request_same_operation(a: grounded, b: request) {
         RotationApplyRouteForAnotherOperation { grounded: grounded, requested: request }
@@ -951,8 +926,8 @@ fn admit_rotation_apply(
             match request {
               IpmiSetUserPrivilegeLimit { access: x } =>
                 match administrator_retention_refusal(standing: standing, request: request, readback: managed_readback, approved_attempt: attempt) {
-                  Present { value: c } => RotationApplyWouldLeaveNoAdministrator { channel: x.channel, cause: c }
-                  Absent => RotationApplyAdmitted { standing: standing, request: request, decided_by: by }
+                  std.optional.Present { value: c } => RotationApplyWouldLeaveNoAdministrator { channel: x.channel, cause: c }
+                  std.optional.Absent => RotationApplyAdmitted { standing: standing, request: request, decided_by: by }
                 }
               IpmiSetUserPassword { user: _ } => RotationApplyAdmitted { standing: standing, request: request, decided_by: by }
               RedfishAccountPasswordWrite { account: _, transport_operation: _, action_shape: _ } => RotationApplyAdmitted { standing: standing, request: request, decided_by: by }
@@ -962,43 +937,43 @@ fn admit_rotation_apply(
   }
 }
 
-data rotation_route_consumption_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when gunbc.machine_intake.bmc_secure plan_bmc_account_action runs on a production path -- the held O1b transition, where a unit's BmcSecure standing is derived by the state-shaped fold and the rotation-event path is deleted -- admitting each account write with admit_rotation_apply over the route standing for the controller and build it read; NOT satisfied by the planner's code existing, by its dry realization or witness, or by an Apply that receives an admission it did not compute from the standing" as NonEmptyStr,
+data rotation_route_consumption_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when gunbc.machine_intake.bmc_secure plan_bmc_account_action runs on a production path -- the held O1b transition, where a unit's BmcSecure standing is derived by the state-shaped fold and the rotation-event path is deleted -- admitting each account write with admit_rotation_apply over the route standing for the controller and build it read; NOT satisfied by the planner's code existing, by its dry realization or witness, or by an Apply that receives an admission it did not compute from the standing" as std.types.NonEmptyStr,
 )
 
-fn redfish_account_password_write(account: NonEmptyStr) -> BmcAccountWriteRequest {
+fn redfish_account_password_write(account: std.types.NonEmptyStr) -> BmcAccountWriteRequest {
   RedfishAccountPasswordWrite {
     account: account,
-    transport_operation: decl_field_ref(module_path: "extdeps.bmc.http", decl_name: "redfish.Http", field_name: "SetAccountPassword"),
-    action_shape: decl_field_ref(module_path: "extdeps.bmc.types", decl_name: "RedfishSystemAction", field_name: "SetAccountPassword"),
+    transport_operation: std.decl_ref.decl_field_ref(module_path: "extdeps.bmc.http", decl_name: "redfish.Http", field_name: "SetAccountPassword"),
+    action_shape: std.decl_ref.decl_field_ref(module_path: "extdeps.bmc.types", decl_name: "RedfishSystemAction", field_name: "SetAccountPassword"),
   }
 }
 
-data forced_first_rotation_apply_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when a live apply consumes AdmittedForcedFirstRotation -- materializing the generation's bytes through gunbc.auth.secret_ref_credential fetch_secret_ref_credential at its pinned version, writing them under the published credential the forced state admits, grounding the route through qualify_rotation_route from that write's own request and response receipts, and reading back with the ordinary BmcSecure read under the new generation, whose firmware must be the forced state's build (on a build unreadable before the write, gunbc.machine_intake.bmc_credential_policy ForcedBuildInferredFromTheResponse, that read is the inference's only confirmation, and a different build refuses BmcSecure) -- so that on a forcing build that write is the first rotation and the converge then reads the controller as secured, a Noop; NOT satisfied by the dry realization or by a write whose bytes were supplied out of band" as NonEmptyStr,
+data forced_first_rotation_apply_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when a live apply consumes AdmittedForcedFirstRotation -- materializing the generation's bytes through gunbc.auth.secret_ref_credential fetch_secret_ref_credential at its pinned version, writing them under the published credential the forced state admits, grounding the route through qualify_rotation_route from that write's own request and response receipts, and reading back with the ordinary BmcSecure read under the new generation, whose firmware must be the forced state's build (on a build unreadable before the write, gunbc.machine_intake.bmc_credential_policy ForcedBuildInferredFromTheResponse, that read is the inference's only confirmation, and a different build refuses BmcSecure) -- so that on a forcing build that write is the first rotation and the converge then reads the controller as secured, a Noop; NOT satisfied by the dry realization or by a write whose bytes were supplied out of band" as std.types.NonEmptyStr,
 )
 
 type ForcedFirstRotationRefusal
-  = ForcedStateForAnotherController { forced: BmcControllerEndpoint, route: BmcControllerEndpoint }
-  | ForcedStateForAnotherBuild { forced: BmcFirmwareReleaseIdentity, route: BmcFirmwareReleaseIdentity }
-  | ForcedStateFromAnotherAttempt { forced: AttemptIdentity, approved: AttemptIdentity }
-  | ForcedWriteIsNotTheFactoryAccountsPasswordWrite { request: BmcAccountWriteRequest, factory_account: NonEmptyStr }
+  = ForcedStateForAnotherController { forced: extdeps.bmc.endpoint.BmcControllerEndpoint, route: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | ForcedStateForAnotherBuild { forced: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, route: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | ForcedStateFromAnotherAttempt { forced: std.scoped_authorization.AttemptIdentity, approved: std.scoped_authorization.AttemptIdentity }
+  | ForcedWriteIsNotTheFactoryAccountsPasswordWrite { request: BmcAccountWriteRequest, factory_account: std.types.NonEmptyStr }
   | ForcedRouteDoesNotNameThisWrite { grounding: BmcRotationRouteGrounding }
   | ForcedWriteApprovalRefused { cause: BmcWriteApprovalRefusal }
 
 type AdmittedForcedFirstRotation sole_constructor {
-  forced: PublishedCredentialChangeForced
+  forced: gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced
   standing: BmcRotationRouteStanding
   request: BmcAccountWriteRequest
-  attempt: AttemptIdentity
-  decided_by: NonEmptyStr
+  attempt: std.scoped_authorization.AttemptIdentity
+  decided_by: std.types.NonEmptyStr
 }
 
 type ForcedFirstRotationAdmission
   = ForcedFirstRotationAdmitted { admitted: AdmittedForcedFirstRotation }
   | ForcedFirstRotationRefused { cause: ForcedFirstRotationRefusal }
 
-fn is_factory_account_password_write(request: BmcAccountWriteRequest, factory_account: NonEmptyStr) -> Bool {
+fn is_factory_account_password_write(request: BmcAccountWriteRequest, factory_account: std.types.NonEmptyStr) -> Bool {
   match request {
     RedfishAccountPasswordWrite { account: a, transport_operation: _, action_shape: _ } => (a as String) == (factory_account as String)
     IpmiSetUserPassword { user: _ } => false
@@ -1016,15 +991,15 @@ fn route_names_write(standing: BmcRotationRouteStanding, request: BmcAccountWrit
 }
 
 fn admit_forced_first_rotation(
-  forced: PublishedCredentialChangeForced,
+  forced: gunbc.machine_intake.bmc_credential_policy.PublishedCredentialChangeForced,
   standing: BmcRotationRouteStanding,
   request: BmcAccountWriteRequest,
-  approval: ScopedAuthorization<BmcAccountWriteApproval>,
+  approval: std.scoped_authorization.ScopedAuthorization<BmcAccountWriteApproval>,
 ) -> ForcedFirstRotationAdmission {
-  let factory_account = bmc_firmware_factory_account(family: forced.key.firmware.family)
+  let factory_account = gunbc.bmc.bmc_implementation_dispatch.bmc_firmware_factory_account(family: forced.key.firmware.family)
   if (forced.endpoint.host as String) != (standing.endpoint.host as String) {
     ForcedFirstRotationRefused { cause: ForcedStateForAnotherController { forced: forced.endpoint, route: standing.endpoint } }
-  } else if !bmc_firmware_release_identity_eq(a: forced.key.firmware, b: standing.firmware) {
+  } else if !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: forced.key.firmware, b: standing.firmware) {
     ForcedFirstRotationRefused { cause: ForcedStateForAnotherBuild { forced: forced.key.firmware, route: standing.firmware } }
   } else if !is_factory_account_password_write(request: request, factory_account: factory_account) {
     ForcedFirstRotationRefused { cause: ForcedWriteIsNotTheFactoryAccountsPasswordWrite { request: request, factory_account: factory_account } }
@@ -1048,11 +1023,11 @@ fn admit_forced_first_rotation(
 fn admitted_forced_first_rotation_eq(a: AdmittedForcedFirstRotation, b: AdmittedForcedFirstRotation) -> Bool {
   (a.forced.message_id as String) == (b.forced.message_id as String)
     && (a.forced.endpoint.host as String) == (b.forced.endpoint.host as String)
-    && bmc_credential_policy_key_eq(a: a.forced.key, b: b.forced.key)
+    && gunbc.machine_intake.bmc_credential_policy.bmc_credential_policy_key_eq(a: a.forced.key, b: b.forced.key)
     && (a.forced.attempt as String) == (b.forced.attempt as String)
     && (a.attempt as String) == (b.attempt as String)
     && (a.decided_by as String) == (b.decided_by as String)
     && account_write_request_eq(a: a.request, b: b.request)
     && (a.standing.endpoint.host as String) == (b.standing.endpoint.host as String)
-    && bmc_firmware_release_identity_eq(a: a.standing.firmware, b: b.standing.firmware)
+    && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: a.standing.firmware, b: b.standing.firmware)
 }

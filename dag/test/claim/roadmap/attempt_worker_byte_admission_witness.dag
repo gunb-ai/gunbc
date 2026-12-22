@@ -1,80 +1,72 @@
 module test.claim.roadmap.attempt_worker_byte_admission_witness
 
-import std.types { Int, Bool, String }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import gunbc.live_deploy.slice_bounds { attempt_worker_slice_memory_max }
-import gunbc.roadmap.attempt_worker_byte_admission {
-  InFlightAttemptCap, InFlightCapKnown, InFlightCapUnknown, AttemptByteAdmission,
-  AttemptByteAdmitted, AttemptByteWaits, AttemptByteRefused,
-  attempt_byte_admission_decision, attempt_worker_byte_admission, in_flight_cap_of_reading,
-}
 
 data gib: Int = 1073741824
 
-fn gb(n: Int) -> ByteSize { byte_size(n * gib) }
+fn gb(n: Int) -> std.measure.ByteSize { std.measure.byte_size(n * gib) }
 
-fn known(n: Int) -> InFlightAttemptCap { InFlightCapKnown { unit: "u", bytes: gb(n) } }
+fn known(n: Int) -> gunbc.roadmap.attempt_worker_byte_admission.InFlightAttemptCap { gunbc.roadmap.attempt_worker_byte_admission.InFlightCapKnown { unit: "u", bytes: gb(n) } }
 
 test fn the_bound_is_read_from_slice_bounds() -> Bool {
-  byte_size_count(b: attempt_worker_slice_memory_max) == 50 * gib
+  std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.attempt_worker_slice_memory_max) == 50 * gib
 }
 
 test fn the_lab_six_by_eight_admits() -> Bool {
-  match attempt_worker_byte_admission(in_flight: [known(8), known(8), known(8), known(8), known(8)], candidate: gb(8)) {
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => byte_size_count(b: h) == 2 * gib
-    AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
-    AttemptByteRefused { reason: _ } => false
+  match gunbc.roadmap.attempt_worker_byte_admission.attempt_worker_byte_admission(in_flight: [known(8), known(8), known(8), known(8), known(8)], candidate: gb(8)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => std.measure.byte_size_count(b: h) == 2 * gib
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
   }
 }
 
 test fn the_live_three_by_twenty_two_queues_the_third() -> Bool {
-  let third = match attempt_worker_byte_admission(in_flight: [known(22), known(22)], candidate: gb(22)) {
-    AttemptByteWaits { in_flight_declared: d, candidate: _, bound: _ } => byte_size_count(b: d) == 44 * gib
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
-    AttemptByteRefused { reason: _ } => false
+  let third = match gunbc.roadmap.attempt_worker_byte_admission.attempt_worker_byte_admission(in_flight: [known(22), known(22)], candidate: gb(22)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: d, candidate: _, bound: _ } => std.measure.byte_size_count(b: d) == 44 * gib
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
   }
-  let second = match attempt_worker_byte_admission(in_flight: [known(22)], candidate: gb(22)) {
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => byte_size_count(b: h) == 6 * gib
-    AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
-    AttemptByteRefused { reason: _ } => false
+  let second = match gunbc.roadmap.attempt_worker_byte_admission.attempt_worker_byte_admission(in_flight: [known(22)], candidate: gb(22)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => std.measure.byte_size_count(b: h) == 6 * gib
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
   }
   third && second
 }
 
 test fn the_mixed_two_live_and_one_lab_queues() -> Bool {
-  match attempt_worker_byte_admission(in_flight: [known(22), known(22)], candidate: gb(8)) {
-    AttemptByteWaits { in_flight_declared: _, candidate: c, bound: b } => byte_size_count(b: c) == 8 * gib && byte_size_count(b: b) == 50 * gib
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
-    AttemptByteRefused { reason: _ } => false
+  match gunbc.roadmap.attempt_worker_byte_admission.attempt_worker_byte_admission(in_flight: [known(22), known(22)], candidate: gb(8)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: c, bound: b } => std.measure.byte_size_count(b: c) == 8 * gib && std.measure.byte_size_count(b: b) == 50 * gib
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
   }
 }
 
 test fn the_bound_edge_admits_exactly_and_waits_one_byte_over() -> Bool {
-  let at = match attempt_byte_admission_decision(bound: byte_size(100), in_flight: [InFlightCapKnown { unit: "a", bytes: byte_size(60) }], candidate: byte_size(40)) {
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => byte_size_count(b: h) == 0
-    AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
-    AttemptByteRefused { reason: _ } => false
+  let at = match gunbc.roadmap.attempt_worker_byte_admission.attempt_byte_admission_decision(bound: std.measure.byte_size(100), in_flight: [(gunbc.roadmap.attempt_worker_byte_admission.InFlightCapKnown { unit: "a", bytes: std.measure.byte_size(60) })], candidate: std.measure.byte_size(40)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: h } => std.measure.byte_size_count(b: h) == 0
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
   }
-  let over = match attempt_byte_admission_decision(bound: byte_size(100), in_flight: [InFlightCapKnown { unit: "a", bytes: byte_size(60) }], candidate: byte_size(41)) {
-    AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => true
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
-    AttemptByteRefused { reason: _ } => false
+  let over = match gunbc.roadmap.attempt_worker_byte_admission.attempt_byte_admission_decision(bound: std.measure.byte_size(100), in_flight: [(gunbc.roadmap.attempt_worker_byte_admission.InFlightCapKnown { unit: "a", bytes: std.measure.byte_size(60) })], candidate: std.measure.byte_size(41)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => true
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => false
   }
   at && over
 }
 
 test fn an_unknown_in_flight_cap_refuses() -> Bool {
-  let inf = in_flight_cap_of_reading(unit: "x", reading: "infinity\n")
-  match attempt_worker_byte_admission(in_flight: [inf], candidate: gb(8)) {
-    AttemptByteRefused { reason: _ } => true
-    AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
-    AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
+  let inf = gunbc.roadmap.attempt_worker_byte_admission.in_flight_cap_of_reading(unit: "x", reading: "infinity\n")
+  match gunbc.roadmap.attempt_worker_byte_admission.attempt_worker_byte_admission(in_flight: [inf], candidate: gb(8)) {
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteRefused { reason: _ } => true
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteAdmitted { in_flight_declared: _, headroom_after: _ } => false
+    gunbc.roadmap.attempt_worker_byte_admission.AttemptByteWaits { in_flight_declared: _, candidate: _, bound: _ } => false
   }
 }
 
 test fn a_decimal_reading_is_a_known_cap() -> Bool {
-  match in_flight_cap_of_reading(unit: "x", reading: "23622320128\n") {
-    InFlightCapKnown { unit: _, bytes: b } => byte_size_count(b: b) == 22 * gib
-    InFlightCapUnknown { unit: _, observed: _ } => false
+  match gunbc.roadmap.attempt_worker_byte_admission.in_flight_cap_of_reading(unit: "x", reading: "23622320128\n") {
+    gunbc.roadmap.attempt_worker_byte_admission.InFlightCapKnown { unit: _, bytes: b } => std.measure.byte_size_count(b: b) == 22 * gib
+    gunbc.roadmap.attempt_worker_byte_admission.InFlightCapUnknown { unit: _, observed: _ } => false
   }
 }

@@ -1,48 +1,33 @@
 module test.claim.namecheap_workflow_witness
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { outcome_accepted_value }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import extdeps.languages.yaml.types { YamlString }
-import gunbc.fleet.fleet_converge_workflow {
-  NamecheapObserve, FleetSshKeyNotConsumed,
-  fleet_converge_mode_options, fleet_converge_mode_fleet_ssh_key_demand,
-  fleet_converge_namecheap_observe_job, fleet_converge_shared_job_if,
-}
-import test.claim.fleet.fleet_converge_checkout_trust { fleet_converge_checkout_trust_holds, fleet_converge_shared_job_runs_all_but }
-import gunbc.instruments.ci_run_step_roster { gunbc_run_step_targets }
-import gunbc.namecheap.observe { namecheap_observe_ci_wet }
-import gunbc.namecheap.federation { namecheap_service_account, namecheap_provider_resource }
-import std.decl_ref { decl_ref, declaration_ref_eq }
 
-fn auth_step_matches(st: Step) -> Bool {
+fn auth_step_matches(st: extdeps.github.actions.Step) -> Bool {
   match st {
-    UsesStep { name: _, id, uses: _, with: args, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match id { Present { value: value } => value == "wif_auth" && match args {
-        Present { value: fields } => any(fields, f => f.key == "service_account" && match f.value { YamlString { value: v } => v == (namecheap_service_account as String) _ => false })
-          && any(fields, f => f.key == "workload_identity_provider" && match f.value { YamlString { value: v } => v == namecheap_provider_resource() _ => false })
-        Absent => false
-      } Absent => false }
+    extdeps.github.actions.UsesStep { name: _, id, uses: _, with: args, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match id { std.optional.Present { value: value } => value == "wif_auth" && match args {
+        std.optional.Present { value: fields } => any(fields, f => f.key == "service_account" && match f.value { extdeps.languages.yaml.types.YamlString { value: v } => v == (gunbc.namecheap.federation.namecheap_service_account as String) _ => false })
+          && any(fields, f => f.key == "workload_identity_provider" && match f.value { extdeps.languages.yaml.types.YamlString { value: v } => v == gunbc.namecheap.federation.namecheap_provider_resource() _ => false })
+        std.optional.Absent => false
+      } std.optional.Absent => false }
     _ => false
   }
 }
 test fn separate_job_uses_dedicated_identity() -> Bool {
-  match outcome_accepted_value(fleet_converge_namecheap_observe_job()) {
-    Absent => false
-    Present { value: job } => job.id == "namecheap-observe" && match job.environment { Present { value } => value == "namecheap-dns" Absent => false }
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_namecheap_observe_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } => job.id == "namecheap-observe" && match job.environment { std.optional.Present { value } => value == "namecheap-dns" std.optional.Absent => false }
     && count(filter(job.steps, s => auth_step_matches(st: s))) == 1
     && any(job.needs, n => n == "build")
   }
 }
 test fn observer_has_no_fleet_ssh_demand() -> Bool {
-  match fleet_converge_mode_fleet_ssh_key_demand(mode: NamecheapObserve) { FleetSshKeyNotConsumed => true _ => false }
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_fleet_ssh_key_demand(mode: gunbc.fleet.fleet_converge_workflow.NamecheapObserve) { gunbc.fleet.fleet_converge_workflow.FleetSshKeyNotConsumed => true _ => false }
 }
 test fn trusted_code_cannot_be_replaced_by_dispatch_revision() -> Bool {
-  fleet_converge_checkout_trust_holds()
-    && fleet_converge_shared_job_runs_all_but(excluded: NamecheapObserve)
+  test.claim.fleet.fleet_converge_checkout_trust.fleet_converge_checkout_trust_holds()
+    && test.claim.fleet.fleet_converge_checkout_trust.fleet_converge_shared_job_runs_all_but(excluded: gunbc.fleet.fleet_converge_workflow.NamecheapObserve)
 }
 test fn observer_is_a_registered_dispatch_and_run_target() -> Bool {
-  any(fleet_converge_mode_options, m => m == "namecheap_observe")
-    && count(filter(gunbc_run_step_targets(), t => declaration_ref_eq(a: t.declaration, b: decl_ref(module_path: "gunbc.namecheap.observe", decl_name: "namecheap_observe_ci_wet")))) == 1
+  any(gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_options, m => m == "namecheap_observe")
+    && count(filter(gunbc.instruments.ci_run_step_roster.gunbc_run_step_targets(), t => std.decl_ref.declaration_ref_eq(a: t.declaration, b: std.decl_ref.decl_ref(module_path: "gunbc.namecheap.observe", decl_name: "namecheap_observe_ci_wet")))) == 1
 }

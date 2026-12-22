@@ -1,106 +1,66 @@
 module test.claim.read_set_restore_witness
 
-import std.types { Bool, List, Map, String }
-import std.optional { Absent, Present }
-import std.algebra { trim, empty_map, map_insert }
-import gunbc.source_layout { layout_module_storage_path }
-import gunbc.read_set_schema { fast_lane_skip_output, fast_lane_skip_true, fast_lane_compiler_identity_output }
-import v2.std.read_set {
-  ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir,
-  ReadSetOrigin, ReadSetObserved, ReadSetDeclared, ReadSetEntry,
-  ReadSetChangeObservation, ReadSetChangedPaths, ReadSetChangesUnobserved,
-  ReadSetUnestablishedCause, ReadSetRecordingLineUnreadable, ReadSetChangeObservationUnavailable, ReadSetChangedPathUndecidable,
-  ReadSetMemberMalformed, ReadSetValidity, ReadSetValid, ReadSetInvalidated, ReadSetUnestablished,
-  read_set_exact_paths, read_set_dir_prefixes, validate_read_set,
-  ReadSetDigestRecording, ReadSetDigestValidity,
-  ReadSetDigestValid, ReadSetDigestInvalidated, ReadSetDigestUnestablished,
-  ReadSetDigestAccepts, DigestAcceptsRecorded, DigestAcceptsAbsent, DigestAcceptsUnreadable,
-  ReadSetDigestUnestablishedCause, ReadSetDigestInvalidatedReason,
-  DigestRecordingCold, DigestRecordingMissing, DigestRecordingCorrupt, DigestMemberMalformed, DigestResultAbsent, DigestGeneratorChanged, DigestChanged,
-  validate_read_set_digest,
-}
-import gunbc.read_set_restore {
-  FastLaneDeclaredInput, FastLaneFixedInput, FastLaneDecisionImplementation,
-  FastLaneUnitObservation, FastLaneUnitAbsent, FastLaneUnitRestored,
-  FastLaneFullRunCause, FastLaneNoUnitRestored, FastLaneReceiptEmpty, FastLaneBinaryNotExecutable,
-  FastLaneIdentityMalformed, FastLaneImplementationUnplaceable, FastLaneReadSetUnestablished, FastLaneInputChanged,
-  FastLaneVerdict, FastLaneReuse, FastLaneFullRun,
-  fast_lane_decide,
-  fast_lane_declared_entries,
-  fast_lane_unplaceable_modules,
-  fast_lane_decision_implementation_modules,
-  fast_lane_decision_script,
-  fast_lane_decision_script_is_renderable,
-  fast_lane_decision_unemittable_marker,
-  fast_lane_check_command,
-}
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import extdeps.languages.yaml.types { YamlString }
-import v2.cli.population_verb_names { cli_verb_check_layout }
-import gunbc.parse_verdict_publish { native_cli_bin, parse_verdict_compiler_expr, parse_verdict_fresh_compiler_expr, parse_verdict_generation_one_bin, parse_verdict_publish_command }
-import gunbc.parse_verdict_restore { parse_verdict_reuse_command, parse_verdict_restore_receipts_key }
-import gunbc.read_set_publish { fast_lane_stage_step }
 
 data fixture_identity: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 fn fixture_identity_file() -> String { concat(fixture_identity, "\n") }
 
-data fixture_receipt: List<String> = [
+data fixture_receipt: std.types.List<String> = [
   "file dag/gunbc/instrument_targets.dag",
   "file src/v2/compiler/parse.dag",
   "probe dag/gunbc/not_yet_written.dag",
   "dir dag/gunbc/rung_drop",
 ]
 
-fn fixture_unit() -> FastLaneUnitObservation {
-  FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: fixture_identity_file() }
+fn fixture_unit() -> gunbc.read_set_restore.FastLaneUnitObservation {
+  gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: fixture_identity_file() }
 }
 
-fn decide_paths(paths: List<String>) -> FastLaneVerdict {
-  fast_lane_decide(unit: fixture_unit(), changes: ReadSetChangedPaths { paths: paths })
+fn decide_paths(paths: std.types.List<String>) -> gunbc.read_set_restore.FastLaneVerdict {
+  gunbc.read_set_restore.fast_lane_decide(unit: fixture_unit(), changes: v2.std.read_set.ReadSetChangedPaths { paths: paths })
 }
 
-fn verdict_tag(v: FastLaneVerdict) -> String {
+fn verdict_tag(v: gunbc.read_set_restore.FastLaneVerdict) -> String {
   match v {
-    FastLaneReuse => "reuse"
-    FastLaneFullRun { cause: c } => cause_tag(c: c)
+    gunbc.read_set_restore.FastLaneReuse => "reuse"
+    gunbc.read_set_restore.FastLaneFullRun { cause: c } => cause_tag(c: c)
   }
 }
 
-fn cause_tag(c: FastLaneFullRunCause) -> String {
+fn cause_tag(c: gunbc.read_set_restore.FastLaneFullRunCause) -> String {
   match c {
-    FastLaneNoUnitRestored => "no-unit"
-    FastLaneReceiptEmpty => "receipt-empty"
-    FastLaneBinaryNotExecutable => "binary-not-executable"
-    FastLaneIdentityMalformed => "identity-malformed"
-    FastLaneImplementationUnplaceable { module: _ } => "implementation-unplaceable"
-    FastLaneReadSetUnestablished { cause: u } => unestablished_tag(u: u)
-    FastLaneInputChanged { path: _, entry: e } => concat(origin_tag(o: e.origin), member_tag(m: e.member))
+    gunbc.read_set_restore.FastLaneNoUnitRestored => "no-unit"
+    gunbc.read_set_restore.FastLaneReceiptEmpty => "receipt-empty"
+    gunbc.read_set_restore.FastLaneBinaryNotExecutable => "binary-not-executable"
+    gunbc.read_set_restore.FastLaneIdentityMalformed => "identity-malformed"
+    gunbc.read_set_restore.FastLaneImplementationUnplaceable { module: _ } => "implementation-unplaceable"
+    gunbc.read_set_restore.FastLaneReadSetUnestablished { cause: u } => unestablished_tag(u: u)
+    gunbc.read_set_restore.FastLaneInputChanged { path: _, entry: e } => concat(origin_tag(o: e.origin), member_tag(m: e.member))
   }
 }
 
-fn unestablished_tag(u: ReadSetUnestablishedCause) -> String {
+fn unestablished_tag(u: v2.std.read_set.ReadSetUnestablishedCause) -> String {
   match u {
-    ReadSetRecordingLineUnreadable { line: _ } => "receipt-line-unreadable"
-    ReadSetChangeObservationUnavailable => "diff-unreadable"
-    ReadSetChangedPathUndecidable { path: _ } => "path-undecidable"
-    ReadSetMemberMalformed { path: _ } => "member-malformed"
+    v2.std.read_set.ReadSetRecordingLineUnreadable { line: _ } => "receipt-line-unreadable"
+    v2.std.read_set.ReadSetChangeObservationUnavailable => "diff-unreadable"
+    v2.std.read_set.ReadSetChangedPathUndecidable { path: _ } => "path-undecidable"
+    v2.std.read_set.ReadSetMemberMalformed { path: _ } => "member-malformed"
   }
 }
 
-fn member_tag(m: ReadSetMember) -> String {
+fn member_tag(m: v2.std.read_set.ReadSetMember) -> String {
   match m {
-    ReadSetFile { path: _ } => "-exact"
-    ReadSetProbe { path: _ } => "-exact"
-    ReadSetDir { path: _ } => "-prefix"
+    v2.std.read_set.ReadSetFile { path: _ } => "-exact"
+    v2.std.read_set.ReadSetProbe { path: _ } => "-exact"
+    v2.std.read_set.ReadSetDir { path: _ } => "-prefix"
   }
 }
 
-fn origin_tag(o: ReadSetOrigin<FastLaneDeclaredInput>) -> String {
+fn origin_tag(o: v2.std.read_set.ReadSetOrigin<gunbc.read_set_restore.FastLaneDeclaredInput>) -> String {
   match o {
-    ReadSetObserved => "recorded"
-    ReadSetDeclared { reason: FastLaneFixedInput } => "fixed"
-    ReadSetDeclared { reason: FastLaneDecisionImplementation } => "implementation"
+    v2.std.read_set.ReadSetObserved => "recorded"
+    v2.std.read_set.ReadSetDeclared { reason: gunbc.read_set_restore.FastLaneFixedInput } => "fixed"
+    v2.std.read_set.ReadSetDeclared { reason: gunbc.read_set_restore.FastLaneDecisionImplementation } => "implementation"
   }
 }
 
@@ -148,172 +108,172 @@ test fn a_decision_implementation_edit_forces_the_full_run() -> Bool {
 }
 
 test fn an_absent_unit_forces_the_full_run() -> Bool {
-  verdict_tag(v: fast_lane_decide(unit: FastLaneUnitAbsent, changes: ReadSetChangedPaths { paths: [] })) == "no-unit"
+  verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitAbsent, changes: v2.std.read_set.ReadSetChangedPaths { paths: [] })) == "no-unit"
 }
 
 test fn a_corrupt_unit_forces_the_full_run() -> Bool {
-  let clean = ReadSetChangedPaths { paths: [] }
-  verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: [], binary_executable: true, identity_text: fixture_identity_file() }, changes: clean)) == "receipt-empty"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: false, identity_text: fixture_identity_file() }, changes: clean)) == "binary-not-executable"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: "" }, changes: clean)) == "identity-malformed"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: concat(fixture_identity_file(), fixture_identity_file()) }, changes: clean)) == "identity-malformed"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: concat(fixture_identity_file(), "junk") }, changes: clean)) == "identity-malformed"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: fixture_identity }, changes: clean)) == "identity-malformed"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: concat("\n", fixture_identity) }, changes: clean)) == "identity-malformed"
-    && verdict_tag(v: fast_lane_decide(unit: FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\n" }, changes: clean)) == "identity-malformed"
+  let clean = v2.std.read_set.ReadSetChangedPaths { paths: [] }
+  verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: [], binary_executable: true, identity_text: fixture_identity_file() }, changes: clean)) == "receipt-empty"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: false, identity_text: fixture_identity_file() }, changes: clean)) == "binary-not-executable"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: "" }, changes: clean)) == "identity-malformed"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: concat(fixture_identity_file(), fixture_identity_file()) }, changes: clean)) == "identity-malformed"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: concat(fixture_identity_file(), "junk") }, changes: clean)) == "identity-malformed"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: fixture_identity }, changes: clean)) == "identity-malformed"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: concat("\n", fixture_identity) }, changes: clean)) == "identity-malformed"
+    && verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: fixture_receipt, binary_executable: true, identity_text: "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\n" }, changes: clean)) == "identity-malformed"
 }
 
 test fn an_unreadable_receipt_line_forces_the_full_run() -> Bool {
-  let clean = ReadSetChangedPaths { paths: [] }
+  let clean = v2.std.read_set.ReadSetChangedPaths { paths: [] }
   all(
     ["blob dag/x.dag", "file /abs/x.dag", "file ", "dir dag/gunbc/", "dir dag/../src", "file dag//x.dag", "probe ./x.dag"],
-    bad => verdict_tag(v: fast_lane_decide(
-      unit: FastLaneUnitRestored { receipt_lines: concat(fixture_receipt, [bad]), binary_executable: true, identity_text: fixture_identity_file() },
+    bad => verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(
+      unit: gunbc.read_set_restore.FastLaneUnitRestored { receipt_lines: concat(fixture_receipt, [bad]), binary_executable: true, identity_text: fixture_identity_file() },
       changes: clean
     )) == "receipt-line-unreadable"
   )
 }
 
 test fn an_unanswered_diff_or_an_undecidable_path_forces_the_full_run() -> Bool {
-  verdict_tag(v: fast_lane_decide(unit: fixture_unit(), changes: ReadSetChangesUnobserved)) == "diff-unreadable"
+  verdict_tag(v: gunbc.read_set_restore.fast_lane_decide(unit: fixture_unit(), changes: v2.std.read_set.ReadSetChangesUnobserved)) == "diff-unreadable"
     && verdict_tag(v: decide_paths(paths: ["docs/a\nb.md"])) == "path-undecidable"
 }
 
-fn declared_fixed(member: ReadSetMember) -> ReadSetEntry<FastLaneDeclaredInput> {
-  ReadSetEntry { member: member, origin: ReadSetDeclared { reason: FastLaneFixedInput } }
+fn declared_fixed(member: v2.std.read_set.ReadSetMember) -> v2.std.read_set.ReadSetEntry<gunbc.read_set_restore.FastLaneDeclaredInput> {
+  v2.std.read_set.ReadSetEntry { member: member, origin: v2.std.read_set.ReadSetDeclared { reason: gunbc.read_set_restore.FastLaneFixedInput } }
 }
 
-fn validity_tag(v: ReadSetValidity<FastLaneDeclaredInput>) -> String {
+fn validity_tag(v: v2.std.read_set.ReadSetValidity<gunbc.read_set_restore.FastLaneDeclaredInput>) -> String {
   match v {
-    ReadSetValid => "valid"
-    ReadSetInvalidated { path: _, entry: e } => concat(origin_tag(o: e.origin), member_tag(m: e.member))
-    ReadSetUnestablished { cause: c } => unestablished_tag(u: c)
+    v2.std.read_set.ReadSetValid => "valid"
+    v2.std.read_set.ReadSetInvalidated { path: _, entry: e } => concat(origin_tag(o: e.origin), member_tag(m: e.member))
+    v2.std.read_set.ReadSetUnestablished { cause: c } => unestablished_tag(u: c)
   }
 }
 
 test fn a_malformed_declared_member_is_unestablished_not_valid() -> Bool {
-  let changed = ReadSetChangedPaths { paths: ["Cargo.lock"] }
+  let changed = v2.std.read_set.ReadSetChangedPaths { paths: ["Cargo.lock"] }
   all(
     ["../Cargo.lock", "/Cargo.lock", "./Cargo.lock", "", "src//v1"],
-    bad => validity_tag(v: validate_read_set(entries: [declared_fixed(member: ReadSetFile { path: bad })], changes: changed)) == "member-malformed"
+    bad => validity_tag(v: v2.std.read_set.validate_read_set(entries: [declared_fixed(member: v2.std.read_set.ReadSetFile { path: bad })], changes: changed)) == "member-malformed"
   )
-    && validity_tag(v: validate_read_set(entries: [declared_fixed(member: ReadSetDir { path: "src/v1/" })], changes: changed)) == "member-malformed"
-    && validity_tag(v: validate_read_set(entries: [declared_fixed(member: ReadSetFile { path: "Cargo.lock" })], changes: changed)) == "fixed-exact"
+    && validity_tag(v: v2.std.read_set.validate_read_set(entries: [declared_fixed(member: v2.std.read_set.ReadSetDir { path: "src/v1/" })], changes: changed)) == "member-malformed"
+    && validity_tag(v: v2.std.read_set.validate_read_set(entries: [declared_fixed(member: v2.std.read_set.ReadSetFile { path: "Cargo.lock" })], changes: changed)) == "fixed-exact"
 }
 
 test fn every_implementation_module_has_its_layout_path() -> Bool {
-  all(fast_lane_decision_implementation_modules, m => layout_module_storage_path(module: m) != Absent)
-    && (length(xs: fast_lane_unplaceable_modules()) == 0)
-    && layout_module_storage_path(module: "gunbc.read_set_restore") == Present { value: "dag/gunbc/read_set_restore.dag" }
+  all(gunbc.read_set_restore.fast_lane_decision_implementation_modules, m => gunbc.source_layout.layout_module_storage_path(module: m) != std.optional.Absent)
+    && (length(xs: gunbc.read_set_restore.fast_lane_unplaceable_modules()) == 0)
+    && gunbc.source_layout.layout_module_storage_path(module: "gunbc.read_set_restore") == std.optional.Present { value: "dag/gunbc/read_set_restore.dag" }
 }
 
 test fn the_emitted_decision_carries_the_rule_rows_and_answers_skip_last() -> Bool {
-  let script = fast_lane_decision_script()
-  let skip_line = join(["'", fast_lane_skip_output, "=''", fast_lane_skip_true, "'"], "")
-  fast_lane_decision_script_is_renderable()
-    && (string_contains(s: script, pattern: fast_lane_decision_unemittable_marker) == false)
-    && all(read_set_exact_paths(entries: fast_lane_declared_entries()), p => string_contains(s: script, pattern: join(["'", p, "'"], "")))
-    && all(read_set_dir_prefixes(entries: fast_lane_declared_entries()), q => string_contains(s: script, pattern: join(["'", q, "'"], "")))
+  let script = gunbc.read_set_restore.fast_lane_decision_script()
+  let skip_line = join(["'", gunbc.read_set_schema.fast_lane_skip_output, "=''", gunbc.read_set_schema.fast_lane_skip_true, "'"], "")
+  gunbc.read_set_restore.fast_lane_decision_script_is_renderable()
+    && (string_contains(s: script, pattern: gunbc.read_set_restore.fast_lane_decision_unemittable_marker) == false)
+    && all(v2.std.read_set.read_set_exact_paths(entries: gunbc.read_set_restore.fast_lane_declared_entries()), p => string_contains(s: script, pattern: join(["'", p, "'"], "")))
+    && all(v2.std.read_set.read_set_dir_prefixes(entries: gunbc.read_set_restore.fast_lane_declared_entries()), q => string_contains(s: script, pattern: join(["'", q, "'"], "")))
     && string_contains(s: script, pattern: "'--no-renames' '-z' \"$FAST_LANE_ANCESTOR\" 'HEAD'")
     && (length(xs: split(s: script, delimiter: skip_line)) == 2)
-    && (string_contains(s: trim(split(s: script, delimiter: skip_line) |> fold(init: "", f: (acc, part) => part)), pattern: "\n") == false)
-    && string_contains(s: script, pattern: join([fast_lane_compiler_identity_output, "="], ""))
+    && (string_contains(s: std.algebra.trim(split(s: script, delimiter: skip_line) |> fold(init: "", f: (acc, part) => part)), pattern: "\n") == false)
+    && string_contains(s: script, pattern: join([gunbc.read_set_schema.fast_lane_compiler_identity_output, "="], ""))
 }
 
 test fn the_native_cli_consumers_read_one_shared_expression() -> Bool {
-  string_contains(s: parse_verdict_compiler_expr(), pattern: "steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity")
-    && string_contains(s: parse_verdict_compiler_expr(), pattern: "steps.emit_build_v2_native_cli.outputs.compiler_identity")
-    && string_contains(s: parse_verdict_restore_receipts_key(), pattern: parse_verdict_compiler_expr())
-    && string_contains(s: parse_verdict_reuse_command(), pattern: native_cli_bin())
-    && string_contains(s: parse_verdict_reuse_command(), pattern: parse_verdict_compiler_expr())
-    && string_contains(s: parse_verdict_publish_command(), pattern: native_cli_bin())
-    && string_contains(s: fast_lane_check_command(verb: cli_verb_check_layout), pattern: native_cli_bin())
-    && string_contains(s: native_cli_bin(), pattern: "steps.fast_lane.outputs.skip == 'true'")
+  string_contains(s: gunbc.parse_verdict_publish.parse_verdict_compiler_expr(), pattern: "steps.fast_lane.outputs.skip == 'true' && steps.fast_lane.outputs.compiler_identity")
+    && string_contains(s: gunbc.parse_verdict_publish.parse_verdict_compiler_expr(), pattern: "steps.emit_build_v2_native_cli.outputs.compiler_identity")
+    && string_contains(s: gunbc.parse_verdict_restore.parse_verdict_restore_receipts_key(), pattern: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())
+    && string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: gunbc.parse_verdict_publish.native_cli_bin())
+    && string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())
+    && string_contains(s: gunbc.parse_verdict_publish.parse_verdict_publish_command(), pattern: gunbc.parse_verdict_publish.native_cli_bin())
+    && string_contains(s: gunbc.read_set_restore.fast_lane_check_command(verb: v2.cli.population_verb_names.cli_verb_check_layout), pattern: gunbc.parse_verdict_publish.native_cli_bin())
+    && string_contains(s: gunbc.parse_verdict_publish.native_cli_bin(), pattern: "steps.fast_lane.outputs.skip == 'true'")
 }
 
-fn run_step_env_value(step: Step, key: String) -> String {
+fn run_step_env_value(step: extdeps.github.actions.Step, key: String) -> String {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match e {
-        Present { value: kvs } => fold(kvs, init: "", f: fn(acc, k) { if k.key == key { match k.value { YamlString { value: v } => v  _ => acc } } else { acc } })
-        Absent => ""
+        std.optional.Present { value: kvs } => fold(kvs, init: "", f: fn(acc, k) { if k.key == key { match k.value { extdeps.languages.yaml.types.YamlString { value: v } => v  _ => acc } } else { acc } })
+        std.optional.Absent => ""
       }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
 test fn the_stage_step_saves_only_the_fresh_product() -> Bool {
-  (run_step_env_value(step: fast_lane_stage_step(), key: "COMPILER") == parse_verdict_fresh_compiler_expr())
-    && (run_step_env_value(step: fast_lane_stage_step(), key: "GEN_ONE") == parse_verdict_generation_one_bin())
-    && (string_contains(s: parse_verdict_fresh_compiler_expr(), pattern: "fast_lane") == false)
+  (run_step_env_value(step: gunbc.read_set_publish.fast_lane_stage_step(), key: "COMPILER") == gunbc.parse_verdict_publish.parse_verdict_fresh_compiler_expr())
+    && (run_step_env_value(step: gunbc.read_set_publish.fast_lane_stage_step(), key: "GEN_ONE") == gunbc.parse_verdict_publish.parse_verdict_generation_one_bin())
+    && (string_contains(s: gunbc.parse_verdict_publish.parse_verdict_fresh_compiler_expr(), pattern: "fast_lane") == false)
 }
 
-fn digest_recording(identity: Optional<String>, accepts: ReadSetDigestAccepts) -> ReadSetDigestRecording {
-  ReadSetDigestRecording { generator: "digest-claim", recorded_generator_identity: identity, recorded_accepts: accepts }
+fn digest_recording(identity: Optional<String>, accepts: v2.std.read_set.ReadSetDigestAccepts) -> v2.std.read_set.ReadSetDigestRecording {
+  v2.std.read_set.ReadSetDigestRecording { generator: "digest-claim", recorded_generator_identity: identity, recorded_accepts: accepts }
 }
 
-fn one_accept() -> Map<String, String> {
-  let empty_accepts: Map<String, String> = empty_map()
-  map_insert(m: empty_accepts, key: "mod", value: "d")
+fn one_accept() -> std.types.Map<String, String> {
+  let empty_accepts: std.types.Map<String, String> = std.algebra.empty_map()
+  std.algebra.map_insert(m: empty_accepts, key: "mod", value: "d")
 }
 
-fn digest_tag(v: ReadSetDigestValidity) -> String {
+fn digest_tag(v: v2.std.read_set.ReadSetDigestValidity) -> String {
   match v {
-    ReadSetDigestValid => "valid"
-    ReadSetDigestInvalidated { member: _, generator: _, reason: DigestGeneratorChanged } => "stale-generator"
-    ReadSetDigestInvalidated { member: _, generator: _, reason: DigestChanged } => "stale-input"
-    ReadSetDigestUnestablished { cause: DigestRecordingCold } => "cold"
-    ReadSetDigestUnestablished { cause: DigestRecordingMissing } => "missing"
-    ReadSetDigestUnestablished { cause: DigestRecordingCorrupt { line: _ } } => "corrupt"
-    ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: _ } } => "malformed"
-    ReadSetDigestUnestablished { cause: DigestResultAbsent } => "absent"
+    v2.std.read_set.ReadSetDigestValid => "valid"
+    v2.std.read_set.ReadSetDigestInvalidated { member: _, generator: _, reason: v2.std.read_set.DigestGeneratorChanged } => "stale-generator"
+    v2.std.read_set.ReadSetDigestInvalidated { member: _, generator: _, reason: v2.std.read_set.DigestChanged } => "stale-input"
+    v2.std.read_set.ReadSetDigestUnestablished { cause: v2.std.read_set.DigestRecordingCold } => "cold"
+    v2.std.read_set.ReadSetDigestUnestablished { cause: v2.std.read_set.DigestRecordingMissing } => "missing"
+    v2.std.read_set.ReadSetDigestUnestablished { cause: v2.std.read_set.DigestRecordingCorrupt { line: _ } } => "corrupt"
+    v2.std.read_set.ReadSetDigestUnestablished { cause: v2.std.read_set.DigestMemberMalformed { path: _ } } => "malformed"
+    v2.std.read_set.ReadSetDigestUnestablished { cause: v2.std.read_set.DigestResultAbsent } => "absent"
   }
 }
 
 test fn digest_valid_when_identity_and_digest_match() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsRecorded { accepts: one_accept() }),
-    member: ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "valid"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsRecorded { accepts: one_accept() }),
+    member: v2.std.read_set.ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "valid"
 }
 
 test fn digest_change_invalidates_as_stale_input() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsRecorded { accepts: one_accept() }),
-    member: ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "OTHER")) == "stale-input"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsRecorded { accepts: one_accept() }),
+    member: v2.std.read_set.ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "OTHER")) == "stale-input"
 }
 
 test fn generator_identity_change_invalidates_as_stale_generator() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsRecorded { accepts: one_accept() }),
-    member: ReadSetFile { path: "mod" }, current_generator_identity: "OTHER", current_digest: "d")) == "stale-generator"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsRecorded { accepts: one_accept() }),
+    member: v2.std.read_set.ReadSetFile { path: "mod" }, current_generator_identity: "OTHER", current_digest: "d")) == "stale-generator"
 }
 
 test fn absent_digest_recording_is_cold() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Absent, accepts: DigestAcceptsRecorded { accepts: one_accept() }),
-    member: ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "cold"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Absent, accepts: v2.std.read_set.DigestAcceptsRecorded { accepts: one_accept() }),
+    member: v2.std.read_set.ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "cold"
 }
 
 test fn accepts_entry_absent_is_missing() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsAbsent),
-    member: ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "missing"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsAbsent),
+    member: v2.std.read_set.ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "missing"
 }
 
 test fn unreadable_digest_recording_is_corrupt() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsUnreadable { line: "corrupt-line" }),
-    member: ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "corrupt"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsUnreadable { line: "corrupt-line" }),
+    member: v2.std.read_set.ReadSetFile { path: "mod" }, current_generator_identity: "g", current_digest: "d")) == "corrupt"
 }
 
 test fn malformed_member_path_is_unestablished() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsRecorded { accepts: one_accept() }),
-    member: ReadSetFile { path: "../mod" }, current_generator_identity: "g", current_digest: "d")) == "malformed"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsRecorded { accepts: one_accept() }),
+    member: v2.std.read_set.ReadSetFile { path: "../mod" }, current_generator_identity: "g", current_digest: "d")) == "malformed"
 }
 
 test fn unrecorded_member_is_result_absent() -> Bool {
-  digest_tag(v: validate_read_set_digest(
-    recording: digest_recording(identity: Present { value: "g" }, accepts: DigestAcceptsRecorded { accepts: one_accept() }),
-    member: ReadSetFile { path: "other" }, current_generator_identity: "g", current_digest: "d")) == "absent"
+  digest_tag(v: v2.std.read_set.validate_read_set_digest(
+    recording: digest_recording(identity: std.optional.Present { value: "g" }, accepts: v2.std.read_set.DigestAcceptsRecorded { accepts: one_accept() }),
+    member: v2.std.read_set.ReadSetFile { path: "other" }, current_generator_identity: "g", current_digest: "d")) == "absent"
 }

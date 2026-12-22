@@ -1,79 +1,58 @@
 module gunbc.host.host_hygiene_reaper_remediate
 
-import std.types { String, NonEmptyStr, Bool, List, FilePath }
-import std.disposition { Disposition, Terminal }
-import extdeps.shell
-import extdeps.posix.signal
-import extdeps.posix.process { signal_target_pid_of_text }
-import gunbc.host.host_hygiene_reaper {
-  ResidualSlotObservation,
-  ReapRefusalCause,
-  ResidualReapAction,
-  NoActionNeeded,
-  RemoveOverrideOnly,
-  KillOccupantAndRemoveOverride,
-  ReapRefused,
-  residual_reap_action,
-}
-import gunbc.host.host_hygiene_reaper_observe {
-  ResidualSlotObserveOutcome,
-  ResidualSlotObserved,
-  ResidualSlotObserveRefused,
-  host_hygiene_override_dir_for_unit,
-}
 
-data gunbc_host_hygiene_reaper_remediate_scope_disposition: Disposition = Terminal {
+data gunbc_host_hygiene_reaper_remediate_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "The MUTATE half of the reaper vertical (brief: split observe from mutate — a reaper that mutates on a misread IS the harm). The BOUND is structural, not a literal check in a script body: every effect this module can describe carries a `unit: NonEmptyStr` it did not choose — residual_reap_effect_for takes a ResidualSlotObservation the OBSERVE vertical already vetted (host_hygiene_reaper_observe.observe_residual_slot), and the override directory an effect touches is producible only through host_hygiene_reaper_observe.host_hygiene_override_dir_for_unit, a pure function of that same vetted unit. This module recomputes residual_reap_action(obs) INTERNALLY from gunbc.host.host_hygiene_reaper's single decision authority rather than accepting a caller-supplied ResidualReapAction — the only path to a KillOccupantAndRemoveOverride or RemoveOverrideDirEffect is through that one vetted function, never through gunbc.host.host_hygiene_reaper's permanent RED-control residual_reap_action_absorbing_fallback_widen_sketch fixture, which this module never imports."
 }
 
 type ResidualReapEffect
-  = NoEffect { unit: NonEmptyStr }
-  | RemoveOverrideDirEffect { unit: NonEmptyStr, dir: NonEmptyStr }
-  | TerminateOccupantsAndRemoveOverrideEffect { unit: NonEmptyStr, pids: List<NonEmptyStr>, dir: NonEmptyStr }
-  | ReapEffectRefused { unit: NonEmptyStr, cause: ReapRefusalCause }
+  = NoEffect { unit: std.types.NonEmptyStr }
+  | RemoveOverrideDirEffect { unit: std.types.NonEmptyStr, dir: std.types.NonEmptyStr }
+  | TerminateOccupantsAndRemoveOverrideEffect { unit: std.types.NonEmptyStr, pids: std.types.List<std.types.NonEmptyStr>, dir: std.types.NonEmptyStr }
+  | ReapEffectRefused { unit: std.types.NonEmptyStr, cause: gunbc.host.host_hygiene_reaper.ReapRefusalCause }
 
-fn residual_reap_effect_for(obs: ResidualSlotObservation, occupant_pids: List<NonEmptyStr>) -> ResidualReapEffect {
-  match residual_reap_action(obs: obs) {
-    NoActionNeeded => NoEffect { unit: obs.unit }
-    RemoveOverrideOnly => RemoveOverrideDirEffect {
+fn residual_reap_effect_for(obs: gunbc.host.host_hygiene_reaper.ResidualSlotObservation, occupant_pids: std.types.List<std.types.NonEmptyStr>) -> ResidualReapEffect {
+  match gunbc.host.host_hygiene_reaper.residual_reap_action(obs: obs) {
+    gunbc.host.host_hygiene_reaper.NoActionNeeded => NoEffect { unit: obs.unit }
+    gunbc.host.host_hygiene_reaper.RemoveOverrideOnly => RemoveOverrideDirEffect {
       unit: obs.unit,
-      dir: host_hygiene_override_dir_for_unit(unit: obs.unit),
+      dir: gunbc.host.host_hygiene_reaper_observe.host_hygiene_override_dir_for_unit(unit: obs.unit),
     }
-    KillOccupantAndRemoveOverride => TerminateOccupantsAndRemoveOverrideEffect {
+    gunbc.host.host_hygiene_reaper.KillOccupantAndRemoveOverride => TerminateOccupantsAndRemoveOverrideEffect {
       unit: obs.unit,
       pids: occupant_pids,
-      dir: host_hygiene_override_dir_for_unit(unit: obs.unit),
+      dir: gunbc.host.host_hygiene_reaper_observe.host_hygiene_override_dir_for_unit(unit: obs.unit),
     }
-    ReapRefused { cause: c } => ReapEffectRefused { unit: obs.unit, cause: c }
+    gunbc.host.host_hygiene_reaper.ReapRefused { cause: c } => ReapEffectRefused { unit: obs.unit, cause: c }
   }
 }
 
-fn residual_reap_effect_for_outcome(o: ResidualSlotObserveOutcome) -> ResidualReapEffect? {
+fn residual_reap_effect_for_outcome(o: gunbc.host.host_hygiene_reaper_observe.ResidualSlotObserveOutcome) -> ResidualReapEffect? {
   match o {
-    ResidualSlotObserved { slot: s, occupant_pids: p } => Present { value: residual_reap_effect_for(obs: s, occupant_pids: p) }
-    ResidualSlotObserveRefused { unit: _, cause: _ } => none
+    gunbc.host.host_hygiene_reaper_observe.ResidualSlotObserved { slot: s, occupant_pids: p } => Present { value: residual_reap_effect_for(obs: s, occupant_pids: p) }
+    gunbc.host.host_hygiene_reaper_observe.ResidualSlotObserveRefused { unit: _, cause: _ } => none
   }
 }
 
 type ResidualReapApplyOutcome
-  = ResidualReapApplied { unit: NonEmptyStr }
-  | ResidualReapApplyRefused { unit: NonEmptyStr, cause: String }
+  = ResidualReapApplied { unit: std.types.NonEmptyStr }
+  | ResidualReapApplyRefused { unit: std.types.NonEmptyStr, cause: String }
 
 type OccupantTermination
   = OccupantsTerminated
-  | OccupantPidRefused { pid: NonEmptyStr }
+  | OccupantPidRefused { pid: std.types.NonEmptyStr }
   | OccupantSignalFailed
 
-fn apply_terminate_occupants(pids: List<NonEmptyStr>) -> OccupantTermination {
-  let refused = filter(pids, pid => match signal_target_pid_of_text(text: pid as String) {
+fn apply_terminate_occupants(pids: std.types.List<std.types.NonEmptyStr>) -> OccupantTermination {
+  let refused = filter(pids, pid => match extdeps.posix.process.signal_target_pid_of_text(text: pid as String) {
     Present { value: _ } => false
     Absent => true
   })
   match refused.first() {
     Present { value: pid } => OccupantPidRefused { pid: pid }
     Absent => {
-      let results = map(pids, pid => match signal_target_pid_of_text(text: pid as String) {
-        Present { value: target } => posix.Signal.TerminateProcess(target: target).success
+      let results = map(pids, pid => match extdeps.posix.process.signal_target_pid_of_text(text: pid as String) {
+        Present { value: target } => extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
         Absent => false
       })
       if length(filter(results, r => !r)) == 0 { OccupantsTerminated } else { OccupantSignalFailed }
@@ -86,7 +65,7 @@ fn apply_residual_reap_effect(effect: ResidualReapEffect) -> ResidualReapApplyOu
     NoEffect { unit: u } => ResidualReapApplied { unit: u }
     ReapEffectRefused { unit: u, cause: _ } => ResidualReapApplied { unit: u }
     RemoveOverrideDirEffect { unit: u, dir: dir } =>
-      if shell.Remove.RecursiveForce(path: dir as FilePath).success {
+      if extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success {
         ResidualReapApplied { unit: u }
       } else {
         ResidualReapApplyRefused { unit: u, cause: "rm -rf of stale system.control override dir failed" }
@@ -94,7 +73,7 @@ fn apply_residual_reap_effect(effect: ResidualReapEffect) -> ResidualReapApplyOu
     TerminateOccupantsAndRemoveOverrideEffect { unit: u, pids: pids, dir: dir } =>
       match apply_terminate_occupants(pids: pids) {
         OccupantsTerminated =>
-          if shell.Remove.RecursiveForce(path: dir as FilePath).success {
+          if extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success {
             ResidualReapApplied { unit: u }
           } else {
             ResidualReapApplyRefused { unit: u, cause: "occupant termination succeeded but rm -rf of override dir failed" }

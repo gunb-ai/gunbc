@@ -1,85 +1,35 @@
 module test.claim.roadmap.dispatch_worker_traversal_witness
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.access.posix { FileMode, FileOwnership, PermissionBits, file_mode_of_octal_text }
-import gunbc.roadmap.dispatch_worker_traversal {
-  HandedPath,
-  AncestorStat,
-  AncestorStatObserved,
-  AncestorStatUnobserved,
-  WorkerMembership,
-  WorkerMembershipObserved,
-  WorkerMembershipUnobserved,
-  DispatchWorkerTraversalAdmitted,
-  DispatchWorkerAncestorNotTraversable,
-  DispatchWorkerTraversalCouldNotLook,
-  dispatch_worker_traversal_admit,
-  dispatch_worker_traversal_wire,
-  dispatch_worker_handed_chain,
-  dispatch_worker_chain_paths,
-  worker_membership_of_id_line,
-  dispatch_worker_entered_paths,
-}
-import gunbc.roadmap.roadmap_belt_actuate { belt_worker_traversal_outcome }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  dispatch_worker_unit_properties,
-  gunbc_harness_spawn_argv,
-  gunbc_harness_worker_function,
-}
-import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_handed_set, dispatch_worker_credentials }
-import gunbc.harness.harness_operator_credential { operator_route_credential_file, operator_route_certificate_file }
-import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
-import gunbc.roadmap.dispatch_worker_handed_set {
-  HandedEntry,
-  HandedSourceRoot,
-  HandedReadOnly,
-  dispatch_worker_source_roots,
-  dispatch_worker_path_settings_are_the_set,
-  dispatch_worker_set_exit_root,
-  dispatch_worker_set_credential_settings,
-  HandedCredentialSource,
-}
-import extdeps.systemd { ReadOnlyPathsProperty, BindPathsProperty }
-import extdeps.systemd.systemd_run {
-  NamedUnitSetting, SystemdRunProperty, LoadCredentialSetting,
-  systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused,
-  CredentialIdentifierInvalid, CredentialSourceNotOneAbsolutePath,
-}
-import std.measure { kibibyte }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, srv1_dashboard_lab_root, srv1_live_dashboard_instance }
-import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 
-fn none_mode() -> FileMode {
-  let nothing = PermissionBits { read: false, write: false, execute: false }
-  FileMode { owner: nothing, group: nothing, other: nothing, setuid: false, setgid: false, sticky: false }
+fn none_mode() -> extdeps.access.posix.FileMode {
+  let nothing = extdeps.access.posix.PermissionBits { read: false, write: false, execute: false }
+  extdeps.access.posix.FileMode { owner: nothing, group: nothing, other: nothing, setuid: false, setgid: false, sticky: false }
 }
 
-fn mode(octal: String) -> FileMode {
-  match file_mode_of_octal_text(text: octal) {
-    Present { value: m } => m
-    Absent => none_mode()
+fn mode(octal: String) -> extdeps.access.posix.FileMode {
+  match extdeps.access.posix.file_mode_of_octal_text(text: octal) {
+    std.optional.Present { value: m } => m
+    std.optional.Absent => none_mode()
   }
 }
 
-fn dir(path: String, uid: Int, gid: Int, octal: String) -> AncestorStat {
-  AncestorStatObserved { path: path, ownership: FileOwnership { uid: uid, gid: gid }, mode: mode(octal: octal) }
+fn dir(path: String, uid: Int, gid: Int, octal: String) -> gunbc.roadmap.dispatch_worker_traversal.AncestorStat {
+  gunbc.roadmap.dispatch_worker_traversal.AncestorStatObserved { path: path, ownership: extdeps.access.posix.FileOwnership { uid: uid, gid: gid }, mode: mode(octal: octal) }
 }
 
-fn worker() -> WorkerMembership {
-  WorkerMembershipObserved { worker: "gunbc-worker", uid: 1004, gids: [1004, 1003] }
+fn worker() -> gunbc.roadmap.dispatch_worker_traversal.WorkerMembership {
+  gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipObserved { worker: "gunbc-worker", uid: 1004, gids: [1004, 1003] }
 }
 
 fn lab_old_root() -> String {
   "/home/briansrls/.local/share/gunbc-dashboard-instances/codex-provider-feedback-v0"
 }
 
-fn handed_source(root: String) -> List<HandedPath> {
-  [HandedPath { path: join([root, "/source"], ""), leaf_is_directory: true }]
+fn handed_source(root: String) -> std.types.List<gunbc.roadmap.dispatch_worker_traversal.HandedPath> {
+  [gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: join([root, "/source"], ""), leaf_is_directory: true }]
 }
 
-fn old_chain() -> List<AncestorStat> {
+fn old_chain() -> std.types.List<gunbc.roadmap.dispatch_worker_traversal.AncestorStat> {
   [
     dir(path: "/home", uid: 0, gid: 0, octal: "755"),
     dir(path: "/home/briansrls", uid: 1000, gid: 1000, octal: "755"),
@@ -91,7 +41,7 @@ fn old_chain() -> List<AncestorStat> {
   ]
 }
 
-fn new_chain() -> List<AncestorStat> {
+fn new_chain() -> std.types.List<gunbc.roadmap.dispatch_worker_traversal.AncestorStat> {
   [
     dir(path: "/opt", uid: 0, gid: 0, octal: "755"),
     dir(path: "/opt/gunbc-lab", uid: 1000, gid: 1000, octal: "755"),
@@ -101,13 +51,13 @@ fn new_chain() -> List<AncestorStat> {
 }
 
 test fn the_observed_lab_chain_refuses_naming_local_share_and_emits_no_spawn() -> Bool {
-  let reach = dispatch_worker_traversal_admit(handed: handed_source(root: lab_old_root()), stats: old_chain(), membership: worker())
+  let reach = gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: handed_source(root: lab_old_root()), stats: old_chain(), membership: worker())
   match reach {
-    DispatchWorkerAncestorNotTraversable { worker: w, handed_path: _, blocking_dir: d, observed_owner: o, observed_mode: _ } =>
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerAncestorNotTraversable { worker: w, handed_path: _, blocking_dir: d, observed_owner: o, observed_mode: _ } =>
       w == "gunbc-worker" && d == "/home/briansrls/.local/share" && o.uid == 1000
-        && string_contains(s: dispatch_worker_traversal_wire(reach: reach), pattern: "710")
-        && string_contains(s: dispatch_worker_traversal_wire(reach: reach), pattern: "/home/briansrls/.local/share")
-        && match belt_worker_traversal_outcome(reach: reach) {
+        && string_contains(s: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_wire(reach: reach), pattern: "710")
+        && string_contains(s: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_wire(reach: reach), pattern: "/home/briansrls/.local/share")
+        && match gunbc.roadmap.roadmap_belt_actuate.belt_worker_traversal_outcome(reach: reach) {
           ExecStepFailed { step: s, detail: _ } => s == "worker-traversal"
           ExecStepsOk => false
         }
@@ -116,28 +66,28 @@ test fn the_observed_lab_chain_refuses_naming_local_share_and_emits_no_spawn() -
 }
 
 test fn the_re_rooted_lab_chain_admits() -> Bool {
-  match dispatch_worker_traversal_admit(handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"), stats: new_chain(), membership: worker()) {
-    DispatchWorkerTraversalAdmitted => true
+  match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"), stats: new_chain(), membership: worker()) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => true
     _ => false
   }
 }
 
 test fn a_declared_group_the_host_lacks_does_not_admit() -> Bool {
-  let without = WorkerMembershipObserved { worker: "gunbc-worker", uid: 1004, gids: [1004] }
-  match dispatch_worker_traversal_admit(handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"), stats: new_chain(), membership: without) {
-    DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } =>
+  let without = gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipObserved { worker: "gunbc-worker", uid: 1004, gids: [1004] }
+  match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"), stats: new_chain(), membership: without) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } =>
       d == "/opt/gunbc-lab/codex-provider-feedback-v0"
     _ => false
   }
 }
 
 test fn unobserved_membership_is_a_could_not_look_refusal() -> Bool {
-  match dispatch_worker_traversal_admit(
+  match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(
     handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"),
     stats: new_chain(),
-    membership: WorkerMembershipUnobserved { worker: "gunbc-worker", reason: "id could not look the account up" },
+    membership: (gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipUnobserved { worker: "gunbc-worker", reason: "id could not look the account up" }),
   ) {
-    DispatchWorkerTraversalCouldNotLook { worker: _, handed_path: _, subject: s, reason: _ } => s == "the worker's group membership"
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalCouldNotLook { worker: _, handed_path: _, subject: s, reason: _ } => s == "the worker's group membership"
     _ => false
   }
 }
@@ -145,71 +95,71 @@ test fn unobserved_membership_is_a_could_not_look_refusal() -> Bool {
 test fn an_unstatted_ancestor_is_a_could_not_look_refusal_not_a_pass() -> Bool {
   let stats = [
     dir(path: "/opt", uid: 0, gid: 0, octal: "755"),
-    AncestorStatUnobserved { path: "/opt/gunbc-lab", reason: "stat could not read the path" },
+    gunbc.roadmap.dispatch_worker_traversal.AncestorStatUnobserved { path: "/opt/gunbc-lab", reason: "stat could not read the path" },
   ]
-  match dispatch_worker_traversal_admit(handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"), stats: stats, membership: worker()) {
-    DispatchWorkerTraversalCouldNotLook { worker: _, handed_path: _, subject: s, reason: _ } => s == "/opt/gunbc-lab"
+  match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: handed_source(root: "/opt/gunbc-lab/codex-provider-feedback-v0"), stats: stats, membership: worker()) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalCouldNotLook { worker: _, handed_path: _, subject: s, reason: _ } => s == "/opt/gunbc-lab"
     _ => false
   }
 }
 
 test fn the_service_user_passes_the_old_chain_by_observation() -> Bool {
-  let service = WorkerMembershipObserved { worker: "briansrls", uid: 1000, gids: [1000] }
-  match dispatch_worker_traversal_admit(handed: handed_source(root: lab_old_root()), stats: old_chain(), membership: service) {
-    DispatchWorkerTraversalAdmitted => true
+  let service = gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipObserved { worker: "briansrls", uid: 1000, gids: [1000] }
+  match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: handed_source(root: lab_old_root()), stats: old_chain(), membership: service) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => true
     _ => false
   }
 }
 
 test fn id_output_parses_to_numeric_groups_and_garbage_is_unobserved() -> Bool {
-  let parsed = worker_membership_of_id_line(
+  let parsed = gunbc.roadmap.dispatch_worker_traversal.worker_membership_of_id_line(
     worker: "gunbc-worker",
     line: "uid=1004(gunbc-worker) gid=1004(gunbc-worker) groups=1004(gunbc-worker),1003(gunbc-attempt)\n",
   )
   (match parsed {
-    WorkerMembershipObserved { worker: _, uid: u, gids: g } => u == 1004 && g == [1004, 1004, 1003]
-    WorkerMembershipUnobserved { worker: _, reason: _ } => false
+    gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipObserved { worker: _, uid: u, gids: g } => u == 1004 && g == [1004, 1004, 1003]
+    gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipUnobserved { worker: _, reason: _ } => false
   })
-    && (match worker_membership_of_id_line(worker: "w", line: "id: 'w': no such user") {
-      WorkerMembershipUnobserved { worker: _, reason: _ } => true
-      WorkerMembershipObserved { worker: _, uid: _, gids: _ } => false
+    && (match gunbc.roadmap.dispatch_worker_traversal.worker_membership_of_id_line(worker: "w", line: "id: 'w': no such user") {
+      gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipUnobserved { worker: _, reason: _ } => true
+      gunbc.roadmap.dispatch_worker_traversal.WorkerMembershipObserved { worker: _, uid: _, gids: _ } => false
     })
 }
 
 test fn the_chain_orders_ancestors_from_the_root_and_includes_a_directory_leaf() -> Bool {
-  dispatch_worker_handed_chain(handed: HandedPath { path: "/a/b/c", leaf_is_directory: true }) == ["/a", "/a/b", "/a/b/c"]
-    && dispatch_worker_handed_chain(handed: HandedPath { path: "/a/b/c", leaf_is_directory: false }) == ["/a", "/a/b"]
-    && dispatch_worker_chain_paths(handed: [
-      HandedPath { path: "/a/b/c", leaf_is_directory: true },
-      HandedPath { path: "/a/b/d", leaf_is_directory: false },
+  gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_handed_chain(handed: gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: "/a/b/c", leaf_is_directory: true }) == ["/a", "/a/b", "/a/b/c"]
+    && gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_handed_chain(handed: gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: "/a/b/c", leaf_is_directory: false }) == ["/a", "/a/b"]
+    && gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_chain_paths(handed: [
+      gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: "/a/b/c", leaf_is_directory: true },
+      gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: "/a/b/d", leaf_is_directory: false },
     ]) == ["/a", "/a/b", "/a/b/c"]
 }
 
 test fn the_lab_root_is_outside_the_home_tree() -> Bool {
-  !starts_with(s: srv1_dashboard_lab_root as String, prefix: "/home/")
-    && starts_with(s: srv1_dashboard_lab_root as String, prefix: "/opt/gunbc-lab/")
+  !starts_with(s: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root as String, prefix: "/home/")
+    && starts_with(s: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root as String, prefix: "/opt/gunbc-lab/")
 }
 
-fn fixture_hook() -> NonEmptyStr {
-  "+install -d -m 00755 -o svc -g grp /i/attempt-exit-spool/inbox/n+k" as NonEmptyStr
+fn fixture_hook() -> std.types.NonEmptyStr {
+  "+install -d -m 00755 -o svc -g grp /i/attempt-exit-spool/inbox/n+k" as std.types.NonEmptyStr
 }
 
-fn fixture_properties() -> List<SystemdRunProperty> {
-  dispatch_worker_unit_properties(
-    instance: dedicated_worker_probe_instance(),
+fn fixture_properties() -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(
+    instance: test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance(),
     working_directory: "/wt",
     attempt_worktree: "/wt",
     worker_log_path: "/wt/log",
-    granted: kibibyte(count: 1048576),
-    process_bounds: session_process_bounds,
+    granted: std.measure.kibibyte(count: 1048576),
+    process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds,
     exit_hook: fixture_hook(),
-    launch_route: UnitRunOnSystemManager,
+    launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager,
   )
 }
 
-fn fixture_set() -> List<HandedEntry> {
-  dispatch_worker_handed_set(
-    instance: dedicated_worker_probe_instance(),
+fn fixture_set() -> std.types.List<gunbc.roadmap.dispatch_worker_handed_set.HandedEntry> {
+  gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_set(
+    instance: test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance(),
     working_directory: "/wt",
     attempt_worktree: "/wt",
     stdout_path: "/wt/log",
@@ -218,48 +168,48 @@ fn fixture_set() -> List<HandedEntry> {
 }
 
 test fn the_unit_path_settings_are_exactly_the_handed_set_rendering() -> Bool {
-  dispatch_worker_path_settings_are_the_set(properties: fixture_properties(), set: fixture_set(), exit_hook: fixture_hook())
+  gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_path_settings_are_the_set(properties: fixture_properties(), set: fixture_set(), exit_hook: fixture_hook())
 }
 
 test fn the_live_worker_unit_path_settings_are_exactly_the_handed_set_rendering() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let live_set = dispatch_worker_handed_set(
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let live_set = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_handed_set(
     instance: live,
     working_directory: "/wt",
     attempt_worktree: "/wt",
     stdout_path: "/wt/log",
     stderr_path: "/wt/log",
   )
-  let live_props = dispatch_worker_unit_properties(
+  let live_props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(
     instance: live,
     working_directory: "/wt",
     attempt_worktree: "/wt",
     worker_log_path: "/wt/log",
-    granted: kibibyte(count: 1048576),
-    process_bounds: session_process_bounds,
+    granted: std.measure.kibibyte(count: 1048576),
+    process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds,
     exit_hook: fixture_hook(),
-    launch_route: UnitRunOnSystemManager,
+    launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager,
   )
-  dispatch_worker_path_settings_are_the_set(properties: live_props, set: live_set, exit_hook: fixture_hook())
+  gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_path_settings_are_the_set(properties: live_props, set: live_set, exit_hook: fixture_hook())
 }
 
 test fn a_raw_path_setting_beside_the_set_breaks_the_equality() -> Bool {
-  let extra_read_only = concat(fixture_properties(), [NamedUnitSetting { property: ReadOnlyPathsProperty, value: "/srv/elsewhere" as NonEmptyStr }])
-  let extra_bind = concat(fixture_properties(), [NamedUnitSetting { property: BindPathsProperty, value: "/a:/b" as NonEmptyStr }])
-  !dispatch_worker_path_settings_are_the_set(properties: extra_read_only, set: fixture_set(), exit_hook: fixture_hook())
-    && !dispatch_worker_path_settings_are_the_set(properties: extra_bind, set: fixture_set(), exit_hook: fixture_hook())
+  let extra_read_only = concat(fixture_properties(), [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.ReadOnlyPathsProperty, value: "/srv/elsewhere" as std.types.NonEmptyStr }])
+  let extra_bind = concat(fixture_properties(), [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.BindPathsProperty, value: "/a:/b" as std.types.NonEmptyStr }])
+  !gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_path_settings_are_the_set(properties: extra_read_only, set: fixture_set(), exit_hook: fixture_hook())
+    && !gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_path_settings_are_the_set(properties: extra_bind, set: fixture_set(), exit_hook: fixture_hook())
 }
 
 test fn a_set_entry_the_unit_does_not_render_breaks_the_equality() -> Bool {
-  let grown = concat(fixture_set(), [HandedEntry { role: HandedReadOnly { missing_ok: false }, path: "/only/in/the/set" }])
-  !dispatch_worker_path_settings_are_the_set(properties: fixture_properties(), set: grown, exit_hook: fixture_hook())
+  let grown = concat(fixture_set(), [gunbc.roadmap.dispatch_worker_handed_set.HandedEntry { role: gunbc.roadmap.dispatch_worker_handed_set.HandedReadOnly { missing_ok: false }, path: "/only/in/the/set" }])
+  !gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_path_settings_are_the_set(properties: fixture_properties(), set: grown, exit_hook: fixture_hook())
 }
 
 test fn both_source_roots_are_in_the_set_the_argv_and_the_judged_chain() -> Bool {
-  let repo = srv1_lab_dashboard_instance().repo_root as String
-  let roots = dispatch_worker_source_roots(repo_root: repo)
-  let argv = gunbc_harness_spawn_argv(
-    function: gunbc_harness_worker_function,
+  let repo = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance().repo_root as String
+  let roots = gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_source_roots(repo_root: repo)
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_spawn_argv(
+    function: gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_worker_function,
     gunbc_program: "/bin/gunbc",
     repo_root: repo,
     worktree_path: "/wt",
@@ -278,7 +228,7 @@ test fn both_source_roots_are_in_the_set_the_argv_and_the_judged_chain() -> Bool
     && any(argv, w => w == join([repo, "/dag"], ""))
     && any(argv, w => w == join([repo, "/src/v2"], ""))
     && any(
-      dispatch_worker_chain_paths(handed: map(fixture_set(), e => HandedPath { path: e.path, leaf_is_directory: true })),
+      gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_chain_paths(handed: map(fixture_set(), e => gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: e.path, leaf_is_directory: true })),
       p => p == join([repo, "/src/v2"], ""),
     )
 }
@@ -292,43 +242,43 @@ test fn an_unreachable_source_root_refuses_naming_it() -> Bool {
     dir(path: "/opt/gunbc-lab/codex-provider-feedback-v0/source", uid: 1000, gid: 1003, octal: "2770"),
     dir(path: root, uid: 1000, gid: 1000, octal: "700"),
   ]
-  match dispatch_worker_traversal_admit(handed: [HandedPath { path: root, leaf_is_directory: true }], stats: stats, membership: worker()) {
-    DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => d == root
+  match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: [(gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: root, leaf_is_directory: true })], stats: stats, membership: worker()) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => d == root
     _ => false
   }
 }
 
 test fn a_layout_the_worker_cannot_traverse_to_the_exit_inbox_is_admitted() -> Bool {
   let set = fixture_set()
-  let inbox = dispatch_worker_set_exit_root(set: set)
-  let everything = map(set, e => HandedPath { path: e.path, leaf_is_directory: true })
-  let stats = map(dispatch_worker_chain_paths(handed: everything), p =>
+  let inbox = gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_set_exit_root(set: set)
+  let everything = map(set, e => gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: e.path, leaf_is_directory: true })
+  let stats = map(gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_chain_paths(handed: everything), p =>
     if starts_with(s: p, prefix: inbox) {
       dir(path: p, uid: 1000, gid: 1000, octal: "700")
     } else {
       dir(path: p, uid: 0, gid: 0, octal: "755")
     })
-  (match dispatch_worker_traversal_admit(handed: dispatch_worker_entered_paths(set: set), stats: stats, membership: worker()) {
-    DispatchWorkerTraversalAdmitted => true
+  (match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_entered_paths(set: set), stats: stats, membership: worker()) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => true
     _ => false
   })
-    && (match dispatch_worker_traversal_admit(handed: everything, stats: stats, membership: worker()) {
-      DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => starts_with(s: d, prefix: inbox)
+    && (match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: everything, stats: stats, membership: worker()) {
+      gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => starts_with(s: d, prefix: inbox)
       _ => false
     })
-    && count(dispatch_worker_entered_paths(set: set)) + 1 + count(dispatch_worker_credentials(instance: dedicated_worker_probe_instance())) == count(set)
+    && count(gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_entered_paths(set: set)) + 1 + count(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance())) == count(set)
 }
 
-fn loaded_credentials(props: List<SystemdRunProperty>) -> List<SystemdRunProperty> {
+fn loaded_credentials(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   filter(props, p => match p {
-    LoadCredentialSetting { identifier: _, source: _ } => true
+    extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: _, source: _ } => true
     _ => false
   })
 }
 
-fn loads_identifier_from_credstore(props: List<SystemdRunProperty>, identifier: NonEmptyStr, instance_id: String) -> Bool {
+fn loads_identifier_from_credstore(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, identifier: std.types.NonEmptyStr, instance_id: String) -> Bool {
   any(props, p => match p {
-    LoadCredentialSetting { identifier: id, source: src } =>
+    extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: id, source: src } =>
       (id as String) == (identifier as String)
         && starts_with(s: src as String, prefix: "/etc/credstore/")
         && ends_with(s: src as String, suffix: join(["-", instance_id], ""))
@@ -337,74 +287,74 @@ fn loads_identifier_from_credstore(props: List<SystemdRunProperty>, identifier: 
   })
 }
 
-fn loads_both_route_files_from_the_root_credstore(props: List<SystemdRunProperty>, instance_id: String) -> Bool {
+fn loads_both_route_files_from_the_root_credstore(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, instance_id: String) -> Bool {
   count(props) == 2
-    && loads_identifier_from_credstore(props: props, identifier: operator_route_credential_file.identifier, instance_id: instance_id)
-    && loads_identifier_from_credstore(props: props, identifier: operator_route_certificate_file.identifier, instance_id: instance_id)
+    && loads_identifier_from_credstore(props: props, identifier: gunbc.harness.harness_operator_credential.operator_route_credential_file.identifier, instance_id: instance_id)
+    && loads_identifier_from_credstore(props: props, identifier: gunbc.harness.harness_operator_credential.operator_route_certificate_file.identifier, instance_id: instance_id)
 }
 
 test fn the_dedicated_worker_unit_loads_the_route_files_from_the_root_credstore() -> Bool {
-  loads_both_route_files_from_the_root_credstore(props: loaded_credentials(props: fixture_properties()), instance_id: dedicated_worker_probe_instance().instance_id as String)
+  loads_both_route_files_from_the_root_credstore(props: loaded_credentials(props: fixture_properties()), instance_id: test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance().instance_id as String)
 }
 
 test fn a_worker_unit_without_the_certificate_entry_is_refused() -> Bool {
-  let id = dedicated_worker_probe_instance().instance_id as String
-  let without = dispatch_worker_set_credential_settings(set: filter(fixture_set(), e => match e.role {
-    HandedCredentialSource { identifier: i } => (i as String) != (operator_route_certificate_file.identifier as String)
+  let id = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance().instance_id as String
+  let without = gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_set_credential_settings(set: filter(fixture_set(), e => match e.role {
+    gunbc.roadmap.dispatch_worker_handed_set.HandedCredentialSource { identifier: i } => (i as String) != (gunbc.harness.harness_operator_credential.operator_route_certificate_file.identifier as String)
     _ => true
   }))
   !loads_both_route_files_from_the_root_credstore(props: without, instance_id: id)
     && count(without) == 1
-    && loads_both_route_files_from_the_root_credstore(props: dispatch_worker_set_credential_settings(set: fixture_set()), instance_id: id)
+    && loads_both_route_files_from_the_root_credstore(props: gunbc.roadmap.dispatch_worker_handed_set.dispatch_worker_set_credential_settings(set: fixture_set()), instance_id: id)
 }
 
 test fn a_service_user_worker_unit_loads_no_credential() -> Bool {
-  count(loaded_credentials(props: dispatch_worker_unit_properties(
-    instance: srv1_live_dashboard_instance(),
+  count(loaded_credentials(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     working_directory: "/wt",
     attempt_worktree: "/wt",
     worker_log_path: "/wt/log",
-    granted: kibibyte(count: 1048576),
-    process_bounds: session_process_bounds,
+    granted: std.measure.kibibyte(count: 1048576),
+    process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds,
     exit_hook: fixture_hook(),
-    launch_route: UnitRunOnSystemManager,
+    launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager,
   ))) == 0
 }
 
 test fn a_credstore_the_worker_cannot_traverse_is_admitted() -> Bool {
   let set = fixture_set()
-  let everything = map(set, e => HandedPath { path: e.path, leaf_is_directory: true })
-  let stats = map(dispatch_worker_chain_paths(handed: everything), p =>
+  let everything = map(set, e => gunbc.roadmap.dispatch_worker_traversal.HandedPath { path: e.path, leaf_is_directory: true })
+  let stats = map(gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_chain_paths(handed: everything), p =>
     if starts_with(s: p, prefix: "/etc/credstore") {
       dir(path: p, uid: 0, gid: 0, octal: "700")
     } else {
       dir(path: p, uid: 0, gid: 0, octal: "755")
     })
-  (match dispatch_worker_traversal_admit(handed: dispatch_worker_entered_paths(set: set), stats: stats, membership: worker()) {
-    DispatchWorkerTraversalAdmitted => true
+  (match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_entered_paths(set: set), stats: stats, membership: worker()) {
+    gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerTraversalAdmitted => true
     _ => false
   })
-    && (match dispatch_worker_traversal_admit(handed: everything, stats: stats, membership: worker()) {
-      DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => starts_with(s: d, prefix: "/etc/credstore")
+    && (match gunbc.roadmap.dispatch_worker_traversal.dispatch_worker_traversal_admit(handed: everything, stats: stats, membership: worker()) {
+      gunbc.roadmap.dispatch_worker_traversal.DispatchWorkerAncestorNotTraversable { worker: _, handed_path: _, blocking_dir: d, observed_owner: _, observed_mode: _ } => starts_with(s: d, prefix: "/etc/credstore")
       _ => false
     })
 }
 
 test fn load_credential_renders_id_colon_path_and_refuses_what_systemd_would_misread() -> Bool {
-  (match systemd_run_property_assignment(property: LoadCredentialSetting { identifier: "gunbc-router-client-key" as NonEmptyStr, source: "/etc/credstore/k-i" as NonEmptyStr }) {
-    SystemdRunPropertyAssignmentReady { assignment: a } => a == "LoadCredential=gunbc-router-client-key:/etc/credstore/k-i"
-    SystemdRunPropertyAssignmentRefused { cause: _ } => false
+  (match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: (extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: "gunbc-router-client-key" as std.types.NonEmptyStr, source: "/etc/credstore/k-i" as std.types.NonEmptyStr })) {
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentReady { assignment: a } => a == "LoadCredential=gunbc-router-client-key:/etc/credstore/k-i"
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: _ } => false
   })
-    && (match systemd_run_property_assignment(property: LoadCredentialSetting { identifier: "a:b" as NonEmptyStr, source: "/etc/credstore/k" as NonEmptyStr }) {
-      SystemdRunPropertyAssignmentRefused { cause: CredentialIdentifierInvalid } => true
+    && (match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: (extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: "a:b" as std.types.NonEmptyStr, source: "/etc/credstore/k" as std.types.NonEmptyStr })) {
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: extdeps.systemd.systemd_run.CredentialIdentifierInvalid } => true
       _ => false
     })
-    && (match systemd_run_property_assignment(property: LoadCredentialSetting { identifier: "a/b" as NonEmptyStr, source: "/etc/credstore/k" as NonEmptyStr }) {
-      SystemdRunPropertyAssignmentRefused { cause: CredentialIdentifierInvalid } => true
+    && (match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: (extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: "a/b" as std.types.NonEmptyStr, source: "/etc/credstore/k" as std.types.NonEmptyStr })) {
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: extdeps.systemd.systemd_run.CredentialIdentifierInvalid } => true
       _ => false
     })
-    && (match systemd_run_property_assignment(property: LoadCredentialSetting { identifier: "k" as NonEmptyStr, source: "credstore/k" as NonEmptyStr }) {
-      SystemdRunPropertyAssignmentRefused { cause: CredentialSourceNotOneAbsolutePath } => true
+    && (match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: (extdeps.systemd.systemd_run.LoadCredentialSetting { identifier: "k" as std.types.NonEmptyStr, source: "credstore/k" as std.types.NonEmptyStr })) {
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: extdeps.systemd.systemd_run.CredentialSourceNotOneAbsolutePath } => true
       _ => false
     })
 }

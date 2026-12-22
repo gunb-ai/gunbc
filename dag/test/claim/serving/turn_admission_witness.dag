@@ -1,59 +1,26 @@
 module test.claim.serving.turn_admission_witness
 
-import std.measure { token_count, token_count_value }
-import std.types { Bool, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.selection { AvailableIndefinitely, NoTransitionRequired, NoFeasibleAlternativeUse }
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
-import gunbc.serving.replica_endpoint_launch {
-  ReplicaEndpointLaunch, ReplicaLaunchObservation, replica_endpoint_launch, ReplicaLaunchObserved, ReplicaLaunchUnobserved,
-  replica_endpoint_launch_key, replica_endpoint_launch_is,
-}
-import gunbc.serving.turn_admission {
-  ServingQueueReading, QueueDepthRead, GroupOccupied, QueueDepthUnread, GroupIdle, serving_co_tenancy,
-  serving_capacity_pressure, ServingCapacityPressure, RouteAdmittingMore, RouteHoldingForCapacity,
-  CapacityPressureUnread,
-  ServingSeatStanding, SeatStandingRead, SeatStandingUnread, ServingGroupAdmission,
-  ServingCoTenancyClass, InteractiveQualitySensitive, BatchQualityTolerant,
-  AdmissibleForClass, InadmissibleQualityTurnInFlight, InadmissibleGroupNotIdle,
-  InadmissibleRouteHoldingForCapacity, InadmissibleClassCeilingReached, InadmissibleUnexplainedOccupancy,
-  AdmissibilityUnread,
-  serving_group_admission, serving_admission_detail, serving_availability, serving_transition_cost,
-  serving_opportunity_cost,
-  ServingTurnReuse, TurnReuseRead, TurnReuseUnread, ServingHostTierStanding, HostTierRetains,
-  HostTierEmpty, HostTierUnread, ServingSessionResidency, ReusedAtTurn, HostRestorable, MustReconstruct,
-  ResidencyUnread, TokenPrefixBroken, LaunchReplaced, PrefixMissedAndNotRetained,
-  serving_session_residency, serving_session_placement, ServingSessionRecord, NoSessionRecord, SessionRecord,
-  serving_session_standing, serving_unread_when_owner_unprobed,
-  ServingGpuPrefixStanding, GpuPrefixUnread, GpuPrefixCurrentlyEvicted,
-  ServingSessionPlacement, PlacementFree, OwnedByAnotherReplica,
-}
-import gunbc.harness.harness_backend {
-  harness_gauge_count, harness_queue_from_body, harness_launch_from_body,
-  harness_capacity_pressure_from_body,
-}
 
-data w_replica: RentedReplicaIdentity = RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as NonEmptyStr }
+data w_replica: gunbc.serving.rented_replica.RentedReplicaIdentity = gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rental-1" as std.types.NonEmptyStr, device_index: 0, served_name: "qwen-first-row" as std.types.NonEmptyStr }
 
-data probe_receipt: ObservationReceiptRef = "test.claim.serving.turn_admission_witness" as ObservationReceiptRef
+data probe_receipt: product.fabric.demand.ObservationReceiptRef = "test.claim.serving.turn_admission_witness" as product.fabric.demand.ObservationReceiptRef
 
-fn admission_of(reading: ServingQueueReading) -> ServingGroupAdmission {
-  serving_group_admission(
-    incoming: InteractiveQualitySensitive,
-    tenancy: serving_co_tenancy(reading: reading),
-    pressure: serving_capacity_pressure(reading: reading),
-    seats: SeatStandingRead { quality_held: 0, tolerant_held: 0 },
+fn admission_of(reading: gunbc.serving.turn_admission.ServingQueueReading) -> gunbc.serving.turn_admission.ServingGroupAdmission {
+  gunbc.serving.turn_admission.serving_group_admission(
+    incoming: gunbc.serving.turn_admission.InteractiveQualitySensitive,
+    tenancy: gunbc.serving.turn_admission.serving_co_tenancy(reading: reading),
+    pressure: gunbc.serving.turn_admission.serving_capacity_pressure(reading: reading),
+    seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 },
     ceiling: 1,
     receipt: probe_receipt,
   )
 }
 
-fn admission_with_seats(reading: ServingQueueReading, seats: ServingSeatStanding) -> ServingGroupAdmission {
-  serving_group_admission(
-    incoming: InteractiveQualitySensitive,
-    tenancy: serving_co_tenancy(reading: reading),
-    pressure: serving_capacity_pressure(reading: reading),
+fn admission_with_seats(reading: gunbc.serving.turn_admission.ServingQueueReading, seats: gunbc.serving.turn_admission.ServingSeatStanding) -> gunbc.serving.turn_admission.ServingGroupAdmission {
+  gunbc.serving.turn_admission.serving_group_admission(
+    incoming: gunbc.serving.turn_admission.InteractiveQualitySensitive,
+    tenancy: gunbc.serving.turn_admission.serving_co_tenancy(reading: reading),
+    pressure: gunbc.serving.turn_admission.serving_capacity_pressure(reading: reading),
     seats: seats,
     ceiling: 1,
     receipt: probe_receipt,
@@ -78,27 +45,27 @@ fn metrics_body(waiting: String, running: String, start: String) -> String {
 }
 
 test fn positive_float_gauges_parse_exactly() -> Bool {
-  match harness_queue_from_body(body: metrics_body(waiting: "4.0", running: "3.0", start: "1757200000.5")) {
-    QueueDepthRead { waiting: w, running: r, pressure: _ } => w == 4 && r == 3
-    QueueDepthUnread { obligation: _ } => false
+  match gunbc.harness.harness_backend.harness_queue_from_body(body: metrics_body(waiting: "4.0", running: "3.0", start: "1757200000.5")) {
+    gunbc.serving.turn_admission.QueueDepthRead { waiting: w, running: r, pressure: _ } => w == 4 && r == 3
+    gunbc.serving.turn_admission.QueueDepthUnread { obligation: _ } => false
   }
 }
 
 test fn a_zero_float_gauge_is_zero_and_not_unread() -> Bool {
-  match harness_queue_from_body(body: metrics_body(waiting: "0.0", running: "0.0", start: "1757200000.5")) {
-    QueueDepthRead { waiting: w, running: r, pressure: _ } => w == 0 && r == 0
-    QueueDepthUnread { obligation: _ } => false
+  match gunbc.harness.harness_backend.harness_queue_from_body(body: metrics_body(waiting: "0.0", running: "0.0", start: "1757200000.5")) {
+    gunbc.serving.turn_admission.QueueDepthRead { waiting: w, running: r, pressure: _ } => w == 0 && r == 0
+    gunbc.serving.turn_admission.QueueDepthUnread { obligation: _ } => false
   }
 }
 
 test fn a_non_integral_gauge_is_unread_rather_than_rounded() -> Bool {
-  (match harness_queue_from_body(body: metrics_body(waiting: "1.5", running: "0.0", start: "1757200000.5")) {
-     QueueDepthUnread { obligation: o } => string_contains(s: o as String, pattern: "not an exact count")
-     QueueDepthRead { waiting: _, running: _, pressure: _ } => false
+  (match gunbc.harness.harness_backend.harness_queue_from_body(body: metrics_body(waiting: "1.5", running: "0.0", start: "1757200000.5")) {
+     gunbc.serving.turn_admission.QueueDepthUnread { obligation: o } => string_contains(s: o as String, pattern: "not an exact count")
+     gunbc.serving.turn_admission.QueueDepthRead { waiting: _, running: _, pressure: _ } => false
    })
-    && (match harness_gauge_count(text: "1.5") { Absent => true  Present { value: _ } => false })
-    && (match harness_gauge_count(text: "12") { Present { value: n } => n == 12  Absent => false })
-    && (match harness_gauge_count(text: " 7.00 ") { Present { value: n } => n == 7  Absent => false })
+    && (match gunbc.harness.harness_backend.harness_gauge_count(text: "1.5") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.harness.harness_backend.harness_gauge_count(text: "12") { std.optional.Present { value: n } => n == 12  std.optional.Absent => false })
+    && (match gunbc.harness.harness_backend.harness_gauge_count(text: " 7.00 ") { std.optional.Present { value: n } => n == 7  std.optional.Absent => false })
 }
 
 test fn a_body_missing_one_gauge_reads_neither() -> Bool {
@@ -106,57 +73,57 @@ test fn a_body_missing_one_gauge_reads_neither() -> Bool {
     "vllm:num_requests_waiting\{model_name=\"deepseek\"} 0.0\n",
     "process_start_time_seconds 1757200000.5\n",
   ], "")
-  match harness_queue_from_body(body: half) {
-    QueueDepthUnread { obligation: o } => string_contains(s: o as String, pattern: "running-requests series")
-    QueueDepthRead { waiting: _, running: _, pressure: _ } => false
+  match gunbc.harness.harness_backend.harness_queue_from_body(body: half) {
+    gunbc.serving.turn_admission.QueueDepthUnread { obligation: o } => string_contains(s: o as String, pattern: "running-requests series")
+    gunbc.serving.turn_admission.QueueDepthRead { waiting: _, running: _, pressure: _ } => false
   }
 }
 
-fn t_disposition(a: ServingGroupAdmission) -> String {
+fn t_disposition(a: gunbc.serving.turn_admission.ServingGroupAdmission) -> String {
   match a {
-    AdmissibleForClass { class: _, receipt: _ } => "admissible"
-    InadmissibleQualityTurnInFlight { held: _, basis: _ } => "pending-retry"
-    InadmissibleGroupNotIdle { occupied_by: _, basis: _ } => "pending-retry"
-    InadmissibleRouteHoldingForCapacity { held: _ } => "pending-retry"
-    InadmissibleClassCeilingReached { held: _, ceiling: _ } => "pending-retry"
-    InadmissibleUnexplainedOccupancy { occupants: _, seated: _ } => "pending-retry"
-    AdmissibilityUnread { obligation: _ } => "refused-measure"
+    gunbc.serving.turn_admission.AdmissibleForClass { class: _, receipt: _ } => "admissible"
+    gunbc.serving.turn_admission.InadmissibleQualityTurnInFlight { held: _, basis: _ } => "pending-retry"
+    gunbc.serving.turn_admission.InadmissibleGroupNotIdle { occupied_by: _, basis: _ } => "pending-retry"
+    gunbc.serving.turn_admission.InadmissibleRouteHoldingForCapacity { held: _ } => "pending-retry"
+    gunbc.serving.turn_admission.InadmissibleClassCeilingReached { held: _, ceiling: _ } => "pending-retry"
+    gunbc.serving.turn_admission.InadmissibleUnexplainedOccupancy { occupants: _, seated: _ } => "pending-retry"
+    gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => "refused-measure"
   }
 }
 
 test fn unreadable_admission_evidence_never_admits() -> Bool {
-  let a = admission_of(reading: QueueDepthUnread { obligation: "the metrics endpoint did not answer" as NonEmptyStr })
-  (match a { AdmissibilityUnread { obligation: o } => string_contains(s: o as String, pattern: "did not answer")  _ => false })
+  let a = admission_of(reading: gunbc.serving.turn_admission.QueueDepthUnread { obligation: "the metrics endpoint did not answer" as std.types.NonEmptyStr })
+  (match a { gunbc.serving.turn_admission.AdmissibilityUnread { obligation: o } => string_contains(s: o as String, pattern: "did not answer")  _ => false })
     && (t_disposition(a: a) != "admissible")
     && (t_disposition(a: a) != "pending-retry")
     && (t_disposition(a: a) == "refused-measure")
-    && string_contains(s: serving_admission_detail(replica: w_replica, admission: a), pattern: "occupancy unread, which is not idle")
+    && string_contains(s: gunbc.serving.turn_admission.serving_admission_detail(replica: w_replica, admission: a), pattern: "occupancy unread, which is not idle")
 }
 
 test fn an_occupied_group_refuses_a_fresh_cold_prefill() -> Bool {
-  let a = admission_of(reading: QueueDepthRead { waiting: 0, running: 1, pressure: RouteAdmittingMore })
-  (match a { InadmissibleUnexplainedOccupancy { occupants: n, seated: _ } => n == 1  _ => false })
+  let a = admission_of(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 1, pressure: gunbc.serving.turn_admission.RouteAdmittingMore })
+  (match a { gunbc.serving.turn_admission.InadmissibleUnexplainedOccupancy { occupants: n, seated: _ } => n == 1  _ => false })
     && (t_disposition(a: a) != "admissible")
     && (t_disposition(a: a) == "pending-retry")
-    && string_contains(s: serving_admission_detail(replica: w_replica, admission: a), pattern: "a turn nobody seated may be one somebody is reading")
+    && string_contains(s: gunbc.serving.turn_admission.serving_admission_detail(replica: w_replica, admission: a), pattern: "a turn nobody seated may be one somebody is reading")
 }
 
 test fn a_queued_group_is_not_idle() -> Bool {
-  let a = admission_of(reading: QueueDepthRead { waiting: 2, running: 0, pressure: RouteAdmittingMore })
-  (match a { InadmissibleUnexplainedOccupancy { occupants: n, seated: _ } => n == 2  _ => false })
+  let a = admission_of(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 2, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore })
+  (match a { gunbc.serving.turn_admission.InadmissibleUnexplainedOccupancy { occupants: n, seated: _ } => n == 2  _ => false })
     && (t_disposition(a: a) != "admissible")
 }
 
 test fn an_idle_group_is_admissible_and_a_read_zero_is_a_reading() -> Bool {
-  let a = admission_of(reading: QueueDepthRead { waiting: 0, running: 0, pressure: RouteAdmittingMore })
+  let a = admission_of(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore })
   (t_disposition(a: a) == "admissible")
     && (t_disposition(a: a) != "pending-retry")
-    && (match serving_co_tenancy(reading: QueueDepthRead { waiting: 0, running: 0, pressure: RouteAdmittingMore }) { GroupIdle => true  _ => false })
+    && (match gunbc.serving.turn_admission.serving_co_tenancy(reading: (gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore })) { gunbc.serving.turn_admission.GroupIdle => true  _ => false })
 }
 
 test fn no_admissible_group_and_the_reasons_do_not_fuse() -> Bool {
-  let unread = admission_of(reading: QueueDepthUnread { obligation: "this consumer does not read the served metrics" as NonEmptyStr })
-  let busy = admission_of(reading: QueueDepthRead { waiting: 0, running: 3, pressure: RouteAdmittingMore })
+  let unread = admission_of(reading: gunbc.serving.turn_admission.QueueDepthUnread { obligation: "this consumer does not read the served metrics" as std.types.NonEmptyStr })
+  let busy = admission_of(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 3, pressure: gunbc.serving.turn_admission.RouteAdmittingMore })
   (t_disposition(a: unread) != "admissible")
     && (t_disposition(a: busy) != "admissible")
     && (t_disposition(a: busy) == "pending-retry")
@@ -165,19 +132,19 @@ test fn no_admissible_group_and_the_reasons_do_not_fuse() -> Bool {
 }
 
 test fn an_admitted_candidate_carries_no_priced_estimate() -> Bool {
-  (match serving_transition_cost() { NoTransitionRequired => true  _ => false })
-    && (match serving_opportunity_cost() { NoFeasibleAlternativeUse { receipt: r } => (r as String) == "gunbc.rung_drop.serving_cost_axes_asserted_unmeasured"  _ => false })
-    && (match serving_availability(receipt: probe_receipt) { AvailableIndefinitely { delay: d, receipt: _ } => d.count == 0  _ => false })
+  (match gunbc.serving.turn_admission.serving_transition_cost() { product.fabric.selection.NoTransitionRequired => true  _ => false })
+    && (match gunbc.serving.turn_admission.serving_opportunity_cost() { product.fabric.selection.NoFeasibleAlternativeUse { receipt: r } => (r as String) == "gunbc.rung_drop.serving_cost_axes_asserted_unmeasured"  _ => false })
+    && (match gunbc.serving.turn_admission.serving_availability(receipt: probe_receipt) { product.fabric.selection.AvailableIndefinitely { delay: d, receipt: _ } => d.count == 0  _ => false })
 }
 
 test fn a_restarted_engine_is_a_different_offer_subject() -> Bool {
-  let first = replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.232" as NonEmptyStr, process_start_field: "1757200000.5" as NonEmptyStr)
-  let second = replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.232" as NonEmptyStr, process_start_field: "1757209999.25" as NonEmptyStr)
-  let relocated = replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.240" as NonEmptyStr, process_start_field: "1757200000.5" as NonEmptyStr)
-  !replica_endpoint_launch_is(launch: first, other: second)
-    && replica_endpoint_launch_is(launch: first, other: first)
-    && ((replica_endpoint_launch_key(launch: first) as String) != (replica_endpoint_launch_key(launch: second) as String))
-    && !replica_endpoint_launch_is(launch: first, other: relocated)
+  let first = gunbc.serving.replica_endpoint_launch.replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.232" as std.types.NonEmptyStr, process_start_field: "1757200000.5" as std.types.NonEmptyStr)
+  let second = gunbc.serving.replica_endpoint_launch.replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.232" as std.types.NonEmptyStr, process_start_field: "1757209999.25" as std.types.NonEmptyStr)
+  let relocated = gunbc.serving.replica_endpoint_launch.replica_endpoint_launch(replica: w_replica, endpoint: "192.168.1.240" as std.types.NonEmptyStr, process_start_field: "1757200000.5" as std.types.NonEmptyStr)
+  !gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_is(launch: first, other: second)
+    && gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_is(launch: first, other: first)
+    && ((gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: first) as String) != (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: second) as String))
+    && !gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_is(launch: first, other: relocated)
 }
 
 test fn an_unnameable_launch_is_not_offered() -> Bool {
@@ -185,179 +152,179 @@ test fn an_unnameable_launch_is_not_offered() -> Bool {
     "vllm:num_requests_waiting\{model_name=\"deepseek\"} 0.0\n",
     "vllm:num_requests_running\{model_name=\"deepseek\"} 0.0\n",
   ], "")
-  (match harness_launch_from_body(replica: w_replica, address: "192.168.1.232", body: no_process_line) {
-     ReplicaLaunchUnobserved { replica: _, obligation: o } => string_contains(s: o as String, pattern: "cannot be named")
-     ReplicaLaunchObserved { launch: _, receipt: _ } => false
+  (match gunbc.harness.harness_backend.harness_launch_from_body(replica: w_replica, address: "192.168.1.232", body: no_process_line) {
+     gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: _, obligation: o } => string_contains(s: o as String, pattern: "cannot be named")
+     gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: _, receipt: _ } => false
    })
-    && (match harness_launch_from_body(replica: w_replica, address: "192.168.1.232", body: metrics_body(waiting: "0.0", running: "0.0", start: "1757200000.5")) {
-          ReplicaLaunchObserved { launch: l, receipt: _ } => (l.process_start_field as String) == "1757200000.5"
-          ReplicaLaunchUnobserved { replica: _, obligation: _ } => false
+    && (match gunbc.harness.harness_backend.harness_launch_from_body(replica: w_replica, address: "192.168.1.232", body: metrics_body(waiting: "0.0", running: "0.0", start: "1757200000.5")) {
+          gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: l, receipt: _ } => (l.process_start_field as String) == "1757200000.5"
+          gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: _, obligation: _ } => false
         })
 }
 
 test fn a_held_seat_is_occupancy_even_when_the_gauges_read_zero() -> Bool {
-  let a = admission_with_seats(reading: QueueDepthRead { waiting: 0, running: 0, pressure: RouteAdmittingMore }, seats: SeatStandingRead { quality_held: 1, tolerant_held: 0 })
-  (match a { InadmissibleGroupNotIdle { occupied_by: n, basis: _ } => n == 1  _ => false })
+  let a = admission_with_seats(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore }, seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: 1, tolerant_held: 0 })
+  (match a { gunbc.serving.turn_admission.InadmissibleGroupNotIdle { occupied_by: n, basis: _ } => n == 1  _ => false })
     && (t_disposition(a: a) != "admissible")
     && (t_disposition(a: a) == "pending-retry")
 }
 
 test fn an_unread_seat_ledger_never_admits() -> Bool {
-  let a = admission_with_seats(reading: QueueDepthRead { waiting: 0, running: 0, pressure: RouteAdmittingMore }, seats: SeatStandingUnread { obligation: "the partition chain could not be walked" as NonEmptyStr })
-  (match a { AdmissibilityUnread { obligation: o } => string_contains(s: o as String, pattern: "partition chain")  _ => false })
+  let a = admission_with_seats(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore }, seats: gunbc.serving.turn_admission.SeatStandingUnread { obligation: "the partition chain could not be walked" as std.types.NonEmptyStr })
+  (match a { gunbc.serving.turn_admission.AdmissibilityUnread { obligation: o } => string_contains(s: o as String, pattern: "partition chain")  _ => false })
     && (t_disposition(a: a) != "admissible")
     && (t_disposition(a: a) != "pending-retry")
 }
 
 test fn a_group_idle_on_both_readings_is_the_only_admitted_state() -> Bool {
-  (t_disposition(a: admission_with_seats(reading: QueueDepthRead { waiting: 0, running: 0, pressure: RouteAdmittingMore }, seats: SeatStandingRead { quality_held: 0, tolerant_held: 0 })) == "admissible")
-    && (t_disposition(a: admission_with_seats(reading: QueueDepthRead { waiting: 0, running: 2, pressure: RouteAdmittingMore }, seats: SeatStandingRead { quality_held: 0, tolerant_held: 0 })) != "admissible")
-    && (t_disposition(a: admission_with_seats(reading: QueueDepthRead { waiting: 0, running: 0, pressure: RouteAdmittingMore }, seats: SeatStandingRead { quality_held: 1, tolerant_held: 2 })) != "admissible")
+  (t_disposition(a: admission_with_seats(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore }, seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 })) == "admissible")
+    && (t_disposition(a: admission_with_seats(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 2, pressure: gunbc.serving.turn_admission.RouteAdmittingMore }, seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 })) != "admissible")
+    && (t_disposition(a: admission_with_seats(reading: gunbc.serving.turn_admission.QueueDepthRead { waiting: 0, running: 0, pressure: gunbc.serving.turn_admission.RouteAdmittingMore }, seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: 1, tolerant_held: 2 })) != "admissible")
 }
 
 test fn the_capacity_reason_series_is_selected_by_label_and_its_absence_is_unread() -> Bool {
-  (match harness_capacity_pressure_from_body(body: metrics_body(waiting: "0.0", running: "0.0", start: "1757200000.5")) {
-     RouteAdmittingMore => true
+  (match gunbc.harness.harness_backend.harness_capacity_pressure_from_body(body: metrics_body(waiting: "0.0", running: "0.0", start: "1757200000.5")) {
+     gunbc.serving.turn_admission.RouteAdmittingMore => true
      _ => false
    })
-    && (match harness_capacity_pressure_from_body(body: metrics_body(waiting: "3.0", running: "1.0", start: "1757200000.5")) {
-          RouteHoldingForCapacity { held: h } => h == 3
+    && (match gunbc.harness.harness_backend.harness_capacity_pressure_from_body(body: metrics_body(waiting: "3.0", running: "1.0", start: "1757200000.5")) {
+          gunbc.serving.turn_admission.RouteHoldingForCapacity { held: h } => h == 3
           _ => false
         })
-    && (match harness_capacity_pressure_from_body(body: join([
+    && (match gunbc.harness.harness_backend.harness_capacity_pressure_from_body(body: join([
          "vllm:num_requests_waiting\{model_name=\"deepseek\"} 0.0\n",
          "vllm:num_requests_running\{model_name=\"deepseek\"} 0.0\n",
        ], "")) {
-          CapacityPressureUnread { obligation: o } => string_contains(s: o as String, pattern: "capacity-reason waiting series")
+          gunbc.serving.turn_admission.CapacityPressureUnread { obligation: o } => string_contains(s: o as String, pattern: "capacity-reason waiting series")
           _ => false
         })
 }
 
 test fn a_route_holding_for_capacity_refuses_a_tolerant_turn_with_ceiling_to_spare() -> Bool {
-  match serving_group_admission(
-    incoming: BatchQualityTolerant,
-    tenancy: GroupIdle,
-    pressure: RouteHoldingForCapacity { held: 1 },
-    seats: SeatStandingRead { quality_held: 0, tolerant_held: 0 },
+  match gunbc.serving.turn_admission.serving_group_admission(
+    incoming: gunbc.serving.turn_admission.BatchQualityTolerant,
+    tenancy: gunbc.serving.turn_admission.GroupIdle,
+    pressure: (gunbc.serving.turn_admission.RouteHoldingForCapacity { held: 1 }),
+    seats: (gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 }),
     ceiling: 4,
     receipt: probe_receipt,
   ) {
-    InadmissibleRouteHoldingForCapacity { held: h } => h == 1
+    gunbc.serving.turn_admission.InadmissibleRouteHoldingForCapacity { held: h } => h == 1
     _ => false
   }
 }
 
-fn residency_on(owner: String, current: String, intact: Bool, turn: ServingTurnReuse, host: ServingHostTierStanding) -> ServingSessionResidency {
-  residency_on_gpu(owner: owner, current: current, intact: intact, turn: turn, host: host, gpu: GpuPrefixUnread)
+fn residency_on(owner: String, current: String, intact: Bool, turn: gunbc.serving.turn_admission.ServingTurnReuse, host: gunbc.serving.turn_admission.ServingHostTierStanding) -> gunbc.serving.turn_admission.ServingSessionResidency {
+  residency_on_gpu(owner: owner, current: current, intact: intact, turn: turn, host: host, gpu: gunbc.serving.turn_admission.GpuPrefixUnread)
 }
 
-fn residency_on_gpu(owner: String, current: String, intact: Bool, turn: ServingTurnReuse, host: ServingHostTierStanding, gpu: ServingGpuPrefixStanding) -> ServingSessionResidency {
-  serving_session_residency(owner_launch: owner as NonEmptyStr, current_launch: current as NonEmptyStr, prefix_intact: intact, last_turn: turn, host: host, gpu: gpu)
+fn residency_on_gpu(owner: String, current: String, intact: Bool, turn: gunbc.serving.turn_admission.ServingTurnReuse, host: gunbc.serving.turn_admission.ServingHostTierStanding, gpu: gunbc.serving.turn_admission.ServingGpuPrefixStanding) -> gunbc.serving.turn_admission.ServingSessionResidency {
+  gunbc.serving.turn_admission.serving_session_residency(owner_launch: owner as std.types.NonEmptyStr, current_launch: current as std.types.NonEmptyStr, prefix_intact: intact, last_turn: turn, host: host, gpu: gpu)
 }
 
-fn reuse(cached: Nat, launch: String) -> ServingTurnReuse {
-  TurnReuseRead { cached_tokens: token_count(count: cached), launch: launch as NonEmptyStr, turn: "t7" as NonEmptyStr }
+fn reuse(cached: Nat, launch: String) -> gunbc.serving.turn_admission.ServingTurnReuse {
+  gunbc.serving.turn_admission.TurnReuseRead { cached_tokens: std.measure.token_count(count: cached), launch: launch as std.types.NonEmptyStr, turn: "t7" as std.types.NonEmptyStr }
 }
 
 test fn an_attributed_hit_on_the_owning_launch_reads_reused_at_turn() -> Bool {
-  match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 512, launch: "L1"), host: HostTierUnread) {
-    ReusedAtTurn { cached_tokens: n, launch: l, turn: t } => token_count_value(t: n) == 512 && (l as String) == "L1" && (t as String) == "t7"
+  match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 512, launch: "L1"), host: gunbc.serving.turn_admission.HostTierUnread) {
+    gunbc.serving.turn_admission.ReusedAtTurn { cached_tokens: n, launch: l, turn: t } => std.measure.token_count_value(t: n) == 512 && (l as String) == "L1" && (t as String) == "t7"
     _ => false
   }
 }
 
 test fn an_evicted_session_does_not_inherit_a_neighbours_hit() -> Bool {
-  (match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierUnread) {
-     ResidencyUnread { obligation: _ } => true
+  (match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierUnread) {
+     gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => true
      _ => false
    })
-    && (match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierEmpty) {
-          ResidencyUnread { obligation: _ } => true
+    && (match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierEmpty) {
+          gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => true
           _ => false
         })
 }
 
 test fn a_reading_from_a_different_launch_is_unread() -> Bool {
-  match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 512, launch: "L2"), host: HostTierRetains) {
-    ResidencyUnread { obligation: _ } => true
+  match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 512, launch: "L2"), host: gunbc.serving.turn_admission.HostTierRetains) {
+    gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => true
     _ => false
   }
 }
 
 test fn a_broken_token_prefix_reads_must_reconstruct_even_with_hits() -> Bool {
-  match residency_on(owner: "L1", current: "L1", intact: false, turn: reuse(cached: 512, launch: "L1"), host: HostTierRetains) {
-    MustReconstruct { cause: TokenPrefixBroken } => true
+  match residency_on(owner: "L1", current: "L1", intact: false, turn: reuse(cached: 512, launch: "L1"), host: gunbc.serving.turn_admission.HostTierRetains) {
+    gunbc.serving.turn_admission.MustReconstruct { cause: gunbc.serving.turn_admission.TokenPrefixBroken } => true
     _ => false
   }
 }
 
 test fn a_replaced_launch_reads_must_reconstruct() -> Bool {
-  match residency_on(owner: "L1", current: "L2", intact: true, turn: reuse(cached: 512, launch: "L1"), host: HostTierRetains) {
-    MustReconstruct { cause: LaunchReplaced } => true
+  match residency_on(owner: "L1", current: "L2", intact: true, turn: reuse(cached: 512, launch: "L1"), host: gunbc.serving.turn_admission.HostTierRetains) {
+    gunbc.serving.turn_admission.MustReconstruct { cause: gunbc.serving.turn_admission.LaunchReplaced } => true
     _ => false
   }
 }
 
 test fn an_unreported_turn_is_never_warm() -> Bool {
-  match residency_on(owner: "L1", current: "L1", intact: true, turn: TurnReuseUnread { obligation: "no prompt_tokens_details" as NonEmptyStr }, host: HostTierRetains) {
-    ResidencyUnread { obligation: _ } => true
+  match residency_on(owner: "L1", current: "L1", intact: true, turn: (gunbc.serving.turn_admission.TurnReuseUnread { obligation: "no prompt_tokens_details" as std.types.NonEmptyStr }), host: gunbc.serving.turn_admission.HostTierRetains) {
+    gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => true
     _ => false
   }
 }
 
-fn placed_on_l2(standing: ServingSessionResidency) -> ServingSessionPlacement {
-  serving_session_placement(residency: standing, record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr)
+fn placed_on_l2(standing: gunbc.serving.turn_admission.ServingSessionResidency) -> gunbc.serving.turn_admission.ServingSessionPlacement {
+  gunbc.serving.turn_admission.serving_session_placement(residency: standing, record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr)
 }
 
 test fn a_gpu_miss_is_host_restorable_only_when_the_host_tier_retains() -> Bool {
-  let unread_gpu_retains = residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierRetains)
-  let unread_gpu_empty = residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierEmpty)
-  let evicted_retains = residency_on_gpu(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierRetains, gpu: GpuPrefixCurrentlyEvicted)
-  let evicted_unread = residency_on_gpu(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierUnread, gpu: GpuPrefixCurrentlyEvicted)
-  let evicted_empty = residency_on_gpu(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierEmpty, gpu: GpuPrefixCurrentlyEvicted)
-  (match unread_gpu_retains { HostRestorable => match placed_on_l2(standing: unread_gpu_retains) { OwnedByAnotherReplica { owner: o } => (o as String) == "L1"  _ => false }  _ => false })
-    && (match unread_gpu_empty { ResidencyUnread { obligation: _ } => match placed_on_l2(standing: unread_gpu_empty) { OwnedByAnotherReplica { owner: _ } => true  _ => false }  _ => false })
-    && (match evicted_retains { HostRestorable => match placed_on_l2(standing: evicted_retains) { OwnedByAnotherReplica { owner: o } => (o as String) == "L1"  _ => false }  _ => false })
-    && (match evicted_unread { ResidencyUnread { obligation: _ } => match placed_on_l2(standing: evicted_unread) { OwnedByAnotherReplica { owner: _ } => true  _ => false }  _ => false })
-    && (match evicted_empty { MustReconstruct { cause: PrefixMissedAndNotRetained } => match placed_on_l2(standing: evicted_empty) { PlacementFree => true  _ => false }  _ => false })
+  let unread_gpu_retains = residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierRetains)
+  let unread_gpu_empty = residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierEmpty)
+  let evicted_retains = residency_on_gpu(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierRetains, gpu: gunbc.serving.turn_admission.GpuPrefixCurrentlyEvicted)
+  let evicted_unread = residency_on_gpu(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierUnread, gpu: gunbc.serving.turn_admission.GpuPrefixCurrentlyEvicted)
+  let evicted_empty = residency_on_gpu(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierEmpty, gpu: gunbc.serving.turn_admission.GpuPrefixCurrentlyEvicted)
+  (match unread_gpu_retains { gunbc.serving.turn_admission.HostRestorable => match placed_on_l2(standing: unread_gpu_retains) { gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: o } => (o as String) == "L1"  _ => false }  _ => false })
+    && (match unread_gpu_empty { gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => match placed_on_l2(standing: unread_gpu_empty) { gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: _ } => true  _ => false }  _ => false })
+    && (match evicted_retains { gunbc.serving.turn_admission.HostRestorable => match placed_on_l2(standing: evicted_retains) { gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: o } => (o as String) == "L1"  _ => false }  _ => false })
+    && (match evicted_unread { gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => match placed_on_l2(standing: evicted_unread) { gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: _ } => true  _ => false }  _ => false })
+    && (match evicted_empty { gunbc.serving.turn_admission.MustReconstruct { cause: gunbc.serving.turn_admission.PrefixMissedAndNotRetained } => match placed_on_l2(standing: evicted_empty) { gunbc.serving.turn_admission.PlacementFree => true  _ => false }  _ => false })
 }
 
-fn idle_admission() -> ServingGroupAdmission {
-  AdmissibleForClass { class: BatchQualityTolerant, receipt: probe_receipt }
+fn idle_admission() -> gunbc.serving.turn_admission.ServingGroupAdmission {
+  gunbc.serving.turn_admission.AdmissibleForClass { class: gunbc.serving.turn_admission.BatchQualityTolerant, receipt: probe_receipt }
 }
 
-fn rec(owner: String) -> ServingSessionRecord {
-  SessionRecord { owner_launch: owner as NonEmptyStr, prefix_intact: true, last_turn: reuse(cached: 512, launch: owner) }
+fn rec(owner: String) -> gunbc.serving.turn_admission.ServingSessionRecord {
+  gunbc.serving.turn_admission.SessionRecord { owner_launch: owner as std.types.NonEmptyStr, prefix_intact: true, last_turn: reuse(cached: 512, launch: owner) }
 }
 
 test fn a_warm_session_is_pinned_and_an_established_reconstruct_is_free() -> Bool {
-  (match serving_session_placement(residency: ReusedAtTurn { cached_tokens: token_count(count: 512), launch: "L1" as NonEmptyStr, turn: "t7" as NonEmptyStr }, record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr) {
-     OwnedByAnotherReplica { owner: o } => (o as String) == "L1"
+  (match gunbc.serving.turn_admission.serving_session_placement(residency: (gunbc.serving.turn_admission.ReusedAtTurn { cached_tokens: std.measure.token_count(count: 512), launch: "L1" as std.types.NonEmptyStr, turn: "t7" as std.types.NonEmptyStr }), record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr) {
+     gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: o } => (o as String) == "L1"
      _ => false
    })
-    && (match serving_session_placement(residency: HostRestorable, record: rec(owner: "L1"), candidate_launch: "L1" as NonEmptyStr) {
-          PlacementFree => true
+    && (match gunbc.serving.turn_admission.serving_session_placement(residency: gunbc.serving.turn_admission.HostRestorable, record: rec(owner: "L1"), candidate_launch: "L1" as std.types.NonEmptyStr) {
+          gunbc.serving.turn_admission.PlacementFree => true
           _ => false
         })
-    && (match serving_session_placement(residency: ResidencyUnread { obligation: "no reuse evidence" as NonEmptyStr }, record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr) {
-          OwnedByAnotherReplica { owner: _ } => true
+    && (match gunbc.serving.turn_admission.serving_session_placement(residency: (gunbc.serving.turn_admission.ResidencyUnread { obligation: "no reuse evidence" as std.types.NonEmptyStr }), record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr) {
+          gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: _ } => true
           _ => false
         })
-    && (match serving_session_placement(residency: MustReconstruct { cause: TokenPrefixBroken }, record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr) {
-          PlacementFree => true
+    && (match gunbc.serving.turn_admission.serving_session_placement(residency: (gunbc.serving.turn_admission.MustReconstruct { cause: gunbc.serving.turn_admission.TokenPrefixBroken }), record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr) {
+          gunbc.serving.turn_admission.PlacementFree => true
           _ => false
         })
-    && (match serving_session_placement(residency: MustReconstruct { cause: LaunchReplaced }, record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr) {
-          PlacementFree => true
+    && (match gunbc.serving.turn_admission.serving_session_placement(residency: (gunbc.serving.turn_admission.MustReconstruct { cause: gunbc.serving.turn_admission.LaunchReplaced }), record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr) {
+          gunbc.serving.turn_admission.PlacementFree => true
           _ => false
         })
 }
 
 test fn a_completed_cold_turn_with_empty_host_is_unread_and_pinned() -> Bool {
-  match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: HostTierEmpty) {
-    ResidencyUnread { obligation: _ } =>
-      match serving_session_placement(residency: ResidencyUnread { obligation: "completed cold turn" as NonEmptyStr }, record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr) {
-        OwnedByAnotherReplica { owner: o } => (o as String) == "L1"
+  match residency_on(owner: "L1", current: "L1", intact: true, turn: reuse(cached: 0, launch: "L1"), host: gunbc.serving.turn_admission.HostTierEmpty) {
+    gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } =>
+      match gunbc.serving.turn_admission.serving_session_placement(residency: (gunbc.serving.turn_admission.ResidencyUnread { obligation: "completed cold turn" as std.types.NonEmptyStr }), record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr) {
+        gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: o } => (o as String) == "L1"
         _ => false
       }
     _ => false
@@ -365,19 +332,19 @@ test fn a_completed_cold_turn_with_empty_host_is_unread_and_pinned() -> Bool {
 }
 
 test fn owner_unprobed_is_unread_and_pins_to_the_recorded_owner() -> Bool {
-  (match serving_session_placement(residency: serving_unread_when_owner_unprobed(), record: rec(owner: "L1"), candidate_launch: "L2" as NonEmptyStr) {
-     OwnedByAnotherReplica { owner: o } => (o as String) == "L1"
+  (match gunbc.serving.turn_admission.serving_session_placement(residency: gunbc.serving.turn_admission.serving_unread_when_owner_unprobed(), record: rec(owner: "L1"), candidate_launch: "L2" as std.types.NonEmptyStr) {
+     gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: o } => (o as String) == "L1"
      _ => false
    })
-    && (match serving_session_placement(residency: serving_unread_when_owner_unprobed(), record: NoSessionRecord, candidate_launch: "L2" as NonEmptyStr) {
-          PlacementFree => true
+    && (match gunbc.serving.turn_admission.serving_session_placement(residency: gunbc.serving.turn_admission.serving_unread_when_owner_unprobed(), record: gunbc.serving.turn_admission.NoSessionRecord, candidate_launch: "L2" as std.types.NonEmptyStr) {
+          gunbc.serving.turn_admission.PlacementFree => true
           _ => false
         })
 }
 
 test fn an_unrecorded_session_reads_unread_never_warm() -> Bool {
-  match serving_session_standing(record: NoSessionRecord, current_launch: "L1" as NonEmptyStr, host: HostTierRetains, gpu: GpuPrefixUnread) {
-    ResidencyUnread { obligation: _ } => true
+  match gunbc.serving.turn_admission.serving_session_standing(record: gunbc.serving.turn_admission.NoSessionRecord, current_launch: "L1" as std.types.NonEmptyStr, host: gunbc.serving.turn_admission.HostTierRetains, gpu: gunbc.serving.turn_admission.GpuPrefixUnread) {
+    gunbc.serving.turn_admission.ResidencyUnread { obligation: _ } => true
     _ => false
   }
 }

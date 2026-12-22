@@ -1,16 +1,10 @@
 module test.claim.grounded_shared_carrier_wrap
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data grounded_carrier_probe_source: String = "module grounded_carrier_probe\n\nimport std.types \{ List \}\nimport std.algebra \{ Cons, Empty \}\n\nfn one_row() -> List<String> \{\n  Cons \{ head: \"a\", tail: Empty \{\} \}\n\}\n"
 
-test data w_grounded_empty_is_shared_once_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(grounded_carrier_probe_source)), "src/grounded_carrier_probe.rs", ["(*Rc::new(vec![])).clone()"], [])
+test data w_grounded_empty_is_shared_once_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(grounded_carrier_probe_source)), "src/grounded_carrier_probe.rs", ["(*Rc::new(vec![])).clone()"], [])
 
-test data w_grounded_empty_is_never_shared_twice_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(grounded_carrier_probe_source)), "src/grounded_carrier_probe.rs", [], ["Rc::new(Rc::new(vec![]))"])
+test data w_grounded_empty_is_never_shared_twice_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(grounded_carrier_probe_source)), "src/grounded_carrier_probe.rs", [], ["Rc::new(Rc::new(vec![]))"])

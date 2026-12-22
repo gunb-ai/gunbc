@@ -1,45 +1,29 @@
 module test.claim.expectation_frontier_witness
 
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.output_policy { ExpectSuccess }
-import std.types { String }
-import gunbc.instruments.host_prelude {
-  ClaimRun,
-  TestClaimsArgvBuilt,
-  TestClaimsArgvRefused,
-  gunbc_test_claims_argv,
-  witness_bin_release_path,
-}
-import gunbc.gunbc_cli_command { TestBatchMode, WetBatch }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data frontier_marker: String = "[expectation-frontier]"
 
 fn verb_path() -> String {
-  let root = git.Inspect.Toplevel()
-  witness_bin_release_path(root: root.path, bin_name: gunbc_release_bin_name)
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path, bin_name: gunbc.ci.ci_release_bins.gunbc_release_bin_name)
 }
 
 fn run_entry_capturing_stderr(entry: String, function: String) -> String {
-  let root = git.Inspect.Toplevel()
-  match gunbc_test_claims_argv(
-    source_roots: witness_layer_roots,
-    claims: [ClaimRun { entry: entry, function: function }],
-    mode: WetBatch
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    claims: [(gunbc.instruments.host_prelude.ClaimRun { entry: entry, function: function })],
+    mode: gunbc.gunbc_cli_command.WetBatch
   ) {
-    TestClaimsArgvRefused { entry: _, function: _, reason: _ } => ""
-    TestClaimsArgvBuilt { argv: argv } => {
-      let result = gunbc.WitnessBin.Run(
+    gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: _, function: _, reason: _ } => ""
+    gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: argv } => {
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root.path,
         bin_path: verb_path(),
         args: argv,
-        expect: ExpectSuccess
+        expect: gunbc.output_policy.ExpectSuccess
       )
       result.stderr
     }

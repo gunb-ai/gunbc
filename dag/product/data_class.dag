@@ -1,90 +1,81 @@
 module product.data_class
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq, declaration_ref_in_list }
-import std.content_hash { ContentHash, content_hash_of_value }
-import product.fabric.provider_route { ProviderRoute, CompliancePostureRevision, PermittedJurisdictionsUnread }
-import product.data_category {
-  PersonalIdentity, BuildOutput,
-  personal_identity_ref, build_output_ref,
-  source_and_build_input_ref, metering_telemetry_ref, ci_secret_ref,
-}
 
 type DataRevealKey sole_constructor { }
 
 type Classified<C, T> sole_constructor {
-  category: DeclarationRef
+  category: std.decl_ref.DeclarationRef
   reveal: fn(DataRevealKey) -> T
 }
 
-fn classify_personal_identity<T>(value: T) -> Classified<PersonalIdentity, T>
+fn classify_personal_identity<T>(value: T) -> Classified<product.data_category.PersonalIdentity, T>
   admit_callers: [
-    decl_ref(module_path: "gunbc.principal_projection", decl_name: "verified_oidc_projection"),
+    std.decl_ref.decl_ref(module_path: "gunbc.principal_projection", decl_name: "verified_oidc_projection"),
   ]
-  = Classified { category: personal_identity_ref(), reveal: fn(k) { value } }
+  = Classified { category: product.data_category.personal_identity_ref(), reveal: fn(k) { value } }
 
-fn classify_build_output<T>(value: T) -> Classified<BuildOutput, T>
+fn classify_build_output<T>(value: T) -> Classified<product.data_category.BuildOutput, T>
   admit_callers: [
-    decl_ref(module_path: "gunbc.fabric.fabric_m0_origin_commit", decl_name: "job_output_bytes"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_m0_origin_commit", decl_name: "job_output_bytes"),
   ]
-  = Classified { category: build_output_ref(), reveal: fn(k) { value } }
+  = Classified { category: product.data_category.build_output_ref(), reveal: fn(k) { value } }
 
 fn classified_map<C, T, U>(c: Classified<C, T>, f: fn(T) -> U) -> Classified<C, U> {
   Classified { category: c.category, reveal: fn(k) { f(c.reveal(k)) } }
 }
 
-fn classified_category<C, T>(c: Classified<C, T>) -> DeclarationRef {
+fn classified_category<C, T>(c: Classified<C, T>) -> std.decl_ref.DeclarationRef {
   c.category
 }
 
 type DataErasureStanding
-  = ErasureApplied { basis: DeclarationRef }
+  = ErasureApplied { basis: std.decl_ref.DeclarationRef }
 
 type Redacted<C> sole_constructor {
-  category: DeclarationRef
+  category: std.decl_ref.DeclarationRef
   erasure: DataErasureStanding
 }
 
-fn redact<C, T>(c: Classified<C, T>, basis: DeclarationRef) -> Redacted<C> {
+fn redact<C, T>(c: Classified<C, T>, basis: std.decl_ref.DeclarationRef) -> Redacted<C> {
   Redacted { category: c.category, erasure: ErasureApplied { basis: basis } }
 }
 
 type SinkKind
-  = DurableOrigin { route: ProviderRoute }
+  = DurableOrigin { route: product.fabric.provider_route.ProviderRoute }
   | LogChannel
   | Telemetry
   | SheetCell
   | SupportExport
 
 type Sink<C> sole_constructor {
-  category: DeclarationRef
+  category: std.decl_ref.DeclarationRef
   kind: SinkKind
-  purpose: DeclarationRef
-  recipient: DeclarationRef
+  purpose: std.decl_ref.DeclarationRef
+  recipient: std.decl_ref.DeclarationRef
 }
 
 type DataCategoryWitness<C> sole_constructor {
-  category: DeclarationRef
+  category: std.decl_ref.DeclarationRef
 }
 
-fn personal_identity_category() -> DataCategoryWitness<PersonalIdentity> {
-  DataCategoryWitness { category: personal_identity_ref() }
+fn personal_identity_category() -> DataCategoryWitness<product.data_category.PersonalIdentity> {
+  DataCategoryWitness { category: product.data_category.personal_identity_ref() }
 }
 
-fn build_output_category() -> DataCategoryWitness<BuildOutput> {
-  DataCategoryWitness { category: build_output_ref() }
+fn build_output_category() -> DataCategoryWitness<product.data_category.BuildOutput> {
+  DataCategoryWitness { category: product.data_category.build_output_ref() }
 }
 
 fn durable_origin_sink<C>(
   category: DataCategoryWitness<C>,
-  route: ProviderRoute,
-  purpose: DeclarationRef,
-  recipient: DeclarationRef,
+  route: product.fabric.provider_route.ProviderRoute,
+  purpose: std.decl_ref.DeclarationRef,
+  recipient: std.decl_ref.DeclarationRef,
 ) -> Sink<C> {
   Sink { category: category.category, kind: DurableOrigin { route: route }, purpose: purpose, recipient: recipient }
 }
 
-fn log_channel_sink<C>(category: DataCategoryWitness<C>, purpose: DeclarationRef, recipient: DeclarationRef) -> Sink<C> {
+fn log_channel_sink<C>(category: DataCategoryWitness<C>, purpose: std.decl_ref.DeclarationRef, recipient: std.decl_ref.DeclarationRef) -> Sink<C> {
   Sink { category: category.category, kind: LogChannel, purpose: purpose, recipient: recipient }
 }
 
@@ -93,65 +84,65 @@ type DataOperation
   | Transmit
 
 type DataHandlingRow {
-  category: DeclarationRef
+  category: std.decl_ref.DeclarationRef
   sink: SinkKind
-  purposes: List<DeclarationRef>
-  recipients: List<DeclarationRef>
-  operations: List<DataOperation>
-  retention: DeclarationRef
-  lawful_basis: DeclarationRef
-  posture: CompliancePostureRevision
+  purposes: std.types.List<std.decl_ref.DeclarationRef>
+  recipients: std.types.List<std.decl_ref.DeclarationRef>
+  operations: std.types.List<DataOperation>
+  retention: std.decl_ref.DeclarationRef
+  lawful_basis: std.decl_ref.DeclarationRef
+  posture: product.fabric.provider_route.CompliancePostureRevision
 }
 
 type DataHandlingMap sole_constructor {
-  authority: DeclarationRef
-  rows: List<DataHandlingRow>
+  authority: std.decl_ref.DeclarationRef
+  rows: std.types.List<DataHandlingRow>
 }
 
-fn data_handling_map(authority: DeclarationRef, rows: List<DataHandlingRow>) -> DataHandlingMap
+fn data_handling_map(authority: std.decl_ref.DeclarationRef, rows: std.types.List<DataHandlingRow>) -> DataHandlingMap
   admit_callers: [
-    decl_ref(module_path: "strategy.data_map", decl_name: "data_handling_map_rows"),
-    decl_ref(module_path: "test.claim.fabric.data_class_admission_witness", decl_name: "fx_map"),
+    std.decl_ref.decl_ref(module_path: "strategy.data_map", decl_name: "data_handling_map_rows"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fabric.data_class_admission_witness", decl_name: "fx_map"),
   ]
   = DataHandlingMap { authority: authority, rows: rows }
 
-fn public_fabric_map_authority() -> DeclarationRef {
-  decl_ref(module_path: "product.data_class", decl_name: "public_fabric_map")
+fn public_fabric_map_authority() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "product.data_class", decl_name: "public_fabric_map")
 }
 
 fn public_fabric_map() -> DataHandlingMap {
   DataHandlingMap { authority: public_fabric_map_authority(), rows: [] }
 }
 
-fn public_fabric_posture() -> CompliancePostureRevision {
-  CompliancePostureRevision {
+fn public_fabric_posture() -> product.fabric.provider_route.CompliancePostureRevision {
+  product.fabric.provider_route.CompliancePostureRevision {
     authority: public_fabric_map_authority(),
-    revision: content_hash_of_value(value: "product.data_class public_fabric_map rows:0" as NonEmptyStr),
-    permitted_jurisdictions: PermittedJurisdictionsUnread { obligation: public_fabric_map_authority() },
+    revision: std.content_hash.content_hash_of_value(value: "product.data_class public_fabric_map rows:0" as std.types.NonEmptyStr),
+    permitted_jurisdictions: product.fabric.provider_route.PermittedJurisdictionsUnread { obligation: public_fabric_map_authority() },
     jurisdiction_drop_enrollments: [],
   }
 }
 
 type DataEffectPermit<C, T> sole_constructor {
-  category: DeclarationRef
+  category: std.decl_ref.DeclarationRef
   sink: Sink<C>
   operation: DataOperation
   value: T
-  map_authority: DeclarationRef
-  posture: ContentHash
-  retention: DeclarationRef
-  lawful_basis: DeclarationRef
+  map_authority: std.decl_ref.DeclarationRef
+  posture: std.content_hash.ContentHash
+  retention: std.decl_ref.DeclarationRef
+  lawful_basis: std.decl_ref.DeclarationRef
 }
 
 type DataEffectRefusal
-  = CategoryDisagreesWithSink { classified: DeclarationRef, sink: DeclarationRef }
-  | CategoryUnmapped { category: DeclarationRef, map: DeclarationRef }
-  | SinkNotPermittedForCategory { category: DeclarationRef, sink: SinkKind }
-  | RouteNotPermittedForCategory { category: DeclarationRef, route: ProviderRoute }
-  | PurposeNotPermittedForSink { category: DeclarationRef, sink: SinkKind, purpose: DeclarationRef }
-  | RecipientNotPermittedForSink { category: DeclarationRef, sink: SinkKind, recipient: DeclarationRef }
-  | OperationNotPermittedForSink { category: DeclarationRef, sink: SinkKind, operation: DataOperation }
-  | PostureRevisionStale { evaluated: List<ContentHash>, active: ContentHash }
+  = CategoryDisagreesWithSink { classified: std.decl_ref.DeclarationRef, sink: std.decl_ref.DeclarationRef }
+  | CategoryUnmapped { category: std.decl_ref.DeclarationRef, map: std.decl_ref.DeclarationRef }
+  | SinkNotPermittedForCategory { category: std.decl_ref.DeclarationRef, sink: SinkKind }
+  | RouteNotPermittedForCategory { category: std.decl_ref.DeclarationRef, route: product.fabric.provider_route.ProviderRoute }
+  | PurposeNotPermittedForSink { category: std.decl_ref.DeclarationRef, sink: SinkKind, purpose: std.decl_ref.DeclarationRef }
+  | RecipientNotPermittedForSink { category: std.decl_ref.DeclarationRef, sink: SinkKind, recipient: std.decl_ref.DeclarationRef }
+  | OperationNotPermittedForSink { category: std.decl_ref.DeclarationRef, sink: SinkKind, operation: DataOperation }
+  | PostureRevisionStale { evaluated: std.types.List<std.content_hash.ContentHash>, active: std.content_hash.ContentHash }
 
 type DataEffectAdmission<C, T>
   = DataEffectAdmitted { permit: DataEffectPermit<C, T> }
@@ -172,16 +163,16 @@ fn sink_kind_same_family(row: SinkKind, sink: SinkKind) -> Bool {
   }
 }
 
-fn rows_for_category(handling_map: DataHandlingMap, category: DeclarationRef) -> List<DataHandlingRow> {
-  filter(handling_map.rows, r => declaration_ref_eq(a: r.category, b: category))
+fn rows_for_category(handling_map: DataHandlingMap, category: std.decl_ref.DeclarationRef) -> std.types.List<DataHandlingRow> {
+  filter(handling_map.rows, r => std.decl_ref.declaration_ref_eq(a: r.category, b: category))
 }
 
-fn posture_is_current(evaluated: CompliancePostureRevision, active: CompliancePostureRevision) -> Bool {
+fn posture_is_current(evaluated: product.fabric.provider_route.CompliancePostureRevision, active: product.fabric.provider_route.CompliancePostureRevision) -> Bool {
   evaluated.revision == active.revision
 }
 
-fn category_refusals<C, T>(classified: Classified<C, T>, sink: Sink<C>) -> List<DataEffectRefusal> {
-  if declaration_ref_eq(a: classified.category, b: sink.category) {
+fn category_refusals<C, T>(classified: Classified<C, T>, sink: Sink<C>) -> std.types.List<DataEffectRefusal> {
+  if std.decl_ref.declaration_ref_eq(a: classified.category, b: sink.category) {
     []
   } else {
     [CategoryDisagreesWithSink { classified: classified.category, sink: sink.category }]
@@ -191,10 +182,10 @@ fn category_refusals<C, T>(classified: Classified<C, T>, sink: Sink<C>) -> List<
 fn map_refusals<C>(
   sink: Sink<C>,
   handling_map: DataHandlingMap,
-  by_category: List<DataHandlingRow>,
-  same_family: List<DataHandlingRow>,
-  matched: List<DataHandlingRow>,
-) -> List<DataEffectRefusal> {
+  by_category: std.types.List<DataHandlingRow>,
+  same_family: std.types.List<DataHandlingRow>,
+  matched: std.types.List<DataHandlingRow>,
+) -> std.types.List<DataEffectRefusal> {
   if count(by_category) == 0 {
     [CategoryUnmapped { category: sink.category, map: handling_map.authority }]
   } else if count(same_family) == 0 {
@@ -212,11 +203,11 @@ fn map_refusals<C>(
 fn dimension_refusals<C>(
   sink: Sink<C>,
   operation: DataOperation,
-  matched: List<DataHandlingRow>,
-  by_purpose: List<DataHandlingRow>,
-  by_recipient: List<DataHandlingRow>,
-  by_operation: List<DataHandlingRow>,
-) -> List<DataEffectRefusal> {
+  matched: std.types.List<DataHandlingRow>,
+  by_purpose: std.types.List<DataHandlingRow>,
+  by_recipient: std.types.List<DataHandlingRow>,
+  by_operation: std.types.List<DataHandlingRow>,
+) -> std.types.List<DataEffectRefusal> {
   if count(matched) == 0 {
     []
   } else if count(by_purpose) == 0 {
@@ -231,10 +222,10 @@ fn dimension_refusals<C>(
 }
 
 fn posture_refusals(
-  matched: List<DataHandlingRow>,
-  current: List<DataHandlingRow>,
-  active: CompliancePostureRevision,
-) -> List<DataEffectRefusal> {
+  matched: std.types.List<DataHandlingRow>,
+  current: std.types.List<DataHandlingRow>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+) -> std.types.List<DataEffectRefusal> {
   if count(matched) > 0 && count(current) == 0 {
     [PostureRevisionStale {
       evaluated: map(matched, r => r.posture.revision),
@@ -250,13 +241,13 @@ fn admit_data_effect<C, T>(
   sink: Sink<C>,
   operation: DataOperation,
   handling_map: DataHandlingMap,
-  posture: CompliancePostureRevision,
+  posture: product.fabric.provider_route.CompliancePostureRevision,
 ) -> DataEffectAdmission<C, T> {
   let by_category = rows_for_category(handling_map: handling_map, category: sink.category)
   let same_family = filter(by_category, r => sink_kind_same_family(row: r.sink, sink: sink.kind))
   let matched = filter(same_family, r => sink_kind_matches(row: r.sink, sink: sink.kind))
-  let by_purpose = filter(matched, r => declaration_ref_in_list(target: sink.purpose, refs: r.purposes))
-  let by_recipient = filter(by_purpose, r => declaration_ref_in_list(target: sink.recipient, refs: r.recipients))
+  let by_purpose = filter(matched, r => std.decl_ref.declaration_ref_in_list(target: sink.purpose, refs: r.purposes))
+  let by_recipient = filter(by_purpose, r => std.decl_ref.declaration_ref_in_list(target: sink.recipient, refs: r.recipients))
   let by_operation = filter(by_recipient, r => any(r.operations, o => o == operation))
   let current = filter(by_operation, r => posture_is_current(evaluated: r.posture, active: posture))
   let refusals = concat(
@@ -286,11 +277,11 @@ fn admitted_seed<C, T>(
   sink: Sink<C>,
   operation: DataOperation,
   handling_map: DataHandlingMap,
-  posture: CompliancePostureRevision,
-  current: List<DataHandlingRow>,
+  posture: product.fabric.provider_route.CompliancePostureRevision,
+  current: std.types.List<DataHandlingRow>,
 ) -> DataEffectAdmission<C, T>
   admit_callers: [
-    decl_ref(module_path: "product.data_class", decl_name: "admit_data_effect"),
+    std.decl_ref.decl_ref(module_path: "product.data_class", decl_name: "admit_data_effect"),
   ]
 {
   let retention = match current |> first {

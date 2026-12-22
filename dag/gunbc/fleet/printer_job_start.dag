@@ -1,66 +1,14 @@
 module gunbc.fleet.printer_job_start
 
-import std.decl_ref { decl_ref }
-import gunbc.fleet.fleet_printer_access {PrinterCredentialSession,session_printer,session_credential}
-import extdeps.tools.gnu_coreutils {timeout_command}
-import std.measure {second}
-import std.types { NonEmptyStr, String, Bool, Secret, FilePath, List }
-import std.delivery {
-  Delivery, may_resend_non_idempotent, is_open, settled_by_answer, uncertain,
-}
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand, CommandTransport, LocalExec, env_prefixed_command }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.sha256sum {
-  Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell,
-}
-import extdeps.oasis.mqtt { MqttEndpoint, MqttTopic, MqttQos }
-import extdeps.printing.bambu_lab_lan_protocol {
-  bambu_request_topic, bambu_lan_mqtt_endpoint, bambu_lan_mqtt_user,
-  BambuAmsTray, bambu_start_command, bambu_start_payload_json, bambu_start_command_qos,
-  bambu_printer_ca_bundle_source, bambu_printer_ca_bundle_sha256,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { uri_wire }
-import extdeps.tools.mosquitto_pub { mosquitto_publish_command }
-import gunbc.auth.mosquitto_options_binding {
-  MosquittoOptionsBinding, MosquittoOptionsPlacement, MosquittoOptionsPlaced,
-  MosquittoOptionsRefused, MosquittoOptionsRefusedResidueRemains,
-  place_mosquitto_options_privately, shred_mosquitto_options_binding, mosquitto_options_env,
-}
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_physical_inventory { PhysicalAsset }
-import product.printed_chassis.manufacturing_manifest { owned_printer_inventory }
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.secret_provision_actuator { VerifiedVersionForAttempt }
-import gunbc.auth.secret_ref_credential {
-  SecretCredentialFetch, SecretCredentialReady, SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused,
-  SecretCredentialResolvedVersionMismatch,
-  fetch_secret_ref_credential,
-}
-import gunbc.fleet.printer_project_delivery {
-  PrinterAddressLookup, PrinterAddressFound, PrinterAddressUnknown,
-  PrinterAddressAmbiguous, PrinterAddressWrongClass, printer_endpoint_address,
-}
-import gunbc.fleet.fleet_printer_access {
-  PrinterCredentialResolution, PrinterCredentialProvisioned,
-  PrinterCredentialObservationRefused, PrinterCredentialLocusUndeclared,
-  PrinterCredentialLocusConflicted, PrinterCredentialMaterializationVanished,
-  PrinterCredentialVersionUnrecorded, PrinterCredentialProvisionRequired,
-  PrinterCredentialProvisionAmbiguous, observe_printer_secret_container,
-}
 
 type PrinterSerialLookup
-  = PrinterSerialFound { serial: NonEmptyStr }
-  | PrinterSerialUnknown { printer: PhysicalAssetIdentity }
-  | PrinterSerialUnrecorded { printer: PhysicalAssetIdentity }
-  | PrinterSerialAmbiguous { printer: PhysicalAssetIdentity }
+  = PrinterSerialFound { serial: std.types.NonEmptyStr }
+  | PrinterSerialUnknown { printer: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterSerialUnrecorded { printer: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterSerialAmbiguous { printer: product.placement_supply.PhysicalAssetIdentity }
 
-fn printer_serial(printer: PhysicalAssetIdentity) -> PrinterSerialLookup {
-  let matches = owned_printer_inventory |> filter(a => a.identity == printer)
+fn printer_serial(printer: product.placement_supply.PhysicalAssetIdentity) -> PrinterSerialLookup {
+  let matches = product.printed_chassis.manufacturing_manifest.owned_printer_inventory |> filter(a => a.identity == printer)
   match matches |> first {
     Absent => PrinterSerialUnknown { printer: printer }
     Present { value: asset } =>
@@ -76,56 +24,56 @@ fn printer_serial(printer: PhysicalAssetIdentity) -> PrinterSerialLookup {
 }
 
 type PinnedCaBundle sole_constructor {
-  path: FilePath
+  path: std.types.FilePath
 }
 
-fn start_attempt_identity(workspace: FilePath) -> NonEmptyStr {
-  workspace as NonEmptyStr
+fn start_attempt_identity(workspace: std.types.FilePath) -> std.types.NonEmptyStr {
+  workspace as std.types.NonEmptyStr
 }
 
-fn pinned_ca_bundle_path(bundle: PinnedCaBundle) -> FilePath { bundle.path }
+fn pinned_ca_bundle_path(bundle: PinnedCaBundle) -> std.types.FilePath { bundle.path }
 
 type CaBundleAcquisition
-  = CaBundlePinned { bundle: PinnedCaBundle, workspace: FilePath }
-  | CaBundleRefused { cause: NonEmptyStr }
-  | CaBundleRefusedResidueRemains { cause: NonEmptyStr }
+  = CaBundlePinned { bundle: PinnedCaBundle, workspace: std.types.FilePath }
+  | CaBundleRefused { cause: std.types.NonEmptyStr }
+  | CaBundleRefusedResidueRemains { cause: std.types.NonEmptyStr }
 
 fn acquire_pinned_ca_bundle() -> CaBundleAcquisition
 {
-  let created = shell.Mktemp.Dir()
+  let created = extdeps.shell.shell.Mktemp.Dir()
   if created.success == false {
     CaBundleRefused { cause: "no workspace could be created for the pinned CA bundle" }
   } else {
     let destination = concat(created.path as String, "/printer_ca.pem")
-    match run_shell_command_capture(
-      command: curl_download_command(
-        url: uri_wire(uri: bambu_printer_ca_bundle_source.uri) as String,
+    match gunbc.command_runner.run_shell_command_capture(
+      command: extdeps.tools.curl.curl_download_command(
+        url: extdeps.uri.uri_wire(uri: extdeps.printing.bambu_lab_lan_protocol.bambu_printer_ca_bundle_source.uri) as String,
         destination: destination),
-      transport: LocalExec
+      transport: extdeps.exec.command.LocalExec
     ) {
-      ProcessRefused { exit_code: _, stderr: stderr } =>
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: stderr } =>
         ca_bundle_fetch_refusal(
-          workspace: created.path as FilePath,
+          workspace: created.path as std.types.FilePath,
           what_failed: concat("the pinned CA bundle could not be downloaded: ", stderr))
-      ProcessOutputAbsent =>
-        verify_pinned_ca_bundle(workspace: created.path as FilePath, destination: destination)
-      ProcessOutputPresent { text: _ } =>
-        verify_pinned_ca_bundle(workspace: created.path as FilePath, destination: destination)
+      extdeps.shell.exec.ProcessOutputAbsent =>
+        verify_pinned_ca_bundle(workspace: created.path as std.types.FilePath, destination: destination)
+      extdeps.shell.exec.ProcessOutputPresent { text: _ } =>
+        verify_pinned_ca_bundle(workspace: created.path as std.types.FilePath, destination: destination)
     }
   }
 }
 
-fn verify_pinned_ca_bundle(workspace: FilePath, destination: String) -> CaBundleAcquisition
+fn verify_pinned_ca_bundle(workspace: std.types.FilePath, destination: String) -> CaBundleAcquisition
 {
-  match sha256sum_file_digest_via_shell(path: destination as NonEmptyStr) {
-    Sha256FileDigestUnavailable { path: _, reason: reason } =>
+  match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: destination as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: reason } =>
       ca_bundle_fetch_refusal(
         workspace: workspace,
         what_failed: concat("the downloaded CA bundle could not be digested: ", reason))
-    Sha256FileDigest { digest: digest } =>
-      if (digest.hex as String) == (bambu_printer_ca_bundle_sha256 as String) {
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: digest } =>
+      if (digest.hex as String) == (extdeps.printing.bambu_lab_lan_protocol.bambu_printer_ca_bundle_sha256 as String) {
         CaBundlePinned {
-          bundle: PinnedCaBundle { path: destination as FilePath },
+          bundle: PinnedCaBundle { path: destination as std.types.FilePath },
           workspace: workspace,
         }
       } else {
@@ -136,58 +84,58 @@ fn verify_pinned_ca_bundle(workspace: FilePath, destination: String) -> CaBundle
   }
 }
 
-fn ca_bundle_fetch_refusal(workspace: FilePath, what_failed: String) -> CaBundleAcquisition {
-  if shell.Remove.RecursiveForce(path: workspace).success {
-    CaBundleRefused { cause: what_failed as NonEmptyStr }
+fn ca_bundle_fetch_refusal(workspace: std.types.FilePath, what_failed: String) -> CaBundleAcquisition {
+  if extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success {
+    CaBundleRefused { cause: what_failed as std.types.NonEmptyStr }
   } else {
     CaBundleRefusedResidueRemains {
-      cause: concat(what_failed, "; the workspace could not be removed either") as NonEmptyStr,
+      cause: concat(what_failed, "; the workspace could not be removed either") as std.types.NonEmptyStr,
     }
   }
 }
 
 type PrintStartReceipt sole_constructor {
-  printer: PhysicalAssetIdentity
-  topic: MqttTopic
-  remote_name: NonEmptyStr
-  sequence_id: NonEmptyStr
+  printer: product.placement_supply.PhysicalAssetIdentity
+  topic: extdeps.oasis.mqtt.MqttTopic
+  remote_name: std.types.NonEmptyStr
+  sequence_id: std.types.NonEmptyStr
 }
 
 type PrintStart
   = PrintStartPublished { receipt: PrintStartReceipt }
-  | PrintStartOutcomeUnknown { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | PrintStartOutcomeUnknownResidueRemains { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | PrintStartRefused { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
-  | PrintStartPublishedCleanupRefused { receipt: PrintStartReceipt, cause: NonEmptyStr }
-  | PrintStartRefusedResidueRemains { printer: PhysicalAssetIdentity, cause: NonEmptyStr }
+  | PrintStartOutcomeUnknown { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | PrintStartOutcomeUnknownResidueRemains { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | PrintStartRefused { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
+  | PrintStartPublishedCleanupRefused { receipt: PrintStartReceipt, cause: std.types.NonEmptyStr }
+  | PrintStartRefusedResidueRemains { printer: product.placement_supply.PhysicalAssetIdentity, cause: std.types.NonEmptyStr }
 
-type PrintStartDelivery = Delivery<PrintStart, NonEmptyStr>
+type PrintStartDelivery = std.delivery.Delivery<PrintStart, std.types.NonEmptyStr>
 
 fn print_start_delivery(o: PrintStart) -> PrintStartDelivery {
   match o {
-    PrintStartPublished { receipt: _ } => settled_by_answer(answer: o)
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => settled_by_answer(answer: o)
-    PrintStartOutcomeUnknown { printer: _, cause: cause } => uncertain(cause: cause)
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: cause } => uncertain(cause: cause)
-    PrintStartRefused { printer: _, cause: cause } => uncertain(cause: cause)
-    PrintStartRefusedResidueRemains { printer: _, cause: cause } => uncertain(cause: cause)
+    PrintStartPublished { receipt: _ } => std.delivery.settled_by_answer(answer: o)
+    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => std.delivery.settled_by_answer(answer: o)
+    PrintStartOutcomeUnknown { printer: _, cause: cause } => std.delivery.uncertain(cause: cause)
+    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: cause } => std.delivery.uncertain(cause: cause)
+    PrintStartRefused { printer: _, cause: cause } => std.delivery.uncertain(cause: cause)
+    PrintStartRefusedResidueRemains { printer: _, cause: cause } => std.delivery.uncertain(cause: cause)
   }
 }
 
 fn start_may_be_replayed(o: PrintStart) -> Bool {
-  may_resend_non_idempotent(d: print_start_delivery(o: o))
+  std.delivery.may_resend_non_idempotent(d: print_start_delivery(o: o))
 }
 
 fn publish_start_with_credential(
-  printer: PhysicalAssetIdentity,
-  serial: NonEmptyStr,
-  lan_address: NonEmptyStr,
-  remote_name: NonEmptyStr,
-  ams_tray: BambuAmsTray,
+  printer: product.placement_supply.PhysicalAssetIdentity,
+  serial: std.types.NonEmptyStr,
+  lan_address: std.types.NonEmptyStr,
+  remote_name: std.types.NonEmptyStr,
+  ams_tray: extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray,
   credential: Secret,
 ) -> PrintStart
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.printer_job_start", decl_name: "start_print_with_session"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_job_start", decl_name: "start_print_with_session"),
   ]
 {
   match acquire_pinned_ca_bundle() {
@@ -195,41 +143,41 @@ fn publish_start_with_credential(
     CaBundleRefusedResidueRemains { cause: cause } =>
       PrintStartRefusedResidueRemains { printer: printer, cause: cause }
     CaBundlePinned { bundle: bundle, workspace: workspace } =>
-      match place_mosquitto_options_privately(
-        login: bambu_lan_mqtt_user, password: credential
+      match gunbc.auth.mosquitto_options_binding.place_mosquitto_options_privately(
+        login: extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_user, password: credential
       ) {
-        MosquittoOptionsRefused { cause: cause } => {
-          let dropped = shell.Remove.RecursiveForce(path: workspace).success
+        gunbc.auth.mosquitto_options_binding.MosquittoOptionsRefused { cause: cause } => {
+          let dropped = extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success
           if dropped {
             PrintStartRefused { printer: printer, cause: cause }
           } else {
             PrintStartRefusedResidueRemains { printer: printer,
-              cause: concat(cause as String, "; the CA workspace could not be removed either") as NonEmptyStr }
+              cause: concat(cause as String, "; the CA workspace could not be removed either") as std.types.NonEmptyStr }
           }
         }
-        MosquittoOptionsRefusedResidueRemains { cause: cause } => {
-          let dropped = shell.Remove.RecursiveForce(path: workspace).success
+        gunbc.auth.mosquitto_options_binding.MosquittoOptionsRefusedResidueRemains { cause: cause } => {
+          let dropped = extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success
           PrintStartRefusedResidueRemains { printer: printer, cause: cause }
         }
-        MosquittoOptionsPlaced { binding: binding } => {
-          endpoint = bambu_lan_mqtt_endpoint(host: lan_address)
-          topic = bambu_request_topic(serial: serial)
-          command = bambu_start_command(remote_name: remote_name, ams_tray: ams_tray)
-          outcome = run_shell_command_capture(
-            command: env_prefixed_command(
-              bindings: mosquitto_options_env(binding: binding),
-              command: timeout_command(duration:second(count:20),kill_after:second(count:2),command:mosquitto_publish_command(
+        gunbc.auth.mosquitto_options_binding.MosquittoOptionsPlaced { binding: binding } => {
+          endpoint = extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_endpoint(host: lan_address)
+          topic = extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: serial)
+          command = extdeps.printing.bambu_lab_lan_protocol.bambu_start_command(remote_name: remote_name, ams_tray: ams_tray)
+          outcome = gunbc.command_runner.run_shell_command_capture(
+            command: extdeps.exec.command.env_prefixed_command(
+              bindings: gunbc.auth.mosquitto_options_binding.mosquitto_options_env(binding: binding),
+              command: extdeps.tools.gnu_coreutils.timeout_command(duration:std.measure.second(count:20),kill_after:std.measure.second(count:2),command:extdeps.tools.mosquitto_pub.mosquitto_publish_command(
                 endpoint: endpoint,
-                topic: topic as NonEmptyStr,
-                payload: bambu_start_payload_json(
+                topic: topic as std.types.NonEmptyStr,
+                payload: extdeps.printing.bambu_lab_lan_protocol.bambu_start_payload_json(
                   command: command,
                   sequence_id: start_attempt_identity(workspace: workspace) as String),
-                qos: bambu_start_command_qos,
+                qos: extdeps.printing.bambu_lab_lan_protocol.bambu_start_command_qos,
                 ca_bundle: pinned_ca_bundle_path(bundle: bundle)))),
-            transport: LocalExec
+            transport: extdeps.exec.command.LocalExec
           )
-          let credential_shredded = shred_mosquitto_options_binding(binding: binding)
-          let workspace_dropped = shell.Remove.RecursiveForce(path: workspace).success
+          let credential_shredded = gunbc.auth.mosquitto_options_binding.shred_mosquitto_options_binding(binding: binding)
+          let workspace_dropped = extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success
           let cleaned = credential_shredded && workspace_dropped
           classify_publish_outcome(
             printer: printer, outcome: outcome, topic: topic, remote_name: remote_name,
@@ -240,10 +188,10 @@ fn publish_start_with_credential(
 }
 
 fn start_receipt(
-  printer: PhysicalAssetIdentity,
-  topic: MqttTopic,
-  remote_name: NonEmptyStr,
-  sequence_id: NonEmptyStr,
+  printer: product.placement_supply.PhysicalAssetIdentity,
+  topic: extdeps.oasis.mqtt.MqttTopic,
+  remote_name: std.types.NonEmptyStr,
+  sequence_id: std.types.NonEmptyStr,
   cleaned: Bool,
 ) -> PrintStart {
   let receipt = PrintStartReceipt {
@@ -260,33 +208,33 @@ fn start_receipt(
 }
 
 fn classify_publish_outcome(
-  printer: PhysicalAssetIdentity,
-  outcome: ProcessOutcome,
-  topic: MqttTopic,
-  remote_name: NonEmptyStr,
-  sequence_id: NonEmptyStr,
+  printer: product.placement_supply.PhysicalAssetIdentity,
+  outcome: extdeps.shell.exec.ProcessOutcome,
+  topic: extdeps.oasis.mqtt.MqttTopic,
+  remote_name: std.types.NonEmptyStr,
+  sequence_id: std.types.NonEmptyStr,
   cleaned: Bool,
 ) -> PrintStart {
   match outcome {
-    ProcessRefused { exit_code: _, stderr: stderr } =>
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: stderr } =>
       start_refusal(printer: printer, stderr: stderr, cleaned: cleaned)
-    ProcessOutputAbsent =>
+    extdeps.shell.exec.ProcessOutputAbsent =>
       start_receipt(printer: printer, topic: topic, remote_name: remote_name,
         sequence_id: sequence_id, cleaned: cleaned)
-    ProcessOutputPresent { text: _ } =>
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } =>
       start_receipt(printer: printer, topic: topic, remote_name: remote_name,
         sequence_id: sequence_id, cleaned: cleaned)
   }
 }
 
-fn start_refusal(printer: PhysicalAssetIdentity, stderr: String, cleaned: Bool) -> PrintStart {
+fn start_refusal(printer: product.placement_supply.PhysicalAssetIdentity, stderr: String, cleaned: Bool) -> PrintStart {
   if cleaned {
     PrintStartOutcomeUnknown {
       printer: printer,
       cause: concat(concat(
         "the publish did not complete, so whether the printer received the start command is UNKNOWN and it may be printing: ",
         stderr),
-        ". Reconcile by reading device/<serial>/report. Do NOT publish again: a second project_file on a machine already printing is a duplicate job.") as NonEmptyStr,
+        ". Reconcile by reading device/<serial>/report. Do NOT publish again: a second project_file on a machine already printing is a duplicate job.") as std.types.NonEmptyStr,
     }
   } else {
     PrintStartOutcomeUnknownResidueRemains {
@@ -294,21 +242,21 @@ fn start_refusal(printer: PhysicalAssetIdentity, stderr: String, cleaned: Bool) 
       cause: concat(concat(
         "the publish did not complete AND the credential shred or CA workspace removal did not: ",
         stderr),
-        ". Whether the printer received the start command is UNKNOWN and it may be printing; reconcile by reading the report topic, never by publishing again.") as NonEmptyStr,
+        ". Whether the printer received the start command is UNKNOWN and it may be printing; reconcile by reading the report topic, never by publishing again.") as std.types.NonEmptyStr,
     }
   }
 }
 
-fn start_print_with_session(session:PrinterCredentialSession,remote_name:NonEmptyStr,ams_tray:BambuAmsTray) -> PrintStart
+fn start_print_with_session(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,remote_name:std.types.NonEmptyStr,ams_tray:extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> PrintStart
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.printer_actuation", decl_name: "print_claimed_project"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_actuation", decl_name: "print_claimed_project"),
   ]
 {
- let printer=session_printer(s:session)
+ let printer=gunbc.fleet.fleet_printer_access.session_printer(s:session)
  match printer_serial(printer:printer) {
-  PrinterSerialFound {serial:serial}=>match printer_endpoint_address(printer:printer) {
-   PrinterAddressFound {address:a}=>publish_start_with_credential(printer:printer,serial:serial,lan_address:a,remote_name:remote_name,ams_tray:ams_tray,credential:session_credential(s:session))
-   PrinterAddressUnknown {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer address absent or ambiguous"} PrinterAddressAmbiguous {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer address absent or ambiguous"} PrinterAddressWrongClass {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer address absent or ambiguous"}
+  PrinterSerialFound {serial:serial}=>match gunbc.fleet.printer_project_delivery.printer_endpoint_address(printer:printer) {
+   gunbc.fleet.printer_project_delivery.PrinterAddressFound {address:a}=>publish_start_with_credential(printer:printer,serial:serial,lan_address:a,remote_name:remote_name,ams_tray:ams_tray,credential:gunbc.fleet.fleet_printer_access.session_credential(s:session))
+   gunbc.fleet.printer_project_delivery.PrinterAddressUnknown {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer address absent or ambiguous"} gunbc.fleet.printer_project_delivery.PrinterAddressAmbiguous {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer address absent or ambiguous"} gunbc.fleet.printer_project_delivery.PrinterAddressWrongClass {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer address absent or ambiguous"}
   }
   PrinterSerialUnknown {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer serial absent or ambiguous"} PrinterSerialUnrecorded {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer serial absent or ambiguous"} PrinterSerialAmbiguous {printer:_}=>PrintStartRefused {printer:printer,cause:"Printer serial absent or ambiguous"}
  }

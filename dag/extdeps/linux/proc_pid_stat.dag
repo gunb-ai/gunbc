@@ -1,25 +1,19 @@
 module extdeps.linux.proc_pid_stat
 
-import std.types { Int, List, NonEmptyStr, EpochSecs }
-import std.measure { Hertz, hertz, hertz_count }
-import std.algebra { trim }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc_pid_stat.5.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.proc_pid_stat",
       decl_name: "ProcPidStatStartTime",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -48,8 +42,8 @@ fn proc_pid_stat_last_paren_index(s: String, i: Int, found: Int) -> Int {
   }
 }
 
-fn proc_pid_stat_fields_after_comm(content: String) -> List<String>? {
-  let line = trim(s: content)
+fn proc_pid_stat_fields_after_comm(content: String) -> std.types.List<String>? {
+  let line = std.algebra.trim(s: content)
   let close = proc_pid_stat_last_paren_index(s: line, i: 0, found: 0 - 1)
   if close < 0 {
     none
@@ -59,7 +53,7 @@ fn proc_pid_stat_fields_after_comm(content: String) -> List<String>? {
 }
 
 fn proc_pid_stat_comm(content: String) -> String? {
-  let line = trim(s: content)
+  let line = std.algebra.trim(s: content)
   let open = match split(s: line, delimiter: " ").first() { Present { value: w } => string_length(w) + 1  Absent => 0 - 1 }
   let close = proc_pid_stat_last_paren_index(s: line, i: 0, found: 0 - 1)
   if open < 1 || open >= string_length(line) || close <= open {
@@ -76,7 +70,7 @@ type FieldScan {
   hit: String?
 }
 
-fn proc_pid_stat_field_at(fields: List<String>, index: Int) -> String? {
+fn proc_pid_stat_field_at(fields: std.types.List<String>, index: Int) -> String? {
   fold(fields, init: FieldScan { n: 0, hit: none }, f: (acc, w) =>
     match acc.hit {
       Present { value: _ } => acc
@@ -101,8 +95,8 @@ fn proc_pid_stat_start_time(content: String) -> ProcPidStatStartTime {
   }
 }
 
-fn process_start_epoch_seconds(boot_epoch_seconds: EpochSecs, ticks_per_second: Hertz, start_ticks: Int) -> Int {
-  boot_epoch_seconds + (start_ticks / hertz_count(h: ticks_per_second))
+fn process_start_epoch_seconds(boot_epoch_seconds: std.types.EpochSecs, ticks_per_second: std.measure.Hertz, start_ticks: Int) -> Int {
+  boot_epoch_seconds + (start_ticks / std.measure.hertz_count(h: ticks_per_second))
 }
 
 type ProcPidStatPid
@@ -110,7 +104,7 @@ type ProcPidStatPid
   | PidUnparseable { field: String }
 
 fn proc_pid_stat_pid(content: String) -> ProcPidStatPid {
-  let line = trim(s: content)
+  let line = std.algebra.trim(s: content)
   let field = match split(s: line, delimiter: " ").first() { Present { value: w } => w  Absent => "" }
   match parse_int(s: field) {
     Present { value: pid } => if pid > 0 { PidObserved { pid: pid } } else { PidUnparseable { field: field } }
@@ -122,10 +116,10 @@ data proc_pid_stat_major_faults_field_number: Int = 12
 
 data proc_pid_stat_utime_field_number: Int = 14
 
-data proc_pid_stat_clock_ticks_per_second: Hertz = hertz(count: 100)
+data proc_pid_stat_clock_ticks_per_second: std.measure.Hertz = std.measure.hertz(count: 100)
 
 fn proc_pid_stat_milliseconds_per_tick() -> Int {
-  1000 / hertz_count(h: proc_pid_stat_clock_ticks_per_second())
+  1000 / std.measure.hertz_count(h: proc_pid_stat_clock_ticks_per_second())
 }
 
 fn proc_pid_stat_decimal_field(content: String, field_number: Int) -> Int? {

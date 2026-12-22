@@ -1,23 +1,18 @@
 module extdeps.tools.util_linux_findmnt
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/findmnt.8.html"
   }
 }
 
-fn findmnt_program() -> ProgramIdentity = uncataloged_program(invocation: "findmnt")
+fn findmnt_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "findmnt")
 
-fn findmnt_fstype_for_path_command(path: String) -> ArgvCommand {
-  argv_command(
+fn findmnt_fstype_for_path_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: findmnt_program(),
     arguments: ["-n", "-o", "FSTYPE", "-T", path],
   )

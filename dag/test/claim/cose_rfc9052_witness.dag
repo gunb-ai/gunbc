@@ -1,44 +1,36 @@
 module test.claim.cose_rfc9052_witness
 
-import std.types { Int, List }
-import std.measure { byte_size_count }
-import extdeps.standards.rfc_8949 { CborValue, CborUnsigned, CborNegative, CborByteString, CborMap, CborArray, CborEntry }
-import extdeps.standards.rfc_9052 {
-  CoseEc2P256KeyRead, CoseEc2P256KeyRefused, cose_ec2_p256_key,
-  CoseKeyTypeUnexpected, CoseKeyCurveUnexpected, CoseKeyAlgorithmUnexpected, CoseKeyCoordinateMalformed, CoseKeyCoordinateNotAByteString, CoseKeyLabelRefused, CoseKeyLabelNotAnInteger,
-  CoseLabelAbsent, CoseLabelDuplicated, CoseKeyNotAMap,
-}
 
-fn coordinate(n: Int, fill: Int, acc: List<Int>) -> List<Int> {
+fn coordinate(n: Int, fill: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if n <= 0 { acc } else { coordinate(n: n - 1, fill: fill, acc: acc |> list_push(fill)) }
 }
 
-fn label(n: Int) -> CborValue {
-  if n < 0 { CborNegative { value: n } } else { CborUnsigned { value: n } }
+fn label(n: Int) -> extdeps.standards.rfc_8949.CborValue {
+  if n < 0 { extdeps.standards.rfc_8949.CborNegative { value: n } } else { extdeps.standards.rfc_8949.CborUnsigned { value: n } }
 }
 
-fn cose_entry(k: Int, v: CborValue) -> CborEntry {
-  CborEntry { key: label(n: k), value: v }
+fn cose_entry(k: Int, v: extdeps.standards.rfc_8949.CborValue) -> extdeps.standards.rfc_8949.CborEntry {
+  extdeps.standards.rfc_8949.CborEntry { key: label(n: k), value: v }
 }
 
-fn ec2_key(kty: Int, alg: Int, crv: Int, x: List<Int>, y: List<Int>) -> CborValue {
-  CborMap { entries: [
+fn ec2_key(kty: Int, alg: Int, crv: Int, x: std.types.List<Int>, y: std.types.List<Int>) -> extdeps.standards.rfc_8949.CborValue {
+  extdeps.standards.rfc_8949.CborMap { entries: [
     cose_entry(k: 1, v: label(n: kty)),
     cose_entry(k: 3, v: label(n: alg)),
     cose_entry(k: 0 - 1, v: label(n: crv)),
-    cose_entry(k: 0 - 2, v: CborByteString { octets: x }),
-    cose_entry(k: 0 - 3, v: CborByteString { octets: y }),
+    cose_entry(k: 0 - 2, v: extdeps.standards.rfc_8949.CborByteString { octets: x }),
+    cose_entry(k: 0 - 3, v: extdeps.standards.rfc_8949.CborByteString { octets: y }),
   ] }
 }
 
-fn cose_well_formed() -> CborValue {
+fn cose_well_formed() -> extdeps.standards.rfc_8949.CborValue {
   ec2_key(kty: 2, alg: 0 - 7, crv: 1, x: coordinate(n: 32, fill: 1, acc: []), y: coordinate(n: 32, fill: 2, acc: []))
 }
 
 test fn a_well_formed_ec2_p256_key_renders_the_sec1_point() -> Bool {
-  match cose_ec2_p256_key(key: cose_well_formed()) {
-    CoseEc2P256KeyRefused { cause: _ } => false
-    CoseEc2P256KeyRead { sec1_uncompressed: pt } =>
+  match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: cose_well_formed()) {
+    extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: _ } => false
+    extdeps.standards.rfc_9052.CoseEc2P256KeyRead { sec1_uncompressed: pt } =>
       count(pt) == 65
         && match pt |> get(0) {
           null => false
@@ -58,12 +50,12 @@ test fn a_well_formed_ec2_p256_key_renders_the_sec1_point() -> Bool {
 test fn a_wrong_type_curve_or_algorithm_refuses_by_name() -> Bool {
   let x = coordinate(n: 32, fill: 1, acc: [])
   let y = coordinate(n: 32, fill: 2, acc: [])
-  match cose_ec2_p256_key(key: ec2_key(kty: 1, alg: 0 - 7, crv: 1, x: x, y: y)) {
-    CoseEc2P256KeyRefused { cause: CoseKeyTypeUnexpected { kty: 1 } } =>
-      match cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 7, crv: 2, x: x, y: y)) {
-        CoseEc2P256KeyRefused { cause: CoseKeyCurveUnexpected { crv: 2 } } =>
-          match cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 35, crv: 1, x: x, y: y)) {
-            CoseEc2P256KeyRefused { cause: CoseKeyAlgorithmUnexpected { alg: a } } => a == 0 - 35
+  match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: ec2_key(kty: 1, alg: 0 - 7, crv: 1, x: x, y: y)) {
+    extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyTypeUnexpected { kty: 1 } } =>
+      match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 7, crv: 2, x: x, y: y)) {
+        extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyCurveUnexpected { crv: 2 } } =>
+          match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 35, crv: 1, x: x, y: y)) {
+            extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyAlgorithmUnexpected { alg: a } } => a == 0 - 35
             _ => false
           }
         _ => false
@@ -73,14 +65,14 @@ test fn a_wrong_type_curve_or_algorithm_refuses_by_name() -> Bool {
 }
 
 test fn a_malformed_coordinate_refuses_with_its_label() -> Bool {
-  match cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 7, crv: 1, x: coordinate(n: 31, fill: 1, acc: []), y: coordinate(n: 32, fill: 2, acc: []))) {
-    CoseEc2P256KeyRefused { cause: CoseKeyCoordinateMalformed { label: lx, declared: dx, expected: ex } } =>
-      lx == 0 - 2 && byte_size_count(b: dx) == 31 && byte_size_count(b: ex) == 32 && match cose_ec2_p256_key(key: CborMap { entries: [
+  match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: ec2_key(kty: 2, alg: 0 - 7, crv: 1, x: coordinate(n: 31, fill: 1, acc: []), y: coordinate(n: 32, fill: 2, acc: []))) {
+    extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyCoordinateMalformed { label: lx, declared: dx, expected: ex } } =>
+      lx == 0 - 2 && std.measure.byte_size_count(b: dx) == 31 && std.measure.byte_size_count(b: ex) == 32 && match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: (extdeps.standards.rfc_8949.CborMap { entries: [
         cose_entry(k: 1, v: label(n: 2)), cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)),
-        cose_entry(k: 0 - 2, v: CborByteString { octets: coordinate(n: 32, fill: 1, acc: []) }),
+        cose_entry(k: 0 - 2, v: (extdeps.standards.rfc_8949.CborByteString { octets: coordinate(n: 32, fill: 1, acc: []) })),
         cose_entry(k: 0 - 3, v: label(n: 5)),
-      ] }) {
-        CoseEc2P256KeyRefused { cause: CoseKeyCoordinateNotAByteString { label: ly } } => ly == 0 - 3
+      ] })) {
+        extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyCoordinateNotAByteString { label: ly } } => ly == 0 - 3
         _ => false
       }
     _ => false
@@ -88,18 +80,18 @@ test fn a_malformed_coordinate_refuses_with_its_label() -> Bool {
 }
 
 test fn label_lookup_refusals_are_carried() -> Bool {
-  let x = CborByteString { octets: coordinate(n: 32, fill: 1, acc: []) }
-  let missing = CborMap { entries: [cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }
-  let twice = CborMap { entries: [cose_entry(k: 1, v: label(n: 2)), cose_entry(k: 1, v: label(n: 2)), cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }
-  let not_int = CborMap { entries: [cose_entry(k: 1, v: x), cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }
-  match cose_ec2_p256_key(key: missing) {
-    CoseEc2P256KeyRefused { cause: CoseKeyLabelRefused { lookup: CoseLabelAbsent { label: 1 } } } =>
-      match cose_ec2_p256_key(key: twice) {
-        CoseEc2P256KeyRefused { cause: CoseKeyLabelRefused { lookup: CoseLabelDuplicated { label: 1 } } } =>
-          match cose_ec2_p256_key(key: not_int) {
-            CoseEc2P256KeyRefused { cause: CoseKeyLabelNotAnInteger { label: 1 } } =>
-              match cose_ec2_p256_key(key: CborArray { items: [] }) {
-                CoseEc2P256KeyRefused { cause: CoseKeyLabelRefused { lookup: CoseKeyNotAMap } } => true
+  let x = extdeps.standards.rfc_8949.CborByteString { octets: coordinate(n: 32, fill: 1, acc: []) }
+  let missing = extdeps.standards.rfc_8949.CborMap { entries: [cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }
+  let twice = extdeps.standards.rfc_8949.CborMap { entries: [cose_entry(k: 1, v: label(n: 2)), cose_entry(k: 1, v: label(n: 2)), cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }
+  let not_int = extdeps.standards.rfc_8949.CborMap { entries: [cose_entry(k: 1, v: x), cose_entry(k: 3, v: label(n: 0 - 7)), cose_entry(k: 0 - 1, v: label(n: 1)), cose_entry(k: 0 - 2, v: x), cose_entry(k: 0 - 3, v: x)] }
+  match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: missing) {
+    extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyLabelRefused { lookup: extdeps.standards.rfc_9052.CoseLabelAbsent { label: 1 } } } =>
+      match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: twice) {
+        extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyLabelRefused { lookup: extdeps.standards.rfc_9052.CoseLabelDuplicated { label: 1 } } } =>
+          match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: not_int) {
+            extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyLabelNotAnInteger { label: 1 } } =>
+              match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: (extdeps.standards.rfc_8949.CborArray { items: [] })) {
+                extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: extdeps.standards.rfc_9052.CoseKeyLabelRefused { lookup: extdeps.standards.rfc_9052.CoseKeyNotAMap } } => true
                 _ => false
               }
             _ => false
