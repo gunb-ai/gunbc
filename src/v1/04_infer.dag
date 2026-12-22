@@ -87,6 +87,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   CallTargetIdentity, RuntimePrimitiveCall, SourceDeclarationCall, CallableTargetUndetermined, LocallyBoundCall,
   call_semantics_target,
   SiblingOperandEffectOrderUndetermined,
+  CallerResourceNotEstablished,
   CallSemantics, PlainCallSemantics, ResolvedDirectCallSemantics, ResolvedFormal, ResolvedCallFormal, LookupCallSemantics, FunctionValueCallSemantics,
   MethodSemantics, PlainMethodSemantics, AlgebraMethodSemantics,
   ServiceMethodSemantics,
@@ -1250,6 +1251,36 @@ fn caller_resource_requirements(scope: InferScope) -> List<ResourceRequirement> 
   match map_get(scope.item_registry, callable_identity(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: scope.caller_decl_name })) {
     Present { value: info } => info.resource_requirements
     Absent => []
+  }
+}
+
+fn direct_call_resource_admission_diags(
+  resolved_target: CallTargetIdentity,
+  span: SourceSpan,
+  scope: InferScope
+) -> List<ErrorNode> {
+  match resolved_target {
+    SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+      match map_get(scope.item_registry, callable_identity(id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })) {
+        Present { value: info } =>
+          if item_is_effectful_callee(info: info) {
+            let established = caller_resource_requirements(scope: scope)
+            let callee_name = concat(owner, ".", decl)
+            info.resource_requirements |> flat_map(rr =>
+              match established_resource_binding(scope: scope, required: rr, established: established) {
+                Present { value: _ } => []
+                Absent => [make_error_node(
+                  diagnostic: CallerResourceNotEstablished { caller: scope.caller_decl_name, callee: callee_name, binding_name: rr.binding_name, span: span },
+                  module_name: scope.module_name
+                )]
+              }
+            )
+          } else { [] }
+        Absent => []
+      }
+    RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => []
+    LocallyBoundCall { name: _ } => []
+    CallableTargetUndetermined => []
   }
 }
 
@@ -8877,6 +8908,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           span: span,
           scope: scope
         )
+        let resource_admission_diags = direct_call_resource_admission_diags(
+          resolved_target: resolved_plain_call_target_for_outcome(outcome: call_target),
+          span: span,
+          scope: scope
+        )
         InferResult {
           typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
             name: func_name, expr_data: ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
@@ -8885,7 +8921,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             span: span,
             name_span: node_name_span(n: texpr)
           ),
-          emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags))])
+          emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags, resource_admission_diags))])
         }
         }
       } else {
