@@ -1,74 +1,50 @@
 module test.claim.scm.scm_write_spine_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
-import gunbc.scm.object_store {
-  CorpusManifestEntry, CorpusManifestObjectRef, ObjectId, object_id_eq, empty_store,
-}
-import gunbc.scm.integration { NoSquashIntegration }
-import gunbc.scm.repository_envelope { RepositoryEnvelope, commit_at_reference, empty_repository }
-import gunbc.scm.staging {
-  StagedEntries, StagedEntriesRefused, staged_entries,
-  StageStanding, StageMatchesBase, StageDiffersFromBase, StageWithNoBase,
-  NoCandidateAndNoBase, StageStandingRefused, stage_standing,
-}
-import gunbc.scm.write_spine {
-  StageIngress, Staged, StageCandidateRefused, StageSourceLocatorCollision,
-  StageManifestLocatorCollision,
-  StagedCommit, StagedCommitMinted, StagedCommitCandidateRefused, StagedCommitNothingToFreeze,
-  StagedCommitAllocatorInvalid, StagedCommitSourceUnrecoverable,
-  stage_source_at_path, commit_staged,
-}
-import test.fixture.scm_repository_builder {
-  MbBuild, MbBuilt, MbSetupFailed,
-  mb_start, mb_stage, mb_commit, mb_head,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn scene() -> RepositoryEnvelope {
-  match mb_commit(
-    build: mb_stage(
-      build: mb_stage(build: mb_start(), path: "keep.txt", text: "K0"),
+fn scene() -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  match test.fixture.scm_repository_builder.mb_commit(
+    build: test.fixture.scm_repository_builder.mb_stage(
+      build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "keep.txt", text: "K0"),
       path: "other.txt",
       text: "O0",
     ),
     message: "C0",
   ) {
-    MbBuilt { repository: repository, at: _ } => repository
-    MbSetupFailed => empty_repository()
+    test.fixture.scm_repository_builder.MbBuilt { repository: repository, at: _ } => repository
+    test.fixture.scm_repository_builder.MbSetupFailed => gunbc.scm.repository_envelope.empty_repository()
   }
 }
 
 test fn scm_ws_the_scene_actually_built() -> Bool {
-  match staged_entries(repository: scene()) {
-    StagedEntriesRefused { cause: _ } => false
-    StagedEntries { entries: entries } => length(xs: entries) == 2
+  match gunbc.scm.staging.staged_entries(repository: scene()) {
+    gunbc.scm.staging.StagedEntriesRefused { cause: _ } => false
+    gunbc.scm.staging.StagedEntries { entries: entries } => length(xs: entries) == 2
   }
 }
 
-fn staged_paths(ingress: StageIngress) -> List<String>? {
+fn staged_paths(ingress: gunbc.scm.write_spine.StageIngress) -> std.types.List<String>? {
   match ingress {
-    Staged { repository: repository, manifest: _, source: _ } =>
-      match staged_entries(repository: repository) {
-        StagedEntriesRefused { cause: _ } => none
-        StagedEntries { entries: entries } =>
+    gunbc.scm.write_spine.Staged { repository: repository, manifest: _, source: _ } =>
+      match gunbc.scm.staging.staged_entries(repository: repository) {
+        gunbc.scm.staging.StagedEntriesRefused { cause: _ } => none
+        gunbc.scm.staging.StagedEntries { entries: entries } =>
           Present { value: map(entries, fn(e) { e.path as String }) }
       }
-    StageCandidateRefused { cause: _ } => none
-    StageSourceLocatorCollision { identity: _ } => none
-    StageManifestLocatorCollision { identity: _ } => none
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => none
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => none
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => none
   }
 }
 
-fn holds(paths: List<String>, path: String) -> Bool {
+fn holds(paths: std.types.List<String>, path: String) -> Bool {
   fold(paths, init: false, f: fn(found, p) { found || p == path })
 }
 
 test fn scm_ws_adding_one_path_preserves_the_paths_nobody_touched() -> Bool {
   match staged_paths(
-    ingress: stage_source_at_path(repository: scene(), path: "new.txt" as NonEmptyStr, text: "N0")
+    ingress: gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "new.txt" as std.types.NonEmptyStr, text: "N0")
   ) {
     Absent => false
     Present { value: paths } =>
@@ -81,7 +57,7 @@ test fn scm_ws_adding_one_path_preserves_the_paths_nobody_touched() -> Bool {
 
 test fn scm_ws_re_adding_a_path_replaces_it_rather_than_appending_a_second_entry() -> Bool {
   match staged_paths(
-    ingress: stage_source_at_path(repository: scene(), path: "keep.txt" as NonEmptyStr, text: "K1")
+    ingress: gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "keep.txt" as std.types.NonEmptyStr, text: "K1")
   ) {
     Absent => false
     Present { value: paths } =>
@@ -91,43 +67,43 @@ test fn scm_ws_re_adding_a_path_replaces_it_rather_than_appending_a_second_entry
   }
 }
 
-fn staged_manifest(ingress: StageIngress) -> CorpusManifestObjectRef? {
+fn staged_manifest(ingress: gunbc.scm.write_spine.StageIngress) -> gunbc.scm.object_store.CorpusManifestObjectRef? {
   match ingress {
-    Staged { repository: _, manifest: manifest, source: _ } => Present { value: manifest }
-    StageCandidateRefused { cause: _ } => none
-    StageSourceLocatorCollision { identity: _ } => none
-    StageManifestLocatorCollision { identity: _ } => none
+    gunbc.scm.write_spine.Staged { repository: _, manifest: manifest, source: _ } => Present { value: manifest }
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => none
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => none
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => none
   }
 }
 
-fn staged_repository(ingress: StageIngress) -> RepositoryEnvelope? {
+fn staged_repository(ingress: gunbc.scm.write_spine.StageIngress) -> gunbc.scm.repository_envelope.RepositoryEnvelope? {
   match ingress {
-    Staged { repository: repository, manifest: _, source: _ } => Present { value: repository }
-    StageCandidateRefused { cause: _ } => none
-    StageSourceLocatorCollision { identity: _ } => none
-    StageManifestLocatorCollision { identity: _ } => none
+    gunbc.scm.write_spine.Staged { repository: repository, manifest: _, source: _ } => Present { value: repository }
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => none
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => none
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => none
   }
 }
 
 test fn scm_ws_the_commit_freezes_exactly_the_manifest_that_was_staged() -> Bool {
-  let ingress = stage_source_at_path(repository: scene(), path: "new.txt" as NonEmptyStr, text: "N0")
+  let ingress = gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "new.txt" as std.types.NonEmptyStr, text: "N0")
   match staged_manifest(ingress: ingress) {
     Absent => false
     Present { value: staged } =>
       match staged_repository(ingress: ingress) {
         Absent => false
         Present { value: repository } =>
-          match commit_staged(repository: repository, message: "freeze") {
-            StagedCommitMinted { repository: committed, reference: reference } =>
-              match commit_at_reference(commits: committed.commits, reference: reference) {
+          match gunbc.scm.write_spine.commit_staged(repository: repository, message: "freeze") {
+            gunbc.scm.write_spine.StagedCommitMinted { repository: committed, reference: reference } =>
+              match gunbc.scm.repository_envelope.commit_at_reference(commits: committed.commits, reference: reference) {
                 Absent => false
                 Present { value: commit } =>
-                  object_id_eq(left: commit.root.locator, right: staged.locator)
+                  gunbc.scm.object_store.object_id_eq(left: commit.root.locator, right: staged.locator)
               }
-            StagedCommitCandidateRefused { cause: _ } => false
-            StagedCommitNothingToFreeze => false
-            StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-            StagedCommitSourceUnrecoverable { cause: _ } => false
+            gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+            gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+            gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+            gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
               }
       }
   }
@@ -135,187 +111,187 @@ test fn scm_ws_the_commit_freezes_exactly_the_manifest_that_was_staged() -> Bool
 
 test fn scm_ws_the_commit_advances_the_checkout_and_consumes_the_stage() -> Bool {
   match staged_repository(
-    ingress: stage_source_at_path(repository: scene(), path: "new.txt" as NonEmptyStr, text: "N0")
+    ingress: gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "new.txt" as std.types.NonEmptyStr, text: "N0")
   ) {
     Absent => false
     Present { value: repository } =>
-      match commit_staged(repository: repository, message: "freeze") {
-        StagedCommitMinted { repository: committed, reference: reference } =>
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "freeze") {
+        gunbc.scm.write_spine.StagedCommitMinted { repository: committed, reference: reference } =>
           match committed.staged {
             Present { value: _ } => false
             Absent =>
               match committed.checked_out {
                 Absent => false
-                Present { value: head } => repository_commit_ref_eq(left: head, right: reference)
+                Present { value: head } => gunbc.scm.ancestry.repository_commit_ref_eq(left: head, right: reference)
               }
           }
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitNothingToFreeze => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-        StagedCommitSourceUnrecoverable { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
       }
   }
 }
 
 test fn scm_ws_consuming_the_stage_leaves_the_corpus_inherited_rather_than_empty() -> Bool {
   match staged_repository(
-    ingress: stage_source_at_path(repository: scene(), path: "new.txt" as NonEmptyStr, text: "N0")
+    ingress: gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "new.txt" as std.types.NonEmptyStr, text: "N0")
   ) {
     Absent => false
     Present { value: repository } =>
-      match commit_staged(repository: repository, message: "freeze") {
-        StagedCommitMinted { repository: committed, reference: _ } =>
-          match staged_entries(repository: committed) {
-            StagedEntriesRefused { cause: _ } => false
-            StagedEntries { entries: entries } => length(xs: entries) == 3
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "freeze") {
+        gunbc.scm.write_spine.StagedCommitMinted { repository: committed, reference: _ } =>
+          match gunbc.scm.staging.staged_entries(repository: committed) {
+            gunbc.scm.staging.StagedEntriesRefused { cause: _ } => false
+            gunbc.scm.staging.StagedEntries { entries: entries } => length(xs: entries) == 3
           }
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitNothingToFreeze => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-        StagedCommitSourceUnrecoverable { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
       }
   }
 }
 
 test fn scm_ws_committing_with_no_stage_and_no_checkout_refuses() -> Bool {
-  match commit_staged(repository: empty_repository(), message: "nothing") {
-    StagedCommitNothingToFreeze => true
-    StagedCommitMinted { repository: _, reference: _ } => false
-    StagedCommitCandidateRefused { cause: _ } => false
-    StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-    StagedCommitSourceUnrecoverable { cause: _ } => false
+  match gunbc.scm.write_spine.commit_staged(repository: gunbc.scm.repository_envelope.empty_repository(), message: "nothing") {
+    gunbc.scm.write_spine.StagedCommitNothingToFreeze => true
+    gunbc.scm.write_spine.StagedCommitMinted { repository: _, reference: _ } => false
+    gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+    gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
   }
 }
 
 test fn scm_ws_committing_again_with_nothing_further_staged_refuses() -> Bool {
   match staged_repository(
-    ingress: stage_source_at_path(repository: scene(), path: "new.txt" as NonEmptyStr, text: "N0")
+    ingress: gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "new.txt" as std.types.NonEmptyStr, text: "N0")
   ) {
     Absent => false
     Present { value: repository } =>
-      match commit_staged(repository: repository, message: "first") {
-        StagedCommitMinted { repository: committed, reference: _ } =>
-          match commit_staged(repository: committed, message: "second") {
-            StagedCommitNothingToFreeze => true
-            StagedCommitMinted { repository: _, reference: _ } => false
-            StagedCommitCandidateRefused { cause: _ } => false
-            StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-            StagedCommitSourceUnrecoverable { cause: _ } => false
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "first") {
+        gunbc.scm.write_spine.StagedCommitMinted { repository: committed, reference: _ } =>
+          match gunbc.scm.write_spine.commit_staged(repository: committed, message: "second") {
+            gunbc.scm.write_spine.StagedCommitNothingToFreeze => true
+            gunbc.scm.write_spine.StagedCommitMinted { repository: _, reference: _ } => false
+            gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+            gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+            gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
           }
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitNothingToFreeze => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-        StagedCommitSourceUnrecoverable { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
       }
   }
 }
 
 test fn scm_ws_staging_content_identical_to_the_base_still_freezes_nothing() -> Bool {
-  match stage_source_at_path(repository: scene(), path: "keep.txt" as NonEmptyStr, text: "K0") {
-    Staged { repository: repository, manifest: _, source: _ } =>
-      match commit_staged(repository: repository, message: "no change") {
-        StagedCommitNothingToFreeze => true
-        StagedCommitMinted { repository: _, reference: _ } => false
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-        StagedCommitSourceUnrecoverable { cause: _ } => false
+  match gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "keep.txt" as std.types.NonEmptyStr, text: "K0") {
+    gunbc.scm.write_spine.Staged { repository: repository, manifest: _, source: _ } =>
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "no change") {
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => true
+        gunbc.scm.write_spine.StagedCommitMinted { repository: _, reference: _ } => false
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
       }
-    StageCandidateRefused { cause: _ } => false
-    StageSourceLocatorCollision { identity: _ } => false
-    StageManifestLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => false
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => false
   }
 }
 
 test fn scm_ws_committing_a_real_stage_is_admitted() -> Bool {
   match staged_repository(
-    ingress: stage_source_at_path(repository: scene(), path: "new.txt" as NonEmptyStr, text: "N0")
+    ingress: gunbc.scm.write_spine.stage_source_at_path(repository: scene(), path: "new.txt" as std.types.NonEmptyStr, text: "N0")
   ) {
     Absent => false
     Present { value: repository } =>
-      match commit_staged(repository: repository, message: "freeze") {
-        StagedCommitMinted { repository: _, reference: _ } => true
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitNothingToFreeze => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
-        StagedCommitSourceUnrecoverable { cause: _ } => false
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "freeze") {
+        gunbc.scm.write_spine.StagedCommitMinted { repository: _, reference: _ } => true
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
       }
   }
 }
 
 fn scm_ws_orphan_source() -> AuthoredSourceTarget? {
-  match store_authored_source(store: empty_store(), text: "module never_stored") {
+  match store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
     SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
     SourceStored { store: _, source: source } =>
       Present { value: authored_source_target_of(reference: source) }
   }
 }
 
-fn scm_ws_partial_base(present: Bool) -> RepositoryEnvelope {
+fn scm_ws_partial_base(present: Bool) -> gunbc.scm.repository_envelope.RepositoryEnvelope {
   match scm_ws_orphan_source() {
-    Absent => empty_repository()
+    Absent => gunbc.scm.repository_envelope.empty_repository()
     Present { value: orphan } =>
       let seeded =
         if present {
-          match store_authored_source(store: empty_store(), text: "module never_stored") {
-            SourceLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
+          match store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "module never_stored") {
+            SourceLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
             SourceStored { store: next, source: _ } => next
           }
         } else {
-          empty_store()
+          gunbc.scm.object_store.empty_store()
         }
       match store_corpus_manifest(
         store: seeded,
-        entries: [CorpusManifestEntry { path: "ghost.dag" as NonEmptyStr, source: orphan }],
+        entries: [(gunbc.scm.object_store.CorpusManifestEntry { path: "ghost.dag" as std.types.NonEmptyStr, source: orphan })],
       ) {
-        CorpusManifestDuplicatePath { path: _ } => empty_repository()
-        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => empty_repository()
+        CorpusManifestDuplicatePath { path: _ } => gunbc.scm.repository_envelope.empty_repository()
+        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.repository_envelope.empty_repository()
         CorpusManifestStored { store: next, manifest: manifest } =>
           match mint_repository_commit(
-            repository: RepositoryEnvelope {
+            repository: (gunbc.scm.repository_envelope.RepositoryEnvelope {
               store: next,
               commits: [],
               commit_allocator: MintedIdAllocator { next_ordinal: 0 },
               checked_out: none,
               staged: none,
-            },
+            }),
             root: CorpusManifestTarget { locator: manifest.locator },
             message: "partial base",
             parent: none,
           ) {
             RepositoryCommitMinted { repository: minted, reference: reference } =>
-              RepositoryEnvelope {
+              gunbc.scm.repository_envelope.RepositoryEnvelope {
                 store: minted.store,
                 commits: minted.commits,
                 commit_allocator: minted.commit_allocator,
                 checked_out: Present { value: reference },
                 staged: none,
               }
-            RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => empty_repository()
-            RepositoryCommitMintParentMissing { parent: _ } => empty_repository()
-            RepositoryCommitMintRootMissing { root: _ } => empty_repository()
-            RepositoryCommitMintRootIsAuthoredSource { root: _ } => empty_repository()
-            RepositoryCommitMintRootIsSemanticNode { root: _ } => empty_repository()
+            RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => gunbc.scm.repository_envelope.empty_repository()
+            RepositoryCommitMintParentMissing { parent: _ } => gunbc.scm.repository_envelope.empty_repository()
+            RepositoryCommitMintRootMissing { root: _ } => gunbc.scm.repository_envelope.empty_repository()
+            RepositoryCommitMintRootIsAuthoredSource { root: _ } => gunbc.scm.repository_envelope.empty_repository()
+            RepositoryCommitMintRootIsSemanticNode { root: _ } => gunbc.scm.repository_envelope.empty_repository()
           }
       }
   }
 }
 
 test fn scm_ws_committing_over_a_base_with_an_absent_source_refuses_naming_the_path() -> Bool {
-  match stage_source_at_path(
+  match gunbc.scm.write_spine.stage_source_at_path(
     repository: scm_ws_partial_base(present: false),
-    path: "added.dag" as NonEmptyStr,
+    path: "added.dag" as std.types.NonEmptyStr,
     text: "module added",
   ) {
-    StageCandidateRefused { cause: _ } => false
-    StageSourceLocatorCollision { identity: _ } => false
-    StageManifestLocatorCollision { identity: _ } => false
-    Staged { repository: repository, manifest: _, source: _ } =>
-      match commit_staged(repository: repository, message: "publish the unpublishable") {
-        StagedCommitSourceUnrecoverable { cause: c } => scm_ws_names_the_ghost(cause: c)
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitMinted { repository: _, reference: _ } => false
-        StagedCommitNothingToFreeze => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => false
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.Staged { repository: repository, manifest: _, source: _ } =>
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "publish the unpublishable") {
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: c } => scm_ws_names_the_ghost(cause: c)
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitMinted { repository: _, reference: _ } => false
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
       }
   }
 }
@@ -329,41 +305,41 @@ fn scm_ws_names_the_ghost(cause: CorpusEntrySourceRefusal) -> Bool {
 }
 
 test fn scm_ws_the_same_commit_is_admitted_once_the_source_is_present() -> Bool {
-  match stage_source_at_path(
+  match gunbc.scm.write_spine.stage_source_at_path(
     repository: scm_ws_partial_base(present: true),
-    path: "added.dag" as NonEmptyStr,
+    path: "added.dag" as std.types.NonEmptyStr,
     text: "module added",
   ) {
-    StageCandidateRefused { cause: _ } => false
-    StageSourceLocatorCollision { identity: _ } => false
-    StageManifestLocatorCollision { identity: _ } => false
-    Staged { repository: repository, manifest: _, source: _ } =>
-      match commit_staged(repository: repository, message: "publishable") {
-        StagedCommitMinted { repository: _, reference: _ } => true
-        StagedCommitSourceUnrecoverable { cause: _ } => false
-        StagedCommitCandidateRefused { cause: _ } => false
-        StagedCommitNothingToFreeze => false
-        StagedCommitAllocatorInvalid { next_ordinal: _ } => false
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => false
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.Staged { repository: repository, manifest: _, source: _ } =>
+      match gunbc.scm.write_spine.commit_staged(repository: repository, message: "publishable") {
+        gunbc.scm.write_spine.StagedCommitMinted { repository: _, reference: _ } => true
+        gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => false
+        gunbc.scm.write_spine.StagedCommitNothingToFreeze => false
+        gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => false
       }
   }
 }
 
 test fn scm_ws_a_repository_with_an_unrecoverable_source_can_still_be_read() -> Bool {
-  match stage_source_at_path(
+  match gunbc.scm.write_spine.stage_source_at_path(
     repository: scm_ws_partial_base(present: false),
-    path: "added.dag" as NonEmptyStr,
+    path: "added.dag" as std.types.NonEmptyStr,
     text: "module added",
   ) {
-    StageCandidateRefused { cause: _ } => false
-    StageSourceLocatorCollision { identity: _ } => false
-    StageManifestLocatorCollision { identity: _ } => false
-    Staged { repository: repository, manifest: _, source: _ } =>
-      match stage_standing(repository: repository) {
-        StageStandingRefused { cause: _ } => false
-        NoCandidateAndNoBase => false
-        StageMatchesBase { candidate: _ } => false
-        StageWithNoBase { candidate: _ } => false
-        StageDiffersFromBase { candidate: _, committed: _ } => true
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => false
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => false
+    gunbc.scm.write_spine.Staged { repository: repository, manifest: _, source: _ } =>
+      match gunbc.scm.staging.stage_standing(repository: repository) {
+        gunbc.scm.staging.StageStandingRefused { cause: _ } => false
+        gunbc.scm.staging.NoCandidateAndNoBase => false
+        gunbc.scm.staging.StageMatchesBase { candidate: _ } => false
+        gunbc.scm.staging.StageWithNoBase { candidate: _ } => false
+        gunbc.scm.staging.StageDiffersFromBase { candidate: _, committed: _ } => true
       }
   }
 }

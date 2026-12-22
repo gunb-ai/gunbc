@@ -1,49 +1,27 @@
 module gunbc.generated_artifact_observation
 
-import gunbc.generated_artifact { GeneratedArtifact, artifact_path, artifact_location, artifact_directory }
-import gunbc.generated_artifact_registry { committed_generated_artifacts }
-import gunbc.generated_artifact_emit { artifact_generate, artifact_extra_valid }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemListingObservation,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  filesystem_listing_observation,
-  filesystem_read_outcome,
-  filesystem_file_observation,
-  filesystem_established_absence_detail
-}
-import gunbc.generated_artifact_assessment {
-  GeneratedArtifactObservation, GeneratedArtifactObserved, GeneratedArtifactCommittedAbsent, GeneratedArtifactObservationRefused
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present, Absent }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type DirectoryListingRow {
   directory: String
-  listing: FilesystemListingObservation
+  listing: extdeps.filesystem.filesystem_io.FilesystemListingObservation
 }
 
-fn distinct_artifact_directories(artifacts: List<GeneratedArtifact>) -> List<String> {
+fn distinct_artifact_directories(artifacts: List<gunbc.generated_artifact.GeneratedArtifact>) -> List<String> {
   fold(artifacts, init: [], f: fn(acc, a) {
-    let d = artifact_directory(a: a)
+    let d = gunbc.generated_artifact.artifact_directory(a: a)
     if any(acc, x => x == d) { acc } else { concat(acc, [d]) }
   })
 }
 
 fn observe_directory_listings(directories: List<String>) -> List<DirectoryListingRow> {
   fold(directories, init: [], f: fn(acc, d) {
-    let listed = Filesystem.List(path: d)
+    let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: d)
     concat(acc, [
       DirectoryListingRow {
         directory: d,
-        listing: filesystem_listing_observation(
+        listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
           directory: d,
           success: listed.success,
           entries: listed.entries,
@@ -54,36 +32,36 @@ fn observe_directory_listings(directories: List<String>) -> List<DirectoryListin
   })
 }
 
-fn observe_generated_artifact_with(a: GeneratedArtifact, rows: List<DirectoryListingRow>) -> GeneratedArtifactObservation {
-  let loc = artifact_location(a: a)
-  let path = artifact_path(a: a)
+fn observe_generated_artifact_with(a: gunbc.generated_artifact.GeneratedArtifact, rows: List<DirectoryListingRow>) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
+  let loc = gunbc.generated_artifact.artifact_location(a: a)
+  let path = gunbc.generated_artifact.artifact_path(a: a)
   match (rows |> filter(r => r.directory == loc.directory) |> first) {
-    Absent =>
-      GeneratedArtifactObservationRefused {
+    std.optional.Absent =>
+      gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused {
         artifact: a,
         path: path,
         cause: concat("no directory listing was taken for ", loc.directory)
       }
-    Present { value: row } => {
-      let committed = Filesystem.Read(path: path)
-      match filesystem_file_observation(
+    std.optional.Present { value: row } => {
+      let committed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_file_observation(
         listing: row.listing,
         name: loc.name,
         path: path,
-        read: filesystem_read_outcome(content: committed.content, success: committed.success, error: committed.error)
+        read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: committed.content, success: committed.success, error: committed.error)
       ) {
-        FilesystemFileAbsent(established) =>
-          GeneratedArtifactCommittedAbsent {
+        extdeps.filesystem.filesystem_io.FilesystemFileAbsent(established) =>
+          gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent {
             artifact: a,
             path: path,
-            detail: filesystem_established_absence_detail(absence: established)
+            detail: extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: established)
           }
-        FilesystemFileIndeterminate { cause } =>
-          GeneratedArtifactObservationRefused { artifact: a, path: path, cause: cause }
-        FilesystemFileObservationsDisagree { path: _, cause } =>
-          GeneratedArtifactObservationRefused { artifact: a, path: path, cause: cause }
-        FilesystemFileSubjectRefused { directory: d, name: n, cause } =>
-          GeneratedArtifactObservationRefused {
+        extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } =>
+          gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: a, path: path, cause: cause }
+        extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } =>
+          gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: a, path: path, cause: cause }
+        extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause } =>
+          gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused {
             artifact: a,
             path: path,
             cause: join([
@@ -91,17 +69,17 @@ fn observe_generated_artifact_with(a: GeneratedArtifact, rows: List<DirectoryLis
               ", which is not a directory subject, so the supplied outcomes establish no observation of it -- ", cause,
             ], ""),
           }
-        FilesystemFileRead { path: _, content: committed_content } =>
-          match artifact_generate(a: a) {
-            ArtifactGenerationRefused { reason } =>
-              GeneratedArtifactObservationRefused { artifact: a, path: path, cause: concat("generation refused: ", reason) }
-            ArtifactGenerated { content } =>
-              GeneratedArtifactObserved {
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: committed_content } =>
+          match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+            gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } =>
+              gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: a, path: path, cause: concat("generation refused: ", reason) }
+            gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+              gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
                 artifact: a,
                 path: path,
                 generated_content: content,
                 committed_content: committed_content,
-                extra_validation: artifact_extra_valid(a: a, generated: ArtifactGenerated { content: content })
+                extra_validation: gunbc.generated_artifact_emit.artifact_extra_valid(a: a, generated: gunbc.generated_artifact_production.ArtifactGenerated { content: content })
               }
           }
       }
@@ -109,8 +87,8 @@ fn observe_generated_artifact_with(a: GeneratedArtifact, rows: List<DirectoryLis
   }
 }
 
-fn observe_generated_artifact_population() -> List<GeneratedArtifactObservation> {
-  let artifacts = committed_generated_artifacts()
+fn observe_generated_artifact_population() -> List<gunbc.generated_artifact_assessment.GeneratedArtifactObservation> {
+  let artifacts = gunbc.generated_artifact_registry.committed_generated_artifacts()
   let rows = observe_directory_listings(directories: distinct_artifact_directories(artifacts: artifacts))
   map(artifacts, a => observe_generated_artifact_with(a: a, rows: rows))
 }

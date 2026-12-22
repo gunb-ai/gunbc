@@ -1,14 +1,7 @@
 module product.printing.runtime_dependencies
-import std.types {String,NonEmptyStr,List,Bool}
-import extdeps.printing.orca_slicer {orca_ubuntu2404_runtime_packages}
-import extdeps.opencascade.ocp {ocp_ubuntu2404_runtime_packages}
-import extdeps.package_managers.dpkg {DpkgPackageInstalled,DpkgPackageNotInstalled,DpkgPackageUnknown,DpkgQueryUndecidable,dpkg_query_status_command,dpkg_query_status_verdict_of}
-import extdeps.exec.command {LocalExec}
-import extdeps.shell.exec {ProcessRan,ProcessNotSpawned}
-import gunbc.command_runner {run_shell_command_observe_outcome}
 
-fn runtime_packages() -> List<NonEmptyStr> {
- concat(ocp_ubuntu2404_runtime_packages,orca_ubuntu2404_runtime_packages)
+fn runtime_packages() -> std.types.List<std.types.NonEmptyStr> {
+ concat(extdeps.opencascade.ocp.ocp_ubuntu2404_runtime_packages,extdeps.printing.orca_slicer.orca_ubuntu2404_runtime_packages)
 }
 fn ubuntu2404(text:String) -> Bool {
  let lines=split(text,"\n")
@@ -16,12 +9,12 @@ fn ubuntu2404(text:String) -> Bool {
  let versions=filter(lines,l=>starts_with(s:l,prefix:"VERSION_ID="))
  count(ids)==1 && count(versions)==1 && all(ids,l=>l=="ID=ubuntu"||l=="ID=\"ubuntu\"") && all(versions,l=>l=="VERSION_ID=24.04"||l=="VERSION_ID=\"24.04\"")
 }
-type RuntimePackageReading {package:NonEmptyStr,admitted:Bool,evidence:String}
-fn observe_package(package:NonEmptyStr) -> RuntimePackageReading {
- match run_shell_command_observe_outcome(command:dpkg_query_status_command(package:package),transport:LocalExec) {
-  ProcessNotSpawned {program:_,cause:c}=>RuntimePackageReading {package:package,admitted:false,evidence:c as String}
-  ProcessRan {observation:o}=>RuntimePackageReading {package:package,admitted:match dpkg_query_status_verdict_of(exit_code:o.exit_code,stdout:o.stdout,stderr:o.stderr) {
-   DpkgPackageInstalled=>true DpkgPackageNotInstalled {status:_}=>false DpkgPackageUnknown=>false DpkgQueryUndecidable {reason:_}=>false
+type RuntimePackageReading {package:std.types.NonEmptyStr,admitted:Bool,evidence:String}
+fn observe_package(package:std.types.NonEmptyStr) -> RuntimePackageReading {
+ match gunbc.command_runner.run_shell_command_observe_outcome(command:extdeps.package_managers.dpkg.dpkg_query_status_command(package:package),transport:extdeps.exec.command.LocalExec) {
+  extdeps.shell.exec.ProcessNotSpawned {program:_,cause:c}=>RuntimePackageReading {package:package,admitted:false,evidence:c as String}
+  extdeps.shell.exec.ProcessRan {observation:o}=>RuntimePackageReading {package:package,admitted:match extdeps.package_managers.dpkg.dpkg_query_status_verdict_of(exit_code:o.exit_code,stdout:o.stdout,stderr:o.stderr) {
+   extdeps.package_managers.dpkg.DpkgPackageInstalled=>true extdeps.package_managers.dpkg.DpkgPackageNotInstalled {status:_}=>false extdeps.package_managers.dpkg.DpkgPackageUnknown=>false extdeps.package_managers.dpkg.DpkgQueryUndecidable {reason:_}=>false
   },evidence:concat(o.stdout,o.stderr)}
  }
 }

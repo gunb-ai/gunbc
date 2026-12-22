@@ -1,16 +1,10 @@
 module test.claim.sort_by_decorate_once
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data sort_by_probe_source: String = "module sort_by_probe\n\nimport std.types \{ List \}\n\ntype Row = \{ label: String, rank: Int \}\n\nfn ranked(rows: List<Row>) -> List<Row> \{\n  rows |> sort_by(r => r.rank)\n\}\n\nfn labelled(rows: List<Row>) -> List<Row> \{\n  rows |> sort_by(r => r.label)\n\}\n\nfn generic_sorted<T>(items: List<T>) -> List<T> \{\n  items |> sort_by(i => i)\n\}\n"
 
-test data w_sort_by_decorates_once_sorts_stored_key_and_undecorates_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(sort_by_probe_source)), "src/sort_by_probe.rs", ["let mut __keyed: Vec<_> =", "(__k, __e)", "__keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0))", "__keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()"], [])
+test data w_sort_by_decorates_once_sorts_stored_key_and_undecorates_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sort_by_probe_source)), "src/sort_by_probe.rs", ["let mut __keyed: Vec<_> =", "(__k, __e)", "__keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0))", "__keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()"], [])
 
-test data w_sort_by_does_not_apply_the_selector_inside_the_comparator_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(sort_by_probe_source)), "src/sort_by_probe.rs", [], ["let __ka =", "let __kb =", "canonical_key_cmp(&__ka, &__kb)"])
+test data w_sort_by_does_not_apply_the_selector_inside_the_comparator_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sort_by_probe_source)), "src/sort_by_probe.rs", [], ["let __ka =", "let __kb =", "canonical_key_cmp(&__ka, &__kb)"])

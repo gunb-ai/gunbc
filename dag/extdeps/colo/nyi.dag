@@ -1,40 +1,29 @@
 module extdeps.colo.nyi
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { watt }
-import std.algebra { FreeSemigroup }
-import extdeps.colo.types {
-  ColoFacilityRow, AddressListed, RetailRateStanding, RatesQuoteOnly, CabinetDensityClaim,
-  RetailGrainStanding, RetailGrainUnread,
-  DensityPublished, PublishedAverage, PublishedDensityFigure, PublishedRealPower, WordingVerbatim,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.nyi.net/solutions/colocation-data-centers/new-york/long-island/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.colo.nyi",
       decl_name: "nyi_long_island",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data nyi_long_island: ColoFacilityRow = ColoFacilityRow {
+data nyi_long_island: extdeps.colo.types.ColoFacilityRow = extdeps.colo.types.ColoFacilityRow {
   operator_label: "NYI",
   facility_label: "NYI Long Island (1025 Old Country Road)",
-  address: AddressListed {
+  address: extdeps.colo.types.AddressListed {
     street: "1025 Old Country Road, Westbury, NY 11590",
     citation: "nyi.net Long Island data centers page, read 2026-09-08",
   },
@@ -43,14 +32,14 @@ data nyi_long_island: ColoFacilityRow = ColoFacilityRow {
   facility_note: "Nassau County. NYI's own page states generator-backed AC, UPS AC, DC, N+1/2N and 99.982% availability for the site. It is the same street address as the Long Island Interconnect row; both are carried because the operator is the upstream authority each row cites, not the building.",
 }
 
-data nyi_long_island_density: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
+data nyi_long_island_density: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
       medium: CoolingMediumUnspecified,
-      quantity: PublishedAverage { average: PublishedRealPower { power: watt(count: 3000) } },
+      quantity: extdeps.colo.types.PublishedAverage { average: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 3000) } },
       wording: "Cooling level average is 3kW per cabinet; plans to support higher kW per cabinet are established for an adjacent campus property owned by building",
       citation: "nyi.net Long Island page, re-read from raw HTML 2026-09-09. No cooling medium is named anywhere on the page - unspecified BY EVIDENCE, not by default.",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "An AVERAGE and not a bound in either direction. This row and the Long Island Interconnect row are two operators publishing the same 3 kW average about the SAME Westbury building; the wordings differ in their tail, so these are two readings rather than one copied twice. \"Cooling level average\" names the system and not the coolant.",
       },
     },
@@ -58,11 +47,11 @@ data nyi_long_island_density: CabinetDensityClaim = DensityPublished {
   },
 }
 
-data nyi_long_island_retail_grain: RetailGrainStanding = RetailGrainUnread {
+data nyi_long_island_retail_grain: extdeps.colo.types.RetailGrainStanding = extdeps.colo.types.RetailGrainUnread {
   obligation: "The NYI Long Island page names no product grain - it describes power, cooling and availability but does not say whether a single cabinet is sold, or only cages and suites. The Long Island Interconnect page for the same address does say cabinets; that is a reading of a DIFFERENT operator's surface and may not be transferred here. Read nyi.net's colocation product pages or ask.",
 }
 
-data nyi_retail_rates: RetailRateStanding = RatesQuoteOnly {
+data nyi_retail_rates: extdeps.colo.types.RetailRateStanding = extdeps.colo.types.RatesQuoteOnly {
   contact_route: "nyi.net contact form",
   obligation: "No price is published on the Long Island page read 2026-09-08. The quote must first establish who the contracting party at 1025 Old Country Road is - NYI or Long Island Interconnect - because the two surfaces market the same building.",
 }

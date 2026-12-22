@@ -1,83 +1,48 @@
 module test.claim.runner.runner_connectivity_repair_plan_witness
 
-import test.fixture.runner_slot_names { fixture_srv1_unit }
-import std.types { String, Bool, List, Timestamp }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, ProcessIdentity }
-import gunbc.runner.runner_broker_progress_watchdog {
-  RemoteRegistrationEvidence,
-  RemoteRegistrationObserved,
-  ObservedEvidence,
-  BrokerProgressSilent,
-  RunnerWorkerAbsent,
-  RunnerRemoteOffline,
-  RunnerRemoteOnline,
-  runner_broker_progress_silence_bound_seconds,
-  HostReachAdmitted,
-}
-import gunbc.runner.runner_connectivity_recovery {
-  RunnerSlotConnectivitySnapshot,
-  RunnerLocalObservation,
-  RunnerRemoteObservation,
-  RunnerLocalIncarnation,
-  decide_runner_connectivity_action_for_snapshot,
-}
-import gunbc.runner.runner_connectivity_repair_plan {
-  RepairExecute,
-  RepairNoop,
-  RepairRefusedPlan,
-  ObserveRunnerLocalState,
-  ObserveGitHubRunnerRegistration,
-  ReplaceRunnerIncarnation,
-  project_connectivity_action_to_repair_plan,
-  repair_plan_is_execute,
-  repair_execute_step_count,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn act_ts(s: String) -> std.types.Timestamp {
+  s as std.types.Timestamp
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn act_ts(s: String) -> Timestamp {
-  s as Timestamp
+fn fixture_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 }
 }
 
-fn fixture_slot() -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
-}
-
-fn wedged_snapshot(act: Timestamp) -> RunnerSlotConnectivitySnapshot {
+fn wedged_snapshot(act: std.types.Timestamp) -> gunbc.runner.runner_connectivity_recovery.RunnerSlotConnectivitySnapshot {
   let slot = fixture_slot()
-  let inc = RunnerLocalIncarnation {
+  let inc = gunbc.runner.runner_connectivity_recovery.RunnerLocalIncarnation {
     slot: slot,
-    process: ProcessIdentity {
+    process: gunbc.build_cache.build_cache_instance.ProcessIdentity {
       boot_id: "boot-a" as NonEmptyStr,
       pid: 4242,
       start_time: "80000000" as NonEmptyStr,
     },
-    unit: fixture_srv1_unit(index: 1),
+    unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1),
   }
-  RunnerSlotConnectivitySnapshot {
+  gunbc.runner.runner_connectivity_recovery.RunnerSlotConnectivitySnapshot {
     slot: slot,
-    local: RunnerLocalObservation {
+    local: gunbc.runner.runner_connectivity_recovery.RunnerLocalObservation {
       incarnation: inc,
       systemd_active: true,
       observed_at: act,
     },
-    remote: RunnerRemoteObservation {
-      evidence: RemoteRegistrationObserved {
-        registration: RunnerRemoteOffline,
+    remote: gunbc.runner.runner_connectivity_recovery.RunnerRemoteObservation {
+      evidence: gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationObserved {
+        registration: gunbc.runner.runner_broker_progress_watchdog.RunnerRemoteOffline,
         registration_id: "",
-        grade: ObservedEvidence,
+        grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
       },
       observed_at: act,
       control_plane_error_burst: false,
     },
-    broker: BrokerProgressSilent {
-      silence_seconds: runner_broker_progress_silence_bound_seconds,
-      grade: ObservedEvidence,
+    broker: gunbc.runner.runner_broker_progress_watchdog.BrokerProgressSilent {
+      silence_seconds: gunbc.runner.runner_broker_progress_watchdog.runner_broker_progress_silence_bound_seconds,
+      grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
     },
-    worker: RunnerWorkerAbsent { grade: ObservedEvidence },
+    worker: gunbc.runner.runner_broker_progress_watchdog.RunnerWorkerAbsent { grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence },
     registration_grace_elapsed: true,
     confirmed_at: act,
     last_restart_at: Absent,
@@ -87,58 +52,58 @@ fn wedged_snapshot(act: Timestamp) -> RunnerSlotConnectivitySnapshot {
 test fn replace_action_projects_five_step_repair_sequence() -> Bool {
   let act = act_ts(s: "2026-08-06T20:00:00Z")
   let snap = wedged_snapshot(act: act)
-  let action = decide_runner_connectivity_action_for_snapshot(
+  let action = gunbc.runner.runner_connectivity_recovery.decide_runner_connectivity_action_for_snapshot(
     snap: snap,
     prior: snap,
     act_at: act,
-    reach: HostReachAdmitted,
+    reach: gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted,
     allow_replace: true,
   )
-  let plan = project_connectivity_action_to_repair_plan(action: action)
-  repair_plan_is_execute(plan: plan)
-    && repair_execute_step_count(plan: plan) == 5
+  let plan = gunbc.runner.runner_connectivity_repair_plan.project_connectivity_action_to_repair_plan(action: action)
+  gunbc.runner.runner_connectivity_repair_plan.repair_plan_is_execute(plan: plan)
+    && gunbc.runner.runner_connectivity_repair_plan.repair_execute_step_count(plan: plan) == 5
     && match plan {
-         RepairExecute { slot: _, steps: steps } =>
-           length(xs: steps) == 5
+         gunbc.runner.runner_connectivity_repair_plan.RepairExecute { slot: _, steps: steps } =>
+           std.algebra.length(xs: steps) == 5
              && match steps.first() {
-                  Present { value: ObserveRunnerLocalState { slot: _ } } => true
+                  Present { value: gunbc.runner.runner_connectivity_repair_plan.ObserveRunnerLocalState { slot: _ } } => true
                   _ => false
                 }
              && match steps.skip(n: 1).first() {
-                  Present { value: ObserveGitHubRunnerRegistration { slot: _ } } => true
+                  Present { value: gunbc.runner.runner_connectivity_repair_plan.ObserveGitHubRunnerRegistration { slot: _ } } => true
                   _ => false
                 }
              && match steps.skip(n: 2).first() {
-                  Present { value: ReplaceRunnerIncarnation { slot: _, from: _, unit: _ } } => true
+                  Present { value: gunbc.runner.runner_connectivity_repair_plan.ReplaceRunnerIncarnation { slot: _, from: _, unit: _ } } => true
                   _ => false
                 }
              && match steps.skip(n: 3).first() {
-                  Present { value: ObserveRunnerLocalState { slot: _ } } => true
+                  Present { value: gunbc.runner.runner_connectivity_repair_plan.ObserveRunnerLocalState { slot: _ } } => true
                   _ => false
                 }
              && match steps.skip(n: 4).first() {
-                  Present { value: ObserveGitHubRunnerRegistration { slot: _ } } => true
+                  Present { value: gunbc.runner.runner_connectivity_repair_plan.ObserveGitHubRunnerRegistration { slot: _ } } => true
                   _ => false
                 }
-         RepairNoop { reason: _ } => false
-         RepairRefusedPlan { slot: _, reason: _ } => false
+         gunbc.runner.runner_connectivity_repair_plan.RepairNoop { reason: _ } => false
+         gunbc.runner.runner_connectivity_repair_plan.RepairRefusedPlan { slot: _, reason: _ } => false
        }
 }
 
 test fn noop_action_projects_empty_repair_plan() -> Bool {
   let act = act_ts(s: "2026-08-06T20:00:00Z")
   let snap = wedged_snapshot(act: act)
-  let connected = RunnerSlotConnectivitySnapshot {
+  let connected = gunbc.runner.runner_connectivity_recovery.RunnerSlotConnectivitySnapshot {
     slot: snap.slot,
     local: snap.local,
-    remote: RunnerRemoteObservation {
-      evidence: RemoteRegistrationObserved {
-        registration: RunnerRemoteOnline {
+    remote: gunbc.runner.runner_connectivity_recovery.RunnerRemoteObservation {
+      evidence: gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationObserved {
+        registration: gunbc.runner.runner_broker_progress_watchdog.RunnerRemoteOnline {
           runner_name: "actions-runner@srv1-01.service" as NonEmptyStr,
           labels: ["self-hosted"],
         },
         registration_id: "reg-1",
-        grade: ObservedEvidence,
+        grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
       },
       observed_at: act,
       control_plane_error_burst: false,
@@ -149,16 +114,16 @@ test fn noop_action_projects_empty_repair_plan() -> Bool {
     confirmed_at: act,
     last_restart_at: Absent,
   }
-  let action = decide_runner_connectivity_action_for_snapshot(
+  let action = gunbc.runner.runner_connectivity_recovery.decide_runner_connectivity_action_for_snapshot(
     snap: connected,
     prior: connected,
     act_at: act,
-    reach: HostReachAdmitted,
+    reach: gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted,
     allow_replace: true,
   )
-  match project_connectivity_action_to_repair_plan(action: action) {
-    RepairNoop { reason: _ } => true
-    RepairExecute { slot: _, steps: _ } => false
-    RepairRefusedPlan { slot: _, reason: _ } => false
+  match gunbc.runner.runner_connectivity_repair_plan.project_connectivity_action_to_repair_plan(action: action) {
+    gunbc.runner.runner_connectivity_repair_plan.RepairNoop { reason: _ } => true
+    gunbc.runner.runner_connectivity_repair_plan.RepairExecute { slot: _, steps: _ } => false
+    gunbc.runner.runner_connectivity_repair_plan.RepairRefusedPlan { slot: _, reason: _ } => false
   }
 }

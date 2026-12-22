@@ -1,68 +1,55 @@
 module gunbc.toolchain_coherence
 
-import std.types { String, NonEmptyStr, FilePath, List, Bool }
-import std.content_hash {
-  ContentHash,
-  ContentHashComparison,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-  compare_content_hash,
-}
-import extdeps.realization.emit_on_demand_host { ObservedToolIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import std.optional { Present, Absent }
-import std.disposition { Disposition, Terminal }
 
-data gunbc_toolchain_coherence_disposition: Disposition = Terminal {
+data gunbc_toolchain_coherence_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Relation-only carrier: classifies spawn observations as Single, Differed, or one of three NotEvaluated causes. NO PRODUCER EXISTS. Nothing in this repository observes a spawn, so no production claim of toolchain coherence is available from it and it must not be cited as coverage that successive spawns reached the same bytes -- they are unmeasured. SpawnObservationProducerAbsent is the honest standing today; ToolchainNeverObserved is reserved for an observation transaction that RAN and found no comparable spawn pair, and the fold cannot return the former because a fold speaks only about the list it was handed. Witnesses establish the classifier's distinctions and nothing about any host."
 }
 
 type ToolchainSpawn {
-  pass: NonEmptyStr
-  spawn: NonEmptyStr
-  slot: RunnerSlotIdentity
-  resolved_executable: FilePath
-  observed: ObservedToolIdentity
+  pass: std.types.NonEmptyStr
+  spawn: std.types.NonEmptyStr
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  resolved_executable: std.types.FilePath
+  observed: extdeps.realization.emit_on_demand_host.ObservedToolIdentity
 }
 
 type ToolchainCoherenceUnevaluated
   = ToolchainNeverObserved
-  | SpawnObservationProducerAbsent { cause: NonEmptyStr }
-  | ToolchainIdentityIncomparable { tool_name: NonEmptyStr }
+  | SpawnObservationProducerAbsent { cause: std.types.NonEmptyStr }
+  | ToolchainIdentityIncomparable { tool_name: std.types.NonEmptyStr }
 
 type ToolchainCoherence
   = ToolchainCoherenceNotEvaluated { cause: ToolchainCoherenceUnevaluated }
   | ToolchainIdentitiesDiffered {
-      tool_name: NonEmptyStr
+      tool_name: std.types.NonEmptyStr
       baseline: ToolchainSpawn
       divergent: ToolchainSpawn
     }
-  | ToolchainIdentitySingle { tool_name: NonEmptyStr }
+  | ToolchainIdentitySingle { tool_name: std.types.NonEmptyStr }
 
 fn toolchain_coherence_scan(
-  spawns: List<ToolchainSpawn>,
+  spawns: std.types.List<ToolchainSpawn>,
   baseline: ToolchainSpawn,
-  tool: NonEmptyStr
+  tool: std.types.NonEmptyStr
 ) -> ToolchainCoherence {
   match spawns.first() {
-    Absent => ToolchainIdentitySingle { tool_name: tool }
-    Present { value: s } =>
-      match compare_content_hash(
+    std.optional.Absent => ToolchainIdentitySingle { tool_name: tool }
+    std.optional.Present { value: s } =>
+      match std.content_hash.compare_content_hash(
         left: baseline.observed.observed_identity,
         right: s.observed.observed_identity
       ) {
-        ContentHashDifferent =>
+        std.content_hash.ContentHashDifferent =>
           ToolchainIdentitiesDiffered {
             tool_name: tool,
             baseline: baseline,
             divergent: s
           }
-        ContentHashCrossFamilyIncomparable =>
+        std.content_hash.ContentHashCrossFamilyIncomparable =>
           ToolchainCoherenceNotEvaluated {
             cause: ToolchainIdentityIncomparable { tool_name: tool }
           }
-        ContentHashEqual =>
+        std.content_hash.ContentHashEqual =>
           toolchain_coherence_scan(
             spawns: spawns.skip(n: 1),
             baseline: baseline,
@@ -72,10 +59,10 @@ fn toolchain_coherence_scan(
   }
 }
 
-fn toolchain_coherence_of(spawns: List<ToolchainSpawn>) -> ToolchainCoherence {
+fn toolchain_coherence_of(spawns: std.types.List<ToolchainSpawn>) -> ToolchainCoherence {
   match spawns.first() {
-    Absent => ToolchainCoherenceNotEvaluated { cause: ToolchainNeverObserved }
-    Present { value: head } =>
+    std.optional.Absent => ToolchainCoherenceNotEvaluated { cause: ToolchainNeverObserved }
+    std.optional.Present { value: head } =>
       toolchain_coherence_scan(
         spawns: spawns.skip(n: 1),
         baseline: head,

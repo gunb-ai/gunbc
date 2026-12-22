@@ -1,24 +1,12 @@
 module v2.workflow.orchestration_tier2_emit
 
-import v2.compiler.emit_orchestration {
-  orch_emit_step
-}
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.std.orchestration {
-  PipelineStep,
-  Let,
-  ExprLit,
-  ExprCmdSubst
-}
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fresh_standup_cmdsubst_assign_intent() -> PipelineStep {
-  Let {
+fn fresh_standup_cmdsubst_assign_intent() -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Let {
     name: "dag_pin",
-    value: ExprCmdSubst {
+    value: v2.std.orchestration.ExprCmdSubst {
       callee: "converge_read_gunbc_host_pin",
       args: ["\"$checkout\""]
     }
@@ -30,18 +18,18 @@ fn fresh_standup_cmdsubst_assign_golden() -> String {
 }
 
 test fn orch_tier2_fresh_standup_cmdsubst_assign_holds() -> Bool {
-  match orch_emit_step(
+  match v2.compiler.emit_orchestration.orch_emit_step(
     s: fresh_standup_cmdsubst_assign_intent(),
-    medium: bash_orchestration_emit_medium()
+    medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()
   ) {
-    Accepted { value: src, diagnostics: dg } =>
-      (src.carried == fresh_standup_cmdsubst_assign_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: src, diagnostics: dg } =>
+      (src.carried == fresh_standup_cmdsubst_assign_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn fresh_standup_verdict_absent_let_intent() -> PipelineStep {
-  Let { name: "verdict", value: ExprLit { spelling: "absent" } }
+fn fresh_standup_verdict_absent_let_intent() -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Let { name: "verdict", value: v2.std.orchestration.ExprLit { spelling: "absent" } }
 }
 
 fn fresh_standup_verdict_absent_let_golden() -> String {
@@ -49,18 +37,18 @@ fn fresh_standup_verdict_absent_let_golden() -> String {
 }
 
 test fn orch_tier2_fresh_standup_verdict_absent_let_holds() -> Bool {
-  match orch_emit_step(
+  match v2.compiler.emit_orchestration.orch_emit_step(
     s: fresh_standup_verdict_absent_let_intent(),
-    medium: bash_orchestration_emit_medium()
+    medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()
   ) {
-    Accepted { value: src, diagnostics: dg } =>
-      (src.carried == fresh_standup_verdict_absent_let_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: src, diagnostics: dg } =>
+      (src.carried == fresh_standup_verdict_absent_let_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn fresh_standup_effective_var_let_intent() -> PipelineStep {
-  Let { name: "effective", value: ExprLit { spelling: "\"$dag_pin\"" } }
+fn fresh_standup_effective_var_let_intent() -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Let { name: "effective", value: v2.std.orchestration.ExprLit { spelling: "\"$dag_pin\"" } }
 }
 
 fn fresh_standup_effective_var_let_golden() -> String {
@@ -68,18 +56,18 @@ fn fresh_standup_effective_var_let_golden() -> String {
 }
 
 test fn orch_tier2_fresh_standup_effective_var_let_holds() -> Bool {
-  match orch_emit_step(
+  match v2.compiler.emit_orchestration.orch_emit_step(
     s: fresh_standup_effective_var_let_intent(),
-    medium: bash_orchestration_emit_medium()
+    medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()
   ) {
-    Accepted { value: src, diagnostics: dg } =>
-      (src.carried == fresh_standup_effective_var_let_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: src, diagnostics: dg } =>
+      (src.carried == fresh_standup_effective_var_let_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn fresh_standup_dag_pin_empty_let_intent() -> PipelineStep {
-  Let { name: "dag_pin", value: ExprLit { spelling: "\"\"" } }
+fn fresh_standup_dag_pin_empty_let_intent() -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Let { name: "dag_pin", value: v2.std.orchestration.ExprLit { spelling: "\"\"" } }
 }
 
 fn fresh_standup_dag_pin_empty_let_golden() -> String {
@@ -87,23 +75,23 @@ fn fresh_standup_dag_pin_empty_let_golden() -> String {
 }
 
 test fn orch_tier2_fresh_standup_dag_pin_empty_let_holds() -> Bool {
-  match orch_emit_step(
+  match v2.compiler.emit_orchestration.orch_emit_step(
     s: fresh_standup_dag_pin_empty_let_intent(),
-    medium: bash_orchestration_emit_medium()
+    medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()
   ) {
-    Accepted { value: src, diagnostics: dg } =>
-      (src.carried == fresh_standup_dag_pin_empty_let_golden()) && (dg == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: src, diagnostics: dg } =>
+      (src.carried == fresh_standup_dag_pin_empty_let_golden()) && (dg == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn orch_tier2_cmdsubst_assign_has_teeth_holds() -> Bool {
-  match orch_emit_step(
+  match v2.compiler.emit_orchestration.orch_emit_step(
     s: fresh_standup_cmdsubst_assign_intent(),
-    medium: bash_orchestration_emit_medium()
+    medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()
   ) {
-    Accepted { value: src, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: src, diagnostics: _ } =>
       src.carried != "dag_pin=\"$(converge_read_gunbc_host_pin \"$ctrl_pin\")\""
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

@@ -1,14 +1,7 @@
 module v2.test.claim.parse.default_value
 
-import v2.compiler.reference_conservation_admission { conservation_subject_of_text }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import v2.std.node_query { binder_node_parts }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data param_default_source: String = "module probe.default\n\nfn fetch(version: String = \"latest\") -> String {\n  version\n}\n"
 data field_default_source: String = "module probe.default\n\ntype Config {\n  headless: Bool = false\n}\n"
@@ -16,52 +9,52 @@ data io_default_source: String = "module probe.default\n\nservice S {\n  operati
 data field_key_source: String = "module probe.default\n\ntype Account {\n  unique_id: String from \"uniqueId\"\n}\n"
 
 fn param_default_parsed() -> Bool {
-  match conservation_subject_of_text(path: "probe_param_default.dag", text: param_default_source).parsed {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_param_default.dag", text: param_default_source).parsed {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn tree_holds_a_defaulted_binder(n: Node) -> Bool {
+fn tree_holds_a_defaulted_binder(n: v2.std.node.Node) -> Bool {
   node_is_a_defaulted_binder(n: n) || fold(n.children, init: false, f: fn(found, e) { found || tree_holds_a_defaulted_binder(n: e.target) })
 }
 
-fn node_is_a_defaulted_binder(n: Node) -> Bool {
-  match binder_node_parts(n: n) {
-    Present { value: parts } =>
+fn node_is_a_defaulted_binder(n: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.binder_node_parts(n: n) {
+    std.optional.Present { value: parts } =>
       match parts.default {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn param_default_lowered_onto_its_binder() -> Bool {
-  match conservation_subject_of_text(path: "probe_param_default.dag", text: param_default_source).normalized {
-    Accepted { value: tree, diagnostics: _ } => tree_holds_a_defaulted_binder(n: tree.root)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_param_default.dag", text: param_default_source).normalized {
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => tree_holds_a_defaulted_binder(n: tree.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn field_default_lowered_onto_its_binder() -> Bool {
-  match conservation_subject_of_text(path: "probe_field_default.dag", text: field_default_source).normalized {
-    Accepted { value: tree, diagnostics: _ } => tree_holds_a_defaulted_binder(n: tree.root)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_field_default.dag", text: field_default_source).normalized {
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => tree_holds_a_defaulted_binder(n: tree.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn io_default_lowered_onto_its_binder() -> Bool {
-  match conservation_subject_of_text(path: "probe_io_default.dag", text: io_default_source).normalized {
-    Accepted { value: tree, diagnostics: _ } => tree_holds_a_defaulted_binder(n: tree.root)
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_io_default.dag", text: io_default_source).normalized {
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => tree_holds_a_defaulted_binder(n: tree.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn field_key_refused_as_interface() -> Bool {
-  match conservation_subject_of_text(path: "probe_field_key.dag", text: field_key_source).normalized {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal(d: d).reason == ^body_lowering_reason_interface_member_unmodeled
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_field_key.dag", text: field_key_source).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^body_lowering_reason_interface_member_unmodeled
   }
 }
 

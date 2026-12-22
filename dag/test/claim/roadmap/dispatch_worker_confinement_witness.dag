@@ -1,51 +1,30 @@
 module test.claim.roadmap.dispatch_worker_confinement_witness
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptRequestBindingFile, AttemptDirectoryRoot, AttemptDirectoryVerification, AttemptLaunchIdentity, AttemptWorkerLog, attempt_state_directory_text, attempt_state_text , attempt_log_member_text }
-import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_git_pointer_files, dispatch_worker_git_pointer_readonly_paths, dispatch_worker_writable_path_list, dispatch_worker_writable_paths, session_process_bounds }
-import std.types { Bool, String, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, dispatch_worker_path_is_writable, dispatch_worker_worktree_config, dispatch_worker_common_git_config, attempt_state_prepare_argvs_for_instance, attempt_unit_substate_has_exited, dispatch_review_unit_properties }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager, UnitRunOnUserManager }
-import std.filesystem { path_parent_directory }
-import extdeps.systemd.systemd_run {
-  SystemdRunProperty, systemd_run_property_assignment,
-  SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import std.measure { kibibyte }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  srv2_deploy_dashboard_instance,
-  srv1_live_dashboard_instance,
-  srv1_lab_dashboard_instance,
-  dashboard_instance_dispatch_worktree_root,
-  dashboard_instance_dispatch_attempt_state_root,
-}
-import gunbc.host.host_layout { attempt_exit_spool_root }
 
-fn property_words(props: List<SystemdRunProperty>) -> List<String> {
+fn property_words(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>) -> std.types.List<String> {
   props |> map(p =>
-    match systemd_run_property_assignment(property: p) {
-      SystemdRunPropertyAssignmentReady { assignment: a } => a
-      SystemdRunPropertyAssignmentRefused { cause: _ } => ""
+    match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: p) {
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentReady { assignment: a } => a
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: _ } => ""
     }
   )
 }
 
-fn git_pointer_files_are_not_writable(instance: HostDashboardInstance, attempt_worktree: String, scratch_directory: String) -> Bool {
-  let pointers = dispatch_worker_git_pointer_files(instance: instance, attempt_worktree: attempt_worktree)
-  !dispatch_worker_path_is_writable(instance: instance, attempt_worktree: attempt_worktree, scratch_directory: scratch_directory, path: pointers.gitfile)
-    && !dispatch_worker_path_is_writable(instance: instance, attempt_worktree: attempt_worktree, scratch_directory: scratch_directory, path: pointers.commondir)
-    && !dispatch_worker_path_is_writable(instance: instance, attempt_worktree: attempt_worktree, scratch_directory: scratch_directory, path: pointers.gitdir_file)
+fn git_pointer_files_are_not_writable(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt_worktree: String, scratch_directory: String) -> Bool {
+  let pointers = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_pointer_files(instance: instance, attempt_worktree: attempt_worktree)
+  !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: instance, attempt_worktree: attempt_worktree, scratch_directory: scratch_directory, path: pointers.gitfile)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: instance, attempt_worktree: attempt_worktree, scratch_directory: scratch_directory, path: pointers.commondir)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: instance, attempt_worktree: attempt_worktree, scratch_directory: scratch_directory, path: pointers.gitdir_file)
 }
 
-fn has_property(props: List<SystemdRunProperty>, needle: String) -> Bool {
+fn has_property(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>, needle: String) -> Bool {
   any(property_words(props: props), p => string_contains(s: p, pattern: needle))
 }
 
 test fn the_worker_unit_confines_writes_to_the_worktree_scratch_and_git_carve_outs() -> Bool {
-  let inst = srv2_deploy_dashboard_instance()
-  let props = dispatch_worker_unit_properties(instance: inst, working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: kibibyte(count: 1048576), process_bounds: session_process_bounds, exit_hook: "install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/n+k+x" as NonEmptyStr, launch_route: UnitRunOnSystemManager)
-  let expected = dispatch_worker_writable_paths(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt")
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
+  let props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: inst, working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/n+k+x" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager)
+  let expected = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_writable_paths(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt")
   has_property(props: props, needle: "ProtectSystem=strict")
     && has_property(props: props, needle: "ProtectHome=read-only")
     && has_property(props: props, needle: "PrivateTmp=yes")
@@ -53,100 +32,100 @@ test fn the_worker_unit_confines_writes_to_the_worktree_scratch_and_git_carve_ou
     && has_property(props: props, needle: "RestrictSUIDSGID=yes")
     && any(property_words(props: props), p => p == "CapabilityBoundingSet=")
     && has_property(props: props, needle: join(["ReadWritePaths=", expected], ""))
-    && has_property(props: props, needle: join(["ReadOnlyPaths=", dispatch_worker_git_pointer_readonly_paths(instance: inst, attempt_worktree: "/wt")], ""))
+    && has_property(props: props, needle: join(["ReadOnlyPaths=", gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_pointer_readonly_paths(instance: inst, attempt_worktree: "/wt")], ""))
     && has_property(props: props, needle: "/.git/objects")
-    && any(dispatch_worker_writable_path_list(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt"), p => p == "/wt")
-    && any(dispatch_worker_writable_path_list(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt"), p => p == join([inst.repo_root as String, "/.git/objects"], ""))
-    && !any(dispatch_worker_writable_path_list(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt"), p => p == join([inst.repo_root as String, "/.git"], ""))
+    && any(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_writable_path_list(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt"), p => p == "/wt")
+    && any(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_writable_path_list(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt"), p => p == join([inst.repo_root as String, "/.git/objects"], ""))
+    && !any(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_writable_path_list(instance: inst, attempt_worktree: "/wt", scratch_directory: "/wt"), p => p == join([inst.repo_root as String, "/.git"], ""))
 }
 
 test fn the_srv1_worker_cannot_write_the_deployed_binary_or_tree() -> Bool {
-  let inst = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
-  let node = "probe-node" as RoadmapNodeId
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let node = "probe-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let key = "probe-a-key"
-  let wt = join([dashboard_instance_dispatch_worktree_root(instance: inst) as String, "/", key], "")
-  let attempt = attempt_state_directory_text(instance: inst, node_id: node, attempt_key: key, directory: AttemptDirectoryRoot)
-  let log = attempt_log_member_text(instance: inst, node_id: node, attempt_key: key, member: AttemptWorkerLog)
-  let scratch = path_parent_directory(path: log)
-  let lab_wt = join([dashboard_instance_dispatch_worktree_root(instance: lab) as String, "/", key], "")
-  let lab_log = attempt_log_member_text(instance: lab, node_id: node, attempt_key: key, member: AttemptWorkerLog)
-  let lab_scratch = path_parent_directory(path: lab_log)
-  let lab_props = dispatch_worker_unit_properties(instance: lab, working_directory: lab.repo_root as String, attempt_worktree: lab_wt, worker_log_path: lab_log, granted: kibibyte(count: 1048576), process_bounds: session_process_bounds, exit_hook: "true" as NonEmptyStr, launch_route: UnitRunOnSystemManager)
+  let wt = join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: inst) as String, "/", key], "")
+  let attempt = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: inst, node_id: node, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let log = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: inst, node_id: node, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog)
+  let scratch = std.filesystem.path_parent_directory(path: log)
+  let lab_wt = join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: lab) as String, "/", key], "")
+  let lab_log = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: lab, node_id: node, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog)
+  let lab_scratch = std.filesystem.path_parent_directory(path: lab_log)
+  let lab_props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: lab, working_directory: lab.repo_root as String, attempt_worktree: lab_wt, worker_log_path: lab_log, granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager)
   string_contains(s: log, pattern: "/worker/worker-stdout.log")
     && scratch == join([attempt, "/worker"], "")
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: "/opt/gunbc")
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: "/opt/gunbc/bin")
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: inst.serve_binary as String)
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: inst.repo_root as String)
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/README.md"], ""))
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: wt)
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([wt, "/session/probe"], ""))
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: scratch)
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: log)
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: attempt)
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: attempt_state_text(instance: inst, node_id: node, attempt_key: key, member: AttemptRequestBindingFile))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: attempt_state_text(instance: inst, node_id: node, attempt_key: key, member: AttemptLaunchIdentity))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([attempt, "/forged-owner-record"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: dashboard_instance_dispatch_attempt_state_root(instance: inst) as String)
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: dashboard_instance_dispatch_worktree_root(instance: inst) as String)
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/", key, "/index"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/sibling-a-key/commondir"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/sibling-a-key/gitdir"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: "/opt/gunbc")
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: "/opt/gunbc/bin")
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: inst.serve_binary as String)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: inst.repo_root as String)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/README.md"], ""))
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: wt)
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([wt, "/session/probe"], ""))
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: scratch)
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: log)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: attempt)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: inst, node_id: node, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: inst, node_id: node, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptLaunchIdentity))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([attempt, "/forged-owner-record"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: inst) as String)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: inst) as String)
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/", key, "/index"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/sibling-a-key/commondir"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/sibling-a-key/gitdir"], ""))
     && git_pointer_files_are_not_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch)
     && !has_property(props: lab_props, needle: "ReadOnlyPaths=")
     && !has_property(props: lab_props, needle: "ProtectSystem=")
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/objects"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/hooks/post-commit"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/config"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/info/exclude"], ""))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: attempt_exit_spool_root(instance_root: inst.instance_root as String))
-    && !dispatch_worker_path_is_writable(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch, path: lab.serve_binary as String)
-    && !dispatch_worker_path_is_writable(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch, path: lab.repo_root as String)
-    && dispatch_worker_path_is_writable(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch, path: lab_wt)
-    && !any(dispatch_worker_writable_path_list(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch), p => p == lab.repo_root as String)
-    && any(dispatch_worker_writable_path_list(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch), p => p == lab_wt)
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/objects"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/hooks/post-commit"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/config"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/info/exclude"], ""))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: gunbc.host.host_layout.attempt_exit_spool_root(instance_root: inst.instance_root as String))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch, path: lab.serve_binary as String)
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch, path: lab.repo_root as String)
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch, path: lab_wt)
+    && !any(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_writable_path_list(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch), p => p == lab.repo_root as String)
+    && any(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_writable_path_list(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch), p => p == lab_wt)
     && has_property(props: lab_props, needle: join(["WorkingDirectory=", lab.repo_root as String], ""))
     && !has_property(props: lab_props, needle: "ReadWritePaths=")
 }
 
 test fn the_prepare_step_creates_the_verification_directory_with_the_attempt_directory() -> Bool {
-  let instance = srv2_deploy_dashboard_instance()
-  let node_id = "belt-cause-probe" as RoadmapNodeId
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
+  let node_id = "belt-cause-probe" as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let key = "a0123456789abcdef"
-  let argvs = attempt_state_prepare_argvs_for_instance(
+  let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(
     instance: instance,
     node_id: node_id,
     attempt_key: key,
   )
   let wire = join(fold(argvs, init: [], f: (acc, a) => concat(acc, a.args)), separator: "\0")
-  let verification_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryVerification)
+  let verification_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryVerification)
   string_contains(s: wire, pattern: verification_dir)
     && string_contains(s: verification_dir, pattern: "/verification")
     && string_contains(
       s: wire,
-      pattern: path_parent_directory(path: attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: AttemptWorkerLog)),
+      pattern: std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog)),
     )
 }
 
 test fn the_worker_unit_stops_with_its_process_and_writes_its_exit_record() -> Bool {
-  let inst = srv2_deploy_dashboard_instance()
-  let props = dispatch_worker_unit_properties(instance: inst, working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: kibibyte(count: 1048576), process_bounds: session_process_bounds, exit_hook: "install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/n+k+x" as NonEmptyStr, launch_route: UnitRunOnSystemManager)
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
+  let props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: inst, working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/n+k+x" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager)
   !has_property(props: props, needle: "RemainAfterExit")
     && has_property(props: props, needle: "CollectMode=inactive-or-failed")
     && has_property(props: props, needle: "ExecStopPost=install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/n+k+x")
-    && attempt_unit_substate_has_exited(substate: "exited")
-    && attempt_unit_substate_has_exited(substate: "failed")
-    && !attempt_unit_substate_has_exited(substate: "running")
-    && !attempt_unit_substate_has_exited(substate: "stop-post")
+    && gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_substate_has_exited(substate: "exited")
+    && gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_substate_has_exited(substate: "failed")
+    && !gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_substate_has_exited(substate: "running")
+    && !gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_substate_has_exited(substate: "stop-post")
 }
 
 test fn the_reviewer_unit_writes_only_its_review_directory_and_runs_from_the_repo_root() -> Bool {
-  let inst = srv2_deploy_dashboard_instance()
-  let props = dispatch_review_unit_properties(instance: inst, working_directory: inst.repo_root as String, log_path: "/r/log", review_dir: "/state/a/review", exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/x" as NonEmptyStr, launch_route: UnitRunOnUserManager)
-  let supervisor = dispatch_review_unit_properties(instance: inst, working_directory: inst.repo_root as String, log_path: "/r/log", review_dir: "/state/a/supervisor", exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/s" as NonEmptyStr, launch_route: UnitRunOnUserManager)
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
+  let props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_properties(instance: inst, working_directory: inst.repo_root as String, log_path: "/r/log", review_dir: "/state/a/review", exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/x" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager)
+  let supervisor = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_properties(instance: inst, working_directory: inst.repo_root as String, log_path: "/r/log", review_dir: "/state/a/supervisor", exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/s" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager)
   has_property(props: props, needle: "ReadWritePaths=/state/a/review")
     && !has_property(props: props, needle: "/.git/worktrees")
     && !has_property(props: props, needle: "ReadWritePaths=/i/attempt-exit-spool")
@@ -159,33 +138,33 @@ test fn the_reviewer_unit_writes_only_its_review_directory_and_runs_from_the_rep
 }
 
 test fn the_git_pointers_bind_without_a_skip_and_the_worktree_config_is_inert() -> Bool {
-  let inst = srv2_deploy_dashboard_instance()
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
   let wt = "/wt"
-  let rendered = dispatch_worker_git_pointer_readonly_paths(instance: inst, attempt_worktree: wt)
+  let rendered = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_pointer_readonly_paths(instance: inst, attempt_worktree: wt)
   !any(split(s: rendered, delimiter: " "), w => starts_with(s: w, prefix: "-"))
-    && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: wt, path: dispatch_worker_worktree_config(instance: inst, attempt_worktree: wt))
-    && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: wt, path: dispatch_worker_common_git_config(instance: inst))
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: wt, path: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_worktree_config(instance: inst, attempt_worktree: wt))
+    && !gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: wt, path: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_common_git_config(instance: inst))
 }
 
 test fn the_capability_bounding_set_applies_only_to_system_manager_units() -> Bool {
-  let inst = srv1_lab_dashboard_instance()
-  let user_props = dispatch_review_unit_properties(
+  let inst = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let user_props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_properties(
     instance: inst,
     working_directory: "/w",
     log_path: "/l",
     review_dir: "/r",
-    exit_hook: "true" as NonEmptyStr,
-    launch_route: UnitRunOnUserManager,
+    exit_hook: "true" as std.types.NonEmptyStr,
+    launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager,
   )
-  let system_props = dispatch_worker_unit_properties(
+  let system_props = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(
     instance: inst,
     working_directory: "/w",
     attempt_worktree: "/w",
     worker_log_path: "/l",
-    granted: kibibyte(count: 1048576),
-    process_bounds: session_process_bounds,
-    exit_hook: "true" as NonEmptyStr,
-    launch_route: UnitRunOnSystemManager,
+    granted: std.measure.kibibyte(count: 1048576),
+    process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds,
+    exit_hook: "true" as std.types.NonEmptyStr,
+    launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager,
   )
   has_property(props: user_props, needle: "NoNewPrivileges=yes")
     && has_property(props: user_props, needle: "RestrictSUIDSGID=yes")

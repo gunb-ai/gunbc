@@ -1,46 +1,32 @@
 module test.claim.approve_ios_vectors_resource_witness
 
-import std.types { Bool, String, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.optional { Present, Absent }
-import v2.extdeps.languages.swift.rows { SwiftRowEmitted, SwiftRowEmissionRefused }
-import gunbc.generated_artifact { ApprovalDeviceVectorsArtifact, artifact_location }
-import gunbc.approve_ios_swift_protocol_vector_tests {
-  approve_ios_vectors_artifact_name,
-  approve_ios_vectors_resource_parts,
-  approve_ios_vectors_artifact_resource_parts,
-  approve_ios_vectors_emission,
-  approve_ios_vectors_no_resource_parts,
-  approve_ios_vectors_escape_refusal_reason,
-  expected_approve_ios_protocol_vector_tests_swift,
-}
 
 fn authority_name() -> String {
-  artifact_location(a: ApprovalDeviceVectorsArtifact).name
+  gunbc.generated_artifact.artifact_location(a: gunbc.generated_artifact.ApprovalDeviceVectorsArtifact).name
 }
 
 fn authority_stem() -> String {
   match authority_name().split(delimiter: ".").first() {
-    Present { value: s } => s
-    Absent => ""
+    std.optional.Present { value: s } => s
+    std.optional.Absent => ""
   }
 }
 
 fn authority_extension() -> String {
   match authority_name().split(delimiter: ".").last() {
-    Present { value: s } => s
-    Absent => ""
+    std.optional.Present { value: s } => s
+    std.optional.Absent => ""
   }
 }
 
 fn emitted_load_line() -> String {
-  match expected_approve_ios_protocol_vector_tests_swift() {
-    SwiftRowEmitted { source: s } =>
+  match gunbc.approve_ios_swift_protocol_vector_tests.expected_approve_ios_protocol_vector_tests_swift() {
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: s } =>
       match s.split(delimiter: "\n").filter(l => l.contains("forResource:")).first() {
-        Present { value: line } => line
-        Absent => ""
+        std.optional.Present { value: line } => line
+        std.optional.Absent => ""
       }
-    SwiftRowEmissionRefused { reason: _ } => ""
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: _ } => ""
   }
 }
 
@@ -49,9 +35,9 @@ fn rows_resource_needle() -> String {
 }
 
 test fn emission_is_not_silently_refused_helper() -> Bool {
-  match expected_approve_ios_protocol_vector_tests_swift() {
-    SwiftRowEmitted { source: s } => s != ""
-    SwiftRowEmissionRefused { reason: _ } => false
+  match gunbc.approve_ios_swift_protocol_vector_tests.expected_approve_ios_protocol_vector_tests_swift() {
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: s } => s != ""
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: _ } => false
   }
 }
 
@@ -63,72 +49,72 @@ test fn emitted_bytes_carry_the_rows_resource_name_helper() -> Bool {
 test fn derivation_agrees_with_the_row_helper() -> Bool {
   let row_stem = authority_stem()
   let row_ext = authority_extension()
-  match approve_ios_vectors_artifact_resource_parts() {
-    Present { value: p } => p.stem == row_stem && p.extension == row_ext
-    Absent => false
+  match gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_artifact_resource_parts() {
+    std.optional.Present { value: p } => p.stem == row_stem && p.extension == row_ext
+    std.optional.Absent => false
   }
 }
 
 test fn malformed_names_yield_no_parts_helper() -> Bool {
   all(["vectors", ".json", "vectors.", "", "a.b.json"], name =>
-    match approve_ios_vectors_resource_parts(name: name) {
-      Present { value: _ } => false
-      Absent => true
+    match gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_resource_parts(name: name) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     })
-    && match approve_ios_vectors_resource_parts(name: "vectors.json") {
-      Present { value: p } => p.stem == "vectors" && p.extension == "json"
-      Absent => false
+    && match gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_resource_parts(name: "vectors.json") {
+      std.optional.Present { value: p } => p.stem == "vectors" && p.extension == "json"
+      std.optional.Absent => false
     }
 }
 
 test fn refusal_is_taken_and_carries_the_named_reason_helper() -> Bool {
-  match approve_ios_vectors_emission(parts: approve_ios_vectors_no_resource_parts(), escape_present: true) {
-    SwiftRowEmissionRefused { reason: r } =>
+  match gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_emission(parts: gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_no_resource_parts(), escape_present: true) {
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: r } =>
       r == "approve-ios-vectors-resource-name-not-a-stem-and-extension"
-        && r != approve_ios_vectors_escape_refusal_reason
-    SwiftRowEmitted { source: _ } => false
+        && r != gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_escape_refusal_reason
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: _ } => false
   }
 }
 
 test fn refusal_produces_no_bytes_helper() -> Bool {
-  match approve_ios_vectors_emission(parts: approve_ios_vectors_no_resource_parts(), escape_present: true) {
-    SwiftRowEmissionRefused { reason: _ } => true
-    SwiftRowEmitted { source: _ } => false
+  match gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_emission(parts: gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_vectors_no_resource_parts(), escape_present: true) {
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: _ } => true
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: _ } => false
   }
 }
 
-fn evidence_emission_is_not_silently_refused() -> ProcessExit {
-  if emission_is_not_silently_refused_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "emission refused or produced no bytes at this head" }
+fn evidence_emission_is_not_silently_refused() -> std.process.ProcessExit {
+  if emission_is_not_silently_refused_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "emission refused or produced no bytes at this head" }
   }
 }
 
-fn evidence_emitted_bytes_carry_the_rows_resource_name() -> ProcessExit {
-  if emitted_bytes_carry_the_rows_resource_name_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the emitted load() does not ask for the authority row's resource name" }
+fn evidence_emitted_bytes_carry_the_rows_resource_name() -> std.process.ProcessExit {
+  if emitted_bytes_carry_the_rows_resource_name_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the emitted load() does not ask for the authority row's resource name" }
   }
 }
 
-fn evidence_derivation_agrees_with_the_row() -> ProcessExit {
-  if derivation_agrees_with_the_row_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "carrier derivation disagrees with the authority row" }
+fn evidence_derivation_agrees_with_the_row() -> std.process.ProcessExit {
+  if derivation_agrees_with_the_row_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "carrier derivation disagrees with the authority row" }
   }
 }
 
-fn evidence_malformed_names_yield_no_parts() -> ProcessExit {
-  if malformed_names_yield_no_parts_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "a malformed resource name yielded parts, or the real name yielded the wrong halves" }
+fn evidence_malformed_names_yield_no_parts() -> std.process.ProcessExit {
+  if malformed_names_yield_no_parts_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "a malformed resource name yielded parts, or the real name yielded the wrong halves" }
   }
 }
 
-fn evidence_refusal_is_taken_and_carries_the_named_reason() -> ProcessExit {
-  if refusal_is_taken_and_carries_the_named_reason_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "absent parts did not refuse with the named resource reason" }
+fn evidence_refusal_is_taken_and_carries_the_named_reason() -> std.process.ProcessExit {
+  if refusal_is_taken_and_carries_the_named_reason_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "absent parts did not refuse with the named resource reason" }
   }
 }
 
-fn evidence_refusal_produces_no_bytes() -> ProcessExit {
-  if refusal_produces_no_bytes_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the refusal arm emitted bytes" }
+fn evidence_refusal_produces_no_bytes() -> std.process.ProcessExit {
+  if refusal_produces_no_bytes_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the refusal arm emitted bytes" }
   }
 }

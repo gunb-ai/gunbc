@@ -1,48 +1,42 @@
 module gunbc.tools.bmc_read_telemetry
 
-import std.types { NonEmptyStr }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.bmc.http
-import extdeps.boards.asrock_rack { asrock_altrad8ud_redfish_chassis_id }
 
 
-fn bmc_read_telemetry() -> ProcessExit
+fn bmc_read_telemetry() -> std.process.ProcessExit
 {
-  host = shell.Env.Get(name: "BMC_HOST")
-  netrc = shell.Env.Get(name: "BMC_NETRC_FILE")
+  host = extdeps.shell.shell.Env.Get(name: "BMC_HOST")
+  netrc = extdeps.shell.shell.Env.Get(name: "BMC_NETRC_FILE")
   match host.value {
-    Absent => return exit_failure(reason: "BMC_HOST is not set")
-    Present { value: host_v } =>
+    std.optional.Absent => return std.process.exit_failure(reason: "BMC_HOST is not set")
+    std.optional.Present { value: host_v } =>
       if host_v == "" {
-        return exit_failure(reason: "BMC_HOST is empty")
+        return std.process.exit_failure(reason: "BMC_HOST is empty")
       } else {
         match netrc.value {
-          Absent => return exit_failure(reason: "BMC_NETRC_FILE is not set (rotated BMC cred)")
-          Present { value: netrc_v } =>
+          std.optional.Absent => return std.process.exit_failure(reason: "BMC_NETRC_FILE is not set (rotated BMC cred)")
+          std.optional.Present { value: netrc_v } =>
             if netrc_v == "" {
-              return exit_failure(reason: "BMC_NETRC_FILE is empty")
+              return std.process.exit_failure(reason: "BMC_NETRC_FILE is empty")
             } else {
-              let bmc = host_v as NonEmptyStr
-              let netrc_file = netrc_v as NonEmptyStr
-              let chassis = asrock_altrad8ud_redfish_chassis_id
+              let bmc = host_v as std.types.NonEmptyStr
+              let netrc_file = netrc_v as std.types.NonEmptyStr
+              let chassis = extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_chassis_id
 
-              system_resp = redfish.Http.GetSystem(bmc_host: bmc, netrc_file: netrc_file)
+              system_resp = extdeps.bmc.http.redfish.Http.GetSystem(bmc_host: bmc, netrc_file: netrc_file)
               if system_resp.success == false {
-                return exit_failure(reason: system_resp.body)
+                return std.process.exit_failure(reason: system_resp.body)
               }
 
-              sensors_resp = redfish.Http.GetChassisSensors(
+              sensors_resp = extdeps.bmc.http.redfish.Http.GetChassisSensors(
                 bmc_host: bmc,
                 chassis_id: chassis,
                 netrc_file: netrc_file
               )
               if sensors_resp.success == false {
-                return exit_failure(reason: sensors_resp.body)
+                return std.process.exit_failure(reason: sensors_resp.body)
               }
 
-              return ExitSuccess
+              return std.process.ExitSuccess
             }
         }
       }

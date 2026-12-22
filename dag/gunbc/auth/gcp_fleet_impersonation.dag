@@ -1,53 +1,32 @@
 module gunbc.auth.gcp_fleet_impersonation
 
-import std.types { String, Secret }
-import std.measure { nanosecond }
-import std.resources { Network }
-import std.access { access_refusal_reason }
-import std.credential_admission { CredentialUseRequirement, CredentialPresented, CredentialPresentationRefused }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, cloud_platform_scope, wif_assertion_audience, wif_exchange_audience }
-import extdeps.cloud.gcp.iam { gcp_impersonated_presentation }
-import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
-import gunbc.auth.federated_workload_credential {
-  federated_workload_credential,
-  FederatedWorkloadCredential,
-  FederatedWorkloadCredentialMint,
-  FederatedWorkloadCredentialMinted,
-  FederatedWorkloadCredentialLifetimeBeyondOrdinary,
-  FederatedWorkloadCredentialAssertionEndpointMissing,
-  FederatedWorkloadCredentialAssertionAuthMissing,
-  FederatedWorkloadCredentialAssertionRefused,
-  FederatedWorkloadCredentialExchangeRefused,
-  FederatedWorkloadCredentialClockUnread,
-  FederatedWorkloadCredentialImpersonationRefused,
+
+data fleet_impersonated_credential_requirement: std.credentials.CredentialUseRequirement = std.credentials.CredentialUseRequirement {
+  required_remaining: std.measure.nanosecond(count: 60000000000),
+  skew_margin: std.measure.nanosecond(count: 10000000000),
 }
 
-data fleet_impersonated_credential_requirement: CredentialUseRequirement = CredentialUseRequirement {
-  required_remaining: nanosecond(count: 60000000000),
-  skew_margin: nanosecond(count: 10000000000),
-}
-
-fn fleet_federated_mint_cause_text(result: FederatedWorkloadCredential) -> String {
+fn fleet_federated_mint_cause_text(result: gunbc.auth.federated_workload_credential.FederatedWorkloadCredential) -> String {
   match result {
-    FederatedWorkloadCredentialMinted { credential: _ } => "the credential was minted; this fold runs only on a refusal"
-    FederatedWorkloadCredentialLifetimeBeyondOrdinary {} =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMinted { credential: _ } => "the credential was minted; this fold runs only on a refusal"
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialLifetimeBeyondOrdinary {} =>
       "the federation was refused before any send: the requested lifetime is past the ceiling Google grants without an organization-policy constraint this runner cannot observe; nothing was exchanged"
-    FederatedWorkloadCredentialAssertionEndpointMissing {} =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialAssertionEndpointMissing {} =>
       "ACTIONS_ID_TOKEN_REQUEST_URL is unset, so the runner has no sidecar to mint the assertion the federation starts from"
-    FederatedWorkloadCredentialAssertionAuthMissing {} =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialAssertionAuthMissing {} =>
       "ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset, so the sidecar at that URL cannot be authenticated to"
-    FederatedWorkloadCredentialAssertionRefused { refusal: _ } =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialAssertionRefused { refusal: _ } =>
       "the runner sidecar refused the OIDC assertion (its detail is redacted on this credential path)"
-    FederatedWorkloadCredentialExchangeRefused { refusal: _ } =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialExchangeRefused { refusal: _ } =>
       "Cloud STS refused the token exchange (its detail is redacted on this credential path)"
-    FederatedWorkloadCredentialClockUnread { detail: d } =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialClockUnread { detail: d } =>
       concat("the credential cannot be dated, so its use cannot be bounded: ", d)
-    FederatedWorkloadCredentialImpersonationRefused { refusal: _ } =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialImpersonationRefused { refusal: _ } =>
       "iamcredentials refused the service account (its detail is redacted on this credential path)"
   }
 }
 
-data fleet_impersonated_cloud_scope: String = cloud_platform_scope as String
+data fleet_impersonated_cloud_scope: String = extdeps.cloud.gcp.gcp.cloud_platform_scope as String
 
 type FleetImpersonatedCredential
   = FleetCredentialPresented { credential: Secret }
@@ -55,30 +34,30 @@ type FleetImpersonatedCredential
 
 fn fleet_impersonated_credential_at_use(
   wif_provider: String,
-  service_account: ServiceAccountEmail,
+  service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
   label: String,
 ) -> FleetImpersonatedCredential uses net: Network, clk: std.resources.Clock
 {
-  let mint_result = federated_workload_credential(
-    mint: FederatedWorkloadCredentialMint {
-      assertion_audience: wif_assertion_audience(wif_provider),
-      exchange_audience: wif_exchange_audience(wif_provider),
+  let mint_result = gunbc.auth.federated_workload_credential.federated_workload_credential(
+    mint: gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMint {
+      assertion_audience: extdeps.cloud.gcp.gcp.wif_assertion_audience(wif_provider),
+      exchange_audience: extdeps.cloud.gcp.gcp.wif_exchange_audience(wif_provider),
       service_account: service_account,
       scope: fleet_impersonated_cloud_scope,
-      lifetime: iam_converge_token_lifetime,
+      lifetime: gunbc.auth.gcp_operation_wait.iam_converge_token_lifetime,
     }
   )
   match mint_result {
-    FederatedWorkloadCredentialMinted { credential: issued } =>
-      match gcp_impersonated_presentation(
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMinted { credential: issued } =>
+      match extdeps.cloud.gcp.iam.gcp_impersonated_presentation(
         credential: issued,
         required_service_account: service_account,
         required_scopes: [fleet_impersonated_cloud_scope],
         requirement: fleet_impersonated_credential_requirement,
       ) {
-        CredentialPresented { secret_released_only_by_admission: token } => FleetCredentialPresented { credential: token }
-        CredentialPresentationRefused { refusal: refusal } =>
-          FleetCredentialRefused { reason: concat(label, ": the minted credential is not fit for the write it was minted for: ", access_refusal_reason(refusal: refusal)) }
+        std.credential_admission.CredentialPresented { secret_released_only_by_admission: token } => FleetCredentialPresented { credential: token }
+        std.credential_admission.CredentialPresentationRefused { refusal: refusal } =>
+          FleetCredentialRefused { reason: concat(label, ": the minted credential is not fit for the write it was minted for: ", std.access.access_refusal_reason(refusal: refusal)) }
       }
     _ =>
       FleetCredentialRefused { reason: concat(label, ": the mint-at-use refused the federation: ", fleet_federated_mint_cause_text(result: mint_result)) }

@@ -1,118 +1,78 @@
 module gunbc.host.host_authorized_keys_reconcile
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.ssh.keys { SshPublicKey, SshKeyAlgorithm, Ed25519, AuthorizedKeyOption, NoAgentForwardingOption, NoPortForwardingOption, NoX11ForwardingOption, ssh_key_algorithm_token }
-import gunbc.fleet.fleet_ssh_access {
-  fleet_authorized_keys,
-  operator_macbook_ssh_key,
-  fleet_automation_ssh_key,
-  node_orch_ssh_key,
-  authorized_keys_for_account,
-}
-import gunbc.fleet.fleet_posix_accounts {
-  FleetAccountHostAdministrator,
-  FleetPrincipalIntent,
-  PosixAccountAllocationStanding,
-  PosixAccessObservation,
-  HostAccessOutcome,
-  HostAccessGrounded,
-  HostAccessAccountNotGrounded,
-  HostAccessKeyPopulationDrifted,
-  HostAccessPasswordLoginStillAdmitted,
-  HostAccessPrivilegeNotProven,
-  ground_posix_principal,
-  PrincipalGrounded,
-  PrincipalRequiresHostScope,
-  PrincipalUnallocated,
-  PrincipalAllocationConflicted,
-  PrincipalUnobserved,
-  PrincipalDrifted,
-}
-import std.optional { Present }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.fleet.fleet_intent_network { srv1_tailscale_endpoint, srv2_tailscale_endpoint }
-import product.network_topology { NetworkEndpoint }
-import product.host_identity { HostIdentity }
-import gunbc.ownership { Ownership, Owned }
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-}
 
-type HostAuthorizedKeysMemberAt = NonEmptyStr
+type HostAuthorizedKeysMemberAt = std.types.NonEmptyStr
 
-fn authorized_key_identity(k: SshPublicKey) -> NonEmptyStr {
+fn authorized_key_identity(k: extdeps.ssh.keys.SshPublicKey) -> std.types.NonEmptyStr {
   k.material
 }
 
-fn authorized_key_identity_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn authorized_key_identity_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a == b
 }
 
-fn ssh_algorithm_eq(a: SshKeyAlgorithm, b: SshKeyAlgorithm) -> Bool {
-  ssh_key_algorithm_token(a: a) == ssh_key_algorithm_token(a: b)
+fn ssh_algorithm_eq(a: extdeps.ssh.keys.SshKeyAlgorithm, b: extdeps.ssh.keys.SshKeyAlgorithm) -> Bool {
+  extdeps.ssh.keys.ssh_key_algorithm_token(a: a) == extdeps.ssh.keys.ssh_key_algorithm_token(a: b)
 }
 
-fn authorized_key_value_eq(a: SshPublicKey, b: SshPublicKey) -> Bool {
+fn authorized_key_value_eq(a: extdeps.ssh.keys.SshPublicKey, b: extdeps.ssh.keys.SshPublicKey) -> Bool {
   ssh_algorithm_eq(a: a.algorithm, b: b.algorithm)
     && (a.material == b.material)
     && (a.comment == b.comment)
 }
 
-fn fleet_owned_key_materials() -> List<NonEmptyStr> {
-  map(fleet_authorized_keys, k => k.material)
+fn fleet_owned_key_materials() -> std.types.List<std.types.NonEmptyStr> {
+  map(gunbc.fleet.fleet_ssh_access.fleet_authorized_keys, k => k.material)
 }
 
-fn authorized_key_ownership(k: SshPublicKey) -> Ownership? {
+fn authorized_key_ownership(k: extdeps.ssh.keys.SshPublicKey) -> gunbc.ownership.Ownership? {
   if any(fleet_owned_key_materials(), m => m == k.material) {
-    Present { value: Owned }
+    std.optional.Present { value: gunbc.ownership.Owned }
   } else {
     none
   }
 }
 
-fn authorized_key_population_matches(expected: List<SshPublicKey>, observed: List<SshPublicKey>) -> Bool {
+fn authorized_key_population_matches(expected: std.types.List<extdeps.ssh.keys.SshPublicKey>, observed: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> Bool {
   all(expected, e => any(observed, o => authorized_key_identity_eq(a: authorized_key_identity(k: o), b: authorized_key_identity(k: e))))
     && all(observed, o => any(expected, e => authorized_key_identity_eq(a: authorized_key_identity(k: e), b: authorized_key_identity(k: o))))
 }
 
 fn ground_host_access(
-  intent: FleetPrincipalIntent,
-  standing: PosixAccountAllocationStanding,
-  access: PosixAccessObservation,
-) -> HostAccessOutcome {
-  let account = ground_posix_principal(
+  intent: gunbc.fleet.fleet_posix_accounts.FleetPrincipalIntent,
+  standing: gunbc.fleet.fleet_posix_accounts.PosixAccountAllocationStanding,
+  access: gunbc.fleet.fleet_posix_accounts.PosixAccessObservation,
+) -> gunbc.fleet.fleet_posix_accounts.HostAccessOutcome {
+  let account = gunbc.fleet.fleet_posix_accounts.ground_posix_principal(
     intent: intent,
     standing: standing,
-    observation: Present { value: access.account },
+    observation: std.optional.Present { value: access.account },
   )
-  let expected = authorized_keys_for_account(account: intent.principal)
+  let expected = gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: intent.principal)
   match account {
-    PrincipalGrounded { principal: p } =>
+    gunbc.fleet.fleet_posix_accounts.PrincipalGrounded { principal: p } =>
       if !authorized_key_population_matches(expected: expected, observed: access.observed_authorized_keys) {
-        HostAccessKeyPopulationDrifted { expected: expected, observed: access.observed_authorized_keys }
+        gunbc.fleet.fleet_posix_accounts.HostAccessKeyPopulationDrifted { expected: expected, observed: access.observed_authorized_keys }
       } else {
         if !access.password_login_refused {
-          HostAccessPasswordLoginStillAdmitted
+          gunbc.fleet.fleet_posix_accounts.HostAccessPasswordLoginStillAdmitted
         } else {
           if !access.privileged_probe_succeeded {
-            HostAccessPrivilegeNotProven
+            gunbc.fleet.fleet_posix_accounts.HostAccessPrivilegeNotProven
           } else {
-            HostAccessGrounded { principal: p }
+            gunbc.fleet.fleet_posix_accounts.HostAccessGrounded { principal: p }
           }
         }
       }
-    PrincipalRequiresHostScope { principal: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalUnallocated { occurrence: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalUnobserved { allocation: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalDrifted { allocation: _, first: _, more: _ } => HostAccessAccountNotGrounded { account_outcome: account }
+    gunbc.fleet.fleet_posix_accounts.PrincipalRequiresHostScope { principal: _ } => gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: account }
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnallocated { occurrence: _ } => gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: account }
+    gunbc.fleet.fleet_posix_accounts.PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: account }
+    gunbc.fleet.fleet_posix_accounts.PrincipalUnobserved { allocation: _ } => gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: account }
+    gunbc.fleet.fleet_posix_accounts.PrincipalDrifted { allocation: _, first: _, more: _ } => gunbc.fleet.fleet_posix_accounts.HostAccessAccountNotGrounded { account_outcome: account }
   }
 }
 
-fn host_authorized_keys_reconcile(observed: List<SshPublicKey>) -> MembershipPlan<SshPublicKey, HostAuthorizedKeysMemberAt> {
+fn host_authorized_keys_reconcile(observed: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> gunbc.membership_reconcile.MembershipPlan<extdeps.ssh.keys.SshPublicKey, HostAuthorizedKeysMemberAt> {
   host_authorized_keys_reconcile_with_ownership(
     observed: observed,
     ownership_of: authorized_key_ownership,
@@ -120,12 +80,12 @@ fn host_authorized_keys_reconcile(observed: List<SshPublicKey>) -> MembershipPla
 }
 
 fn host_authorized_keys_reconcile_with_ownership(
-  observed: List<SshPublicKey>,
-  ownership_of: fn(SshPublicKey) -> Ownership?,
-) -> MembershipPlan<SshPublicKey, HostAuthorizedKeysMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
-      desired: authorized_keys_for_account(account: FleetAccountHostAdministrator),
+  observed: std.types.List<extdeps.ssh.keys.SshPublicKey>,
+  ownership_of: fn(extdeps.ssh.keys.SshPublicKey) -> gunbc.ownership.Ownership?,
+) -> gunbc.membership_reconcile.MembershipPlan<extdeps.ssh.keys.SshPublicKey, HostAuthorizedKeysMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
+      desired: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator),
       observed: observed,
       key_of: authorized_key_identity,
       key_eq: authorized_key_identity_eq,
@@ -135,64 +95,64 @@ fn host_authorized_keys_reconcile_with_ownership(
   )
 }
 
-data srv3_observed_node_orch_srv2_key: SshPublicKey = node_orch_ssh_key
+data srv3_observed_node_orch_srv2_key: extdeps.ssh.keys.SshPublicKey = gunbc.fleet.fleet_ssh_access.node_orch_ssh_key
 
-data srv3_observed_briansrls_srv1_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
+data srv3_observed_briansrls_srv1_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIL28hOj+Q0ddJuX7OUslZpJOuHMZGDxoXCR8MA6iWpdQ",
   comment: "briansrls@srv1",
 }
 
-data srv3_observed_authorized_keys: List<SshPublicKey> = [
+data srv3_observed_authorized_keys: std.types.List<extdeps.ssh.keys.SshPublicKey> = [
   srv3_observed_node_orch_srv2_key,
   srv3_observed_briansrls_srv1_key,
-  operator_macbook_ssh_key,
+  gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key,
 ]
 
-data srv4_observed_authorized_keys: List<SshPublicKey> = [
-  operator_macbook_ssh_key,
-  fleet_automation_ssh_key,
+data srv4_observed_authorized_keys: std.types.List<extdeps.ssh.keys.SshPublicKey> = [
+  gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key,
+  gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key,
 ]
 
 type NodeOrchOperatorOutOfBandEntry {
-  host: HostIdentity,
-  key: SshPublicKey,
-  current_options: List<AuthorizedKeyOption>,
-  from_source_tailnets: List<NetworkEndpoint>,
-  retirement: DissolutionCondition,
+  host: product.host_identity.HostIdentity,
+  key: extdeps.ssh.keys.SshPublicKey,
+  current_options: std.types.List<extdeps.ssh.keys.AuthorizedKeyOption>,
+  from_source_tailnets: std.types.List<product.network_topology.NetworkEndpoint>,
+  retirement: std.dissolution.DissolutionCondition,
 }
 
-data srv2_operator_observed_node_orch_srv1_key: SshPublicKey = SshPublicKey {
-  algorithm: Ed25519,
+data srv2_operator_observed_node_orch_srv1_key: extdeps.ssh.keys.SshPublicKey = extdeps.ssh.keys.SshPublicKey {
+  algorithm: extdeps.ssh.keys.Ed25519,
   material: "AAAAC3NzaC1lZDI1NTE5AAAAIMIzI+97T4CY1FsAqAcZce4quloDCNAxLXFCoq16G17i",
   comment: "node-orch@srv1",
 }
 
-fn node_orch_operator_out_of_band_retirement() -> DissolutionCondition {
-  unbound_dissolution(description: "Retires when EITHER trigger fires: (a) a modeled converge writes the briansrls operator account's authorized_keys on srv1/srv2 -- these entries then move into that converge's desired set and from=/forwarding become typed AuthorizedKeyOptions consumed over its executing route; or (b) gunbc.fleet.fleet_ssh_access grants the node-orch principal to FleetAccountOperator -- the lines then become roster-owned via authorized_keys_for_account(FleetAccountOperator) and this out-of-band record is redundant.")
+fn node_orch_operator_out_of_band_retirement() -> std.dissolution.DissolutionCondition {
+  std.dissolution.unbound_dissolution(description: "Retires when EITHER trigger fires: (a) a modeled converge writes the briansrls operator account's authorized_keys on srv1/srv2 -- these entries then move into that converge's desired set and from=/forwarding become typed AuthorizedKeyOptions consumed over its executing route; or (b) gunbc.fleet.fleet_ssh_access grants the node-orch principal to FleetAccountOperator -- the lines then become roster-owned via authorized_keys_for_account(FleetAccountOperator) and this out-of-band record is redundant.")
 }
 
 data srv1_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry = NodeOrchOperatorOutOfBandEntry {
-  host: operator_host_srv1,
-  key: node_orch_ssh_key,
-  current_options: [NoAgentForwardingOption, NoX11ForwardingOption],
-  from_source_tailnets: [srv2_tailscale_endpoint],
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  key: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key,
+  current_options: [extdeps.ssh.keys.NoAgentForwardingOption, extdeps.ssh.keys.NoX11ForwardingOption],
+  from_source_tailnets: [gunbc.fleet.fleet_intent_network.srv2_tailscale_endpoint],
   retirement: node_orch_operator_out_of_band_retirement(),
 }
 
 data srv2_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry = NodeOrchOperatorOutOfBandEntry {
-  host: operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
   key: srv2_operator_observed_node_orch_srv1_key,
-  current_options: [NoPortForwardingOption, NoAgentForwardingOption, NoX11ForwardingOption],
-  from_source_tailnets: [srv1_tailscale_endpoint],
+  current_options: [extdeps.ssh.keys.NoPortForwardingOption, extdeps.ssh.keys.NoAgentForwardingOption, extdeps.ssh.keys.NoX11ForwardingOption],
+  from_source_tailnets: [gunbc.fleet.fleet_intent_network.srv1_tailscale_endpoint],
   retirement: node_orch_operator_out_of_band_retirement(),
 }
 
-fn node_orch_operator_out_of_band_entries() -> List<NodeOrchOperatorOutOfBandEntry> {
+fn node_orch_operator_out_of_band_entries() -> std.types.List<NodeOrchOperatorOutOfBandEntry> {
   [srv1_operator_node_orch_out_of_band_entry, srv2_operator_node_orch_out_of_band_entry]
 }
 
-fn node_orch_operator_out_of_band_preserved() -> List<NodeOrchOperatorOutOfBandEntry> {
+fn node_orch_operator_out_of_band_preserved() -> std.types.List<NodeOrchOperatorOutOfBandEntry> {
   filter(
     node_orch_operator_out_of_band_entries(),
     e => authorized_key_ownership(e.key) == none,

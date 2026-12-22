@@ -1,46 +1,18 @@
 module test.claim.principal_projection_witness
 
-import std.types { Bool, NonEmptyStr, String, Email }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.auth.jwt {
-  NumericDateWholeSeconds, JwtBareString, JwtUriString, JwtAudienceSingle,
-}
-import extdeps.auth.oidc {
-  OidcIdTokenClaims, OidcStandardClaims, OidcHostedDomain, OidcIdTokenVerdict,
-  OidcIdTokenSignature, OidcIdTokenSignatureVerified, JsonWebKeyRef,
-  OidcIdTokenVerdictPolicy, verify_oidc_id_token,
-}
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_blocking_classes_at_least,
-  single_module_fixture,
-  tree_file_fixture_module,
-}
-import std.decl_ref { declaration_ref_eq }
-import product.data_category { personal_identity_ref }
-import product.data_class { classified_category }
-import gunbc.principal_projection {
-  HumanPrincipalMint, HumanPrincipalMinted, HumanPrincipalRefused,
-  VerifiedOidcProfileSnapshotProjection, VerifiedOidcProfileSnapshotProjected, VerifiedOidcProfileSnapshotRefused,
-  VerifiedOidcProjectionProjected, VerifiedOidcProjectionRefused,
-  mint_human_principal_from_verdict, observe_verified_oidc_profile,
-  verified_oidc_projection,
-  principal_ref_eq, principal_ref_label, principal_ref_parse_label,
-  google_oidc_issuer, fabric_workflow_principal, fabric_display_alias,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn witness_claims(sub: NonEmptyStr, email: Email, email_verified: Bool) -> OidcIdTokenClaims {
-  OidcIdTokenClaims {
-    issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-    subject: JwtBareString { value: sub },
-    audience: JwtAudienceSingle { value: JwtBareString { value: "tracker-web-prod" as NonEmptyStr } },
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    issued_at: NumericDateWholeSeconds { seconds: 1000 },
+fn witness_claims(sub: std.types.NonEmptyStr, email: std.types.Email, email_verified: Bool) -> extdeps.auth.oidc.OidcIdTokenClaims {
+  extdeps.auth.oidc.OidcIdTokenClaims {
+    issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+    subject: extdeps.auth.jwt.JwtBareString { value: sub },
+    audience: extdeps.auth.jwt.JwtAudienceSingle { value: extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    issued_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1000 },
     auth_time: none, nonce: none, acr: none, amr: none, azp: none, session_id: none,
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
-    standard: OidcStandardClaims {
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
+    standard: extdeps.auth.oidc.OidcStandardClaims {
       email: Present { value: email },
       email_verified: Present { value: email_verified },
       name: Present { value: "A Person" },
@@ -49,109 +21,109 @@ fn witness_claims(sub: NonEmptyStr, email: Email, email_verified: Bool) -> OidcI
   }
 }
 
-fn witness_policy() -> OidcIdTokenVerdictPolicy {
-  OidcIdTokenVerdictPolicy {
-    expected_issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-    admitted_audiences: [JwtBareString { value: "tracker-web-prod" as NonEmptyStr }],
-    expected_hosted_domain: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr },
+fn witness_policy() -> extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+  extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+    expected_issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+    admitted_audiences: [extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr }],
+    expected_hosted_domain: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr },
     expected_nonce: none,
-    observed_at: NumericDateWholeSeconds { seconds: 1500 },
+    observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 },
   }
 }
 
-fn witness_signature() -> OidcIdTokenSignature {
-  OidcIdTokenSignatureVerified {
-    key: JsonWebKeyRef {
-      issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-      key_id: "witness-key" as NonEmptyStr,
+fn witness_signature() -> extdeps.auth.oidc.OidcIdTokenSignature {
+  extdeps.auth.oidc.OidcIdTokenSignatureVerified {
+    key: extdeps.auth.oidc.JsonWebKeyRef {
+      issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+      key_id: "witness-key" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn witness_verdict(sub: NonEmptyStr, email: Email) -> OidcIdTokenVerdict {
-  verify_oidc_id_token(
+fn witness_verdict(sub: std.types.NonEmptyStr, email: std.types.Email) -> extdeps.auth.oidc.OidcIdTokenVerdict {
+  extdeps.auth.oidc.verify_oidc_id_token(
     claims: witness_claims(sub: sub, email: email, email_verified: true),
     signature: witness_signature(),
     policy: witness_policy(),
   )
 }
 
-fn witness_refused_verdict() -> OidcIdTokenVerdict {
-  verify_oidc_id_token(
-    claims: witness_claims(sub: "sub-123" as NonEmptyStr, email: "person@gunb.ai", email_verified: false),
+fn witness_refused_verdict() -> extdeps.auth.oidc.OidcIdTokenVerdict {
+  extdeps.auth.oidc.verify_oidc_id_token(
+    claims: witness_claims(sub: "sub-123" as std.types.NonEmptyStr, email: "person@gunb.ai", email_verified: false),
     signature: witness_signature(),
     policy: witness_policy(),
   )
 }
 
-fn witness_mint_human_principal(verdict: OidcIdTokenVerdict) -> HumanPrincipalMint {
-  mint_human_principal_from_verdict(verdict: verdict)
+fn witness_mint_human_principal(verdict: extdeps.auth.oidc.OidcIdTokenVerdict) -> gunbc.principal_projection.HumanPrincipalMint {
+  gunbc.principal_projection.mint_human_principal_from_verdict(verdict: verdict)
 }
 
-fn witness_observe_verified_oidc_profile(verdict: OidcIdTokenVerdict) -> VerifiedOidcProfileSnapshotProjection {
-  observe_verified_oidc_profile(verdict: verdict)
+fn witness_observe_verified_oidc_profile(verdict: extdeps.auth.oidc.OidcIdTokenVerdict) -> gunbc.principal_projection.VerifiedOidcProfileSnapshotProjection {
+  gunbc.principal_projection.observe_verified_oidc_profile(verdict: verdict)
 }
 
 test fn a_verified_google_token_mints_the_sub_principal() -> Bool {
-  match witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "person@gunb.ai")) {
-    HumanPrincipalRefused { cause: _ } => false
-    HumanPrincipalMinted { principal: p } =>
-      principal_ref_label(p: p) == "principal:google-oidc/accounts/sub-123"
+  match witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "person@gunb.ai")) {
+    gunbc.principal_projection.HumanPrincipalRefused { cause: _ } => false
+    gunbc.principal_projection.HumanPrincipalMinted { principal: p } =>
+      gunbc.principal_projection.principal_ref_label(p: p) == "principal:google-oidc/accounts/sub-123"
         && (p.authority as String) == "google-oidc"
         && (p.namespace as String) == "accounts"
         && (p.subject as String) == "sub-123"
-        && (google_oidc_issuer as String) == "https://accounts.google.com"
+        && (gunbc.principal_projection.google_oidc_issuer as String) == "https://accounts.google.com"
   }
 }
 
 test fn a_refused_verdict_mints_no_principal() -> Bool {
   match witness_mint_human_principal(verdict: witness_refused_verdict()) {
-    HumanPrincipalMinted { principal: _ } => false
-    HumanPrincipalRefused { cause: _ } => true
+    gunbc.principal_projection.HumanPrincipalMinted { principal: _ } => false
+    gunbc.principal_projection.HumanPrincipalRefused { cause: _ } => true
   }
 }
 
 test fn same_sub_with_changed_email_is_the_same_principal() -> Bool {
-  let before = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "old@gunb.ai"))
-  let after = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "new@gunb.ai"))
+  let before = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "old@gunb.ai"))
+  let after = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "new@gunb.ai"))
   match before {
-    HumanPrincipalRefused { cause: _ } => false
-    HumanPrincipalMinted { principal: p1 } =>
+    gunbc.principal_projection.HumanPrincipalRefused { cause: _ } => false
+    gunbc.principal_projection.HumanPrincipalMinted { principal: p1 } =>
       match after {
-        HumanPrincipalRefused { cause: _ } => false
-        HumanPrincipalMinted { principal: p2 } => principal_ref_eq(a: p1, b: p2)
+        gunbc.principal_projection.HumanPrincipalRefused { cause: _ } => false
+        gunbc.principal_projection.HumanPrincipalMinted { principal: p2 } => gunbc.principal_projection.principal_ref_eq(a: p1, b: p2)
       }
   }
 }
 
 test fn same_email_with_different_sub_is_not_the_same_principal() -> Bool {
-  let first = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "shared@gunb.ai"))
-  let second = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-456" as NonEmptyStr, email: "shared@gunb.ai"))
+  let first = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "shared@gunb.ai"))
+  let second = witness_mint_human_principal(verdict: witness_verdict(sub: "sub-456" as std.types.NonEmptyStr, email: "shared@gunb.ai"))
   match first {
-    HumanPrincipalRefused { cause: _ } => false
-    HumanPrincipalMinted { principal: p1 } =>
+    gunbc.principal_projection.HumanPrincipalRefused { cause: _ } => false
+    gunbc.principal_projection.HumanPrincipalMinted { principal: p1 } =>
       match second {
-        HumanPrincipalRefused { cause: _ } => false
-        HumanPrincipalMinted { principal: p2 } => !principal_ref_eq(a: p1, b: p2)
+        gunbc.principal_projection.HumanPrincipalRefused { cause: _ } => false
+        gunbc.principal_projection.HumanPrincipalMinted { principal: p2 } => !gunbc.principal_projection.principal_ref_eq(a: p1, b: p2)
       }
   }
 }
 
 test fn fabric_is_the_one_workflow_principal_with_a_display_alias() -> Bool {
-  principal_ref_label(p: fabric_workflow_principal) == "principal:gunbc/workflows/fabric"
-    && (fabric_workflow_principal.authority as String) == "gunbc"
-    && (fabric_workflow_principal.namespace as String) == "workflows"
-    && (fabric_display_alias as String) == "fabric@gunb.ai"
+  gunbc.principal_projection.principal_ref_label(p: gunbc.principal_projection.fabric_workflow_principal) == "principal:gunbc/workflows/fabric"
+    && (gunbc.principal_projection.fabric_workflow_principal.authority as String) == "gunbc"
+    && (gunbc.principal_projection.fabric_workflow_principal.namespace as String) == "workflows"
+    && (gunbc.principal_projection.fabric_display_alias as String) == "fabric@gunb.ai"
 }
 
 test fn verified_profile_snapshots_change_facts_without_reidentifying() -> Bool {
-  match witness_observe_verified_oidc_profile(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "person@gunb.ai")) {
-    VerifiedOidcProfileSnapshotRefused { cause: _ } => false
-    VerifiedOidcProfileSnapshotProjected { profile: first } =>
-      match witness_observe_verified_oidc_profile(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "renamed@gunb.ai")) {
-        VerifiedOidcProfileSnapshotRefused { cause: _ } => false
-        VerifiedOidcProfileSnapshotProjected { profile: second } =>
-          principal_ref_eq(a: first.principal, b: second.principal)
+  match witness_observe_verified_oidc_profile(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "person@gunb.ai")) {
+    gunbc.principal_projection.VerifiedOidcProfileSnapshotRefused { cause: _ } => false
+    gunbc.principal_projection.VerifiedOidcProfileSnapshotProjected { profile: first } =>
+      match witness_observe_verified_oidc_profile(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "renamed@gunb.ai")) {
+        gunbc.principal_projection.VerifiedOidcProfileSnapshotRefused { cause: _ } => false
+        gunbc.principal_projection.VerifiedOidcProfileSnapshotProjected { profile: second } =>
+          gunbc.principal_projection.principal_ref_eq(a: first.principal, b: second.principal)
             && first.primary_email == Present { value: "person@gunb.ai" }
             && second.primary_email == Present { value: "renamed@gunb.ai" }
       }
@@ -159,36 +131,36 @@ test fn verified_profile_snapshots_change_facts_without_reidentifying() -> Bool 
 }
 
 test fn the_standard_claims_enter_classified_only_behind_the_verdict() -> Bool {
-  match verified_oidc_projection(verdict: witness_verdict(sub: "sub-123" as NonEmptyStr, email: "person@gunb.ai")) {
-    VerifiedOidcProjectionRefused { cause: _ } => false
-    VerifiedOidcProjectionProjected { projection: proj } =>
-      !principal_ref_eq(a: proj.principal, b: fabric_workflow_principal)
-        && declaration_ref_eq(a: classified_category(c: proj.standard), b: personal_identity_ref())
+  match gunbc.principal_projection.verified_oidc_projection(verdict: witness_verdict(sub: "sub-123" as std.types.NonEmptyStr, email: "person@gunb.ai")) {
+    gunbc.principal_projection.VerifiedOidcProjectionRefused { cause: _ } => false
+    gunbc.principal_projection.VerifiedOidcProjectionProjected { projection: proj } =>
+      !gunbc.principal_projection.principal_ref_eq(a: proj.principal, b: gunbc.principal_projection.fabric_workflow_principal)
+        && std.decl_ref.declaration_ref_eq(a: product.data_class.classified_category(c: proj.standard), b: product.data_category.personal_identity_ref())
   }
 }
 
-test data the_human_principal_mint_refuses_callers_outside_the_roster: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/principal_mint_unadmitted_probe.dag")),
+test data the_human_principal_mint_refuses_callers_outside_the_roster: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/principal_mint_unadmitted_probe.dag")),
     classes: ["ConstructorCallAdmissionRefused"],
     k: 1,
   )
 
 test fn the_principal_label_parse_round_trips_and_refuses_malformed_spellings() -> Bool {
-  let fabricated = PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-9" as NonEmptyStr }
-  let round_trip = match principal_ref_parse_label(s: principal_ref_label(p: fabricated)) {
-    Present { value: parsed } => principal_ref_eq(a: parsed, b: fabricated)
+  let fabricated = PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "sub-9" as std.types.NonEmptyStr }
+  let round_trip = match gunbc.principal_projection.principal_ref_parse_label(s: gunbc.principal_projection.principal_ref_label(p: fabricated)) {
+    Present { value: parsed } => gunbc.principal_projection.principal_ref_eq(a: parsed, b: fabricated)
     Absent => false
   }
-  let fabric_round_trip = match principal_ref_parse_label(s: "principal:gunbc/workflows/fabric") {
-    Present { value: parsed } => principal_ref_eq(a: parsed, b: fabric_workflow_principal)
+  let fabric_round_trip = match gunbc.principal_projection.principal_ref_parse_label(s: "principal:gunbc/workflows/fabric") {
+    Present { value: parsed } => gunbc.principal_projection.principal_ref_eq(a: parsed, b: gunbc.principal_projection.fabric_workflow_principal)
     Absent => false
   }
   round_trip
     && fabric_round_trip
-    && match principal_ref_parse_label(s: "principal:google-oidc/accounts") { Present { value: _ } => false  Absent => true }
-    && match principal_ref_parse_label(s: "principal:google-oidc//sub") { Present { value: _ } => false  Absent => true }
-    && match principal_ref_parse_label(s: "principal:/accounts/sub") { Present { value: _ } => false  Absent => true }
-    && match principal_ref_parse_label(s: "principal:google-oidc/accounts/sub extra") { Present { value: _ } => false  Absent => true }
-    && match principal_ref_parse_label(s: "fabric@gunb.ai") { Present { value: _ } => false  Absent => true }
+    && match gunbc.principal_projection.principal_ref_parse_label(s: "principal:google-oidc/accounts") { Present { value: _ } => false  Absent => true }
+    && match gunbc.principal_projection.principal_ref_parse_label(s: "principal:google-oidc//sub") { Present { value: _ } => false  Absent => true }
+    && match gunbc.principal_projection.principal_ref_parse_label(s: "principal:/accounts/sub") { Present { value: _ } => false  Absent => true }
+    && match gunbc.principal_projection.principal_ref_parse_label(s: "principal:google-oidc/accounts/sub extra") { Present { value: _ } => false  Absent => true }
+    && match gunbc.principal_projection.principal_ref_parse_label(s: "fabric@gunb.ai") { Present { value: _ } => false  Absent => true }
 }

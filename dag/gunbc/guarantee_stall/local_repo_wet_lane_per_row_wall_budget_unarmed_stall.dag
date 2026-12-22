@@ -1,13 +1,11 @@
 module gunbc.guarantee_stall.local_repo_wet_lane_per_row_wall_budget_unarmed_stall
 
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.guarantee_stall { GuaranteeStall, ClimbableButUnbuilt, BoundedPopulation, climbs_when }
 
-data local_repo_wet_lane_per_row_wall_budget_unarmed_stall: GuaranteeStall = GuaranteeStall {
+data local_repo_wet_lane_per_row_wall_budget_unarmed_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "a local_repo_wet_schedule member whose wall exceeds bin_witness_wet_per_row_wall_budget_seconds is not refused: no path that runs the lane arms a wall budget, so the row runs to its verdict",
-  current: Mitigatable,
-  ceiling: MechanicallyPreventable,
-  blocker: ClimbableButUnbuilt,
-  population: BoundedPopulation { members: ["claim_batch_parse_gate_witness.dag", "claim_batch_unobserved_exit_witness.dag", "claim_batch_exit_two_unobserved_witness.dag"] },
-  next_rung_trigger: climbs_when(capability: "the wet terminal arms set_witness_wall_budget from the declared bin_witness_wet_per_row_wall_budget_seconds datum and refuses an over-budget row as BudgetRefusedBeforeVerdict -- SUFFICIENT FOR deleting this row and the over-budget admission in excl_claim_batch_parse_gate_reason together"),
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+  blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+  population: gunbc.guarantee_stall.BoundedPopulation { members: ["claim_batch_parse_gate_witness.dag", "claim_batch_unobserved_exit_witness.dag", "claim_batch_exit_two_unobserved_witness.dag"] },
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "the wet terminal arms set_witness_wall_budget from the declared bin_witness_wet_per_row_wall_budget_seconds datum and refuses an over-budget row as BudgetRefusedBeforeVerdict -- SUFFICIENT FOR deleting this row and the over-budget admission in excl_claim_batch_parse_gate_reason together"),
 }

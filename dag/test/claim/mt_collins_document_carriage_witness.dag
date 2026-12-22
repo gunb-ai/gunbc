@@ -1,85 +1,59 @@
 module test.claim.mt_collins_document_carriage_witness
 
-import std.types { String }
-import std.algebra { length }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, external_model_scope_citations }
-import extdeps.uri { Uri, Https }
-import extdeps.publication {
-  AccessGatedNotPubliclyPublished,
-  PubliclyPublishedUnderOpenLicense,
-  PubliclyPublishedWithRestrictiveMarking,
-  PubliclyPublishedWithoutStatedTerms,
-  publication_status_is_publicly_published,
-}
-import extdeps.ampere.mt_collins_getting_started_guide.subject {
-  mt_collins_gsg_authority,
-  mt_collins_gsg_publication_status,
-}
-import extdeps.ampere.mt_collins_product_brief.subject { mt_collins_product_brief_publication_status }
-import extdeps.ampere.mt_collins_product_brief.memory_population { mt_collins_memory_population_model_scope }
-import extdeps.ampere.mt_collins_product_brief.platform { mt_collins_platform_model_scope }
-import gunbc.upstream_document_carriage {
-  FactsBarredDocumentNotPublic,
-  FactsMayBeCarried,
-  ampere_customer_connect_collateral_status,
-  carriage_permits_facts,
-  upstream_fact_carriage,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data ampere_absent_probe_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data ampere_absent_probe_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "amperecomputing.com/this-locator-is-cited-by-no-scope-in-this-repository",
   }
 }
 
-fn scope_cites(scope: ExternalModelScope, authority: ExternalAuthority) -> Bool {
-  fold(external_model_scope_citations(scope: scope), init: false, f: (acc, c) => acc || (c == authority))
+fn scope_cites(scope: extdeps.external_authority.ExternalModelScope, authority: extdeps.external_authority.ExternalAuthority) -> Bool {
+  fold(extdeps.external_authority.external_model_scope_citations(scope: scope), init: false, f: (acc, c) => acc || (c == authority))
 }
 
 test fn w_both_fact_modules_cite_the_guide_whose_status_admits_carriage() -> Bool {
-  scope_cites(scope: mt_collins_memory_population_model_scope, authority: mt_collins_gsg_authority)
-    && scope_cites(scope: mt_collins_platform_model_scope, authority: mt_collins_gsg_authority)
-    && publication_status_is_publicly_published(status: mt_collins_gsg_publication_status)
-    && carriage_permits_facts(carriage: upstream_fact_carriage(status: mt_collins_gsg_publication_status))
-    && (upstream_fact_carriage(status: mt_collins_gsg_publication_status) == FactsMayBeCarried)
+  scope_cites(scope: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_memory_population_model_scope, authority: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_authority)
+    && scope_cites(scope: extdeps.ampere.mt_collins_product_brief.platform.mt_collins_platform_model_scope, authority: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_authority)
+    && extdeps.publication.publication_status_is_publicly_published(status: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_publication_status)
+    && gunbc.upstream_document_carriage.carriage_permits_facts(carriage: gunbc.upstream_document_carriage.upstream_fact_carriage(status: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_publication_status))
+    && (gunbc.upstream_document_carriage.upstream_fact_carriage(status: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_publication_status) == gunbc.upstream_document_carriage.FactsMayBeCarried)
 }
 
 test fn w_the_guide_status_is_the_marked_public_arm() -> Bool {
-  match mt_collins_gsg_publication_status {
-    PubliclyPublishedWithRestrictiveMarking { marking } =>
+  match extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_publication_status {
+    extdeps.publication.PubliclyPublishedWithRestrictiveMarking { marking } =>
       (marking as String) == "Ampere Computing Proprietary and Confidential, document AMP 2021-00511"
-    PubliclyPublishedUnderOpenLicense { license: _ } => false
-    PubliclyPublishedWithoutStatedTerms { absence_basis: _ } => false
-    AccessGatedNotPubliclyPublished { gate: _ } => false
+    extdeps.publication.PubliclyPublishedUnderOpenLicense { license: _ } => false
+    extdeps.publication.PubliclyPublishedWithoutStatedTerms { absence_basis: _ } => false
+    extdeps.publication.AccessGatedNotPubliclyPublished { gate: _ } => false
   }
 }
 
 test fn w_red_the_customer_connect_collateral_is_barred_while_the_guide_admits() -> Bool {
-  let barred = upstream_fact_carriage(status: ampere_customer_connect_collateral_status)
-  !publication_status_is_publicly_published(status: ampere_customer_connect_collateral_status)
-    && !carriage_permits_facts(carriage: barred)
-    && (barred == FactsBarredDocumentNotPublic { gate: "Ampere Customer Connect, NDA registration required" })
-    && carriage_permits_facts(carriage: upstream_fact_carriage(status: mt_collins_gsg_publication_status))
+  let barred = gunbc.upstream_document_carriage.upstream_fact_carriage(status: gunbc.upstream_document_carriage.ampere_customer_connect_collateral_status)
+  !extdeps.publication.publication_status_is_publicly_published(status: gunbc.upstream_document_carriage.ampere_customer_connect_collateral_status)
+    && !gunbc.upstream_document_carriage.carriage_permits_facts(carriage: barred)
+    && (barred == gunbc.upstream_document_carriage.FactsBarredDocumentNotPublic { gate: "Ampere Customer Connect, NDA registration required" })
+    && gunbc.upstream_document_carriage.carriage_permits_facts(carriage: gunbc.upstream_document_carriage.upstream_fact_carriage(status: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_publication_status))
 }
 
 test fn w_a_document_that_states_no_terms_is_public_and_admits() -> Bool {
-  match mt_collins_product_brief_publication_status {
-    PubliclyPublishedWithoutStatedTerms { absence_basis: _ } => true
-    PubliclyPublishedWithRestrictiveMarking { marking: _ } => false
-    PubliclyPublishedUnderOpenLicense { license: _ } => false
-    AccessGatedNotPubliclyPublished { gate: _ } => false
+  match extdeps.ampere.mt_collins_product_brief.subject.mt_collins_product_brief_publication_status {
+    extdeps.publication.PubliclyPublishedWithoutStatedTerms { absence_basis: _ } => true
+    extdeps.publication.PubliclyPublishedWithRestrictiveMarking { marking: _ } => false
+    extdeps.publication.PubliclyPublishedUnderOpenLicense { license: _ } => false
+    extdeps.publication.AccessGatedNotPubliclyPublished { gate: _ } => false
   }
-    && publication_status_is_publicly_published(status: mt_collins_product_brief_publication_status)
-    && carriage_permits_facts(carriage: upstream_fact_carriage(status: mt_collins_product_brief_publication_status))
-    && (upstream_fact_carriage(status: PubliclyPublishedWithoutStatedTerms { absence_basis: "any basis at all" }) == FactsMayBeCarried)
+    && extdeps.publication.publication_status_is_publicly_published(status: extdeps.ampere.mt_collins_product_brief.subject.mt_collins_product_brief_publication_status)
+    && gunbc.upstream_document_carriage.carriage_permits_facts(carriage: gunbc.upstream_document_carriage.upstream_fact_carriage(status: extdeps.ampere.mt_collins_product_brief.subject.mt_collins_product_brief_publication_status))
+    && (gunbc.upstream_document_carriage.upstream_fact_carriage(status: extdeps.publication.PubliclyPublishedWithoutStatedTerms { absence_basis: "any basis at all" }) == gunbc.upstream_document_carriage.FactsMayBeCarried)
 }
 
 test fn w_red_scope_cites_is_false_for_an_authority_the_scope_does_not_carry() -> Bool {
-  !scope_cites(scope: mt_collins_memory_population_model_scope, authority: ampere_absent_probe_authority)
-    && !scope_cites(scope: mt_collins_platform_model_scope, authority: ampere_absent_probe_authority)
-    && length(xs: external_model_scope_citations(scope: mt_collins_memory_population_model_scope)) == 2
+  !scope_cites(scope: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_memory_population_model_scope, authority: ampere_absent_probe_authority)
+    && !scope_cites(scope: extdeps.ampere.mt_collins_product_brief.platform.mt_collins_platform_model_scope, authority: ampere_absent_probe_authority)
+    && std.algebra.length(xs: extdeps.external_authority.external_model_scope_citations(scope: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_memory_population_model_scope)) == 2
 }

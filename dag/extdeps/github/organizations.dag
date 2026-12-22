@@ -1,29 +1,21 @@
 module extdeps.github.organizations
 
-import std.types { String, NonEmptyStr, Bool, Int }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.transports.shell { ShellOutcome }
-import extdeps.languages.json.emit { JsonNumber }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
-import extdeps.github.cli_api_include { GhApiIncludedParsed, GhApiIncludedUnreadable, parse_gh_api_included }
-import std.resources { Network }
 
-data get_organization_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data get_organization_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/orgs/orgs#get-an-organization"
   }
 }
 
 service github.CliOrganizations {
   operation GetOrganization {
-    requires Network
+    requires std.resources.Network
     input {
-      org: NonEmptyStr
+      org: std.types.NonEmptyStr
     }
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       success: Bool from "exit_success"
       stdout: String from "stdout"
       stderr: String from "stderr"
@@ -36,18 +28,18 @@ service github.CliOrganizations {
 }
 
 fn organization_id_from_included(stdout: String) -> Int? {
-  match parse_gh_api_included(stdout: stdout) {
-    GhApiIncludedUnreadable { reason: _ } => none
-    GhApiIncludedParsed { response } =>
+  match extdeps.github.cli_api_include.parse_gh_api_included(stdout: stdout) {
+    extdeps.github.cli_api_include.GhApiIncludedUnreadable { reason: _ } => none
+    extdeps.github.cli_api_include.GhApiIncludedParsed { response } =>
       if response.status != 200 {
         none
       } else {
-        match parse_json_document(s: response.body) {
-          JsonDocumentUnreadable { gap: _ } => none
-          JsonDocumentParsed { value: doc } => match json_object_unique_member(v: doc, key: "id") {
-            JsonMemberFound { value: v } =>
+        match extdeps.languages.json.parse.parse_json_document(s: response.body) {
+          extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+          extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "id") {
+            extdeps.languages.json.parse.JsonMemberFound { value: v } =>
               match v {
-                JsonNumber { lexeme } => parse_int(s: lexeme as String)
+                extdeps.languages.json.emit.JsonNumber { lexeme } => parse_int(s: lexeme as String)
                 JsonNull => none
                 JsonBool { value: _ } => none
                 JsonString { value: _ } => none

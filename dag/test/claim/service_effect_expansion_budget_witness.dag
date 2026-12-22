@@ -1,30 +1,24 @@
 module test.claim.service_effect_expansion_budget_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data deep_chain_source: String = "module setsw.chain\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ f3(tag: tag) \}\nfn f3(tag: String) -> String \{ f4(tag: tag) \}\nfn f4(tag: String) -> String \{ f5(tag: tag) \}\nfn f5(tag: String) -> String \{ f6(tag: tag) \}\nfn f6(tag: String) -> String \{ f7(tag: tag) \}\nfn f7(tag: String) -> String \{ f8(tag: tag) \}\nfn f8(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 
 data shallow_chain_source: String = "module setsw.chain\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 
-fn deep_run() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("setsw/chain.dag", deep_chain_source)], "setsw/chain.dag")
+fn deep_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/chain.dag", deep_chain_source)], "setsw/chain.dag")
 }
 
-fn shallow_run() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("setsw/chain.dag", shallow_chain_source)], "setsw/chain.dag")
+fn shallow_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/chain.dag", shallow_chain_source)], "setsw/chain.dag")
 }
 
-test fn chain_deeper_than_any_chosen_pass_count_still_converges() -> CompileFixtureRow {
-  row_completed_emission(deep_run())
+test fn chain_deeper_than_any_chosen_pass_count_still_converges() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(deep_run())
 }
 
-test fn chain_within_a_single_pass_still_emits() -> CompileFixtureRow {
-  row_completed_emission(shallow_run())
+test fn chain_within_a_single_pass_still_emits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(shallow_run())
 }

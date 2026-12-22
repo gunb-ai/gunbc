@@ -1,18 +1,5 @@
 module gunbc.heal_check
 
-import std.types { String, List, Bool, Int }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.algebra { trim }
-import std.types { FilePath }
-import std.optional { Optional, Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
-import gunbc.cli_invoke { NamedArgumentRequest }
-import gunbc.source_layout { layout_module_storage_path }
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.gunbc_cli_command { gunbc_stage0_command, gunbc_run_command_with_arguments, admit_named_argument_requests }
 
 data heal_stage0_mirror_directory: String = "src/v1/stage0/src"
 
@@ -38,7 +25,7 @@ type HealFinding
   | PartitionBoundaryUnverifiable { cause: String }
 
 type HealCheckOutcome
-  = HealChecked { work: String, mirrors: Int, artifacts: Int, findings: List<HealFinding> }
+  = HealChecked { work: String, mirrors: Int, artifacts: Int, findings: std.types.List<HealFinding> }
   | HealNotEmittable { cause: String }
 
 fn heal_finding_repairable(f: HealFinding) -> Bool {
@@ -81,12 +68,12 @@ fn heal_outcome_report(outcome: HealCheckOutcome) -> String {
   }
 }
 
-fn heal_list_has(xs: List<String>, x: String) -> Bool {
+fn heal_list_has(xs: std.types.List<String>, x: String) -> Bool {
   any(xs, y => y == x)
 }
 
-fn heal_lines(text: String) -> List<String> {
-  filter(map(split(s: text, delimiter: "\n"), l => trim(s: l)), l => l != "")
+fn heal_lines(text: String) -> std.types.List<String> {
+  filter(map(split(s: text, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "")
 }
 
 fn heal_join_path(dir: String, name: String) -> String {
@@ -96,16 +83,16 @@ fn heal_join_path(dir: String, name: String) -> String {
 type HealRead = HealReadBytes { content: String } | HealReadAbsent { cause: String }
 
 fn heal_read(path: String) -> HealRead {
-  let r = Filesystem.Read(path: path)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if r.success { HealReadBytes { content: r.content } } else { HealReadAbsent { cause: r.error } }
 }
 
 type HealRun = HealRan { exit_code: Int, stdout: String, stderr: String } | HealNotSpawned { cause: String }
 
-fn heal_run(command: ArgvCommand) -> HealRun {
-  match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-    ProcessNotSpawned { program: _, cause: why } => HealNotSpawned { cause: why as String }
-    ProcessRan { observation: o } => HealRan { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
+fn heal_run(command: extdeps.exec.command.ArgvCommand) -> HealRun {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: why } => HealNotSpawned { cause: why as String }
+    extdeps.shell.exec.ProcessRan { observation: o } => HealRan { exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr }
   }
 }
 
@@ -126,12 +113,12 @@ fn heal_run_succeeded(run: HealRun) -> Bool {
 type HealWork = HealWorkReady { dir: String } | HealWorkRefused { cause: String }
 
 fn heal_new_work_area() -> HealWork {
-  let parent = shell.Mkdir.Parents(path: heal_check_work_directory as FilePath)
+  let parent = extdeps.shell.shell.Mkdir.Parents(path: heal_check_work_directory as std.types.FilePath)
   if !parent.success {
     HealWorkRefused { cause: concat("the work parent could not be created: ", heal_check_work_directory) }
   } else {
-    let made = shell.Mktemp.DirWithTemplate(template: concat(heal_check_work_directory, "/run.XXXXXX") as FilePath)
-    let dir = trim(s: made.path as String)
+    let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat(heal_check_work_directory, "/run.XXXXXX") as std.types.FilePath)
+    let dir = std.algebra.trim(s: made.path as String)
     if !made.success || dir == "" {
       HealWorkRefused { cause: concat("no fresh work area could be created under ", heal_check_work_directory) }
     } else {
@@ -143,7 +130,7 @@ fn heal_new_work_area() -> HealWork {
 type HealListing = HealListed { entries: String } | HealListingRefused { cause: String }
 
 fn heal_mirror_listing() -> HealListing {
-  let listed = Filesystem.List(path: heal_stage0_mirror_directory)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: heal_stage0_mirror_directory)
   if listed.success {
     HealListed { entries: listed.entries }
   } else {
@@ -162,7 +149,7 @@ data heal_boundary_not_spawned_exit: String = "not-spawned"
 
 type HealBoundaryPart { file: String, content: String }
 
-fn heal_boundary_parts(run: HealRun) -> List<HealBoundaryPart> {
+fn heal_boundary_parts(run: HealRun) -> std.types.List<HealBoundaryPart> {
   match run {
     HealNotSpawned { cause: c } => [
       HealBoundaryPart { file: heal_boundary_exit_file, content: heal_boundary_not_spawned_exit },
@@ -183,7 +170,7 @@ fn heal_boundary_recorded(work: String, run: HealRun) -> String {
       acc
     } else {
       let path = heal_join_path(dir: work, name: part.file)
-      let w = Filesystem.Write(path: path, content: part.content)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: part.content)
       if w.success { "" } else { concat(concat(path, ": "), w.error) }
     }
   })
@@ -202,11 +189,11 @@ fn heal_emission_in(work: String) -> HealEmission {
   match heal_mirror_listing() {
     HealListingRefused { cause: c } => HealEmissionRefused { cause: c }
     HealListed { entries: _ } => {
-      let emit = heal_run(command: gunbc_stage0_command(operation: "emit-generated", operands: [heal_emitted_dir(work: work)]))
+      let emit = heal_run(command: gunbc.gunbc_cli_command.gunbc_stage0_command(operation: "emit-generated", operands: [heal_emitted_dir(work: work)]))
       if !heal_run_succeeded(run: emit) {
         HealEmissionRefused { cause: concat("the candidate's compiler did not emit: ", heal_run_cause(run: emit)) }
       } else {
-        let recorded = heal_boundary_recorded(work: work, run: heal_run(command: gunbc_stage0_command(operation: "emit-partition-crates", operands: [])))
+        let recorded = heal_boundary_recorded(work: work, run: heal_run(command: gunbc.gunbc_cli_command.gunbc_stage0_command(operation: "emit-partition-crates", operands: [])))
         if recorded != "" {
           HealEmissionRefused { cause: concat("the partition boundary observation could not be recorded: ", recorded) }
         } else {
@@ -217,54 +204,54 @@ fn heal_emission_in(work: String) -> HealEmission {
   }
 }
 
-fn heal_fresh_process_command(module: String, function: String, arguments: List<NamedArgumentRequest>) -> Optional<ArgvCommand> {
-  match layout_module_storage_path(module: module) {
-    Absent => Absent
-    Present { value: entry } =>
-      match admit_named_argument_requests(requests: arguments) {
-        Absent => Absent
-        Present { value: admitted } => Present { value: gunbc_run_command_with_arguments(entry: entry, functions: [function], arguments: admitted) }
+fn heal_fresh_process_command(module: String, function: String, arguments: std.types.List<gunbc.cli_invoke.NamedArgumentRequest>) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: entry } =>
+      match gunbc.gunbc_cli_command.admit_named_argument_requests(requests: arguments) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: admitted } => std.optional.Present { value: gunbc.gunbc_cli_command.gunbc_run_command_with_arguments(entry: entry, functions: [function], arguments: admitted) }
       }
   }
 }
 
-fn heal_recheck_command(generation: Int) -> Optional<ArgvCommand> {
-  heal_fresh_process_command(module: heal_check_module_name, function: "heal_repair_from", arguments: [NamedArgumentRequest { name: "generation", value: to_string(generation) }])
+fn heal_recheck_command(generation: Int) -> std.optional.Optional<extdeps.exec.command.ArgvCommand> {
+  heal_fresh_process_command(module: heal_check_module_name, function: "heal_repair_from", arguments: [gunbc.cli_invoke.NamedArgumentRequest { name: "generation", value: to_string(generation) }])
 }
 
-fn heal_answer_of(run: HealRun) -> ProcessExit {
+fn heal_answer_of(run: HealRun) -> std.process.ProcessExit {
   match run {
-    HealNotSpawned { cause: c } => exit_failure(reason: concat("heal-check: the comparison process was not spawned: ", c))
+    HealNotSpawned { cause: c } => std.process.exit_failure(reason: concat("heal-check: the comparison process was not spawned: ", c))
     HealRan { exit_code: code, stdout: out, stderr: _ } =>
       if code == 0 {
-        ExitSuccess
+        std.process.ExitSuccess
       } else if code == 1 && out != "" {
-        exit_failure(reason: out)
+        std.process.exit_failure(reason: out)
       } else {
-        exit_failure(reason: concat("heal-check: the comparison process gave no report: ", heal_run_cause(run: run)))
+        std.process.exit_failure(reason: concat("heal-check: the comparison process gave no report: ", heal_run_cause(run: run)))
       }
   }
 }
 
-fn heal_compared(function: String, arguments: List<NamedArgumentRequest>) -> ProcessExit {
+fn heal_compared(function: String, arguments: std.types.List<gunbc.cli_invoke.NamedArgumentRequest>) -> std.process.ProcessExit {
   match heal_emission() {
-    HealEmissionRefused { cause: c } => exit_failure(reason: heal_outcome_report(outcome: HealNotEmittable { cause: c }))
+    HealEmissionRefused { cause: c } => std.process.exit_failure(reason: heal_outcome_report(outcome: HealNotEmittable { cause: c }))
     HealEmitted { work: w } =>
-      match heal_fresh_process_command(module: heal_compare_module_name, function: function, arguments: concat([NamedArgumentRequest { name: "work", value: w }], arguments)) {
-        Absent => exit_failure(reason: concat("heal-check: the comparison command could not be derived for ", heal_compare_module_name))
-        Present { value: cmd } => heal_answer_of(run: heal_run(command: cmd))
+      match heal_fresh_process_command(module: heal_compare_module_name, function: function, arguments: concat([(gunbc.cli_invoke.NamedArgumentRequest { name: "work", value: w })], arguments)) {
+        std.optional.Absent => std.process.exit_failure(reason: concat("heal-check: the comparison command could not be derived for ", heal_compare_module_name))
+        std.optional.Present { value: cmd } => heal_answer_of(run: heal_run(command: cmd))
       }
   }
 }
 
-fn heal_check() -> ProcessExit {
+fn heal_check() -> std.process.ProcessExit {
   heal_compared(function: "heal_check_emitted", arguments: [])
 }
 
-fn heal_repair_from(generation: Int) -> ProcessExit {
-  heal_compared(function: "heal_repair_emitted", arguments: [NamedArgumentRequest { name: "generation", value: to_string(generation) }])
+fn heal_repair_from(generation: Int) -> std.process.ProcessExit {
+  heal_compared(function: "heal_repair_emitted", arguments: [gunbc.cli_invoke.NamedArgumentRequest { name: "generation", value: to_string(generation) }])
 }
 
-fn heal_repair() -> ProcessExit {
+fn heal_repair() -> std.process.ProcessExit {
   heal_repair_from(generation: 1)
 }

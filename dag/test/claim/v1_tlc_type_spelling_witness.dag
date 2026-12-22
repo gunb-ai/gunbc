@@ -1,11 +1,5 @@
 module test.claim.v1_tlc_type_spelling_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data unit_variant_marker_source: String = "module tlc_spelling_marker_row\n\nimport std.types { Int }\n\ntype TlcTssMarker = TlcTssMarkerOn | TlcTssMarkerOff\n\ntype TlcTssMarkerCarrier<T> { slot: Int }\n\ntype TlcTssMarkerHolder { held: TlcTssMarkerCarrier<TlcTssMarkerOn> }\n\ndata tlc_tss_marker_data: TlcTssMarkerCarrier<TlcTssMarkerOn> = TlcTssMarkerCarrier { slot: 1 }\n"
 
@@ -21,57 +15,57 @@ data generic_field_applied_argument_source: String = "module tlc_spelling_decl_r
 
 data generic_field_machine_width_token_source: String = "module tlc_spelling_decl_token_row\n\nimport std.types { Int }\n\ntype TlcTdtCarrier<T> { slot: Int }\n\ntype Word64 { bytes: Int }\n\ntype TlcTdtGenHolder<T> { tag: T, gauge: TlcTdtCarrier<Word64> }\n\ndata tlc_tdt_data: TlcTdtGenHolder<Int> = TlcTdtGenHolder { tag: 2, gauge: TlcTdtCarrier { slot: 3 } }\n"
 
-test data a_unit_variant_marker_argument_keeps_its_identity_spelling: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(unit_variant_marker_source)),
+test data a_unit_variant_marker_argument_keeps_its_identity_spelling: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unit_variant_marker_source)),
     "src/tlc_spelling_marker_row.rs",
     ["pub held: Rc<TlcTssMarkerCarrier<TlcTssMarkerOn>>,", "Rc<TlcTssMarkerCarrier<TlcTssMarkerOn>>"],
     ["TlcTssMarkerCarrier<compile_error!", "TlcTssMarkerCarrier<\"_\"", "TlcTssMarkerCarrier<()>"]
   )
 
-test data a_width_nat_literal_outside_width_position_refuses: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(width_literal_outside_width_source)),
+test data a_width_nat_literal_outside_width_position_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(width_literal_outside_width_source)),
     "src/tlc_spelling_literal_row.rs",
     ["TlcTssLiteralKinded<compile_error!(", "width type argument has no Rust type identity at"],
     ["crate::std_machine_constraints::StaticWidthIndex", "TlcTssLiteralKinded<()>", "TlcTssLiteralKinded<8>"]
   )
 
-test data a_machine_width_token_argument_refuses_by_name: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(machine_width_token_source)),
+test data a_machine_width_token_argument_refuses_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(machine_width_token_source)),
     "src/tlc_spelling_token_row.rs",
     ["TlcTssTokenCarrier<compile_error!(", "(Word64)"],
     ["TlcTssTokenCarrier<Word64>", "TlcTssTokenCarrier<()>", "crate::std_machine_constraints::StaticWidthIndex"]
   )
 
-test data an_ordinary_named_type_argument_renders_by_its_declaration: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(ordinary_named_type_source)),
+test data an_ordinary_named_type_argument_renders_by_its_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ordinary_named_type_source)),
     "src/tlc_spelling_ordinary_row.rs",
     ["pub held: Rc<TlcTssPlainCarrier<TlcTssPlain>>,"],
     ["TlcTssPlainCarrier<compile_error!", "TlcTssPlainCarrier<\"_\"", "TlcTssPlainCarrier<()>"]
   )
 
-test data a_width_position_nat_literal_renders_the_const_generic_arm: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(width_position_literal_source)),
+test data a_width_position_nat_literal_renders_the_const_generic_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(width_position_literal_source)),
     "src/tlc_spelling_width_position_row.rs",
     ["pub gauge: MachineWidth<crate::std_machine_constraints::StaticWidthIndex<8>>"],
     ["MachineWidth<()>", "width type argument has no Rust type identity at", "MachineWidth<8>"]
   )
 
-test data a_generic_field_applied_argument_keeps_its_identity_spelling: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(generic_field_applied_argument_source)),
+test data a_generic_field_applied_argument_keeps_its_identity_spelling: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_field_applied_argument_source)),
     "src/tlc_spelling_decl_row.rs",
     ["pub held: Rc<TlcTdrCarrier<TlcTdrMarkerOn>>,"],
     ["TlcTdrCarrier<compile_error!", "TlcTdrCarrier<\"_\"", "TlcTdrCarrier<()>"]
   )
 
-test data a_generic_field_machine_width_token_argument_refuses_by_name: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(generic_field_machine_width_token_source)),
+test data a_generic_field_machine_width_token_argument_refuses_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(generic_field_machine_width_token_source)),
     "src/tlc_spelling_decl_token_row.rs",
     ["TlcTdtCarrier<compile_error!(", "(Word64)"],
     ["TlcTdtCarrier<Word64>", "TlcTdtCarrier<()>", "crate::std_machine_constraints::StaticWidthIndex"]

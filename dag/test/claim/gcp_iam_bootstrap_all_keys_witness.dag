@@ -1,47 +1,22 @@
 module test.claim.gcp_iam_bootstrap_all_keys_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.list { distinct_by_key }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.auth.fleet_secret_accessor_roster { fleet_accessor_grant_roster, fleet_version_adder_grant_roster }
-import gunbc.fleet.host_credential_custody_roster {
-  host_custody_credential_roster, host_credential_custody_row
-}
-import gunbc.auth.gcp_iam_converge { gcp_iam_converge_grant_sets, gcp_iam_converge_targets, bmc_assimilator_grant_sets_over, secret_custody_cells, secret_custody_cells_for, secret_custody_policy_setter_role, secret_custody_observer_role }
-import gunbc.auth.bmc_assimilator_cells { bmc_assimilator_cells_over }
-import gunbc.auth.github_apps { gunbai_ci_app_pem_secret }
-import gunbc.spark.secret_access_ensure { spark_secret_access_grant }
-import gunbc.fleet.hetzner_cloud_acquisition { hetzner_cloud_api_grants }
-import gunbc.assimilate.bmc_wif_delegation_chain { bmc_wif_signed_grants, bmc_wif_all_grants, bmc_wif_legacy_grants, bmc_wif_canary_grant, bmc_srv3_admin_access_grant }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import gunbc.auth.secret_access_grant { DeclaredSecretGrant, GrantPrincipal, Signed, Unsigned, signed_grants_only, grant_is_signed }
-import gunbc.auth.gcp_secret_access { GrantMemberResolved, GrantMemberUnresolved }
-import gunbc.auth.gcp_iam_trust_roots { TrustRootCell, fleet_member_root_cells, TrustRootCeremony, IamBootstrapApply, ApprovalMacKeyProvision, OrgAdminAppKeyAccessConverge, ceremony_trust_root_secrets }
-import gunbc.auth.approval_mac_key_provision { approval_mac_key_ceremony_rows }
-import gunbc.fleet.org_actions_converge { org_admin_app_key_ceremony_grant }
-import gunbc.auth.gcp_iam_bootstrap_model { SecretIamOwner, BootstrapRostered, CeremonyTrustRoot, OperatorCredentialOnly, secret_iam_owner, secret_iam_root_cells, iam_bootstrap_root_ceremony_bindings, iam_bootstrap_delta_bindings, iam_bootstrap_capability_bindings_over, iam_bootstrap_role_name, BootstrapProject, BootstrapPool, BootstrapAccount, BootstrapSecret, BootstrapObserveSecret }
-import extdeps.cloud.gcp.iam { GcpIamBindingCell, gcp_cell_in }
-import gunbc.auth.fleet_secret_accessor_roster { fleet_accessor_grant }
-import gunbc.auth.gcp_iam_converge { gcp_iam_converge_grant_set_secrets }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn declared_secrets() -> List<String> {
-  let names = map(fleet_accessor_grant_roster, r => r.target.secret as String)
-    + map(fleet_version_adder_grant_roster, r => r.target.secret as String)
-    + map(host_custody_credential_roster, c => host_credential_custody_row(c: c).secret.secret as String)
-    + flat_map(gcp_iam_converge_grant_sets, g => map(g.grants, x => x.target.secret as String))
-    + flat_map(gcp_iam_converge_targets, f => map(f.secret_grants, x => x.target.secret as String))
-    + [gunbai_ci_app_pem_secret.secret as String, spark_secret_access_grant().target.secret as String]
-    + map(hetzner_cloud_api_grants(), x => x.target.secret as String)
-    + map(bmc_wif_signed_grants(), x => x.cell.target.secret as String)
-  distinct_by_key(xs: names, key: x => x)
+fn declared_secrets() -> std.types.List<String> {
+  let names = map(gunbc.auth.fleet_secret_accessor_roster.fleet_accessor_grant_roster, r => r.target.secret as String)
+    + map(gunbc.auth.fleet_secret_accessor_roster.fleet_version_adder_grant_roster, r => r.target.secret as String)
+    + map(gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster, c => gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: c).secret.secret as String)
+    + flat_map(gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_sets, g => map(g.grants, x => x.target.secret as String))
+    + flat_map(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, f => map(f.secret_grants, x => x.target.secret as String))
+    + [gunbc.auth.github_apps.gunbai_ci_app_pem_secret.secret as String, gunbc.spark.secret_access_ensure.spark_secret_access_grant().target.secret as String]
+    + map(gunbc.fleet.hetzner_cloud_acquisition.hetzner_cloud_api_grants(), x => x.target.secret as String)
+    + map(gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_signed_grants(), x => x.cell.target.secret as String)
+  std.list.distinct_by_key(xs: names, key: x => x)
 }
 
-fn uncovered_secrets() -> List<String> {
-  filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: _ } => false  Absent => true })
+fn uncovered_secrets() -> std.types.List<String> {
+  filter(declared_secrets(), s => match gunbc.auth.gcp_iam_bootstrap_model.secret_iam_owner(secret: s as std.types.NonEmptyStr) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn every_declared_secret_is_rostered_or_a_ceremony_trust_root() -> Bool {
@@ -49,187 +24,187 @@ test fn every_declared_secret_is_rostered_or_a_ceremony_trust_root() -> Bool {
 }
 
 test fn the_ceremony_trust_roots_are_the_approval_mac_keys_and_the_gate_app_key() -> Bool {
-  let roots = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { CeremonyTrustRoot { reason: _ } => true  BootstrapRostered => false  OperatorCredentialOnly { reason: _ } => false }  Absent => false })
+  let roots = filter(declared_secrets(), s => match gunbc.auth.gcp_iam_bootstrap_model.secret_iam_owner(secret: s as std.types.NonEmptyStr) { std.optional.Present { value: o } => match o { gunbc.auth.gcp_iam_bootstrap_model.CeremonyTrustRoot { reason: _ } => true  gunbc.auth.gcp_iam_bootstrap_model.BootstrapRostered => false  gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnly { reason: _ } => false }  std.optional.Absent => false })
   count(roots) == 4
     && all(["approval-capability-mac-key", "approval-submission-mac-key", "approval-store-receipt-mac-key", "ci-github-app-private-key"], k => any(roots, r => r == k))
 }
 
-fn report_uncovered_secrets() -> ProcessExit {
+fn report_uncovered_secrets() -> std.process.ProcessExit {
   let u = uncovered_secrets()
-  if count(u) == 0 { ExitSuccess } else { exit_failure(reason: concat("uncovered declared secrets (no SecretIamOwner arm): ", join(u, ", "))) }
+  if count(u) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("uncovered declared secrets (no SecretIamOwner arm): ", join(u, ", "))) }
 }
 
-type CeremonyCell { secret: String, cell: GcpIamBindingCell }
+type CeremonyCell { secret: String, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell }
 
-fn as_ceremony_cells(ts: List<TrustRootCell>) -> List<CeremonyCell> {
+fn as_ceremony_cells(ts: std.types.List<gunbc.auth.gcp_iam_trust_roots.TrustRootCell>) -> std.types.List<CeremonyCell> {
   map(ts, t => CeremonyCell { secret: t.secret as String, cell: t.cell })
 }
 
-fn ceremony_cells(ceremony: TrustRootCeremony) -> List<CeremonyCell> {
+fn ceremony_cells(ceremony: gunbc.auth.gcp_iam_trust_roots.TrustRootCeremony) -> std.types.List<CeremonyCell> {
   match ceremony {
-    ApprovalMacKeyProvision => as_ceremony_cells(ts: flat_map(approval_mac_key_ceremony_rows, r => fleet_member_root_cells(grant: fleet_accessor_grant(row: r), ceremony: ApprovalMacKeyProvision)))
-    OrgAdminAppKeyAccessConverge => as_ceremony_cells(ts: fleet_member_root_cells(grant: org_admin_app_key_ceremony_grant(), ceremony: OrgAdminAppKeyAccessConverge))
-    IamBootstrapApply => flat_map(iam_bootstrap_root_ceremony_bindings(), b => match b.resource {
-      BootstrapSecret { secret } => [CeremonyCell { secret: secret as String, cell: b.cell }]
+    gunbc.auth.gcp_iam_trust_roots.ApprovalMacKeyProvision => as_ceremony_cells(ts: flat_map(gunbc.auth.approval_mac_key_provision.approval_mac_key_ceremony_rows, r => gunbc.auth.gcp_iam_trust_roots.fleet_member_root_cells(grant: gunbc.auth.fleet_secret_accessor_roster.fleet_accessor_grant(row: r), ceremony: gunbc.auth.gcp_iam_trust_roots.ApprovalMacKeyProvision)))
+    gunbc.auth.gcp_iam_trust_roots.OrgAdminAppKeyAccessConverge => as_ceremony_cells(ts: gunbc.auth.gcp_iam_trust_roots.fleet_member_root_cells(grant: gunbc.fleet.org_actions_converge.org_admin_app_key_ceremony_grant(), ceremony: gunbc.auth.gcp_iam_trust_roots.OrgAdminAppKeyAccessConverge))
+    gunbc.auth.gcp_iam_trust_roots.IamBootstrapApply => flat_map(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_root_ceremony_bindings(), b => match b.resource {
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret } => [CeremonyCell { secret: secret as String, cell: b.cell }]
       BootstrapBucket { bucket: _ } => []
-      BootstrapProject => []
-      BootstrapPool { pool: _ } => []
-      BootstrapAccount { account: _ } => []
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => []
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => []
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => []
     })
   }
 }
 
-fn ceremony_binds(ceremony: TrustRootCeremony, secret: String, cell: GcpIamBindingCell) -> Bool {
-  any(ceremony_cells(ceremony: ceremony), c => c.secret == secret && gcp_cell_in(c: cell, xs: [c.cell]))
+fn ceremony_binds(ceremony: gunbc.auth.gcp_iam_trust_roots.TrustRootCeremony, secret: String, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> Bool {
+  any(ceremony_cells(ceremony: ceremony), c => c.secret == secret && extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: [c.cell]))
 }
 
 test fn every_ceremony_trust_root_is_bound_by_the_ceremony_its_arm_names() -> Bool {
-  let roots = secret_iam_root_cells()
-  count(ceremony_trust_root_secrets()) == 4
-    && count(filter(roots, t => match t.ceremony { ApprovalMacKeyProvision => true  _ => false })) == 3
-    && count(filter(roots, t => match t.ceremony { OrgAdminAppKeyAccessConverge => true  _ => false })) == 1
-    && count(filter(roots, t => match t.ceremony { IamBootstrapApply => true  _ => false })) > 0
+  let roots = gunbc.auth.gcp_iam_bootstrap_model.secret_iam_root_cells()
+  count(gunbc.auth.gcp_iam_trust_roots.ceremony_trust_root_secrets()) == 4
+    && count(filter(roots, t => match t.ceremony { gunbc.auth.gcp_iam_trust_roots.ApprovalMacKeyProvision => true  _ => false })) == 3
+    && count(filter(roots, t => match t.ceremony { gunbc.auth.gcp_iam_trust_roots.OrgAdminAppKeyAccessConverge => true  _ => false })) == 1
+    && count(filter(roots, t => match t.ceremony { gunbc.auth.gcp_iam_trust_roots.IamBootstrapApply => true  _ => false })) > 0
     && all(roots, t => ceremony_binds(ceremony: t.ceremony, secret: t.secret as String, cell: t.cell))
-    && all(roots, t => any(ceremony_trust_root_secrets(), r => (r.secret as String) == (t.secret as String)))
+    && all(roots, t => any(gunbc.auth.gcp_iam_trust_roots.ceremony_trust_root_secrets(), r => (r.secret as String) == (t.secret as String)))
 }
 
 test fn the_binder_join_compares_the_exact_cell() -> Bool {
-  let roots = secret_iam_root_cells()
-  all(roots, t => !ceremony_binds(ceremony: t.ceremony, secret: t.secret as String, cell: GcpIamBindingCell { role: "roles/secretmanager.admin", member: t.cell.member, condition: t.cell.condition })
-    && !ceremony_binds(ceremony: t.ceremony, secret: t.secret as String, cell: GcpIamBindingCell { role: t.cell.role, member: "serviceAccount:someone-else@gunbai-secrets.iam.gserviceaccount.com", condition: t.cell.condition }))
-    && any(roots, a => any(roots, b => (a.secret as String) == (b.secret as String) && match a.ceremony { ApprovalMacKeyProvision => match b.ceremony { IamBootstrapApply => true  _ => false }  _ => false }))
+  let roots = gunbc.auth.gcp_iam_bootstrap_model.secret_iam_root_cells()
+  all(roots, t => !ceremony_binds(ceremony: t.ceremony, secret: t.secret as String, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell { role: "roles/secretmanager.admin", member: t.cell.member, condition: t.cell.condition })
+    && !ceremony_binds(ceremony: t.ceremony, secret: t.secret as String, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell { role: t.cell.role, member: "serviceAccount:someone-else@gunbai-secrets.iam.gserviceaccount.com", condition: t.cell.condition }))
+    && any(roots, a => any(roots, b => (a.secret as String) == (b.secret as String) && match a.ceremony { gunbc.auth.gcp_iam_trust_roots.ApprovalMacKeyProvision => match b.ceremony { gunbc.auth.gcp_iam_trust_roots.IamBootstrapApply => true  _ => false }  _ => false }))
 }
 
-fn unsigned_only_bmc_secrets() -> List<String> {
-  let signed = map(bmc_wif_signed_grants(), g => g.cell.target.secret as String)
-  filter(map(filter(bmc_wif_all_grants + bmc_wif_legacy_grants, g => !grant_is_signed(grant: g)), g => g.cell.target.secret as String), s => !any(signed, x => x == s))
+fn unsigned_only_bmc_secrets() -> std.types.List<String> {
+  let signed = map(gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_signed_grants(), g => g.cell.target.secret as String)
+  filter(map(filter(gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_all_grants + gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_legacy_grants, g => !gunbc.auth.secret_access_grant.grant_is_signed(grant: g)), g => g.cell.target.secret as String), s => !any(signed, x => x == s))
 }
 
 test fn no_grant_set_names_a_secret_only_an_unsigned_grant_declares() -> Bool {
   count(unsigned_only_bmc_secrets()) > 0
-    && !any(gcp_iam_converge_grant_set_secrets(), s => any(unsigned_only_bmc_secrets(), u => u == (s as String)))
+    && !any(gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets(), s => any(unsigned_only_bmc_secrets(), u => u == (s as String)))
 }
 
-fn with_signoff_unsigned(g: DeclaredSecretGrant) -> DeclaredSecretGrant {
-  DeclaredSecretGrant { cell: g.cell, principal: g.principal, consumer: g.consumer, justification: g.justification, signoff: Unsigned, provenance: g.provenance }
+fn with_signoff_unsigned(g: gunbc.auth.secret_access_grant.DeclaredSecretGrant) -> gunbc.auth.secret_access_grant.DeclaredSecretGrant {
+  gunbc.auth.secret_access_grant.DeclaredSecretGrant { cell: g.cell, principal: g.principal, consumer: g.consumer, justification: g.justification, signoff: gunbc.auth.secret_access_grant.Unsigned, provenance: g.provenance }
 }
 
-fn with_signoff_signed(g: DeclaredSecretGrant) -> DeclaredSecretGrant {
-  DeclaredSecretGrant { cell: g.cell, principal: g.principal, consumer: g.consumer, justification: g.justification, signoff: Signed { signed_by: "fixture" as NonEmptyStr, note: "witness flip" as NonEmptyStr }, provenance: g.provenance }
+fn with_signoff_signed(g: gunbc.auth.secret_access_grant.DeclaredSecretGrant) -> gunbc.auth.secret_access_grant.DeclaredSecretGrant {
+  gunbc.auth.secret_access_grant.DeclaredSecretGrant { cell: g.cell, principal: g.principal, consumer: g.consumer, justification: g.justification, signoff: gunbc.auth.secret_access_grant.Signed { signed_by: "fixture" as std.types.NonEmptyStr, note: "witness flip" as std.types.NonEmptyStr }, provenance: g.provenance }
 }
 
 test fn an_unsigned_canary_reaches_no_grant_set_and_a_signed_srv3_grant_does() -> Bool {
-  let unsigned_canary = bmc_assimilator_grant_sets_over(c: bmc_assimilator_cells_over(grants: signed_grants_only(grants: [with_signoff_unsigned(g: bmc_wif_canary_grant)])))
-  let signed_srv3 = bmc_assimilator_grant_sets_over(c: bmc_assimilator_cells_over(grants: signed_grants_only(grants: [with_signoff_signed(g: bmc_srv3_admin_access_grant)])))
+  let unsigned_canary = gunbc.auth.gcp_iam_converge.bmc_assimilator_grant_sets_over(c: gunbc.auth.bmc_assimilator_cells.bmc_assimilator_cells_over(grants: gunbc.auth.secret_access_grant.signed_grants_only(grants: [with_signoff_unsigned(g: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant)])))
+  let signed_srv3 = gunbc.auth.gcp_iam_converge.bmc_assimilator_grant_sets_over(c: gunbc.auth.bmc_assimilator_cells.bmc_assimilator_cells_over(grants: gunbc.auth.secret_access_grant.signed_grants_only(grants: [with_signoff_signed(g: gunbc.assimilate.bmc_wif_delegation_chain.bmc_srv3_admin_access_grant)])))
   count(unsigned_canary) == 0
     && count(signed_srv3) == 1
-    && all(signed_srv3, g => count(g.grants) == 1 && all(g.grants, x => (x.target.secret as String) == (bmc_srv3_admin_access_grant.cell.target.secret as String)))
+    && all(signed_srv3, g => count(g.grants) == 1 && all(g.grants, x => (x.target.secret as String) == (gunbc.assimilate.bmc_wif_delegation_chain.bmc_srv3_admin_access_grant.cell.target.secret as String)))
 }
 
 test fn bmc_grants_naming_two_principals_refuse_the_member() -> Bool {
-  let p = bmc_wif_canary_grant.principal
-  let elsewhere = DeclaredSecretGrant { cell: bmc_wif_canary_grant.cell, principal: GrantPrincipal { service_account: "someone-else@gunbai-secrets.iam.gserviceaccount.com" as ServiceAccountEmail, condition: p.condition }, consumer: bmc_wif_canary_grant.consumer, justification: bmc_wif_canary_grant.justification, signoff: bmc_wif_canary_grant.signoff, provenance: bmc_wif_canary_grant.provenance }
-  let split = bmc_assimilator_grant_sets_over(c: bmc_assimilator_cells_over(grants: [bmc_wif_canary_grant, elsewhere]))
-  let today = bmc_assimilator_grant_sets_over(c: bmc_assimilator_cells_over(grants: bmc_wif_signed_grants()))
-  count(split) == 1 && all(split, g => match g.member { GrantMemberUnresolved { cause: _ } => true  GrantMemberResolved { member: _ } => false })
-    && count(today) == 1 && all(today, g => match g.member { GrantMemberResolved { member: _ } => true  GrantMemberUnresolved { cause: _ } => false })
+  let p = gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant.principal
+  let elsewhere = gunbc.auth.secret_access_grant.DeclaredSecretGrant { cell: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant.cell, principal: gunbc.auth.secret_access_grant.GrantPrincipal { service_account: "someone-else@gunbai-secrets.iam.gserviceaccount.com" as extdeps.cloud.gcp.gcp.ServiceAccountEmail, condition: p.condition }, consumer: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant.consumer, justification: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant.justification, signoff: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant.signoff, provenance: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant.provenance }
+  let split = gunbc.auth.gcp_iam_converge.bmc_assimilator_grant_sets_over(c: gunbc.auth.bmc_assimilator_cells.bmc_assimilator_cells_over(grants: [gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_canary_grant, elsewhere]))
+  let today = gunbc.auth.gcp_iam_converge.bmc_assimilator_grant_sets_over(c: gunbc.auth.bmc_assimilator_cells.bmc_assimilator_cells_over(grants: gunbc.assimilate.bmc_wif_delegation_chain.bmc_wif_signed_grants()))
+  count(split) == 1 && all(split, g => match g.member { gunbc.auth.gcp_secret_access.GrantMemberUnresolved { cause: _ } => true  gunbc.auth.gcp_secret_access.GrantMemberResolved { member: _ } => false })
+    && count(today) == 1 && all(today, g => match g.member { gunbc.auth.gcp_secret_access.GrantMemberResolved { member: _ } => true  gunbc.auth.gcp_secret_access.GrantMemberUnresolved { cause: _ } => false })
 }
 
 test fn the_live_trial_secret_classifies_bootstrap_rostered() -> Bool {
   any(declared_secrets(), s => s == "gunbc-bootstrap-live-trial")
-    && match secret_iam_owner(secret: "gunbc-bootstrap-live-trial" as NonEmptyStr) {
-      Present { value: o } => match o { BootstrapRostered => true  CeremonyTrustRoot { reason: _ } => false  OperatorCredentialOnly { reason: _ } => false }
-      Absent => false
+    && match gunbc.auth.gcp_iam_bootstrap_model.secret_iam_owner(secret: "gunbc-bootstrap-live-trial" as std.types.NonEmptyStr) {
+      std.optional.Present { value: o } => match o { gunbc.auth.gcp_iam_bootstrap_model.BootstrapRostered => true  gunbc.auth.gcp_iam_bootstrap_model.CeremonyTrustRoot { reason: _ } => false  gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnly { reason: _ } => false }
+      std.optional.Absent => false
     }
 }
 
-fn custody_binding_cells(secret: String) -> List<GcpIamBindingCell> {
-  flat_map(iam_bootstrap_delta_bindings(), b => match b.resource {
-    BootstrapSecret { secret: s } => if (s as String) == secret { [b.cell] } else { [] }
+fn custody_binding_cells(secret: String) -> std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
+  flat_map(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_bindings(), b => match b.resource {
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: s } => if (s as String) == secret { [b.cell] } else { [] }
     BootstrapBucket { bucket: _ } => []
-    BootstrapProject => []
-    BootstrapPool { pool: _ } => []
-    BootstrapAccount { account: _ } => []
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => []
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => []
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => []
   })
 }
 
 test fn custody_population_is_two_cells_for_every_roster_secret() -> Bool {
-  let roster = gcp_iam_converge_grant_set_secrets()
-  count(secret_custody_cells()) == 2 * count(roster)
+  let roster = gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets()
+  count(gunbc.auth.gcp_iam_converge.secret_custody_cells()) == 2 * count(roster)
     && count(roster) >= 6
-    && all(roster, id => count(filter(secret_custody_cells(), c => (c.secret as String) == (id as String))) == 2)
+    && all(roster, id => count(filter(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c => (c.secret as String) == (id as String))) == 2)
 }
 
 test fn custody_wire_shape_is_pinned_to_the_declared_forms() -> Bool {
-  all(secret_custody_cells(), c =>
-    (c.cell.role == secret_custody_policy_setter_role || c.cell.role == secret_custody_observer_role)
+  all(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c =>
+    (c.cell.role == gunbc.auth.gcp_iam_converge.secret_custody_policy_setter_role || c.cell.role == gunbc.auth.gcp_iam_converge.secret_custody_observer_role)
     && (c.cell.member == "serviceAccount:iam-converge@gunbai-secrets.iam.gserviceaccount.com"
       || c.cell.member == "serviceAccount:iam-observe@gunbai-secrets.iam.gserviceaccount.com"))
-    && any(secret_custody_cells(), c => c.cell.role == secret_custody_policy_setter_role)
-    && any(secret_custody_cells(), c => c.cell.role == secret_custody_observer_role)
+    && any(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c => c.cell.role == gunbc.auth.gcp_iam_converge.secret_custody_policy_setter_role)
+    && any(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c => c.cell.role == gunbc.auth.gcp_iam_converge.secret_custody_observer_role)
 }
 
 test fn bootstrap_carries_every_custody_cell_the_owner_declares() -> Bool {
-  all(secret_custody_cells(), c => gcp_cell_in(c: c.cell, xs: custody_binding_cells(secret: c.secret as String)))
+  all(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c => extdeps.cloud.gcp.iam.gcp_cell_in(c: c.cell, xs: custody_binding_cells(secret: c.secret as String)))
 }
 
 test fn no_secret_is_custody_authored_twice_with_different_cells() -> Bool {
-  let roster = gcp_iam_converge_grant_set_secrets()
+  let roster = gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets()
   all(roster, id =>
-    count(filter(secret_custody_cells(), c => (c.secret as String) == (id as String))) == 2
-      && all(filter(secret_custody_cells(), c => (c.secret as String) == (id as String)), c =>
-        any(iam_bootstrap_delta_bindings(), b => match b.resource {
-          BootstrapSecret { secret: s } => (s as String) == (id as String) && gcp_cell_in(c: c.cell, xs: [b.cell])
+    count(filter(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c => (c.secret as String) == (id as String))) == 2
+      && all(filter(gunbc.auth.gcp_iam_converge.secret_custody_cells(), c => (c.secret as String) == (id as String)), c =>
+        any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_bindings(), b => match b.resource {
+          gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: s } => (s as String) == (id as String) && extdeps.cloud.gcp.iam.gcp_cell_in(c: c.cell, xs: [b.cell])
           BootstrapBucket { bucket: _ } => false
-          BootstrapProject => false
-          BootstrapPool { pool: _ } => false
-          BootstrapAccount { account: _ } => false
+          gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => false
+          gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => false
+          gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => false
         }))
       && count(filter(custody_binding_cells(secret: id as String), b =>
-        b.role == secret_custody_policy_setter_role || b.role == secret_custody_observer_role)) == 2)
+        b.role == gunbc.auth.gcp_iam_converge.secret_custody_policy_setter_role || b.role == gunbc.auth.gcp_iam_converge.secret_custody_observer_role)) == 2)
 }
 
-data custody_probe_secret: NonEmptyStr = "witness-custody-derivation-probe-secret"
+data custody_probe_secret: std.types.NonEmptyStr = "witness-custody-derivation-probe-secret"
 
-fn custody_shaped_cells(bs: List<IamBootstrapBinding>, secret: String) -> List<GcpIamBindingCell> {
+fn custody_shaped_cells(bs: std.types.List<IamBootstrapBinding>, secret: String) -> std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
   filter(flat_map(bs, b => match b.resource {
-    BootstrapSecret { secret: s } => if (s as String) == secret { [b.cell] } else { [] }
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: s } => if (s as String) == secret { [b.cell] } else { [] }
     BootstrapBucket { bucket: _ } => []
-    BootstrapProject => []
-    BootstrapPool { pool: _ } => []
-    BootstrapAccount { account: _ } => []
-  }), c => c.role == secret_custody_policy_setter_role || c.role == secret_custody_observer_role)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => []
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => []
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => []
+  }), c => c.role == gunbc.auth.gcp_iam_converge.secret_custody_policy_setter_role || c.role == gunbc.auth.gcp_iam_converge.secret_custody_observer_role)
 }
 
-fn wanted_custody_cells(secret: NonEmptyStr) -> List<GcpIamBindingCell> {
-  map(secret_custody_cells_for(secret: secret), c => c.cell)
+fn wanted_custody_cells(secret: std.types.NonEmptyStr) -> std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
+  map(gunbc.auth.gcp_iam_converge.secret_custody_cells_for(secret: secret), c => c.cell)
 }
 
-fn bound_custody_cells(secret: NonEmptyStr) -> List<GcpIamBindingCell> {
-  custody_shaped_cells(bs: iam_bootstrap_delta_bindings(), secret: secret as String)
+fn bound_custody_cells(secret: std.types.NonEmptyStr) -> std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
+  custody_shaped_cells(bs: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_bindings(), secret: secret as String)
 }
 
 test fn the_roster_input_fires_exactly_the_two_owner_cells() -> Bool {
-  let widened = iam_bootstrap_capability_bindings_over(targets: gcp_iam_converge_targets, grant_set_secrets: gcp_iam_converge_grant_set_secrets() + [custody_probe_secret])
+  let widened = gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_capability_bindings_over(targets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, grant_set_secrets: gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets() + [custody_probe_secret])
   let got = custody_shaped_cells(bs: widened, secret: custody_probe_secret as String)
   let want = wanted_custody_cells(secret: custody_probe_secret)
   count(got) == 2
-    && all(want, w => gcp_cell_in(c: w, xs: got))
-    && all(got, g => gcp_cell_in(c: g, xs: want))
+    && all(want, w => extdeps.cloud.gcp.iam.gcp_cell_in(c: w, xs: got))
+    && all(got, g => extdeps.cloud.gcp.iam.gcp_cell_in(c: g, xs: want))
 }
 
 test fn the_production_image_is_the_owner_declaration_over_the_base_roster() -> Bool {
-  all(gcp_iam_converge_grant_set_secrets(), id =>
+  all(gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_set_secrets(), id =>
     count(bound_custody_cells(secret: id)) == 2
-      && all(wanted_custody_cells(secret: id), w => gcp_cell_in(c: w, xs: bound_custody_cells(secret: id)))
-      && all(bound_custody_cells(secret: id), b => gcp_cell_in(c: b, xs: wanted_custody_cells(secret: id))))
+      && all(wanted_custody_cells(secret: id), w => extdeps.cloud.gcp.iam.gcp_cell_in(c: w, xs: bound_custody_cells(secret: id)))
+      && all(bound_custody_cells(secret: id), b => extdeps.cloud.gcp.iam.gcp_cell_in(c: b, xs: wanted_custody_cells(secret: id))))
 }
 
 test fn the_observe_secret_role_has_one_spelling_across_both_models() -> Bool {
-  (iam_bootstrap_role_name(role: BootstrapObserveSecret) as String) == secret_custody_observer_role
+  (gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_role_name(role: gunbc.auth.gcp_iam_bootstrap_model.BootstrapObserveSecret) as String) == gunbc.auth.gcp_iam_converge.secret_custody_observer_role
 }
 
 test fn the_operator_credential_only_secrets_are_exactly_the_router_credentials() -> Bool {
-  let only = filter(declared_secrets(), s => match secret_iam_owner(secret: s as NonEmptyStr) { Present { value: o } => match o { OperatorCredentialOnly { reason: _ } => true  BootstrapRostered => false  CeremonyTrustRoot { reason: _ } => false }  Absent => false })
+  let only = filter(declared_secrets(), s => match gunbc.auth.gcp_iam_bootstrap_model.secret_iam_owner(secret: s as std.types.NonEmptyStr) { std.optional.Present { value: o } => match o { gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnly { reason: _ } => true  gunbc.auth.gcp_iam_bootstrap_model.BootstrapRostered => false  gunbc.auth.gcp_iam_bootstrap_model.CeremonyTrustRoot { reason: _ } => false }  std.optional.Absent => false })
   count(only) == 2 && any(only, s => s == "router-01-admin-password") && any(only, s => s == "router-01-tailscale-auth-key")
 }

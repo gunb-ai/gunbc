@@ -1,360 +1,324 @@
 module test.claim.review_sheet_identity_witness
 
-import std.types { NonEmptyStr, String, List, Bool }
-import gunbc.review_sheet_drive_converge {
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SheetDuplicated,
-  SheetSearchIncomplete,
-  SheetPageIncomplete,
-  SheetSearchUnreadable,
-}
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  LegacySearchVisibilityBasis,
-  PositiveFindEstablishesVisibility,
-  SearchVisibilityUnresolved,
-  LegacyExtentEvidence,
-  LegacyExtentAbsentByOperator,
-  LegacyFileSelection,
-  LegacySearchObserved,
-  LegacyExtentUnresolved,
-  ReviewSheetIdentityStanding,
-  ReviewSheetIdentityDisposition,
-  ReviewSheetIdentityAbsent,
-  ReviewSheetSingleLineage,
-  ReviewSheetLegacyOnlyLineage,
-  ReviewSheetConflictingLineages,
-  CurrentMarkerObservedLegacyExtentUnresolved,
-  ReviewSheetIdentityUnreadable,
-  review_sheet_identity_standing,
-  review_sheet_identity_standing_disposition,
-  LegacyExtentVerdict,
-  LegacyExtentSettledEmpty,
-  LegacyExtentFound,
-  LegacyExtentUnsettled,
-  legacy_extent_verdict,
-}
 
-fn w_subject() -> ReviewSheetIdentitySubject {
-  ReviewSheetIdentitySubject {
-    drive_id: "drive-1" as NonEmptyStr,
-    marker_key: "gunbcReviewSheet" as NonEmptyStr,
-    marker_value: "ci-prospect-sheet" as NonEmptyStr,
-    current_marker_field: "properties" as NonEmptyStr,
-    superseded_marker_field: "appProperties" as NonEmptyStr,
+fn w_subject() -> gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+  gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+    drive_id: "drive-1" as std.types.NonEmptyStr,
+    marker_key: "gunbcReviewSheet" as std.types.NonEmptyStr,
+    marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr,
+    current_marker_field: "properties" as std.types.NonEmptyStr,
+    superseded_marker_field: "appProperties" as std.types.NonEmptyStr,
   }
 }
 
-fn w_other_subject() -> ReviewSheetIdentitySubject {
-  ReviewSheetIdentitySubject {
-    drive_id: "drive-2" as NonEmptyStr,
-    marker_key: "gunbcReviewSheet" as NonEmptyStr,
-    marker_value: "ci-prospect-sheet" as NonEmptyStr,
-    current_marker_field: "properties" as NonEmptyStr,
-    superseded_marker_field: "appProperties" as NonEmptyStr,
+fn w_other_subject() -> gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+  gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+    drive_id: "drive-2" as std.types.NonEmptyStr,
+    marker_key: "gunbcReviewSheet" as std.types.NonEmptyStr,
+    marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr,
+    current_marker_field: "properties" as std.types.NonEmptyStr,
+    superseded_marker_field: "appProperties" as std.types.NonEmptyStr,
   }
 }
 
-fn w_search(o: ReviewSpreadsheetObservation, v: LegacySearchVisibilityBasis) -> LegacyExtentEvidence {
-  LegacySearchObserved { subject: w_subject(), observation: o, visibility_basis: v }
+fn w_search(o: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation, v: gunbc.review_sheet_identity.LegacySearchVisibilityBasis) -> gunbc.review_sheet_identity.LegacyExtentEvidence {
+  gunbc.review_sheet_identity.LegacySearchObserved { subject: w_subject(), observation: o, visibility_basis: v }
 }
 
-fn w_operator_says_empty() -> LegacyExtentEvidence {
-  LegacyExtentAbsentByOperator {
+fn w_operator_says_empty() -> gunbc.review_sheet_identity.LegacyExtentEvidence {
+  gunbc.review_sheet_identity.LegacyExtentAbsentByOperator {
     subject: w_subject(),
-    basis: "fixture: an operator declared this drive holds no superseded-marked review sheet" as NonEmptyStr,
+    basis: "fixture: an operator declared this drive holds no superseded-marked review sheet" as std.types.NonEmptyStr,
   }
 }
 
-fn w_unknown_visibility() -> LegacySearchVisibilityBasis {
-  SearchVisibilityUnresolved { cause: "fixture: this repository never observes the OAuth client its token belongs to" as NonEmptyStr }
+fn w_unknown_visibility() -> gunbc.review_sheet_identity.LegacySearchVisibilityBasis {
+  gunbc.review_sheet_identity.SearchVisibilityUnresolved { cause: "fixture: this repository never observes the OAuth client its token belongs to" as std.types.NonEmptyStr }
 }
 
 test fn an_empty_legacy_search_under_unknown_visibility_leaves_the_extent_unresolved() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    legacy: w_search(o: SheetAbsent, v: w_unknown_visibility()),
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility()),
   ) {
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: f, cause: _ } =>
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: f, cause: _ } =>
       (f as String) == "current-A"
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn a_current_hit_with_an_operator_absence_declaration_is_a_single_lineage() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
     legacy: w_operator_says_empty(),
   ) {
-    ReviewSheetSingleLineage { file_id: f } => (f as String) == "current-A"
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: f } => (f as String) == "current-A"
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn a_positive_find_basis_does_not_license_a_later_empty_search() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    legacy: w_search(o: SheetAbsent, v: PositiveFindEstablishesVisibility),
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: gunbc.review_sheet_identity.PositiveFindEstablishesVisibility),
   ) {
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: c } =>
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: c } =>
       string_contains(s: c as String, pattern: "did not make")
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn a_current_hit_beside_a_different_legacy_find_is_a_conflict() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    legacy: w_search(o: SheetObservedOne { file_id: "legacy-B" as NonEmptyStr }, v: PositiveFindEstablishesVisibility),
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    legacy: w_search(o: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "legacy-B" as std.types.NonEmptyStr }), v: gunbc.review_sheet_identity.PositiveFindEstablishesVisibility),
   ) {
-    ReviewSheetConflictingLineages { current_file_ids: c, legacy: l } =>
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: c, legacy: l } =>
       any(c, i => i == "current-A")
         && match l {
-          LegacyExtentFound { file_ids: ids } => any(ids, i => i == "legacy-B")
-          LegacyExtentSettledEmpty => false
-          LegacyExtentUnsettled { cause: _ } => false
+          gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ids } => any(ids, i => i == "legacy-B")
+          gunbc.review_sheet_identity.LegacyExtentSettledEmpty => false
+          gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: _ } => false
         }
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn one_file_under_both_markers_is_a_single_lineage() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "same" as NonEmptyStr },
-    legacy: w_search(o: SheetObservedOne { file_id: "same" as NonEmptyStr }, v: PositiveFindEstablishesVisibility),
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "same" as std.types.NonEmptyStr }),
+    legacy: w_search(o: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "same" as std.types.NonEmptyStr }), v: gunbc.review_sheet_identity.PositiveFindEstablishesVisibility),
   ) {
-    ReviewSheetSingleLineage { file_id: f } => (f as String) == "same"
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: f } => (f as String) == "same"
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn no_current_file_beside_a_legacy_find_is_a_legacy_only_lineage() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetAbsent,
-    legacy: w_search(o: SheetObservedOne { file_id: "legacy-B" as NonEmptyStr }, v: PositiveFindEstablishesVisibility),
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: w_search(o: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "legacy-B" as std.types.NonEmptyStr }), v: gunbc.review_sheet_identity.PositiveFindEstablishesVisibility),
   ) {
-    ReviewSheetLegacyOnlyLineage { file_id: f } => (f as String) == "legacy-B"
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: f } => (f as String) == "legacy-B"
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn neither_marker_under_unknown_visibility_is_unreadable_not_absent() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetAbsent,
-    legacy: w_search(o: SheetAbsent, v: w_unknown_visibility()),
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility()),
   ) {
-    ReviewSheetIdentityUnreadable { cause: _ } => true
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => true
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
   }
 }
 
 test fn neither_marker_with_an_operator_absence_declaration_is_absent() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetAbsent,
-    legacy: LegacyExtentAbsentByOperator {
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: (gunbc.review_sheet_identity.LegacyExtentAbsentByOperator {
       subject: w_subject(),
-      basis: "fixture: an operator declared this drive holds no superseded-marked sheet" as NonEmptyStr,
-    },
+      basis: "fixture: an operator declared this drive holds no superseded-marked sheet" as std.types.NonEmptyStr,
+    }),
   ) {
-    ReviewSheetIdentityAbsent => true
-    ReviewSheetIdentityUnreadable { cause: _ } => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => true
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
   }
 }
 
 test fn evidence_naming_another_subject_is_unreadable() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetAbsent,
-    legacy: LegacyExtentAbsentByOperator {
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: (gunbc.review_sheet_identity.LegacyExtentAbsentByOperator {
       subject: w_other_subject(),
-      basis: "fixture: a declaration about a different drive" as NonEmptyStr,
-    },
+      basis: "fixture: a declaration about a different drive" as std.types.NonEmptyStr,
+    }),
   ) {
-    ReviewSheetIdentityUnreadable { cause: c } =>
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: c } =>
       string_contains(s: c as String, pattern: "different identity subject")
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
   }
 }
 
 test fn a_subject_differing_only_in_the_superseded_field_is_unreadable() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetAbsent,
-    legacy: LegacyExtentAbsentByOperator {
-      subject: ReviewSheetIdentitySubject {
-        drive_id: "drive-1" as NonEmptyStr,
-        marker_key: "gunbcReviewSheet" as NonEmptyStr,
-        marker_value: "ci-prospect-sheet" as NonEmptyStr,
-        current_marker_field: "properties" as NonEmptyStr,
-        superseded_marker_field: "someLaterField" as NonEmptyStr,
-      },
-      basis: "fixture: a declaration written about a different marker generation" as NonEmptyStr,
-    },
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: (gunbc.review_sheet_identity.LegacyExtentAbsentByOperator {
+      subject: (gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+        drive_id: "drive-1" as std.types.NonEmptyStr,
+        marker_key: "gunbcReviewSheet" as std.types.NonEmptyStr,
+        marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr,
+        current_marker_field: "properties" as std.types.NonEmptyStr,
+        superseded_marker_field: "someLaterField" as std.types.NonEmptyStr,
+      }),
+      basis: "fixture: a declaration written about a different marker generation" as std.types.NonEmptyStr,
+    }),
   ) {
-    ReviewSheetIdentityUnreadable { cause: c } =>
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: c } =>
       string_contains(s: c as String, pattern: "different identity subject")
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
   }
 }
 
 test fn a_selection_does_not_resolve_an_unresolved_extent() -> Bool {
-  let selection = LegacyFileSelection {
+  let selection = gunbc.review_sheet_identity.LegacyFileSelection {
     subject: w_subject(),
-    file_id: "current-A" as NonEmptyStr,
-    basis: "fixture: an operator supplied this file id" as NonEmptyStr,
+    file_id: "current-A" as std.types.NonEmptyStr,
+    basis: "fixture: an operator supplied this file id" as std.types.NonEmptyStr,
   }
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    legacy: w_search(o: SheetAbsent, v: w_unknown_visibility()),
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility()),
   ) {
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: f, cause: _ } =>
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: f, cause: _ } =>
       (f as String) == "current-A" && (selection.file_id as String) == "current-A"
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn an_unresolved_standing_still_carries_its_typed_evidence() -> Bool {
-  let standing = review_sheet_identity_standing(
+  let standing = gunbc.review_sheet_identity.review_sheet_identity_standing(
     subject: w_subject(),
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    legacy: w_search(o: SheetAbsent, v: w_unknown_visibility()),
+    current: gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr },
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility()),
   )
   match standing.evidence {
-    LegacySearchObserved { subject: _, observation: _, visibility_basis: _ } => true
-    LegacyExtentAbsentByOperator { subject: _, basis: _ } => false
-    LegacyExtentUnresolved { subject: _, cause: _ } => false
+    gunbc.review_sheet_identity.LegacySearchObserved { subject: _, observation: _, visibility_basis: _ } => true
+    gunbc.review_sheet_identity.LegacyExtentAbsentByOperator { subject: _, basis: _ } => false
+    gunbc.review_sheet_identity.LegacyExtentUnresolved { subject: _, cause: _ } => false
   }
 }
 
 test fn a_standing_carries_the_subject_it_was_asked_about() -> Bool {
-  let standing = review_sheet_identity_standing(
+  let standing = gunbc.review_sheet_identity.review_sheet_identity_standing(
     subject: w_subject(),
-    current: SheetAbsent,
-    legacy: w_search(o: SheetAbsent, v: w_unknown_visibility()),
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility()),
   )
   (standing.subject.drive_id as String) == "drive-1"
     && (standing.subject.superseded_marker_field as String) == "appProperties"
 }
 
 test fn an_operator_absence_declaration_settles_the_extent() -> Bool {
-  match legacy_extent_verdict(evidence: w_operator_says_empty()) {
-    LegacyExtentSettledEmpty => true
-    LegacyExtentUnsettled { cause: _ } => false
-    LegacyExtentFound { file_ids: _ } => false
+  match gunbc.review_sheet_identity.legacy_extent_verdict(evidence: w_operator_says_empty()) {
+    gunbc.review_sheet_identity.LegacyExtentSettledEmpty => true
+    gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: _ } => false
+    gunbc.review_sheet_identity.LegacyExtentFound { file_ids: _ } => false
   }
 }
 
 test fn an_empty_legacy_search_under_unknown_visibility_is_unsettled() -> Bool {
-  match legacy_extent_verdict(evidence: w_search(o: SheetAbsent, v: w_unknown_visibility())) {
-    LegacyExtentUnsettled { cause: _ } => true
-    LegacyExtentSettledEmpty => false
-    LegacyExtentFound { file_ids: _ } => false
+  match gunbc.review_sheet_identity.legacy_extent_verdict(evidence: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility())) {
+    gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: _ } => true
+    gunbc.review_sheet_identity.LegacyExtentSettledEmpty => false
+    gunbc.review_sheet_identity.LegacyExtentFound { file_ids: _ } => false
   }
 }
 
 test fn a_legacy_find_is_found_whatever_basis_is_offered() -> Bool {
-  match legacy_extent_verdict(
-    evidence: w_search(o: SheetObservedOne { file_id: "legacy-B" as NonEmptyStr }, v: w_unknown_visibility()),
+  match gunbc.review_sheet_identity.legacy_extent_verdict(
+    evidence: w_search(o: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "legacy-B" as std.types.NonEmptyStr }), v: w_unknown_visibility()),
   ) {
-    LegacyExtentFound { file_ids: ids } => any(ids, i => i == "legacy-B")
-    LegacyExtentSettledEmpty => false
-    LegacyExtentUnsettled { cause: _ } => false
+    gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ids } => any(ids, i => i == "legacy-B")
+    gunbc.review_sheet_identity.LegacyExtentSettledEmpty => false
+    gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: _ } => false
   }
 }
 
 
 test fn a_current_duplication_beside_an_unsettled_legacy_side_says_so() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetDuplicated { file_ids: ["dup-A", "dup-B"] },
-    legacy: w_search(o: SheetAbsent, v: w_unknown_visibility()),
+    current: (gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: ["dup-A", "dup-B"] }),
+    legacy: w_search(o: gunbc.review_sheet_drive_converge.SheetAbsent, v: w_unknown_visibility()),
   ) {
-    ReviewSheetConflictingLineages { current_file_ids: c, legacy: l } =>
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: c, legacy: l } =>
       any(c, i => i == "dup-A")
         && match l {
-          LegacyExtentUnsettled { cause: _ } => true
-          LegacyExtentSettledEmpty => false
-          LegacyExtentFound { file_ids: _ } => false
+          gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: _ } => true
+          gunbc.review_sheet_identity.LegacyExtentSettledEmpty => false
+          gunbc.review_sheet_identity.LegacyExtentFound { file_ids: _ } => false
         }
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }
 
 test fn a_current_duplication_beside_a_settled_empty_legacy_side_says_that_instead() -> Bool {
-  match review_sheet_identity_standing_disposition(
+  match gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: w_subject(),
-    current: SheetDuplicated { file_ids: ["dup-A", "dup-B"] },
+    current: (gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: ["dup-A", "dup-B"] }),
     legacy: w_operator_says_empty(),
   ) {
-    ReviewSheetConflictingLineages { current_file_ids: _, legacy: l } =>
+    gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: _, legacy: l } =>
       match l {
-        LegacyExtentSettledEmpty => true
-        LegacyExtentUnsettled { cause: _ } => false
-        LegacyExtentFound { file_ids: _ } => false
+        gunbc.review_sheet_identity.LegacyExtentSettledEmpty => true
+        gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: _ } => false
+        gunbc.review_sheet_identity.LegacyExtentFound { file_ids: _ } => false
       }
-    ReviewSheetIdentityAbsent => false
-    ReviewSheetSingleLineage { file_id: _ } => false
-    ReviewSheetLegacyOnlyLineage { file_id: _ } => false
-    CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
-    ReviewSheetIdentityUnreadable { cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityAbsent => false
+    gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: _ } => false
+    gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved { file_id: _, cause: _ } => false
+    gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: _ } => false
   }
 }

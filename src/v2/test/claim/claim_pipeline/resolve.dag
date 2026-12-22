@@ -1,71 +1,60 @@
 module v2.test.claim.claim_pipeline.resolve
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.normalize { normalize }
-import v2.std.declaration_marker { test_marker_channel_empty }
-import v2.compiler.normalized_tree { admit_normalized_tree, no_import_bindings, no_imported_modules, no_type_declaration_kinds, no_type_declaration_modifiers }
-import v2.compiler.resolve { resolve }
-import v2.extdeps.languages.dag {
-  dag_language_model_surface_empty_prelude,
-  dag_language_model_void
-}
-import v2.std.diagnostic { Accepted, None, Rejected }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, TypeNode, NotADeclaration }
 
-fn spine_resolve_service_parse_tree() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn spine_resolve_service_parse_tree() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^spine_resolve_service_decl },
-        target: Node {
-          kind: TypeNode { connective: Conj },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^spine_resolve_service_decl },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 },
-declaration: NotADeclaration
+declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
 test fn spine_resolve_accepts_normalized_tree() -> Bool {
-  match normalize(parse_tree: spine_resolve_service_parse_tree()) {
-    Accepted { value: normalized, diagnostics: _ } =>
-      match resolve(tree: normalized, lm: dag_language_model_void()) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+  match v2.compiler.normalize.normalize(parse_tree: spine_resolve_service_parse_tree()) {
+    v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
+      match v2.compiler.resolve.resolve(tree: normalized, lm: v2.extdeps.languages.dag.dag_language_model_void()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-data spine_resolve_reject_module_subject: Node = Node {
-  kind: TypeNode { connective: Conj },
+data spine_resolve_reject_module_subject: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^spine_resolve_reject_decl },
-      target: Node {
-        kind: TypeNode {
-          connective: Atom { identity: ^spine_resolve_reject_bogus_ref }
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^spine_resolve_reject_decl },
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode {
+          connective: v2.std.node.Atom { identity: ^spine_resolve_reject_bogus_ref }
         },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 },
-declaration: NotADeclaration
+declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn spine_resolve_rejects_noncanonical_root_atom() -> Bool {
-  match admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), test_markers: test_marker_channel_empty(), root: spine_resolve_reject_module_subject, diagnostics: None) {
-    Accepted { value: normalized, diagnostics: _ } =>
-      match resolve(tree: normalized, lm: dag_language_model_surface_empty_prelude()) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: _ } => true
+  match v2.compiler.normalized_tree.admit_normalized_tree(import_bindings: v2.compiler.normalized_tree.no_import_bindings(), imported_modules: v2.compiler.normalized_tree.no_imported_modules(), type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(), test_markers: v2.std.declaration_marker.test_marker_channel_empty(), root: spine_resolve_reject_module_subject, diagnostics: v2.std.diagnostic.None) {
+    v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
+      match v2.compiler.resolve.resolve(tree: normalized, lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

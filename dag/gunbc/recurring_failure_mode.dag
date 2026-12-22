@@ -1,17 +1,13 @@
 module gunbc.recurring_failure_mode
 
-import std.types { String, NonEmptyStr, List, Int }
-import std.decl_ref { DeclarationRef }
-import gunbc.guarantee_rung { GuaranteeRung, guarantee_rung_index }
-import gunbc.rung_climb { ClimbBlocker, AwaitsOneGrounding, GroundingAuthority, GroundingDeclared, GroundingUndeclared, ClimbableButUnbuilt }
 
 type RungPosition
   = FoundBelowTheLadder
-  | FoundOnRung { rung: GuaranteeRung }
+  | FoundOnRung { rung: gunbc.guarantee_rung.GuaranteeRung }
 
 type RungStanding
-  = AtCeiling { rung: GuaranteeRung, ceiling_reason: NonEmptyStr }
-  | BelowCeiling { current: RungPosition, ceiling: GuaranteeRung, blocker: ClimbBlocker, trigger_capability: String }
+  = AtCeiling { rung: gunbc.guarantee_rung.GuaranteeRung, ceiling_reason: std.types.NonEmptyStr }
+  | BelowCeiling { current: RungPosition, ceiling: gunbc.guarantee_rung.GuaranteeRung, blocker: gunbc.rung_climb.ClimbBlocker, trigger_capability: String }
 
 type UnreadCause
   = NoRungStated
@@ -28,10 +24,10 @@ type RungReading
   | RungRead { found_at: RungPosition, standing: RungStanding }
 
 type RecurringFailureMode {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   rung: RungReading
-  receipts: List<String>
-  evidence: List<DeclarationRef>
+  receipts: std.types.List<String>
+  evidence: std.types.List<std.decl_ref.DeclarationRef>
 }
 
 fn authored(r: RecurringFailureMode) -> String {

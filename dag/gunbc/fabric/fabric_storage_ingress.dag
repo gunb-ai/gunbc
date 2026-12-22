@@ -1,21 +1,15 @@
 module gunbc.fabric.fabric_storage_ingress
 
-import std.types { String, Int, List }
-import gunbc.http_ingress {
-  HttpIngressAdmission, http_ingress_binding, http_ingress_serves_declared_handler,
-  http_ingress_undeclared_handler_reason,
-}
-import gunbc.fabric.fabric_storage_serve { fabric_storage_serve_handle }
 
-data fabric_storage_ingress_served_handlers: List<String> = [
+data fabric_storage_ingress_served_handlers: std.types.List<String> = [
   "fabric_storage_serve_handle",
 ]
 
-fn fabric_storage_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  if !http_ingress_serves_declared_handler(served_handlers: fabric_storage_ingress_served_handlers, handler: handler) {
-    HttpIngressRefused { reason: http_ingress_undeclared_handler_reason(entry: "fabric_storage_ingress", row: "fabric_storage_ingress_served_handlers", handler: handler) }
+fn fabric_storage_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(served_handlers: fabric_storage_ingress_served_handlers, handler: handler) {
+    HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(entry: "fabric_storage_ingress", row: "fabric_storage_ingress_served_handlers", handler: handler) }
   } else {
-    http_ingress_binding(
+    gunbc.http_ingress.http_ingress_binding(
       handler_module: "gunbc.fabric.fabric_storage_serve", handler: handler, listener: listener,
       release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
     )

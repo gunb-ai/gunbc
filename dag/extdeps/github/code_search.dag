@@ -1,30 +1,19 @@
 module extdeps.github.code_search
-import std.types { Bearer }
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Secret }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.github { default_api_base, max_per_page }
-import extdeps.github.errors { GitHubErrorShape }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/search/search#search-code"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.code_search",
       decl_name: "github.CodeSearch",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,35 +30,35 @@ type CodeSearchRepository {
 
 data retrievable_result_ceiling: Int = 1000
 
-type CodeSearchPageSize sole_constructor { size: Int, deepest_page: Nat }
+type CodeSearchPageSize sole_constructor { size: Int, deepest_page: std.nat.Nat }
 
 type CodeSearchPageSizeAdmission
   = CodeSearchPageSizeAdmitted { page_size: CodeSearchPageSize }
-  | CodeSearchPageSizeRefused { observed: Int, cause: NonEmptyStr }
+  | CodeSearchPageSizeRefused { observed: Int, cause: std.types.NonEmptyStr }
 
 fn admit_code_search_page_size(observed: Int) -> CodeSearchPageSizeAdmission {
   if observed < 1 {
     CodeSearchPageSizeRefused {
       observed: observed,
-      cause: "a page size below one asks the endpoint for no results per page, and dividing the retrievable ceiling by it yields no usable bound" as NonEmptyStr,
+      cause: "a page size below one asks the endpoint for no results per page, and dividing the retrievable ceiling by it yields no usable bound" as std.types.NonEmptyStr,
     }
-  } else if observed > max_per_page {
+  } else if observed > extdeps.github.github.max_per_page {
     CodeSearchPageSizeRefused {
       observed: observed,
-      cause: join(["code search serves at most ", to_string(max_per_page), " results per page, so a larger size is silently truncated upstream and the walk bound derived from it understates the pages that exist"], "") as NonEmptyStr,
+      cause: join(["code search serves at most ", to_string(extdeps.github.github.max_per_page), " results per page, so a larger size is silently truncated upstream and the walk bound derived from it understates the pages that exist"], "") as std.types.NonEmptyStr,
     }
   } else {
-    match checked_int_to_nat(n: retrievable_result_ceiling / observed) {
+    match std.checked_arithmetic.checked_int_to_nat(n: retrievable_result_ceiling / observed) {
       Absent => CodeSearchPageSizeRefused {
         observed: observed,
-        cause: "the retrievable ceiling divided by this page size is negative, so no walk bound exists" as NonEmptyStr,
+        cause: "the retrievable ceiling divided by this page size is negative, so no walk bound exists" as std.types.NonEmptyStr,
       }
       Present { value: deepest } => CodeSearchPageSizeAdmitted { page_size: CodeSearchPageSize { size: observed, deepest_page: deepest } }
     }
   }
 }
 
-fn deepest_retrievable_page(page_size: CodeSearchPageSize) -> Nat {
+fn deepest_retrievable_page(page_size: CodeSearchPageSize) -> std.nat.Nat {
   page_size.deepest_page
 }
 
@@ -83,7 +72,7 @@ type CodeSearchHit {
 type CodeSearchPage {
   total_count: Int
   incomplete_results: Bool
-  items: List<CodeSearchHit>
+  items: std.types.List<CodeSearchHit>
 }
 
 fn code_search_hits_read(page: CodeSearchPage) -> Int {
@@ -106,17 +95,17 @@ data hermetic_code_search_incomplete: Bool = false
 
 service github.CodeSearch {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation SearchCode {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       q: String
-      per_page: Int = max_per_page
+      per_page: Int = extdeps.github.github.max_per_page
       page: Int = 1
     }
     output {
@@ -130,10 +119,10 @@ service github.CodeSearch {
     }
     response {
       200 => CodeSearchPage
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      422 => GitHubErrorShape
-      503 => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      503 => extdeps.github.errors.GitHubErrorShape
     }
     mock_response {
       200 => {

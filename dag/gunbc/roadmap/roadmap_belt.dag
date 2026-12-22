@@ -1,35 +1,5 @@
 module gunbc.roadmap.roadmap_belt
 
-import std.types { String, Int, List, Bool }
-import std.integer { nat_to_int }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label }
-import gunbc.roadmap.roadmap_document { RoadmapDocument }
-import gunbc.roadmap.roadmap_spawner { SpawnFrontier, spawn_frontier }
-import gunbc.roadmap.roadmap_authority {
-  roadmap_authority_projection,
-  RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-  authored_merged_prs,
-}
-import gunbc.membership_reconcile {
-  MembershipPlan, MemberAction,
-  MemberAdded, MemberChanged, MemberRemoved, MemberRemovalRefused, MemberRosterDuplicateKeyRefused,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-}
-import gunbc.ownership { Ownership, Owned }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchLiveSession, dispatch_session_is_owned }
-import gunbc.roadmap.roadmap_dashboard_instance { belt_max_concurrent_default }
-import extdeps.languages.json.emit {
-  JsonValue,
-  serialize_json,
-  json_string,
-  json_int,
-  json_bool,
-  json_array,
-  json_object,
-  json_kv,
-}
 
 type BeltCapacity {
   max_concurrent: Int
@@ -41,13 +11,13 @@ fn belt_free_slots_int(cap: BeltCapacity, occupied_count: Int) -> Int {
 }
 
 data roadmap_belt_default_capacity: BeltCapacity =
-  BeltCapacity { max_concurrent: nat_to_int(n: belt_max_concurrent_default) }
+  BeltCapacity { max_concurrent: std.integer.nat_to_int(n: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default) }
 
 type DispatchMemberAt = String
 
 type DispatchMember
-  = DesiredMember { node: RoadmapNode }
-  | ObservedMember { node_id: String, session: DispatchLiveSession }
+  = DesiredMember { node: gunbc.roadmap.roadmap_model.RoadmapNode }
+  | ObservedMember { node_id: String, session: gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession }
 
 fn dispatch_member_key(m: DispatchMember) -> String {
   match m {
@@ -60,34 +30,34 @@ fn dispatch_member_key_eq(a: String, b: String) -> Bool { a == b }
 
 fn dispatch_member_value_eq(a: DispatchMember, b: DispatchMember) -> Bool { true }
 
-fn belt_ownership_owned() -> Ownership? { Present { value: Owned } }
-fn belt_ownership_unknown() -> Ownership? { Absent }
+fn belt_ownership_owned() -> gunbc.ownership.Ownership? { Present { value: gunbc.ownership.Owned } }
+fn belt_ownership_unknown() -> gunbc.ownership.Ownership? { Absent }
 
-fn belt_session_ownership(session: DispatchLiveSession) -> Ownership? {
-  if dispatch_session_is_owned(session: session) { belt_ownership_owned() } else { belt_ownership_unknown() }
+fn belt_session_ownership(session: gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession) -> gunbc.ownership.Ownership? {
+  if gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_is_owned(session: session) { belt_ownership_owned() } else { belt_ownership_unknown() }
 }
 
-fn dispatch_member_ownership(m: DispatchMember) -> Ownership? {
+fn dispatch_member_ownership(m: DispatchMember) -> gunbc.ownership.Ownership? {
   match m {
     ObservedMember { node_id: _, session } => belt_session_ownership(session: session)
     DesiredMember { node: _ } => belt_ownership_unknown()
   }
 }
 
-fn belt_desired_members(frontier: SpawnFrontier) -> List<DispatchMember> {
+fn belt_desired_members(frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier) -> std.types.List<DispatchMember> {
   frontier.ready |> map(n => DesiredMember { node: n })
 }
 
-fn belt_observed_members(live: List<DispatchLiveSession>) -> List<DispatchMember> {
+fn belt_observed_members(live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>) -> std.types.List<DispatchMember> {
   live |> map(s => ObservedMember { node_id: s.node_id as String, session: s })
 }
 
 fn belt_membership_plan(
-  frontier: SpawnFrontier,
-  live: List<DispatchLiveSession>,
-) -> MembershipPlan<DispatchMember, DispatchMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+  frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier,
+  live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
+) -> gunbc.membership_reconcile.MembershipPlan<DispatchMember, DispatchMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: belt_desired_members(frontier: frontier),
       observed: belt_observed_members(live: live),
       key_of: dispatch_member_key,
@@ -98,71 +68,71 @@ fn belt_membership_plan(
   )
 }
 
-fn belt_plan_upserts(plan: MembershipPlan<DispatchMember, DispatchMemberAt>) -> List<DispatchMember> {
+fn belt_plan_upserts(plan: gunbc.membership_reconcile.MembershipPlan<DispatchMember, DispatchMemberAt>) -> std.types.List<DispatchMember> {
   fold(plan.actions, init: [], f: fn(acc, a) {
     match a {
-      MemberAdded { at: _, to: member } => concat(acc, [member])
-      MemberChanged { at: _, from: _, to: member } => concat(acc, [member])
-      MemberRemoved { at: _, from: _ } => acc
-      MemberRemovalRefused { from: _, cause: _ } => acc
-      MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => acc
+      gunbc.membership_reconcile.MemberAdded { at: _, to: member } => concat(acc, [member])
+      gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: member } => concat(acc, [member])
+      gunbc.membership_reconcile.MemberRemoved { at: _, from: _ } => acc
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => acc
+      gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => acc
     }
   })
 }
 
-fn belt_plan_teardowns(plan: MembershipPlan<DispatchMember, DispatchMemberAt>) -> List<DispatchMember> {
+fn belt_plan_teardowns(plan: gunbc.membership_reconcile.MembershipPlan<DispatchMember, DispatchMemberAt>) -> std.types.List<DispatchMember> {
   fold(plan.actions, init: [], f: fn(acc, a) {
     match a {
-      MemberRemoved { at: _, from: member } => concat(acc, [member])
-      MemberAdded { at: _, to: _ } => acc
-      MemberChanged { at: _, from: _, to: _ } => acc
-      MemberRemovalRefused { from: _, cause: _ } => acc
-      MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => acc
+      gunbc.membership_reconcile.MemberRemoved { at: _, from: member } => concat(acc, [member])
+      gunbc.membership_reconcile.MemberAdded { at: _, to: _ } => acc
+      gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => acc
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => acc
+      gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => acc
     }
   })
 }
 
-fn belt_plan_refusals(plan: MembershipPlan<DispatchMember, DispatchMemberAt>) -> List<MemberAction<DispatchMember, DispatchMemberAt>> {
+fn belt_plan_refusals(plan: gunbc.membership_reconcile.MembershipPlan<DispatchMember, DispatchMemberAt>) -> std.types.List<gunbc.membership_reconcile.MemberAction<DispatchMember, DispatchMemberAt>> {
   plan.actions |> filter(a => match a {
-    MemberRemovalRefused { from: _, cause: _ } => true
-    MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => true
-    MemberAdded { at: _, to: _ } => false
-    MemberChanged { at: _, from: _, to: _ } => false
-    MemberRemoved { at: _, from: _ } => false
+    gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: _ } => true
+    gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => true
+    gunbc.membership_reconcile.MemberAdded { at: _, to: _ } => false
+    gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => false
+    gunbc.membership_reconcile.MemberRemoved { at: _, from: _ } => false
   })
 }
 
 type BeltReconcile {
-  mode: SpawnMode,
+  mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
   occupied: Int,
-  upserts: List<DispatchMember>,
-  teardowns: List<DispatchMember>,
-  refusals: List<MemberAction<DispatchMember, DispatchMemberAt>>,
+  upserts: std.types.List<DispatchMember>,
+  teardowns: std.types.List<DispatchMember>,
+  refusals: std.types.List<gunbc.membership_reconcile.MemberAction<DispatchMember, DispatchMemberAt>>,
 }
 
 fn belt_reconcile(
-  state: SpawnMode,
-  frontier: SpawnFrontier,
-  live: List<DispatchLiveSession>,
+  state: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+  frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier,
+  live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
   cap: BeltCapacity,
 ) -> BeltReconcile {
   match state {
-    Paused => BeltReconcile {
-      mode: Paused,
+    gunbc.roadmap.roadmap_spawn_mode.Paused => BeltReconcile {
+      mode: gunbc.roadmap.roadmap_spawn_mode.Paused,
       occupied: count(live),
       upserts: [],
       teardowns: [],
       refusals: [],
     }
-    ManualReady => belt_reconcile_members(mode: state, frontier: frontier, live: live)
-    AutomaticReady => belt_reconcile_members(mode: state, frontier: frontier, live: live)
+    gunbc.roadmap.roadmap_spawn_mode.ManualReady => belt_reconcile_members(mode: state, frontier: frontier, live: live)
+    gunbc.roadmap.roadmap_spawn_mode.AutomaticReady => belt_reconcile_members(mode: state, frontier: frontier, live: live)
   }
 }
 
 fn belt_reconcile_members(
-  mode: SpawnMode,
-  frontier: SpawnFrontier,
-  live: List<DispatchLiveSession>,
+  mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+  frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier,
+  live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
 ) -> BeltReconcile {
       let plan = belt_membership_plan(frontier: frontier, live: live)
       BeltReconcile {
@@ -180,48 +150,48 @@ fn belt_reconcile_refusal_count(r: BeltReconcile) -> Int { count(r.refusals) }
 
 fn dispatch_member_id(m: DispatchMember) -> String { dispatch_member_key(m: m) }
 
-fn belt_member_ids(ms: List<DispatchMember>) -> List<String> {
+fn belt_member_ids(ms: std.types.List<DispatchMember>) -> std.types.List<String> {
   ms |> map(m => dispatch_member_id(m: m))
 }
 
-fn belt_refusal_member_id(a: MemberAction<DispatchMember, DispatchMemberAt>) -> String {
+fn belt_refusal_member_id(a: gunbc.membership_reconcile.MemberAction<DispatchMember, DispatchMemberAt>) -> String {
   match a {
-    MemberRemovalRefused { from: member, cause: _ } => dispatch_member_id(m: member)
-    MemberRosterDuplicateKeyRefused { roster: _, first: member, duplicate: _ } => dispatch_member_id(m: member)
-    MemberAdded { at: _, to: member } => dispatch_member_id(m: member)
-    MemberChanged { at: _, from: _, to: member } => dispatch_member_id(m: member)
-    MemberRemoved { at: _, from: member } => dispatch_member_id(m: member)
+    gunbc.membership_reconcile.MemberRemovalRefused { from: member, cause: _ } => dispatch_member_id(m: member)
+    gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: member, duplicate: _ } => dispatch_member_id(m: member)
+    gunbc.membership_reconcile.MemberAdded { at: _, to: member } => dispatch_member_id(m: member)
+    gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: member } => dispatch_member_id(m: member)
+    gunbc.membership_reconcile.MemberRemoved { at: _, from: member } => dispatch_member_id(m: member)
   }
 }
 
-fn belt_refusal_ids(actions: List<MemberAction<DispatchMember, DispatchMemberAt>>) -> List<String> {
+fn belt_refusal_ids(actions: std.types.List<gunbc.membership_reconcile.MemberAction<DispatchMember, DispatchMemberAt>>) -> std.types.List<String> {
   actions |> map(a => belt_refusal_member_id(a: a))
 }
 
 fn belt_reconcile_json_value(
-  state: SpawnMode,
-  frontier: SpawnFrontier,
-  live: List<DispatchLiveSession>,
+  state: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+  frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier,
+  live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
   cap: BeltCapacity,
-) -> JsonValue {
+) -> extdeps.languages.json.emit.JsonValue {
   let r = belt_reconcile(state: state, frontier: frontier, live: live, cap: cap)
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "roadmap-belt-reconcile/v1")),
-    json_kv(key: "spawn_mode", value: json_string(s: spawn_mode_label(m: r.mode))),
-    json_kv(key: "max_concurrent", value: json_int(n: cap.max_concurrent)),
-    json_kv(key: "occupied", value: json_int(n: r.occupied)),
-    json_kv(key: "upserts", value: json_array(elements: belt_member_ids(ms: r.upserts) |> map(id => json_string(s: id)))),
-    json_kv(key: "would_teardown", value: json_array(elements: belt_member_ids(ms: r.teardowns) |> map(id => json_string(s: id)))),
-    json_kv(key: "refusal_count", value: json_int(n: belt_reconcile_refusal_count(r: r))),
-    json_kv(key: "refused", value: json_array(elements: belt_refusal_ids(actions: r.refusals) |> map(id => json_string(s: id)))),
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-belt-reconcile/v1")),
+    extdeps.languages.json.emit.json_kv(key: "spawn_mode", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: r.mode))),
+    extdeps.languages.json.emit.json_kv(key: "max_concurrent", value: extdeps.languages.json.emit.json_int(n: cap.max_concurrent)),
+    extdeps.languages.json.emit.json_kv(key: "occupied", value: extdeps.languages.json.emit.json_int(n: r.occupied)),
+    extdeps.languages.json.emit.json_kv(key: "upserts", value: extdeps.languages.json.emit.json_array(elements: belt_member_ids(ms: r.upserts) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
+    extdeps.languages.json.emit.json_kv(key: "would_teardown", value: extdeps.languages.json.emit.json_array(elements: belt_member_ids(ms: r.teardowns) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
+    extdeps.languages.json.emit.json_kv(key: "refusal_count", value: extdeps.languages.json.emit.json_int(n: belt_reconcile_refusal_count(r: r))),
+    extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_array(elements: belt_refusal_ids(actions: r.refusals) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
   ])
 }
 
 fn belt_reconcile_status_json(
-  state: SpawnMode,
-  frontier: SpawnFrontier,
-  live: List<DispatchLiveSession>,
+  state: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+  frontier: gunbc.roadmap.roadmap_spawner.SpawnFrontier,
+  live: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession>,
   cap: BeltCapacity,
 ) -> String {
-  serialize_json(v: belt_reconcile_json_value(state: state, frontier: frontier, live: live, cap: cap))
+  extdeps.languages.json.emit.serialize_json(v: belt_reconcile_json_value(state: state, frontier: frontier, live: live, cap: cap))
 }
