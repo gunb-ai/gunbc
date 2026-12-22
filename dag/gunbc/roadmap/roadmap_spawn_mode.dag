@@ -1,8 +1,9 @@
 module gunbc.roadmap.roadmap_spawn_mode
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { String, Int, NonEmptyStr }
 import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+
 import gunbc.roadmap.roadmap_operator_order {
   OperatorOrderRow, OperatorOrderEvidence, FirstAttemptStanding,
   OrderHonoured, OrderRefused, OperatorOrderRefusal, OrderClockUnreadable, OrderInstantUnorderable,
@@ -102,7 +103,7 @@ fn operator_step_kind_of_label(label: String) -> OperatorStepKind? {
 
 type WorkStart
   = LaunchPass
-  | Launch { node_id: RoadmapNodeId, cause: LaunchCause }
+  | Launch { node_id: MintedIdentity, cause: LaunchCause }
   | AutomaticAttemptWork { node_id: NonEmptyStr, attempt_key: NonEmptyStr }
   | OperatorStep { node_id: NonEmptyStr, attempt_key: NonEmptyStr, step: OperatorStepKind, expected_head: NonEmptyStr }
   | InstanceWork { kind: NonEmptyStr }
@@ -165,7 +166,7 @@ fn work_withhold(work: WorkStart, cause: WorkWithheldCause) -> WorkGateVerdict {
   WorkWithheldBy { withheld: WorkWithheld { work: work, cause: cause } }
 }
 
-fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: RoadmapNodeId, standing: WorkGateStanding) -> WorkGateVerdict {
+fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: MintedIdentity, standing: WorkGateStanding) -> WorkGateVerdict {
   match operator_order_authorize(order_id: order_id, instance_id: standing.instance_id, node_id: node_id, evidence: standing.orders) {
     OrderHonoured { order: _ } => WorkPassed
     OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
@@ -173,7 +174,7 @@ fn work_gate_order_launch(work: WorkStart, order_id: NonEmptyStr, node_id: Roadm
 }
 
 fn work_gate_order_attempt(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonEmptyStr, standing: WorkGateStanding) -> WorkGateVerdict {
-  match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
+  match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as MintedIdentity, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
     OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
     OrderHonoured { order } => work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order)
   }
@@ -192,7 +193,7 @@ fn work_gate_order_unit(work: WorkStart, node_id: NonEmptyStr, attempt_key: NonE
   if ordinal != 0 {
     work_withhold(work: work, cause: WithheldNotTheFirstUnit { ordinal: ordinal })
   } else {
-    match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as RoadmapNodeId, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
+    match operator_order_of_first_attempt(instance_id: standing.instance_id, node_id: node_id as MintedIdentity, first_attempt: standing.first_attempt, orders: standing.orders.orders) {
       OrderRefused { refusal } => work_withhold(work: work, cause: WithheldOrderRefused { refusal: refusal })
       OrderHonoured { order } =>
         match work_gate_is_orders_attempt(work: work, attempt_key: attempt_key, order: order) {

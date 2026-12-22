@@ -1,0 +1,533 @@
+module gunbc.roadmap.roadmap_store_identity_cutover
+
+import std.types { String, Int, Bool, List, Map, Set, FilePath }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.algebra { trim, empty_map, map_lookup, map_insert }
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
+import extdeps.gunbc
+import gunbc.output_policy { OutcomeIsData }
+import extdeps.tools.gnu_coreutils { coreutils_install_directory_flag }
+import gunbc.roadmap.roadmap_identity {
+  RoadmapIdentityIndex, roadmap_identity_index_of, roadmap_identity_registry,
+  resolve_slug_in, IdentityResolved, IdentityUnknown, IdentityAmbiguous,
+}
+import gunbc.roadmap.roadmap_authority { closing_contract_key_suffix }
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectRead, AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  DispatchBranchParts, DispatchBranchKeyed, NotDispatchBranchParts, dispatch_branch_parts, dispatch_branch_name_for_key,
+  DispatchAttemptBranches, DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused, dispatch_attempt_branches,
+  git_for_each_ref_dispatch_argv,
+}
+import extdeps.git { shape_git_branch_move_args }
+import gunbc.roadmap.roadmap_event_carrier { roadmap_events_dir_segment, roadmap_operations_dir_segment }
+import gunbc.roadmap.roadmap_store_identity_key {
+  StoredRecord, RecordMove,
+  HistoryMigration, HistoryMigrated, HistoryMigrationRefused,
+  HistoryRefusal, RecordPathUnrecognized, RecordNotJson, RecordShapeUnreadable, RecordIdDisagreesWithContent,
+  RecordPathDisagreesWithContent, RecordNameUnknown, RecordNameAmbiguous, RecordIdentityUnknown,
+  RecordReferenceUnresolved, HistoryHalfMigrated, OperationWithoutCommittedEvent, MigratedPathCollision,
+  migrate_history_to_identity_keys,
+}
+
+data store_repository_entry: String = ".git"
+
+type StoreReadRefusal
+  = StoreEntryUnrecognized { path: String }
+  | StoreListRefused { path: String, detail: String }
+  | StoreFileUnreadable { path: String, detail: String }
+
+type StoreRead { records: List<StoredRecord>, refusals: List<StoreReadRefusal> }
+
+type StoreListing
+  = StoreListed { names: List<String> }
+  | StoreUnlisted { path: String, kind: String, detail: String }
+
+fn store_listing(path: String) -> StoreListing {
+  let listing = Filesystem.List(path: path)
+  if listing.success {
+    StoreListed { names: filter(map(split(s: listing.entries, delimiter: "\n"), n => trim(n)), n => n != "") }
+  } else {
+    StoreUnlisted { path: path, kind: listing.error_kind, detail: listing.error }
+  }
+}
+
+fn store_key_directory_read(store: String, root: String, key: String, acc: StoreRead) -> StoreRead {
+  match store_listing(path: join([store, "/", root, "/", key], "")) {
+    StoreUnlisted { path, kind: _, detail } => StoreRead { records: acc.records, refusals: concat(acc.refusals, [StoreListRefused { path: path, detail: detail }]) }
+    StoreListed { names } => fold(names, init: acc, f: (inner, name) => {
+      let relative = join([root, "/", key, "/", name], "")
+      let read = Filesystem.Read(path: join([store, "/", relative], ""))
+      match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+        FilesystemReadSucceeded { content } => StoreRead { records: concat(inner.records, [StoredRecord { path: relative, text: content }]), refusals: inner.refusals }
+        FilesystemReadRefused { error } => StoreRead { records: inner.records, refusals: concat(inner.refusals, [StoreFileUnreadable { path: relative, detail: error }]) }
+      }
+    })
+  }
+}
+
+fn store_root_read(store: String, root: String, acc: StoreRead) -> StoreRead {
+  match store_listing(path: join([store, "/", root], "")) {
+    StoreUnlisted { path, kind: _, detail } => StoreRead { records: acc.records, refusals: concat(acc.refusals, [StoreListRefused { path: path, detail: detail }]) }
+    StoreListed { names } => fold(names, init: acc, f: (inner, key) => store_key_directory_read(store: store, root: root, key: key, acc: inner))
+  }
+}
+
+fn store_read(store: String) -> StoreRead {
+  match store_listing(path: store) {
+    StoreUnlisted { path, kind: _, detail } => StoreRead { records: [], refusals: [StoreListRefused { path: path, detail: detail }] }
+    StoreListed { names } => {
+      let strangers = filter(names, n => n != roadmap_events_dir_segment && n != roadmap_operations_dir_segment && n != store_repository_entry)
+      if count(strangers) > 0 {
+        StoreRead { records: [], refusals: map(strangers, n => StoreEntryUnrecognized { path: join([store, "/", n], "") }) }
+      } else {
+        store_root_read(store: store, root: roadmap_operations_dir_segment,
+          acc: store_root_read(store: store, root: roadmap_events_dir_segment, acc: StoreRead { records: [], refusals: [] }))
+      }
+    }
+  }
+}
+
+type CutoverPlan
+  = CutoverPlanned { events: Int, receipts: Int, renamed_keys: Int, records: List<StoredRecord>, moves: List<RecordMove> }
+  | CutoverRefused { causes: List<HistoryRefusal> }
+
+fn record_root_is(record: StoredRecord, root: String) -> Bool {
+  starts_with(s: record.path, prefix: join([root, "/"], ""))
+}
+
+fn path_key(path: String) -> String {
+  match skip(xs: split(s: path, delimiter: "/"), n: 1).first() {
+    Present { value: key } => key
+    Absent => ""
+  }
+}
+
+type KeysSeen { seen: Set<String>, distinct: Int }
+
+fn renamed_key_count(moves: List<RecordMove>) -> Int {
+  let none_seen: Set<String> = empty_set()
+  let keys = fold(moves, init: KeysSeen { seen: none_seen, distinct: 0 }, f: (acc, move) => {
+    let old_key = path_key(path: move.old_path)
+    if old_key == path_key(path: move.new_path) || set_contains(acc.seen, old_key) { acc }
+    else { KeysSeen { seen: set_insert(acc.seen, old_key), distinct: acc.distinct + 1 } }
+  })
+  keys.distinct
+}
+
+fn cutover_plan_of(index: RoadmapIdentityIndex, records: List<StoredRecord>) -> CutoverPlan {
+  match migrate_history_to_identity_keys(index: index, records: records) {
+    HistoryMigrationRefused { causes } => CutoverRefused { causes: causes }
+    HistoryMigrated { records: migrated, moves } => CutoverPlanned {
+      events: count(filter(migrated, r => record_root_is(record: r, root: roadmap_events_dir_segment))),
+      receipts: count(filter(migrated, r => record_root_is(record: r, root: roadmap_operations_dir_segment))),
+      renamed_keys: renamed_key_count(moves: moves),
+      records: migrated,
+      moves: moves,
+    }
+  }
+}
+
+fn history_refusal_line(cause: HistoryRefusal) -> String {
+  match cause {
+    RecordPathUnrecognized { path } => join(["refusal=path-unrecognized path=", path], "")
+    RecordNotJson { path, detail } => join(["refusal=not-json path=", path, " detail=", detail], "")
+    RecordShapeUnreadable { path, detail } => join(["refusal=shape-unreadable path=", path, " detail=", detail], "")
+    RecordIdDisagreesWithContent { path, claimed, computed } => join(["refusal=id-disagrees path=", path, " claimed=", claimed, " computed=", computed], "")
+    RecordPathDisagreesWithContent { path, expected } => join(["refusal=path-disagrees path=", path, " expected=", expected], "")
+    RecordNameUnknown { path, name } => join(["refusal=name-unknown path=", path, " name=", name], "")
+    RecordNameAmbiguous { path, name, matches } => join(["refusal=name-ambiguous path=", path, " name=", name, " matches=", to_string(value: matches)], "")
+    RecordIdentityUnknown { path, identity } => join(["refusal=identity-unknown path=", path, " identity=", identity], "")
+    RecordReferenceUnresolved { path, reference } => join(["refusal=reference-unresolved path=", path, " reference=", reference], "")
+    HistoryHalfMigrated { by_name, by_identity } => join(["refusal=half-migrated by_name=", to_string(value: by_name), " by_identity=", to_string(value: by_identity)], "")
+    OperationWithoutCommittedEvent { path } => join(["refusal=operation-without-event path=", path], "")
+    MigratedPathCollision { path } => join(["refusal=path-collision path=", path], "")
+  }
+}
+
+fn store_read_refusal_line(refusal: StoreReadRefusal) -> String {
+  match refusal {
+    StoreEntryUnrecognized { path } => join(["refusal=store-entry-unrecognized path=", path], "")
+    StoreListRefused { path, detail } => join(["refusal=store-list-refused path=", path, " detail=", detail], "")
+    StoreFileUnreadable { path, detail } => join(["refusal=store-file-unreadable path=", path, " detail=", detail], "")
+  }
+}
+
+fn report_lines(lines: List<String>) -> String {
+  join(map(lines, l => join([l, "\n"], "")), "")
+}
+
+fn cutover_plan_report(plan: CutoverPlan) -> String {
+  match plan {
+    CutoverPlanned { events, receipts, renamed_keys, records: _, moves } => report_lines(lines: [
+      "verdict=planned",
+      join(["events=", to_string(value: events)], ""),
+      join(["receipts=", to_string(value: receipts)], ""),
+      join(["renamed_keys=", to_string(value: renamed_keys)], ""),
+      join(["rewritten_records=", to_string(value: count(moves))], ""),
+      "refusals=0",
+    ])
+    CutoverRefused { causes } => report_lines(lines: concat([
+      "verdict=refused",
+      join(["refusals=", to_string(value: count(causes))], ""),
+    ], map(causes, c => history_refusal_line(cause: c))))
+  }
+}
+
+fn store_read_refused_report(refusals: List<StoreReadRefusal>) -> String {
+  report_lines(lines: concat([
+    "verdict=unread",
+    join(["refusals=", to_string(value: count(refusals))], ""),
+  ], map(refusals, r => store_read_refusal_line(refusal: r))))
+}
+
+fn move_lines(moves: List<RecordMove>) -> String {
+  report_lines(lines: map(moves, m => join([m.old_path, " ", m.new_path], "")))
+}
+
+type CutoverRead
+  = CutoverReadPlanned { plan: CutoverPlan }
+  | CutoverUnread { refusals: List<StoreReadRefusal> }
+
+fn cutover_read(store: String) -> CutoverRead {
+  let read = store_read(store: store)
+  if count(read.refusals) > 0 { CutoverUnread { refusals: read.refusals } }
+  else { CutoverReadPlanned { plan: cutover_plan_of(index: roadmap_identity_index_of(registry: roadmap_identity_registry()), records: read.records) } }
+}
+
+fn reported(report: String, text: String, verdict: ProcessExit) -> ProcessExit {
+  let wrote = Filesystem.Write(path: report, content: text)
+  if wrote.success { verdict }
+  else { ExitFailure { code: 1, reason: join(["refusal=report-unwritten path=", report, " detail=", wrote.error, "\n", text], "") } }
+}
+
+fn dry_run(store: String, report: String) -> ProcessExit {
+  match cutover_read(store: store) {
+    CutoverUnread { refusals } => {
+      let text = store_read_refused_report(refusals: refusals)
+      reported(report: report, text: text, verdict: ExitFailure { code: 1, reason: text })
+    }
+    CutoverReadPlanned { plan } => {
+      let text = cutover_plan_report(plan: plan)
+      match plan {
+        CutoverRefused { causes: _ } => reported(report: report, text: text, verdict: ExitFailure { code: 1, reason: text })
+        CutoverPlanned { events: _, receipts: _, renamed_keys: _, records: _, moves } =>
+          reported(report: report, text: join([text, move_lines(moves: moves)], ""), verdict: ExitSuccess)
+      }
+    }
+  }
+}
+
+type OutputStanding
+  = OutputFree
+  | OutputOccupied { entries: Int }
+  | OutputUnobserved { detail: String }
+
+fn output_standing(output: String) -> OutputStanding {
+  match store_listing(path: output) {
+    StoreListed { names } => if count(names) == 0 { OutputFree } else { OutputOccupied { entries: count(names) } }
+    StoreUnlisted { path: _, kind, detail } => if kind == "not_found" { OutputFree } else { OutputUnobserved { detail: detail } }
+  }
+}
+
+fn record_directory(output: String, record: StoredRecord) -> String {
+  let segments = split(s: record.path, delimiter: "/")
+  join([output, "/", join(take(xs: segments, n: 2), "/")], "")
+}
+
+type DirectoriesSeen { seen: Set<String>, directories: List<String> }
+
+fn record_directories(output: String, records: List<StoredRecord>) -> List<String> {
+  let none_seen: Set<String> = empty_set()
+  let found = fold(records, init: DirectoriesSeen { seen: none_seen, directories: [] }, f: (acc, record) => {
+    let directory = record_directory(output: output, record: record)
+    if set_contains(acc.seen, directory) { acc }
+    else { DirectoriesSeen { seen: set_insert(acc.seen, directory), directories: concat(acc.directories, [directory]) } }
+  })
+  found.directories
+}
+
+fn records_written(output: String, records: List<StoredRecord>) -> List<String> {
+  fold(records, init: [], f: (acc, record) => {
+    let wrote = Filesystem.WriteCreateNew(path: join([output, "/", record.path], ""), content: record.text)
+    if wrote.success { acc } else { concat(acc, [join(["refusal=record-unwritten path=", record.path, " detail=", wrote.error], "")]) }
+  })
+}
+
+fn readback_disagreements(planned: List<StoredRecord>, output: String) -> List<String> {
+  match cutover_read(store: output) {
+    CutoverUnread { refusals } => map(refusals, r => store_read_refusal_line(refusal: r))
+    CutoverReadPlanned { plan } => match plan {
+      CutoverRefused { causes } => map(causes, c => history_refusal_line(cause: c))
+      CutoverPlanned { events: _, receipts: _, renamed_keys: _, records: read_back, moves } => {
+        let no_texts: Map<String, String> = empty_map()
+        let texts = fold(read_back, init: no_texts, f: (acc, r) => map_insert(m: acc, key: r.path, value: r.text))
+        let missing = fold(planned, init: [], f: (acc, r) => match map_lookup(m: texts, key: r.path) {
+          Present { value: text } => if text == r.text { acc } else { concat(acc, [join(["refusal=readback-differs path=", r.path], "")]) }
+          Absent => concat(acc, [join(["refusal=readback-absent path=", r.path], "")])
+        })
+        let extra = if count(read_back) == count(planned) { [] } else { [join(["refusal=readback-count planned=", to_string(value: count(planned)), " read=", to_string(value: count(read_back))], "")] }
+        let still_named = if count(moves) == 0 { [] } else { [join(["refusal=readback-still-name-keyed records=", to_string(value: count(moves))], "")] }
+        concat(missing, concat(extra, still_named))
+      }
+    }
+  }
+}
+
+fn refused_exit(lines: List<String>) -> ProcessExit {
+  ExitFailure { code: 1, reason: report_lines(lines: concat(["verdict=refused"], lines)) }
+}
+
+fn apply_to_local_directory(store: String, output: String, directory_program: String, report: String) -> ProcessExit {
+  match cutover_read(store: store) {
+    CutoverUnread { refusals } => ExitFailure { code: 1, reason: store_read_refused_report(refusals: refusals) }
+    CutoverReadPlanned { plan } => match plan {
+      CutoverRefused { causes: _ } => ExitFailure { code: 1, reason: cutover_plan_report(plan: plan) }
+      CutoverPlanned { events: _, receipts: _, renamed_keys: _, records, moves } =>
+        if count(moves) == 0 { refused_exit(lines: ["refusal=store-already-identity-keyed"]) } else {
+          match output_standing(output: output) {
+            OutputOccupied { entries } => refused_exit(lines: [join(["refusal=output-occupied path=", output, " entries=", to_string(value: entries)], "")])
+            OutputUnobserved { detail } => refused_exit(lines: [join(["refusal=output-unobserved path=", output, " detail=", detail], "")])
+            OutputFree => {
+              let made = gunbc.WitnessBin.Run(
+                workdir: store as FilePath,
+                bin_path: directory_program as FilePath,
+                args: concat([coreutils_install_directory_flag as String], record_directories(output: output, records: records)),
+                expect: OutcomeIsData,
+              )
+              if !made.success { refused_exit(lines: [join(["refusal=output-directories-unmade detail=", made.stderr], "")]) } else {
+                let unwritten = records_written(output: output, records: records)
+                if count(unwritten) > 0 { refused_exit(lines: unwritten) } else {
+                  let disagreements = readback_disagreements(planned: records, output: output)
+                  if count(disagreements) > 0 { refused_exit(lines: disagreements) } else {
+                    reported(
+                      report: report,
+                      text: join([cutover_plan_report(plan: plan), join(["written=", to_string(value: count(records)), "\n"], ""), move_lines(moves: moves)], ""),
+                      verdict: ExitSuccess,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+    }
+  }
+}
+
+type DispatchBranchDisposition
+  = DispatchBranchRekeyed
+  | DispatchBranchArchivedUnminted { name: String }
+
+type DispatchBranchMove { from: String, to: String, disposition: DispatchBranchDisposition }
+
+data dispatch_abandoned_branch_prefix: String = "dispatch-abandoned/"
+
+type DispatchBranchRefusal
+  = DispatchBranchNameAmbiguous { branch: String, name: String, matches: Int }
+  | DispatchBranchUnaddressable { branch: String, key: String }
+  | DispatchBranchTargetTaken { branch: String, target: String }
+
+type DispatchBranchPlan
+  = DispatchBranchesPlanned { kept: Int, moves: List<DispatchBranchMove> }
+  | DispatchBranchesRefused { causes: List<DispatchBranchRefusal> }
+
+type DispatchKeyResolution
+  = DispatchKeyResolved { identity_key: String }
+  | DispatchKeyUnminted { name: String }
+  | DispatchKeyRefused { cause: DispatchBranchRefusal }
+
+fn dispatch_key_resolution(index: RoadmapIdentityIndex, branch: String, name: String) -> DispatchKeyResolution {
+  match resolve_slug_in(index: index, slug: name) {
+    IdentityResolved { identity } => DispatchKeyResolved { identity_key: identity as String }
+    IdentityAmbiguous { slug, matches } => DispatchKeyRefused { cause: DispatchBranchNameAmbiguous { branch: branch, name: slug, matches: matches } }
+    IdentityUnknown { slug } =>
+      if ends_with(s: name, suffix: closing_contract_key_suffix) && string_length(s: name) > string_length(s: closing_contract_key_suffix) {
+        let parent = substring(s: name, start: 0, end: string_length(s: name) - string_length(s: closing_contract_key_suffix))
+        match resolve_slug_in(index: index, slug: parent) {
+          IdentityResolved { identity } => DispatchKeyResolved { identity_key: concat(identity as String, closing_contract_key_suffix) }
+          IdentityAmbiguous { slug: parent_slug, matches } => DispatchKeyRefused { cause: DispatchBranchNameAmbiguous { branch: branch, name: parent_slug, matches: matches } }
+          IdentityUnknown { slug: _ } => DispatchKeyUnminted { name: slug }
+        }
+      } else {
+        DispatchKeyUnminted { name: slug }
+      }
+  }
+}
+
+type DispatchBranchFold { kept: Int, moves: List<DispatchBranchMove>, causes: List<DispatchBranchRefusal>, targets: Set<String> }
+
+fn dispatch_branch_lines_of(git_output: String) -> List<String> {
+  filter(map(split(s: git_output, delimiter: "\n"), l => trim(l)), l => l != "")
+}
+
+fn dispatch_branch_fold_move(acc: DispatchBranchFold, existing: Set<String>, move: DispatchBranchMove) -> DispatchBranchFold {
+  if set_contains(existing, move.to) || set_contains(acc.targets, move.to) {
+    DispatchBranchFold { kept: acc.kept, moves: acc.moves, causes: concat(acc.causes, [DispatchBranchTargetTaken { branch: move.from, target: move.to }]), targets: acc.targets }
+  } else {
+    DispatchBranchFold { kept: acc.kept, moves: concat(acc.moves, [move]), causes: acc.causes, targets: set_insert(acc.targets, move.to) }
+  }
+}
+
+fn dispatch_branch_plan_of(index: RoadmapIdentityIndex, git_output: String) -> DispatchBranchPlan {
+  let lines = dispatch_branch_lines_of(git_output: git_output)
+  let no_branches: Set<String> = empty_set()
+  let existing = fold(lines, init: no_branches, f: (acc, l) => set_insert(acc, l))
+  let folded = fold(lines, init: DispatchBranchFold { kept: 0, moves: [], causes: [], targets: no_branches }, f: (acc, line) => match dispatch_branch_parts(line: line) {
+    NotDispatchBranchParts => acc
+    DispatchBranchKeyed { key, attempt_key } => match attempt_subject_of_key(key: key) {
+      AttemptSubjectMinted { identity: _ } => DispatchBranchFold { kept: acc.kept + 1, moves: acc.moves, causes: acc.causes, targets: acc.targets }
+      AttemptSubjectUnaddressable { key: k } => DispatchBranchFold { kept: acc.kept, moves: acc.moves, causes: concat(acc.causes, [DispatchBranchUnaddressable { branch: line, key: k }]), targets: acc.targets }
+      AttemptSubjectNotMinted { key: name } => match dispatch_key_resolution(index: index, branch: line, name: name) {
+        DispatchKeyRefused { cause } => DispatchBranchFold { kept: acc.kept, moves: acc.moves, causes: concat(acc.causes, [cause]), targets: acc.targets }
+        DispatchKeyResolved { identity_key } => dispatch_branch_fold_move(acc: acc, existing: existing, move: DispatchBranchMove {
+          from: line, to: dispatch_branch_name_for_key(key: identity_key, attempt_key: attempt_key), disposition: DispatchBranchRekeyed,
+        })
+        DispatchKeyUnminted { name: unminted } => dispatch_branch_fold_move(acc: acc, existing: existing, move: DispatchBranchMove {
+          from: line, to: concat(dispatch_abandoned_branch_prefix, substring(s: line, start: string_length(s: dispatch_branch_prefix), end: string_length(s: line))),
+          disposition: DispatchBranchArchivedUnminted { name: unminted },
+        })
+      }
+    }
+  })
+  if count(folded.causes) > 0 { DispatchBranchesRefused { causes: folded.causes } }
+  else { DispatchBranchesPlanned { kept: folded.kept, moves: folded.moves } }
+}
+
+fn dispatch_branch_refusal_line(cause: DispatchBranchRefusal) -> String {
+  match cause {
+    DispatchBranchNameAmbiguous { branch, name, matches } => join(["refusal=branch-name-ambiguous branch=", branch, " name=", name, " matches=", to_string(value: matches)], "")
+    DispatchBranchUnaddressable { branch, key } => join(["refusal=branch-key-unaddressable branch=", branch, " key=", key], "")
+    DispatchBranchTargetTaken { branch, target } => join(["refusal=branch-target-taken branch=", branch, " target=", target], "")
+  }
+}
+
+fn dispatch_branch_disposition_word(d: DispatchBranchDisposition) -> String {
+  match d {
+    DispatchBranchRekeyed => "rekeyed"
+    DispatchBranchArchivedUnminted { name: _ } => "archived-unminted"
+  }
+}
+
+fn dispatch_branch_is_archived(m: DispatchBranchMove) -> Bool {
+  match m.disposition {
+    DispatchBranchRekeyed => false
+    DispatchBranchArchivedUnminted { name: _ } => true
+  }
+}
+
+fn dispatch_branch_move_lines(moves: List<DispatchBranchMove>) -> List<String> {
+  map(moves, m => join([dispatch_branch_disposition_word(d: m.disposition), " ", m.from, " ", m.to], ""))
+}
+
+fn dispatch_branch_plan_report(plan: DispatchBranchPlan) -> String {
+  match plan {
+    DispatchBranchesPlanned { kept, moves } => report_lines(lines: concat([
+      "verdict=planned",
+      join(["kept=", to_string(value: kept)], ""),
+      join(["rekeyed=", to_string(value: count(filter(moves, m => !dispatch_branch_is_archived(m: m))))], ""),
+      join(["archived=", to_string(value: count(filter(moves, m => dispatch_branch_is_archived(m: m))))], ""),
+      "refusals=0",
+    ], dispatch_branch_move_lines(moves: moves)))
+    DispatchBranchesRefused { causes } => report_lines(lines: concat([
+      "verdict=refused",
+      join(["refusals=", to_string(value: count(causes))], ""),
+    ], map(causes, c => dispatch_branch_refusal_line(cause: c))))
+  }
+}
+
+type DispatchBranchListing
+  = DispatchBranchesListed { git_output: String }
+  | DispatchBranchesUnlisted { detail: String }
+
+fn dispatch_branch_listing(repo: String, git_program: String) -> DispatchBranchListing {
+  let listed = gunbc.WitnessBin.Run(
+    workdir: repo as FilePath,
+    bin_path: git_program as FilePath,
+    args: concat(git_for_each_ref_dispatch_argv().args, [concat("refs/heads/", dispatch_abandoned_branch_prefix)]),
+    expect: OutcomeIsData,
+  )
+  if listed.success { DispatchBranchesListed { git_output: listed.stdout } }
+  else { DispatchBranchesUnlisted { detail: listed.stderr } }
+}
+
+fn dispatch_branch_plan_in(repo: String, git_program: String) -> DispatchBranchPlanRead {
+  match dispatch_branch_listing(repo: repo, git_program: git_program) {
+    DispatchBranchesUnlisted { detail } => DispatchBranchPlanUnread { detail: detail }
+    DispatchBranchesListed { git_output } => DispatchBranchPlanReadOk {
+      plan: dispatch_branch_plan_of(index: roadmap_identity_index_of(registry: roadmap_identity_registry()), git_output: git_output),
+    }
+  }
+}
+
+type DispatchBranchPlanRead
+  = DispatchBranchPlanReadOk { plan: DispatchBranchPlan }
+  | DispatchBranchPlanUnread { detail: String }
+
+fn dispatch_branches_dry_run(repo: String, git_program: String, report: String) -> ProcessExit {
+  match dispatch_branch_plan_in(repo: repo, git_program: git_program) {
+    DispatchBranchPlanUnread { detail } => refused_exit(lines: [join(["refusal=branches-unlisted detail=", detail], "")])
+    DispatchBranchPlanReadOk { plan } => {
+      let text = dispatch_branch_plan_report(plan: plan)
+      match plan {
+        DispatchBranchesRefused { causes: _ } => reported(report: report, text: text, verdict: ExitFailure { code: 1, reason: text })
+        DispatchBranchesPlanned { kept: _, moves: _ } => reported(report: report, text: text, verdict: ExitSuccess)
+      }
+    }
+  }
+}
+
+type DispatchBranchMoveFold { moved: Int, failure: String? }
+
+fn dispatch_branches_moved(repo: String, git_program: String, moves: List<DispatchBranchMove>) -> DispatchBranchMoveFold {
+  fold(moves, init: DispatchBranchMoveFold { moved: 0, failure: none }, f: (acc, m) => match acc.failure {
+    Present { value: _ } => acc
+    Absent => {
+      let ran = gunbc.WitnessBin.Run(
+        workdir: repo as FilePath,
+        bin_path: git_program as FilePath,
+        args: shape_git_branch_move_args(from: m.from, to: m.to),
+        expect: OutcomeIsData,
+      )
+      if ran.success { DispatchBranchMoveFold { moved: acc.moved + 1, failure: none } }
+      else { DispatchBranchMoveFold { moved: acc.moved, failure: Present { value: join(["refusal=branch-move-failed from=", m.from, " to=", m.to, " detail=", ran.stderr], "") } } }
+    }
+  })
+}
+
+fn dispatch_branch_readback_disagreements(repo: String, git_program: String, moves: List<DispatchBranchMove>) -> List<String> {
+  match dispatch_branch_listing(repo: repo, git_program: git_program) {
+    DispatchBranchesUnlisted { detail } => [join(["refusal=readback-unlisted detail=", detail], "")]
+    DispatchBranchesListed { git_output } => {
+      let lines = dispatch_branch_lines_of(git_output: git_output)
+      let none_listed: Set<String> = empty_set()
+      let listed = fold(lines, init: none_listed, f: (acc, l) => set_insert(acc, l))
+      let absent = fold(moves, init: [], f: (acc, m) => if set_contains(listed, m.to) && !set_contains(listed, m.from) { acc } else { concat(acc, [join(["refusal=readback-move-unseen from=", m.from, " to=", m.to], "")]) })
+      let refused = match dispatch_attempt_branches(git_output: git_output) {
+        DispatchAttemptBranchesRead { attempts: _ } => []
+        DispatchAttemptBranchesRefused { detail, refused } => [join(["refusal=readback-attempts-refused count=", to_string(value: refused), " first=", detail], "")]
+      }
+      concat(absent, refused)
+    }
+  }
+}
+
+fn dispatch_branches_apply(repo: String, git_program: String, report: String) -> ProcessExit {
+  match dispatch_branch_plan_in(repo: repo, git_program: git_program) {
+    DispatchBranchPlanUnread { detail } => refused_exit(lines: [join(["refusal=branches-unlisted detail=", detail], "")])
+    DispatchBranchPlanReadOk { plan } => match plan {
+      DispatchBranchesRefused { causes: _ } => ExitFailure { code: 1, reason: dispatch_branch_plan_report(plan: plan) }
+      DispatchBranchesPlanned { kept: _, moves } => {
+        let applied = dispatch_branches_moved(repo: repo, git_program: git_program, moves: moves)
+        match applied.failure {
+          Present { value: failure } => refused_exit(lines: [failure, join(["moved_before_failure=", to_string(value: applied.moved)], "")])
+          Absent => {
+            let disagreements = dispatch_branch_readback_disagreements(repo: repo, git_program: git_program, moves: moves)
+            if count(disagreements) > 0 { refused_exit(lines: disagreements) } else {
+              reported(report: report, text: join([dispatch_branch_plan_report(plan: plan), join(["moved=", to_string(value: applied.moved), "\n"], "")], ""), verdict: ExitSuccess)
+            }
+          }
+        }
+      }
+    }
+  }
+}

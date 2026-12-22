@@ -1,0 +1,27 @@
+module gunbc.auth.arrival_federation_provision
+
+import gunbc.auth.dedicated_federation_provision { DedicatedFederation, StandingPoolImpersonation }
+import gunbc.auth.arrival_federation_pair {
+  ArrivalFederationPair,
+  arrival_wif_pool_id, arrival_wif_provider_id, arrival_pool_display_name,
+  arrival_wif_attribute_mapping, arrival_attribute_condition, arrival_principal_set,
+  arrival_service_account, arrival_service_account_id, arrival_principal_member,
+  arrival_secret_grants,
+}
+
+fn arrival_dedicated_federation(pair: ArrivalFederationPair) -> DedicatedFederation {
+  DedicatedFederation {
+    label: concat(pair.unit as String, " arrival federation"),
+    pool_id: arrival_wif_pool_id(pair: pair),
+    pool_display_name: arrival_pool_display_name(pair: pair),
+    provider_id: arrival_wif_provider_id(pair: pair),
+    attribute_mapping: arrival_wif_attribute_mapping,
+    attribute_condition: arrival_attribute_condition(pair: pair),
+    impersonation: StandingPoolImpersonation { principal_set: arrival_principal_set(pair: pair) },
+    service_account: arrival_service_account(pair: pair),
+    service_account_id: arrival_service_account_id(pair: pair),
+    service_account_display_name: arrival_pool_display_name(pair: pair),
+    service_account_member: arrival_principal_member(pair: pair),
+    secret_grants: arrival_secret_grants(pair: pair),
+  }
+}

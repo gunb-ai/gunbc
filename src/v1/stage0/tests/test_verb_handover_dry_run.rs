@@ -483,3 +483,69 @@ fn native_plus_registry_batch_refuses_before_any_host_effect() {
         "a mixed batch is refused before the promotion probe and the user-work re-exec; output: {t}"
     );
 }
+
+/// THE FALLBACK'S OWN CONTROL (gunb-ai/gunbc#18488). The stripped environment carries no SSH
+/// identity, so remote dispatch cannot serve this claim. The request refuses with exit 2 and runs
+/// nothing here: no local prelude, no claim execution. Before #18488 the same argv fell back to
+/// running the batch on this host.
+#[test]
+fn a_remote_that_cannot_serve_refuses_instead_of_running_the_claim_here() {
+    let out = gunbc(&["test", CLAIM]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "an unserved claim refuses with exit 2; output: {t}"
+    );
+    assert!(
+        t.contains("gunbc test: REFUSED: remote-client-unavailable (identity-unconfigured)")
+            && t.contains("nothing ran on this host")
+            && t.contains("receipt .gunbc-remote-receipts/"),
+        "the refusal must name its typed cause, that nothing ran here, and its receipt; output: {t}"
+    );
+    assert!(
+        !t.contains("falling back to local execution"),
+        "the request fell back to a local run; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "the local claim prelude ran after the remote refused; output: {t}"
+    );
+}
+
+/// A blank `--fixture-store` used to select the local route and then be discarded at admission, so
+/// an ordinary hermetic claim ran here. It now refuses before any host effect.
+#[test]
+fn a_blank_fixture_store_refuses_before_any_host_effect() {
+    let out = gunbc(&["test", "--fixture-store", " ", CLAIM]);
+    let t = text(&out);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "a blank store refuses with exit 2; output: {t}"
+    );
+    assert!(
+        t.contains("--fixture-store names no directory"),
+        "the refusal must name the blank store; output: {t}"
+    );
+    assert!(
+        !t.contains("memory-cgroup-bind:"),
+        "a refused blank store reached the local prelude; output: {t}"
+    );
+}
+
+/// The positive route control: `--local` is the one spelling that runs a claim here, and it takes
+/// the local route without attempting remote dispatch or printing the remote refusal.
+#[test]
+fn the_local_flag_runs_here_without_attempting_remote_dispatch() {
+    let out = gunbc(&["test", "--local", CLAIM]);
+    let t = text(&out);
+    assert!(
+        !t.contains("attempting remote execution") && !t.contains("remote-client-unavailable"),
+        "--local must not enter the remote dispatch; output: {t}"
+    );
+    assert!(
+        t.contains("memory-cgroup-bind:") && t.contains("claim route:"),
+        "--local must reach the local prelude and the claim route; output: {t}"
+    );
+}

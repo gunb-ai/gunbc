@@ -1,8 +1,11 @@
 module test.claim.roadmap.roadmap_schedule_leaf_expansion_witness
 
-import std.types { Bool, Int }
+import std.types { Bool, Int, String }
 import std.integer { nat_to_int }
 import std.algebra { contains }
+import std.optional { Present, Absent }
+import gunbc.planning.piece { MintedIdentity }
+import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_decomposition {
   findings_family, WorkDecomposition, expand_node, expand_decomposition, occurrence_is_offered_claimable,
@@ -22,8 +25,15 @@ fn nested_days_eq(nested: LeafPricing, want: Int) -> Bool {
   }
 }
 
+fn plan_identity(name: String) -> MintedIdentity {
+  match plan_roadmap_node_identity(node: nid(s: name)) {
+    Present { value: identity } => identity
+    Absent => "rn_FIXTURE_NOT_A_PLAN_PIECE" as MintedIdentity
+  }
+}
+
 fn findings_fixture() -> WorkDecomposition {
-  decomposition(node: "literal-elaboration", waits_on: [], stages: [
+  decomposition(node: "literal-elaboration", identity: plan_identity(name: "literal-elaboration"), waits_on: [], stages: [
     [leaf(label: "probe", days: 1)],
     [findings_family(label: "findings", days: 1, probe: "probe", owner: "literal-elaboration")],
   ])
@@ -54,14 +64,14 @@ test fn no_assumed_findings_member_is_ever_offered_claimable() -> Bool {
 test fn a_planted_waits_on_naming_a_stage_the_parent_lacks_refuses_through_the_carriers_own_claim() -> Bool {
   let parent = "roadmap-schedule-list-scheduling"
   let child = "roadmap-schedule-calendar-binding"
-  let beyond = decomposition(node: child, waits_on: [
+  let beyond = decomposition(node: child, identity: plan_identity(name: child), waits_on: [
     waits(item: parent, from_stage: 99, into_stage: 0),
   ], stages: [
     [
       leaf(label: "planted leaf", days: 1),
     ],
   ])
-  let admitted = decomposition(node: child, waits_on: [
+  let admitted = decomposition(node: child, identity: plan_identity(name: child), waits_on: [
     waits(item: parent, from_stage: 0, into_stage: 0),
   ], stages: [
     [
@@ -77,8 +87,8 @@ test fn a_planted_waits_on_naming_a_stage_the_parent_lacks_refuses_through_the_c
   let adm_ok = match expand_decomposition(d: admitted, findings_count: 3) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       count(edges) >= 1
-        && all(edges, ed => ed.from.item == nid(s: parent) && nat_to_int(n: ed.from.stage) == 0
-          && ed.to.item == nid(s: child) && nat_to_int(n: ed.to.stage) == 0 && nat_to_int(n: ed.to.piece) == 0 && nat_to_int(n: ed.to.member) == 0)
+        && all(edges, ed => ed.from.identity == plan_identity(name: parent) && nat_to_int(n: ed.from.stage) == 0
+          && ed.to.identity == plan_identity(name: child) && nat_to_int(n: ed.to.stage) == 0 && nat_to_int(n: ed.to.piece) == 0 && nat_to_int(n: ed.to.member) == 0)
     ExpansionRejected { cause } => false
   }
   beyond_ok
@@ -88,13 +98,13 @@ test fn a_planted_waits_on_naming_a_stage_the_parent_lacks_refuses_through_the_c
 }
 
 test fn a_nonpositive_declared_population_refuses_while_a_positive_one_expands() -> Bool {
-  let zero_pop = decomposition(node: "declared-pop-zero-fixture", waits_on: [], stages: [
+  let zero_pop = decomposition(node: "declared-pop-zero-fixture", identity: "rn_FIXTURE_DECLARED_POP_ZERO_FIXTURE" as MintedIdentity, waits_on: [], stages: [
     [ reading_family(label: "readings", days: 1, members: 0, on: "mod/x", basis: "b", owner: "o") ],
   ])
-  let neg_pop = decomposition(node: "declared-pop-negative-fixture", waits_on: [], stages: [
+  let neg_pop = decomposition(node: "declared-pop-negative-fixture", identity: "rn_FIXTURE_DECLARED_POP_NEGATIVE_FIXTURE" as MintedIdentity, waits_on: [], stages: [
     [ reading_family(label: "readings", days: 1, members: -3, on: "mod/x", basis: "b", owner: "o") ],
   ])
-  let pos_pop = decomposition(node: "declared-pop-positive-fixture", waits_on: [], stages: [
+  let pos_pop = decomposition(node: "declared-pop-positive-fixture", identity: "rn_FIXTURE_DECLARED_POP_POSITIVE_FIXTURE" as MintedIdentity, waits_on: [], stages: [
     [ reading_family(label: "readings", days: 1, members: 2, on: "mod/x", basis: "b", owner: "o") ],
   ])
   let zero_ok = match expand_decomposition(d: zero_pop, findings_count: 0) {
@@ -125,8 +135,8 @@ test fn a_nonpositive_declared_population_refuses_while_a_positive_one_expands()
 }
 
 test fn a_decision_between_two_work_stages_preserves_every_barrier_edge() -> Bool {
-  let node = nid(s: "factory-attempt-execution-on-fabric-lease")
-  let fixture = decomposition(node: "factory-attempt-execution-on-fabric-lease", waits_on: [], stages: [
+  let node = plan_identity(name: "factory-attempt-execution-on-fabric-lease")
+  let fixture = decomposition(node: "factory-attempt-execution-on-fabric-lease", identity: node, waits_on: [], stages: [
     [reading_family(label: "supplied audit", days: 1, members: 8, on: "2026-11-19", basis: "controlled barrier fixture", owner: "factory-attempt-execution-on-fabric-lease")],
     [decision(label: "supplied decision", alternatives: ["a", "b"])],
     [reading_family(label: "supplied cut", days: 1, members: 8, on: "2026-11-19", basis: "controlled barrier fixture", owner: "factory-attempt-execution-on-fabric-lease")],
@@ -139,7 +149,7 @@ test fn a_decision_between_two_work_stages_preserves_every_barrier_edge() -> Boo
         && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 2)) == 8
         && count(edges) == 64
         && all(edges, e =>
-             e.from.item == node && e.to.item == node
+             e.from.identity == node && e.to.identity == node
                && nat_to_int(n: e.from.stage) == 0 && nat_to_int(n: e.to.stage) == 2)
         && all(filter(occurrences, o => nat_to_int(n: o.path.stage) == 2), c =>
              count(filter(edges, e => nat_to_int(n: e.to.member) == nat_to_int(n: c.path.member))) == 8)
@@ -151,7 +161,7 @@ test fn a_decision_between_two_work_stages_preserves_every_barrier_edge() -> Boo
 }
 
 test fn the_fixture_carries_the_stage_barrier_across_its_empty_decision_stage() -> Bool {
-  let d = decomposition(node: "barrier", waits_on: [], stages: [
+  let d = decomposition(node: "barrier", identity: "rn_FIXTURE_BARRIER" as MintedIdentity, waits_on: [], stages: [
     [leaf(label: "audit", days: 1)],
     [decision(label: "pick", alternatives: ["one", "two"])],
     [leaf(label: "cut", days: 1)],
@@ -170,7 +180,7 @@ test fn the_fixture_carries_the_stage_barrier_across_its_empty_decision_stage() 
 }
 
 test fn an_all_stages_empty_item_expands_to_nothing_rather_than_refusing() -> Bool {
-  let d = decomposition(node: "roadmap-schedule-calendar-binding", waits_on: [
+  let d = decomposition(node: "roadmap-schedule-calendar-binding", identity: plan_identity(name: "roadmap-schedule-calendar-binding"), waits_on: [
   ], stages: [
     [ decision(label: "a decision alone", alternatives: ["x", "y"]) ],
     [ join(label: "a join alone") ],
@@ -186,7 +196,7 @@ test fn an_all_stages_empty_item_expands_to_nothing_rather_than_refusing() -> Bo
 test fn a_waits_on_naming_an_empty_child_stage_resolves_to_its_nearest_nonempty_predecessor() -> Bool {
   let child = "roadmap-schedule-calendar-binding"
   let parent = "roadmap-schedule-list-scheduling"
-  let d = decomposition(node: child, waits_on: [ waits(item: parent, from_stage: 0, into_stage: 1) ], stages: [
+  let d = decomposition(node: child, identity: plan_identity(name: child), waits_on: [ waits(item: parent, from_stage: 0, into_stage: 1) ], stages: [
     [ leaf(label: "stage zero work", days: 2) ],
     [ decision(label: "empty middle", alternatives: ["a", "b"]) ],
     [ leaf(label: "stage two work", days: 1) ],
@@ -195,9 +205,9 @@ test fn a_waits_on_naming_an_empty_child_stage_resolves_to_its_nearest_nonempty_
   match expand_decomposition(d: d, findings_count: 0) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } =>
       admitted_by_gate
-        && count(filter(edges, e => e.from.item == nid(s: parent))) > 0
-        && all(filter(edges, e => e.from.item == nid(s: parent)), e =>
-             e.to.item == nid(s: child) && nat_to_int(n: e.to.stage) == 0
+        && count(filter(edges, e => e.from.identity == plan_identity(name: parent))) > 0
+        && all(filter(edges, e => e.from.identity == plan_identity(name: parent)), e =>
+             e.to.identity == plan_identity(name: child) && nat_to_int(n: e.to.stage) == 0
                && nat_to_int(n: e.from.stage) == 0)
     ExpansionRejected { cause } => false
   }
@@ -206,7 +216,7 @@ test fn a_waits_on_naming_an_empty_child_stage_resolves_to_its_nearest_nonempty_
 test fn a_waits_on_whose_child_span_emits_no_occurrence_is_reported_unresolved_not_refused() -> Bool {
   let child = "roadmap-schedule-calendar-binding"
   let parent = "roadmap-schedule-list-scheduling"
-  let d = decomposition(node: child, waits_on: [ waits(item: parent, from_stage: 0, into_stage: 0) ], stages: [
+  let d = decomposition(node: child, identity: plan_identity(name: child), waits_on: [ waits(item: parent, from_stage: 0, into_stage: 0) ], stages: [
     [ decision(label: "empty head", alternatives: ["a", "b"]) ],
     [ leaf(label: "stage one work", days: 1) ],
   ])
@@ -216,7 +226,7 @@ test fn a_waits_on_whose_child_span_emits_no_occurrence_is_reported_unresolved_n
       admitted_by_gate
         && count(occurrences) == 1
         && count(filter(occurrences, o => nat_to_int(n: o.path.stage) == 1)) == 1
-        && count(filter(edges, e => e.from.item == nid(s: parent))) == 0
+        && count(filter(edges, e => e.from.identity == plan_identity(name: parent))) == 0
         && count(unresolved_waits) == 1
         && count(filter(unresolved_waits, u =>
              (match u.side { Into => true  From => false })
@@ -229,8 +239,8 @@ test fn a_waits_on_whose_child_span_emits_no_occurrence_is_reported_unresolved_n
 
 test fn a_composite_is_not_expanded_but_is_reported_with_its_nested_day_total() -> Bool {
   let child = "roadmap-schedule-calendar-binding"
-  let node = nid(s: child)
-  let d = decomposition(node: child, waits_on: [
+  let node = plan_identity(name: child)
+  let d = decomposition(node: child, identity: node, waits_on: [
   ], stages: [
     [ leaf(label: "real work", days: 1), piece(label: "a hidden bundle", stages: [
       [ leaf(label: "nested one", days: 2), leaf(label: "nested two", days: 3) ],
@@ -243,7 +253,7 @@ test fn a_composite_is_not_expanded_but_is_reported_with_its_nested_day_total() 
         && count(edges) == 0
         && count(omitted_composites) == 1
         && count(filter(omitted_composites, c =>
-             c.path.item == node
+             c.path.identity == node
                && nat_to_int(n: c.path.stage) == 0
                && nat_to_int(n: c.path.piece) == 1
                && nat_to_int(n: c.path.member) == 0

@@ -94,7 +94,7 @@ import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
   rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
   rust_host_seam_bridge_by_declaration,
-  rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
+  rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
   rust_host_seam_call_ambiguity_refusal_reason_for_emission,
   rust_host_string_op_override_applies,
@@ -3414,14 +3414,14 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
   } else {
     []
   }
-  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file, cli_dispatch_file)
+  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file |> map(g => g.file), cli_dispatch_file |> map(g => g.file))
   let all_mod_paths = concat(
     module_paths,
     v2_std_text_stub |> map(f => f.path),
     v2_std_integer_stub |> map(f => f.path),
     [rt_file.path],
-    dry_run_file |> map(f => f.path),
-    cli_dispatch_file |> map(f => f.path)
+    dry_run_file |> map(g => g.file.path),
+    cli_dispatch_file |> map(g => g.file.path)
   )
   let lib_path = concat(rust_source_root(), "lib", rust_source_ext())
   let emitted_paths = concat(
@@ -3451,7 +3451,14 @@ fn emit_rust_selected(typed: ResolvedGraph, declarations: EmitDeclarations?, sel
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
-  let generated_fragment_files = concat(concat(concat(v2_std_text_stub, v2_std_integer_stub), [rt_file]), concat(concat(dry_run_file, cli_dispatch_file), compiler_tests_file))
+  let generated_fragment_carriages = concat(
+    concat(
+      concat(
+        concat(v2_std_text_stub, v2_std_integer_stub) |> map(f => ScanFragmentSource { file: f }),
+        [ScanFragmentSource { file: rt_file }]),
+      concat(dry_run_file, cli_dispatch_file) |> map(g => CarryFragmentSource { facts: g })),
+    compiler_tests_file |> map(f => ScanFragmentSource { file: f }))
+  let generated_fragment_files = generated_fragment_sources(sources: generated_fragment_carriages)
   let inline_edges = emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
   EmitResult {
     files: files,
@@ -3497,9 +3504,42 @@ fn emitted_inline_path_edges(file: TextFile, module_basenames: Map<String, Bool>
   inline_path_edges_from_targets(targets: emitted_fragment_crate_targets(content: file.content), from: from, module_basenames: module_basenames)
 }
 
-fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List<TextFile>, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+type GeneratedFileFacts {
+  file: TextFile,
+  crate_targets: List<String>
+}
+
+type DispatchArmFacts {
+  text: String,
+  crate_targets: List<String>
+}
+
+type GeneratedFragmentSource
+  = ScannedGeneratedBlob { file: TextFile }
+  | CarriedGeneratedFile { file: TextFile, crate_targets: List<String> }
+
+type GeneratedFragmentCarriage
+  = ScanFragmentSource { file: TextFile }
+  | CarryFragmentSource { facts: GeneratedFileFacts }
+
+fn generated_fragment_sources(sources: List<GeneratedFragmentCarriage>) -> List<GeneratedFragmentSource> {
+  sources |> map(s => match s {
+    ScanFragmentSource { file } => ScannedGeneratedBlob { file: file }
+    CarryFragmentSource { facts } => CarriedGeneratedFile { file: facts.file, crate_targets: facts.crate_targets }
+  })
+}
+
+fn generated_fragment_edges(source: GeneratedFragmentSource, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
+  match source {
+    ScannedGeneratedBlob { file } => emitted_inline_path_edges(file: file, module_basenames: module_basenames)
+    CarriedGeneratedFile { file, crate_targets } =>
+      inline_path_edges_from_targets(targets: crate_targets, from: rust_emitted_module_basename(path: file.path), module_basenames: module_basenames)
+  }
+}
+
+fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List<GeneratedFragmentSource>, module_basenames: Map<String, Bool>) -> List<EmittedEdge> {
   let from_published = emissions |> flat_map(e => inline_path_edges_from_targets(targets: e.fragment_crate_targets, from: rust_emitted_module_basename(path: e.file.path), module_basenames: module_basenames))
-  let from_generated = generated_files |> flat_map(f => emitted_inline_path_edges(file: f, module_basenames: module_basenames))
+  let from_generated = generated_files |> flat_map(s => generated_fragment_edges(source: s, module_basenames: module_basenames))
   concat(from_published, from_generated)
 }
 
@@ -9301,11 +9341,6 @@ fn rust_host_seam_is_realized(module_path: String, name: String, body: Node, sou
     && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
 }
 
-fn rust_host_seam_is_unrealized(module_path: String, name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
-    && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name) == false
-}
-
 fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {
   match rust_seam_bridge_for_declaration(declaration: decl_ref(module_path: module_path, decl_name: name)) {
     Present { value: _ } => true
@@ -9535,15 +9570,6 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       make_indent(level: 1),
       rust_host_seam_definition_refusal(reason: seam_definition_refusal_reason), "\n}")
-  }
-  if rust_host_seam_is_unrealized(module_path: scope.module_name, name: name, body: body, source_indices: si) {
-    let kw = rust_items().func_keyword
-    return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
-      make_indent(level: 1),
-      "panic!(\"unrealized host seam '", name, "' in ", scope.module_name,
-      ": this declaration's whole body is a self-call, so it has no behaviour on this target. ",
-      "It compiles as a refusal rather than as recursion. Give it a row in ",
-      "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword
@@ -17797,6 +17823,10 @@ fn cli_dispatch_host_boundary_template(method: String) -> String? {
     Present { value: "stage0_command" }
   } else if method == "run_verb" {
     Present { value: "run_verb" }
+  } else if method == "compiler_identity_verb" {
+    Present { value: "identity_verb" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "identity_verb" }
   } else {
     none
   }
@@ -17807,6 +17837,8 @@ fn emit_host_boundary_function(sub: CliSubcommandRow, method: String, template: 
     emit_stage0_host_boundary_function(sub: sub, method: method)
   } else if template == "run_verb" {
     emit_run_verb_host_boundary_function(sub: sub, method: method)
+  } else if template == "identity_verb" {
+    emit_identity_verb_host_boundary_function(sub: sub, method: method)
   } else {
     concat("compile_error!(\"REFUSED: host boundary template has no renderer: ", concat(template, "\");\n"))
   }
@@ -17862,6 +17894,96 @@ fn emit_run_verb_host_boundary_function(sub: CliSubcommandRow, method: String) -
     "}\n")
 }
 
+fn identity_verb_derivation_path(method: String) -> String? {
+  if method == "compiler_identity_verb" {
+    Present { value: "v1_compiler::cli_run::compiler_identity_for_subject" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "v1_compiler::cli_run::target_invocation_host::build_slice_identity_report" }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_print_form(method: String) -> String? {
+  if method == "compiler_identity_verb" {
+    Present { value: "println!" }
+  } else if method == "build_slice_identity_verb" {
+    Present { value: "print!" }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_path_operand(method: String, field: String) -> String? {
+  let key = concat(method, ".", field)
+  if key == "compiler_identity_verb.subject_root" {
+    Present { value: key }
+  } else if key == "build_slice_identity_verb.checkout" {
+    Present { value: key }
+  } else {
+    none
+  }
+}
+
+fn identity_verb_host_body_argument_slots(method: String) -> List<String> {
+  if method == "compiler_identity_verb" {
+    ["subject_root", "toolchain"]
+  } else if method == "build_slice_identity_verb" {
+    ["checkout"]
+  } else {
+    []
+  }
+}
+
+fn identity_verb_host_body_slot_argument(sub: CliSubcommandRow, method: String, slot: String) -> String {
+  let ty = cli_dispatch_field_type(sub: sub, field: slot)
+  let bound = (modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
+  if !bound {
+    concat("        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ", concat(slot, "\"),\n"))
+  } else if ty != "String" {
+    concat("        compile_error!(\"REFUSED: identity verb host body has no argument form for field type ", concat(ty, "\"),\n"))
+  } else {
+    match identity_verb_path_operand(method: method, field: slot) {
+      Present { value: _ } => concat("        std::path::Path::new(&", concat(slot, "),\n"))
+      Absent => concat("        &", concat(slot, ",\n"))
+    }
+  }
+}
+
+fn emit_identity_verb_host_boundary_function(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let call_args = identity_verb_host_body_argument_slots(method: method) |> map(slot => identity_verb_host_body_slot_argument(sub: sub, method: method, slot: slot)) |> join(separator: "")
+  match identity_verb_derivation_path(method: method) {
+    Present { value: derivation } => match identity_verb_print_form(method: method) {
+      Present { value: print_form } => concat(
+        "pub fn ", method, "_host_body(\n",
+        "    _host: &RetainedCliHost,\n",
+        param_fields,
+        ") -> ! {\n",
+        "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n",
+        "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n",
+        "    // host-side is what the body REACHES: the one derivation it calls, the print that\n",
+        "    // reports it, and the two exit codes that carry it to the process.\n",
+        "    match ", derivation, "(\n",
+        call_args,
+        "    ) {\n",
+        "        Ok(value) => {\n",
+        "            ", print_form, "(\"\{value}\");\n",
+        "            std::process::exit(0);\n",
+        "        }\n",
+        "        Err(cause) => {\n",
+        "            eprintln!(\"REFUSED: \{cause}\");\n",
+        "            std::process::exit(2);\n",
+        "        }\n",
+        "    }\n",
+        "}\n")
+      Absent => concat("compile_error!(\"REFUSED: identity verb host body has no print form for method ", concat(method, "\");\n"), "\n")
+    }
+    Absent => concat("compile_error!(\"REFUSED: identity verb host body has no derivation for method ", concat(method, "\");\n"), "\n")
+  }
+}
+
 fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
   gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => match cli_dispatch_host_boundary_template(method: method) {
@@ -17903,7 +18025,9 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
     "            },\n",
     "        );\n",
     "        Verdict {\n",
-    "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n",
+    "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n",
+    "                outcome.termination,\n",
+    "            ) as i32,\n",
     "            message: Some(outcome.message),\n",
     "        }\n",
     "        .apply()\n",
@@ -18297,49 +18421,60 @@ fn cli_dispatch_host_method_name(sub: CliSubcommandRow) -> String? {
   }
 }
 
-fn emit_generated_dispatch_match_arm(sub: CliSubcommandRow, crate_name: String, executor_name: String) -> String {
+fn emit_generated_dispatch_match_arm(sub: CliSubcommandRow, crate_name: String, executor_name: String) -> DispatchArmFacts {
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
   let call_args = fields |> join(separator: ", ")
   match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => concat(
-      "        (Commands::", sub.variant, if binds == "" { "" } else { concat(" { ", binds, " }") }, ", _)" ,
-      " => ", executor_name, ".", method, "(", call_args, "),")
+    Present { value: method } => DispatchArmFacts {
+      text: concat(
+        "        (Commands::", sub.variant, if binds == "" { "" } else { concat(" { ", binds, " }") }, ", _)" ,
+        " => ", executor_name, ".", method, "(", call_args, "),"),
+      crate_targets: [] }
     Absent => match sub.realization {
-      CliRefusesUnwired { successor } => concat(
-        "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: ", successor, " is not wired\"); std::process::exit(2); },")
-      CliKnownOperationNoRealization { operation } => concat(
-        "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ", operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },")
+      CliRefusesUnwired { successor } => DispatchArmFacts {
+        text: concat(
+          "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: ", successor, " is not wired\"); std::process::exit(2); },"),
+        crate_targets: [] }
+      CliKnownOperationNoRealization { operation } => DispatchArmFacts {
+        text: concat(
+          "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ", operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },"),
+        crate_targets: [] }
       CliInvokesBootstrapDagOperation { binding } => emit_bootstrap_dag_operation_match_arm(sub: sub, binding: binding, crate_name: crate_name)
-      CliRetainedHostKernel => ""
-      CliDelegatesToHostFn { symbol: _ } => ""
-      CliInvokesBoundTargetProducer => ""
+      CliRetainedHostKernel => DispatchArmFacts { text: "", crate_targets: [] }
+      CliDelegatesToHostFn { symbol: _ } => DispatchArmFacts { text: "", crate_targets: [] }
+      CliInvokesBoundTargetProducer => DispatchArmFacts { text: "", crate_targets: [] }
     }
   }
 }
 
-fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<CliSubcommandRow>, executor_name: String) -> TextFile {
+fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<CliSubcommandRow>, executor_name: String) -> GeneratedFileFacts {
   let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub, depth: 0)) |> join(separator: "\n")
   let host_methods = rows |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => [emit_cli_dispatch_host_method(sub: sub, method: method)]
     Absent => []
   }) |> join(separator: "")
-  let arms = rows |> map(sub => emit_generated_dispatch_match_arm(sub: sub, crate_name: crate_name, executor_name: executor_name)) |> join(separator: "\n")
-  TextFile {
-    path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-    content: concat(
-      "// Generated by v1 compiler -- do not edit.\n",
-      "// Authority: gunbc.cli_dispatch_surface.\n\n",
-      "use clap::\{Parser, Subcommand};\n\n",
-      emit_cli_root_struct(binary_name: gunbc_cli_binary_name(), about: gunbc_cli_about(), public: true), "\n\n",
-      "#[derive(Subcommand)]\npub enum Commands {\n", variants, "\n}\n\n",
-      "pub trait CliDispatchHost {\n", host_methods, "}\n\n",
-      "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n    match (command, dry_run) {\n",
-      arms, "\n    }\n}\n")
+  let arm_facts = rows |> map(sub => emit_generated_dispatch_match_arm(sub: sub, crate_name: crate_name, executor_name: executor_name))
+  let arms = arm_facts |> map(a => a.text) |> join(separator: "\n")
+  let crate_targets = unique_strings(items: arm_facts |> flat_map(a => a.crate_targets))
+  GeneratedFileFacts {
+    file: TextFile {
+      path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
+      content: concat(
+        "// Generated by v1 compiler -- do not edit.\n",
+        "// Authority: gunbc.cli_dispatch_surface.\n\n",
+        "use clap::\{Parser, Subcommand};\n\n",
+        emit_cli_root_struct(binary_name: gunbc_cli_binary_name(), about: gunbc_cli_about(), public: true), "\n\n",
+        "#[derive(Subcommand)]\npub enum Commands {\n", variants, "\n}\n\n",
+        "pub trait CliDispatchHost {\n", host_methods, "}\n\n",
+        "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n    match (command, dry_run) {\n",
+        arms, "\n    }\n}\n")
+    },
+    crate_targets: crate_targets
   }
 }
 
-fn emit_gunbc_cli_dispatch_generated_for_rows(crate_name: String, rows: List<CliSubcommandRow>) -> TextFile {
+fn emit_gunbc_cli_dispatch_generated_for_rows(crate_name: String, rows: List<CliSubcommandRow>) -> GeneratedFileFacts {
   match fresh_rust_value_binding_name(
     blocked: dispatch_local_binding_names(rows: rows),
     prefix: gunbc_cli_dispatch_executor_binding_prefix()
@@ -18349,9 +18484,12 @@ fn emit_gunbc_cli_dispatch_generated_for_rows(crate_name: String, rows: List<Cli
       rows: rows,
       executor_name: executor_name
     )
-    Absent => TextFile {
-      path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-      content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n",
+    Absent => GeneratedFileFacts {
+      file: TextFile {
+        path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
+        content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n",
+      },
+      crate_targets: []
     }
   }
 }
@@ -18519,7 +18657,7 @@ fn emit_ambiguous_compiler_pipeline_main_rs(module_names: String) -> TextFile {
   }
 }
 
-fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> TextFile {
+fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> GeneratedFileFacts {
   emit_gunbc_cli_dispatch_generated_for_rows(crate_name: crate_name, rows: gunbc_cli_generated_dispatch_subcommands())
 }
 
@@ -21682,7 +21820,11 @@ fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String 
   }
 }
 
-fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBootstrapDagOperationBinding, crate_name: String) -> String {
+fn cli_dispatch_runtime_module() -> String {
+  "cli_run"
+}
+
+fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBootstrapDagOperationBinding, crate_name: String) -> DispatchArmFacts {
   let operation = admitted_bootstrap_operation_declaration(identity: binding.operation)
   let launcher = bootstrap_dag_operation_launcher(origin: binding.source_origin)
   let fields = modeled_subcommand_bound_fields(sub: sub)
@@ -21693,20 +21835,23 @@ fn emit_bootstrap_dag_operation_match_arm(sub: CliSubcommandRow, binding: CliBoo
       binding.public_options |> map(opt => concat("(\"", opt.parameter, "\".to_string(), ", opt.option_field, ")")),
     )
     |> join(separator: ", ")
+  let runtime_module = module_to_filename(name: cli_dispatch_runtime_module())
   match binding.execution_class {
     BootstrapSuccessorOperation {} => if operation.field != WholeDeclaration {
-      "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");"
-    } else { concat(
-      "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-      "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::cli_run::", launcher, "(\n",
-      "            &[", roots, "],\n",
-      "            &crate::cli_run::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
-      "            \"", operation.module_path, "\",\n",
-      "            \"", operation.decl_name, "\",\n",
-      "            vec![", public_args, "],\n",
-      "            \"", binding.receipt.parameter, "\",\n",
-      "            \"", binding.receipt.path, "\",\n",
-      "        ),") }
+      DispatchArmFacts { text: "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");", crate_targets: [] }
+    } else { DispatchArmFacts {
+      text: concat(
+        "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
+        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::", launcher, "(\n",
+        "            &[", roots, "],\n",
+        "            &crate::", runtime_module, "::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
+        "            \"", operation.module_path, "\",\n",
+        "            \"", operation.decl_name, "\",\n",
+        "            vec![", public_args, "],\n",
+        "            \"", binding.receipt.parameter, "\",\n",
+        "            \"", binding.receipt.path, "\",\n",
+        "        ),"),
+      crate_targets: [runtime_module] } }
   }
 }
 
@@ -22073,7 +22218,7 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "}\n")
 }
 
-fn emit_dry_run_module() -> TextFile {
+fn emit_dry_run_module() -> GeneratedFileFacts {
   let content = concat(
     "// Generated by v1 compiler -- do not edit.\n",
     "//\n",
@@ -22092,5 +22237,5 @@ fn emit_dry_run_module() -> TextFile {
     "    }\n",
     "}\n"
   )
-  TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }
+  GeneratedFileFacts { file: TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }, crate_targets: [] }
 }
