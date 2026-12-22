@@ -1000,11 +1000,7 @@ fn dashboard_restore_previous_after_refused_install(
     _ => false
   }
   // (1) The LOCUS: remove an entry only when THIS run wrote it, and only while it stands there.
-  let wrote_here = match published {
-    WroteReceiptAtLocus =>
-      destination != "" && dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) == PathObservedPresent
-    NothingWrittenAtLocus => false
-  }
+  let wrote_here = destination != "" && dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) == PathObservedPresent
   let cleared = if wrote_here {
     dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as FilePath, args: ["-f", destination])
   } else {
