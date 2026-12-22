@@ -1,40 +1,23 @@
 module gunbc.runner.runner_throughput_qualification_route
 
-import std.integer { int_to_decimal_string }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_to_decimal_string }
-import std.measure { byte_size_count, hardware_thread_count_value }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_filtered_egress { EgressPolicyShape, runner_host_egress_policy }
-import extdeps.systemd { MemoryMax, MemoryHigh, MemorySwapMax, TasksMax, CPUWeight, CPUQuota }
-import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReading, systemd_run_transient_wait_unit_command }
-import extdeps.dns.domain_name { DnsLabel }
-import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname, fleet_machine_mtcollins1 }
-import gunbc.runner.runner_slot_allocation { runner_label_set_union }
-import gunbc.runner.runner_slot_desired { RunnerSlotDesired, RunnerSlotCpuQuota, CpuQuotaResolved, SlotCpuQuotaUnbounded, gunbc_runner_slot_desired }
-import gunbc.runner.runner_throughput_qualification {
-  WorkspaceBacking, RamBackedTmpfs, FloorWorkloadPin,
-  RouteLegStanding, LegAuthorityImplemented, LegAwaitingAuthority, leg_is_wired,
-}
 
 type StageEffect
-  = BmcWrite { gate: DeclarationRef, boot: RouteLegStanding, image: RouteLegStanding }
-  | GitHubControlPlaneWrite { authority: RouteLegStanding }
-  | ObservationOnly { collection: RouteLegStanding }
+  = BmcWrite { gate: std.decl_ref.DeclarationRef, boot: gunbc.runner.runner_throughput_qualification.RouteLegStanding, image: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
+  | GitHubControlPlaneWrite { authority: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
+  | ObservationOnly { collection: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
 
 type QualificationStage
-  = BootHostUnderApprovalGate { host: HostIdentity, boot: RouteLegStanding, image: RouteLegStanding }
-  | RegisterEphemeralRunnerSlot { unit: NonEmptyStr, labels: List<String>, workspace: WorkspaceBacking, registration: RouteLegStanding }
-  | DispatchFloorToSlot { workload: FloorWorkloadPin, selector: List<String>, dispatch: RouteLegStanding }
-  | CollectInstruments { instruments: List<QualificationInstrument>, collection: RouteLegStanding }
-  | DeregisterRunnerSlot { unit: NonEmptyStr, deregistration: RouteLegStanding }
+  = BootHostUnderApprovalGate { host: product.host_identity.HostIdentity, boot: gunbc.runner.runner_throughput_qualification.RouteLegStanding, image: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
+  | RegisterEphemeralRunnerSlot { unit: std.types.NonEmptyStr, labels: std.types.List<String>, workspace: gunbc.runner.runner_throughput_qualification.WorkspaceBacking, registration: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
+  | DispatchFloorToSlot { workload: gunbc.runner.runner_throughput_qualification.FloorWorkloadPin, selector: std.types.List<String>, dispatch: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
+  | CollectInstruments { instruments: std.types.List<QualificationInstrument>, collection: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
+  | DeregisterRunnerSlot { unit: std.types.NonEmptyStr, deregistration: gunbc.runner.runner_throughput_qualification.RouteLegStanding }
 
 fn stage_effect(stage: QualificationStage) -> StageEffect {
   match stage {
     BootHostUnderApprovalGate { host: _, boot: b, image: i } =>
       BmcWrite {
-        gate: decl_ref(module_path: "gunbc.auth.approval_decision_store", decl_name: "grant_from_store"),
+        gate: std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_decision_store", decl_name: "grant_from_store"),
         boot: b,
         image: i,
       }
@@ -45,52 +28,52 @@ fn stage_effect(stage: QualificationStage) -> StageEffect {
   }
 }
 
-fn stage_egress(stage: QualificationStage) -> EgressPolicyShape? {
+fn stage_egress(stage: QualificationStage) -> gunbc.runner.runner_host_filtered_egress.EgressPolicyShape? {
   match stage {
     BootHostUnderApprovalGate { host: _, boot: _, image: _ } => none
-    RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } => Present { value: runner_host_egress_policy }
-    DispatchFloorToSlot { workload: _, selector: _, dispatch: _ } => Present { value: runner_host_egress_policy }
+    RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } => Present { value: gunbc.runner.runner_host_filtered_egress.runner_host_egress_policy }
+    DispatchFloorToSlot { workload: _, selector: _, dispatch: _ } => Present { value: gunbc.runner.runner_host_filtered_egress.runner_host_egress_policy }
     CollectInstruments { instruments: _, collection: _ } => none
-    DeregisterRunnerSlot { unit: _, deregistration: _ } => Present { value: runner_host_egress_policy }
+    DeregisterRunnerSlot { unit: _, deregistration: _ } => Present { value: gunbc.runner.runner_host_filtered_egress.runner_host_egress_policy }
   }
 }
 
-fn cpu_quota_properties(quota: RunnerSlotCpuQuota) -> List<SystemdRunProperty> {
+fn cpu_quota_properties(quota: gunbc.runner.runner_slot_desired.RunnerSlotCpuQuota) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   match quota {
-    SlotCpuQuotaUnbounded => []
-    CpuQuotaResolved { threads: t } => {
-      let percent = hardware_thread_count_value(t: t) * 100
-      [NamedUnitSetting { property: CPUQuota, value: concat(nat_to_decimal_string(value: percent), "%") as NonEmptyStr }]
+    gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded => []
+    gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: t } => {
+      let percent = std.measure.hardware_thread_count_value(t: t) * 100
+      [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.CPUQuota, value: concat(std.nat.nat_to_decimal_string(value: percent), "%") as std.types.NonEmptyStr }]
     }
   }
 }
 
-fn ephemeral_slot_properties(desired: RunnerSlotDesired) -> List<SystemdRunProperty> {
+fn ephemeral_slot_properties(desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(
     [
-      NamedUnitSetting { property: MemoryMax, value: nat_to_decimal_string(value: byte_size_count(b: desired.memory_max)) as NonEmptyStr },
-      NamedUnitSetting { property: MemoryHigh, value: nat_to_decimal_string(value: byte_size_count(b: desired.memory_high)) as NonEmptyStr },
-      NamedUnitSetting { property: MemorySwapMax, value: nat_to_decimal_string(value: byte_size_count(b: desired.memory_swap_max)) as NonEmptyStr },
-      NamedUnitSetting { property: TasksMax, value: int_to_decimal_string(value: desired.tasks_max) as NonEmptyStr },
-      NamedUnitSetting { property: CPUWeight, value: int_to_decimal_string(value: desired.cpu_weight) as NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: desired.memory_max)) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryHigh, value: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: desired.memory_high)) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemorySwapMax, value: std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: desired.memory_swap_max)) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.TasksMax, value: std.integer.int_to_decimal_string(value: desired.tasks_max) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.CPUWeight, value: std.integer.int_to_decimal_string(value: desired.cpu_weight) as std.types.NonEmptyStr },
     ],
     cpu_quota_properties(quota: desired.cpu_quota),
   )
 }
 
-fn ephemeral_slot_command(unit: NonEmptyStr, desired: RunnerSlotDesired, command_argv: List<String>) -> SystemdRunCommandReading {
-  systemd_run_transient_wait_unit_command(unit: unit, properties: ephemeral_slot_properties(desired: desired), command_argv: command_argv)
+fn ephemeral_slot_command(unit: std.types.NonEmptyStr, desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired, command_argv: std.types.List<String>) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+  extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(unit: unit, properties: ephemeral_slot_properties(desired: desired), command_argv: command_argv)
 }
 
-fn ephemeral_slot_labels(name: DnsLabel, attempt: NonEmptyStr) -> List<String> {
-  runner_label_set_union(
-    a: runner_label_set_union(a: gunbc_runner_slot_desired().labels.github_labels, b: [name as String]),
+fn ephemeral_slot_labels(name: extdeps.dns.domain_name.DnsLabel, attempt: std.types.NonEmptyStr) -> std.types.List<String> {
+  gunbc.runner.runner_slot_allocation.runner_label_set_union(
+    a: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().labels.github_labels, b: [name as String]),
     b: [attempt as String],
   )
 }
 
-fn ephemeral_slot_unit(name: DnsLabel, attempt: NonEmptyStr) -> NonEmptyStr {
-  join(["gunbc-qualification-", name as String, "-", attempt as String, ".service"], "") as NonEmptyStr
+fn ephemeral_slot_unit(name: extdeps.dns.domain_name.DnsLabel, attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["gunbc-qualification-", name as String, "-", attempt as String, ".service"], "") as std.types.NonEmptyStr
 }
 
 type QualificationInstrument
@@ -99,20 +82,20 @@ type QualificationInstrument
   | GuestIdleMeminfoAndNproc
   | ConcurrentCohortSeatWindows
 
-fn qualification_instrument_producer(i: QualificationInstrument) -> DeclarationRef {
+fn qualification_instrument_producer(i: QualificationInstrument) -> std.decl_ref.DeclarationRef {
   match i {
     SubjectMemoryReceipts =>
-      decl_ref(module_path: "gunbc.host.memory_envelope_receipt_reading", decl_name: "memory_receipt_line")
+      std.decl_ref.decl_ref(module_path: "gunbc.host.memory_envelope_receipt_reading", decl_name: "memory_receipt_line")
     SubjectStepWalls =>
-      decl_ref(module_path: "extdeps.github.workflow_runs", decl_name: "WorkflowJobStep")
+      std.decl_ref.decl_ref(module_path: "extdeps.github.workflow_runs", decl_name: "WorkflowJobStep")
     GuestIdleMeminfoAndNproc =>
-      decl_ref(module_path: "extdeps.linux.proc_meminfo", decl_name: "meminfo_field_names")
+      std.decl_ref.decl_ref(module_path: "extdeps.linux.proc_meminfo", decl_name: "meminfo_field_names")
     ConcurrentCohortSeatWindows =>
-      decl_ref(module_path: "product.capacity.cohort_observation", decl_name: "seal_cohort")
+      std.decl_ref.decl_ref(module_path: "product.capacity.cohort_observation", decl_name: "seal_cohort")
   }
 }
 
-fn qualification_instrument_wire(i: QualificationInstrument) -> NonEmptyStr {
+fn qualification_instrument_wire(i: QualificationInstrument) -> std.types.NonEmptyStr {
   let producer = qualification_instrument_producer(i: i)
   let what = match i {
     SubjectMemoryReceipts => "each subject step's gunbc test MEMORY RECEIPT at the attempt unit's cgroup (peak, limits, OOM and swap), read by"
@@ -120,53 +103,53 @@ fn qualification_instrument_wire(i: QualificationInstrument) -> NonEmptyStr {
     GuestIdleMeminfoAndNproc => "the guest's idle MemTotal and MemAvailable (fields of) plus nproc and uname -m, read before the job starts:"
     ConcurrentCohortSeatWindows => "every seat's ready, start and end instants and settlement against the barrier and the host window, sealed by"
   }
-  join([what, " ", producer.module_path as String, " ", producer.decl_name as String], "") as NonEmptyStr
+  join([what, " ", producer.module_path as String, " ", producer.decl_name as String], "") as std.types.NonEmptyStr
 }
 
-data qualification_instruments: List<QualificationInstrument> = [
+data qualification_instruments: std.types.List<QualificationInstrument> = [
   SubjectMemoryReceipts,
   SubjectStepWalls,
   GuestIdleMeminfoAndNproc,
   ConcurrentCohortSeatWindows,
 ]
 
-data mtcollins1_qualification_workspace_backing: WorkspaceBacking = RamBackedTmpfs
+data mtcollins1_qualification_workspace_backing: gunbc.runner.runner_throughput_qualification.WorkspaceBacking = gunbc.runner.runner_throughput_qualification.RamBackedTmpfs
 
-data mtcollins1_boot_leg: RouteLegStanding = LegWired {
-  authority: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_medium"),
+data mtcollins1_boot_leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding = LegWired {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_medium"),
 }
 
-data mtcollins1_image_leg: RouteLegStanding = LegWired {
-  authority: decl_ref(module_path: "gunbc.runner.runner_host_medium_publish", decl_name: "mtcollins1_runner_image_publish_wet"),
+data mtcollins1_image_leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding = LegWired {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_medium_publish", decl_name: "mtcollins1_runner_image_publish_wet"),
 }
 
-data mtcollins1_registration_leg: RouteLegStanding = LegAuthorityImplemented {
-  authority: decl_ref(module_path: "gunbc.runner.runner_jit_perform", decl_name: "dispatch_jit_mint"),
-  wiring_owed: "a production fold on this route that binds gunbc.runner.runner_host_unit_slot host_unit_slot_for to the booted managed host, mints under an observed runner group restricted to the qualification workflow and performs it through gunbc.github_effect_perform perform_organization_jit_mint; SUFFICIENT FOR one ephemeral registration per attempt label actually existing in the organization when the route runs THE FOLD SEQUENCES THIS LEG: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over mints through the shared binding and admits the sealed subject (hermetically witnessed); what remains is its production binding, qualification_attempt_pass_production_frontier." as NonEmptyStr,
+data mtcollins1_registration_leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding = gunbc.runner.runner_throughput_qualification.LegAuthorityImplemented {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_perform", decl_name: "dispatch_jit_mint"),
+  wiring_owed: "a production fold on this route that binds gunbc.runner.runner_host_unit_slot host_unit_slot_for to the booted managed host, mints under an observed runner group restricted to the qualification workflow and performs it through gunbc.github_effect_perform perform_organization_jit_mint; SUFFICIENT FOR one ephemeral registration per attempt label actually existing in the organization when the route runs THE FOLD SEQUENCES THIS LEG: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over mints through the shared binding and admits the sealed subject (hermetically witnessed); what remains is its production binding, qualification_attempt_pass_production_frontier." as std.types.NonEmptyStr,
 }
 
-data mtcollins1_dispatch_leg: RouteLegStanding = LegAuthorityImplemented {
-  authority: decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "dispatch_qualification_floor"),
-  wiring_owed: "the gunbc.fleet.fleet_converge_workflow mode that lands with the boot leg: a floor job in fleet_converge_workflow whose runs-on is exactly the qualification_attempt_dispatch_input it declares and whose first step is qualification_floor_revision_guard_step over the declared qualification_revision_dispatch_input, with no step that runs past a failure, and a route fold that takes the slot host's unit hold, ensures the per-attempt pin (gunbc.runner.runner_qualification_ref_pin ensure_qualification_ref_pin: branch qualification/<attempt> at the revision, the dedicated group pinned to it), mints the registration into that group, builds qualification_dispatch_subject from the pin, calls dispatch_qualification_floor and then collect_qualification_run, reconciling a commit-ambiguous dispatch before any retry, and removes the pin on every exit; SUFFICIENT FOR the floor run of each attempt being served only by the runner minted for that attempt at the pinned revision and read back as collected or as a typed refusal THE FOLD SEQUENCES THIS LEG: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over pins, dispatches only an admitted subject and launches only after a dispatched receipt (hermetically witnessed); what remains is the mode above and the production binding, qualification_attempt_pass_production_frontier." as NonEmptyStr,
+data mtcollins1_dispatch_leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding = gunbc.runner.runner_throughput_qualification.LegAuthorityImplemented {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "dispatch_qualification_floor"),
+  wiring_owed: "the gunbc.fleet.fleet_converge_workflow mode that lands with the boot leg: a floor job in fleet_converge_workflow whose runs-on is exactly the qualification_attempt_dispatch_input it declares and whose first step is qualification_floor_revision_guard_step over the declared qualification_revision_dispatch_input, with no step that runs past a failure, and a route fold that takes the slot host's unit hold, ensures the per-attempt pin (gunbc.runner.runner_qualification_ref_pin ensure_qualification_ref_pin: branch qualification/<attempt> at the revision, the dedicated group pinned to it), mints the registration into that group, builds qualification_dispatch_subject from the pin, calls dispatch_qualification_floor and then collect_qualification_run, reconciling a commit-ambiguous dispatch before any retry, and removes the pin on every exit; SUFFICIENT FOR the floor run of each attempt being served only by the runner minted for that attempt at the pinned revision and read back as collected or as a typed refusal THE FOLD SEQUENCES THIS LEG: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over pins, dispatches only an admitted subject and launches only after a dispatched receipt (hermetically witnessed); what remains is the mode above and the production binding, qualification_attempt_pass_production_frontier." as std.types.NonEmptyStr,
 }
 
-data mtcollins1_deregistration_leg: RouteLegStanding = LegAuthorityImplemented {
-  authority: decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
-  wiring_owed: "the same route fold calling ensure_jit_runner_deregistered on every slot exit with the registration jit_registration_of minted from the registration leg's dispatch, joined to a host-unit gunbc.runner.runner_teardown_receipt RunnerTeardownResult; SUFFICIENT FOR the route reporting a slot retired only when the runner is absent from the organization listing and the unit's resources are observed gone THE FOLD COVERS ONLY THE REGISTRATION HALF: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over calls the deregistration on every arm after the mint (hermetically witnessed), but it takes no RunnerTeardownResult, so the unit's resources observed gone is NOT joined and this leg's sufficiency is not met by the fold." as NonEmptyStr,
+data mtcollins1_deregistration_leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding = gunbc.runner.runner_throughput_qualification.LegAuthorityImplemented {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
+  wiring_owed: "the same route fold calling ensure_jit_runner_deregistered on every slot exit with the registration jit_registration_of minted from the registration leg's dispatch, joined to a host-unit gunbc.runner.runner_teardown_receipt RunnerTeardownResult; SUFFICIENT FOR the route reporting a slot retired only when the runner is absent from the organization listing and the unit's resources are observed gone THE FOLD COVERS ONLY THE REGISTRATION HALF: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over calls the deregistration on every arm after the mint (hermetically witnessed), but it takes no RunnerTeardownResult, so the unit's resources observed gone is NOT joined and this leg's sufficiency is not met by the fold." as std.types.NonEmptyStr,
 }
 
-data mtcollins1_collect_leg: RouteLegStanding = LegAuthorityImplemented {
-  authority: decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
-  wiring_owed: "the same route fold calling collect_qualification_instruments with the DispatchedQualificationRun the dispatch leg returned, the collection collect_qualification_run read back, and the JitRegistration the registration leg minted; SUFFICIENT FOR SubjectMemoryReceipts and SubjectStepWalls being read on every executed attempt from the one job its registered runner ran, as a sealed QualificationJobLogReceipt or a typed refusal (gunbc.runner.runner_qualification_dispatch qualification_instrument_extraction_frontier_rows) THE FOLD DOES NOT CALL THIS LEG'S AUTHORITY: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over reads the run back through collect_qualification_run only; collect_qualification_instruments is not sequenced. Its instruments now read today's floor (each subject step's memory receipt and wall, gunbc.plans.mtcollins1_ci_service_legs G3)." as NonEmptyStr,
+data mtcollins1_collect_leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding = gunbc.runner.runner_throughput_qualification.LegAuthorityImplemented {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
+  wiring_owed: "the same route fold calling collect_qualification_instruments with the DispatchedQualificationRun the dispatch leg returned, the collection collect_qualification_run read back, and the JitRegistration the registration leg minted; SUFFICIENT FOR SubjectMemoryReceipts and SubjectStepWalls being read on every executed attempt from the one job its registered runner ran, as a sealed QualificationJobLogReceipt or a typed refusal (gunbc.runner.runner_qualification_dispatch qualification_instrument_extraction_frontier_rows) THE FOLD DOES NOT CALL THIS LEG'S AUTHORITY: gunbc.runner.runner_qualification_attempt_pass qualification_attempt_pass_over reads the run back through collect_qualification_run only; collect_qualification_instruments is not sequenced. Its instruments now read today's floor (each subject step's memory receipt and wall, gunbc.plans.mtcollins1_ci_service_legs G3)." as std.types.NonEmptyStr,
 }
 
 type QualificationRouteLegs {
-  boot: RouteLegStanding
-  image: RouteLegStanding
-  registration: RouteLegStanding
-  dispatch: RouteLegStanding
-  collect: RouteLegStanding
-  deregistration: RouteLegStanding
+  boot: gunbc.runner.runner_throughput_qualification.RouteLegStanding
+  image: gunbc.runner.runner_throughput_qualification.RouteLegStanding
+  registration: gunbc.runner.runner_throughput_qualification.RouteLegStanding
+  dispatch: gunbc.runner.runner_throughput_qualification.RouteLegStanding
+  collect: gunbc.runner.runner_throughput_qualification.RouteLegStanding
+  deregistration: gunbc.runner.runner_throughput_qualification.RouteLegStanding
 }
 
 data mtcollins1_route_legs: QualificationRouteLegs = QualificationRouteLegs {
@@ -179,14 +162,14 @@ data mtcollins1_route_legs: QualificationRouteLegs = QualificationRouteLegs {
 }
 
 fn qualification_route(
-  machine: HostnameAllocation,
-  attempt: NonEmptyStr,
-  workload: FloorWorkloadPin,
-  workspace: WorkspaceBacking,
+  machine: gunbc.hostname_allocation.HostnameAllocation,
+  attempt: std.types.NonEmptyStr,
+  workload: gunbc.runner.runner_throughput_qualification.FloorWorkloadPin,
+  workspace: gunbc.runner.runner_throughput_qualification.WorkspaceBacking,
   legs: QualificationRouteLegs,
-) -> List<QualificationStage> {
+) -> std.types.List<QualificationStage> {
   let host = machine.fleet_slot
-  let name = allocated_canonical_hostname(allocation: machine)
+  let name = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine)
   let unit = ephemeral_slot_unit(name: name, attempt: attempt)
   let labels = ephemeral_slot_labels(name: name, attempt: attempt)
   [
@@ -198,9 +181,9 @@ fn qualification_route(
   ]
 }
 
-fn mtcollins1_qualification_route(attempt: NonEmptyStr, workload: FloorWorkloadPin) -> List<QualificationStage> {
+fn mtcollins1_qualification_route(attempt: std.types.NonEmptyStr, workload: gunbc.runner.runner_throughput_qualification.FloorWorkloadPin) -> std.types.List<QualificationStage> {
   qualification_route(
-    machine: fleet_machine_mtcollins1,
+    machine: gunbc.hostname_allocation.fleet_machine_mtcollins1,
     attempt: attempt,
     workload: workload,
     workspace: mtcollins1_qualification_workspace_backing,
@@ -216,7 +199,7 @@ fn stage_is_effectful(stage: QualificationStage) -> Bool {
   }
 }
 
-fn stage_legs(stage: QualificationStage) -> List<RouteLegStanding> {
+fn stage_legs(stage: QualificationStage) -> std.types.List<gunbc.runner.runner_throughput_qualification.RouteLegStanding> {
   match stage_effect(stage: stage) {
     ObservationOnly { collection: c } => [c]
     BmcWrite { gate: _, boot: b, image: i } => [b, i]
@@ -224,11 +207,11 @@ fn stage_legs(stage: QualificationStage) -> List<RouteLegStanding> {
   }
 }
 
-fn route_effectful_stage_count(route: List<QualificationStage>) -> Int {
+fn route_effectful_stage_count(route: std.types.List<QualificationStage>) -> Int {
   fold(route, init: 0, f: (acc, s) => if stage_is_effectful(stage: s) { acc + 1 } else { acc })
 }
 
-fn route_bmc_write_count(route: List<QualificationStage>) -> Int {
+fn route_bmc_write_count(route: std.types.List<QualificationStage>) -> Int {
   fold(route, init: 0, f: (acc, s) =>
     match stage_effect(stage: s) {
       BmcWrite { gate: _, boot: _, image: _ } => acc + 1
@@ -238,7 +221,7 @@ fn route_bmc_write_count(route: List<QualificationStage>) -> Int {
   )
 }
 
-fn route_control_plane_write_count(route: List<QualificationStage>) -> Int {
+fn route_control_plane_write_count(route: std.types.List<QualificationStage>) -> Int {
   fold(route, init: 0, f: (acc, s) =>
     match stage_effect(stage: s) {
       GitHubControlPlaneWrite { authority: _ } => acc + 1
@@ -248,7 +231,7 @@ fn route_control_plane_write_count(route: List<QualificationStage>) -> Int {
   )
 }
 
-fn route_bmc_writes_are_gated(route: List<QualificationStage>) -> Bool {
+fn route_bmc_writes_are_gated(route: std.types.List<QualificationStage>) -> Bool {
   route |> all(s =>
     match stage_effect(stage: s) {
       BmcWrite { gate: g, boot: _, image: _ } =>
@@ -259,11 +242,11 @@ fn route_bmc_writes_are_gated(route: List<QualificationStage>) -> Bool {
   )
 }
 
-fn route_is_executable(route: List<QualificationStage>) -> Bool {
-  route |> all(s => stage_legs(stage: s) |> all(l => leg_is_wired(leg: l)))
+fn route_is_executable(route: std.types.List<QualificationStage>) -> Bool {
+  route |> all(s => stage_legs(stage: s) |> all(l => gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: l)))
 }
 
-fn route_registers_one_slot(route: List<QualificationStage>) -> Bool {
+fn route_registers_one_slot(route: std.types.List<QualificationStage>) -> Bool {
   fold(route, init: 0, f: (acc, s) =>
     match s {
       RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } => acc + 1
@@ -275,7 +258,7 @@ fn route_registers_one_slot(route: List<QualificationStage>) -> Bool {
   ) == 1
 }
 
-fn route_deregisters_what_it_registered(route: List<QualificationStage>) -> Bool {
+fn route_deregisters_what_it_registered(route: std.types.List<QualificationStage>) -> Bool {
   let registered = fold(route, init: [], f: (acc, s) =>
     match s {
       RegisterEphemeralRunnerSlot { unit: u, labels: _, workspace: _, registration: _ } => list_push(acc, u as String)
@@ -298,7 +281,7 @@ fn route_deregisters_what_it_registered(route: List<QualificationStage>) -> Bool
     && (registered |> all(u => deregistered |> any(d => d == u)))
 }
 
-fn route_dispatch_selector_names_the_attempt(route: List<QualificationStage>, attempt: NonEmptyStr) -> Bool {
+fn route_dispatch_selector_names_the_attempt(route: std.types.List<QualificationStage>, attempt: std.types.NonEmptyStr) -> Bool {
   route |> all(s =>
     match s {
       DispatchFloorToSlot { workload: _, selector: sel, dispatch: _ } => sel |> any(l => l == (attempt as String))

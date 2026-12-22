@@ -1,17 +1,5 @@
 module test.claim.unsolved_empty_list_element_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_all_blocking,
-  selector_classes,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-}
 
 data unsolved_element_source: String = "module test.claim.unsolved_element_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\nimport std.optional { Absent, Present }\ntype UeItem { v: Int }\nfn probe(xs: List<UeItem>) -> Int {\n  let kept = fold_list(xs: xs, empty: [], cons: fn(acc, m) { acc })\n  match kept |> first {\n    Present { value: e } => e.v\n    Absent => 0\n  }\n}\n"
 
@@ -21,18 +9,18 @@ data lambda_unsolved_source: String = "module test.claim.lambda_unsolved_probe\n
 
 data lambda_declared_source: String = "module test.claim.lambda_declared_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\ntype UeItem { v: Int }\nfn seed() -> List<UeItem> { [] }\nfn probe(xs: List<UeItem>) -> List<Int> {\n  let kept = fold_list(xs: xs, empty: seed(), cons: fn(acc, m) { acc })\n  kept |> map(e => e.v)\n}\n"
 
-test fn a_field_of_an_unsolved_element_lambda_param_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lambda_unsolved_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_field_of_an_unsolved_element_lambda_param_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_unsolved_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_declared_seed_lambda_param_field_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lambda_declared_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_declared_seed_lambda_param_field_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_declared_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_field_of_an_unsolved_empty_list_element_refuses() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unsolved_element_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_field_of_an_unsolved_empty_list_element_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unsolved_element_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_declared_seed_element_field_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: declared_element_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_declared_seed_element_field_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: declared_element_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

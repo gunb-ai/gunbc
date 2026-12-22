@@ -1,25 +1,14 @@
 module extdeps.ampere.mt_collins_board
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.ampere.mt_collins_getting_started_guide.subject { mt_collins_gsg_authority }
-import extdeps.ampere.mt_collins_product_brief.subject { MtCollinsPublicProductBrief, mt_collins_public_product_brief }
-import extdeps.ampere.mt_collins_product_brief.platform { mt_collins_product_brief_authority }
-import extdeps.board_soc { BoardSocEdge }
-import extdeps.cpu.ampere { ampere_altra_soc_family, ampere_altra_max_soc_family }
-import std.decl_ref { decl_ref }
-import extdeps.external_authority { FactCitation }
-import std.algebra { FreeSemigroup }
 
-data extdeps_external_authority_anchor: ExternalAuthority = mt_collins_gsg_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_authority
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ampere.mt_collins_board",
       decl_name: "mt_collins_board",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,33 +16,33 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type MtCollinsBoard {
-  getting_started_guide: ExternalAuthority
-  product_brief: MtCollinsPublicProductBrief
+  getting_started_guide: extdeps.external_authority.ExternalAuthority
+  product_brief: extdeps.ampere.mt_collins_product_brief.subject.MtCollinsPublicProductBrief
 }
 
 data mt_collins_board: MtCollinsBoard = MtCollinsBoard {
-  getting_started_guide: mt_collins_gsg_authority,
-  product_brief: mt_collins_public_product_brief,
+  getting_started_guide: extdeps.ampere.mt_collins_getting_started_guide.subject.mt_collins_gsg_authority,
+  product_brief: extdeps.ampere.mt_collins_product_brief.subject.mt_collins_public_product_brief,
 }
 
-data mt_collins_board_authority: BoardAuthorityRef = BoardAuthorityRef {
-  subject: DeclarationRef {
+data mt_collins_board_authority: extdeps.board_authority.BoardAuthorityRef = extdeps.board_authority.BoardAuthorityRef {
+  subject: std.decl_ref.DeclarationRef {
     module_path: "extdeps.ampere.mt_collins_board",
     decl_name: "mt_collins_board",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data mt_collins_board_soc_edge: BoardSocEdge = BoardSocEdge {
+data mt_collins_board_soc_edge: extdeps.board_soc.BoardSocEdge = extdeps.board_soc.BoardSocEdge {
   board: mt_collins_board_authority,
-  soc_families: FreeSemigroup {
-    head: ampere_altra_soc_family,
-    tail: [ampere_altra_max_soc_family],
+  soc_families: std.algebra.FreeSemigroup {
+    head: extdeps.cpu.ampere.ampere_altra_soc_family,
+    tail: [extdeps.cpu.ampere.ampere_altra_max_soc_family],
   },
   citations: [
-    FactCitation {
-      fact: decl_ref(module_path: "extdeps.ampere.mt_collins_product_brief.platform", decl_name: "platform_note"),
-      authority: mt_collins_product_brief_authority,
+    extdeps.external_authority.FactCitation {
+      fact: std.decl_ref.decl_ref(module_path: "extdeps.ampere.mt_collins_product_brief.platform", decl_name: "platform_note"),
+      authority: extdeps.ampere.mt_collins_product_brief.platform.mt_collins_product_brief_authority,
     },
   ],
 }

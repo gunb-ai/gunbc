@@ -1,145 +1,61 @@
 module product.p4261.findings
 
-import std.types { Bool, List, NonEmptyStr }
-import product.electrical.connectivity { ComponentInstanceIdentity }
-import product.electrical.identification { InstalledComponent, identification_established }
-import product.electrical.carrier_phase {
-  AuxiliaryDomainActive,
-  BridgeHeld,
-  BridgeReleaseRecovery,
-  CarrierPhaseStanding,
-  ControlSteady,
-  InputBiasOnly,
-  PhaseUnclassified,
-  ProtectedBusInconsistent,
-  ProtectedBusStanding,
-  ProtectedBusUnread,
-  ProtectedInputBusActive,
-  ProtectedInputBusHeldOff,
-  SequenceTransient,
-}
-import product.p4261.carrier { CarrierLayoutObservation, ConnectorPositionCensus, ObservedInventory, observed_inventory }
-import product.p4261.readings {
-  AcrossInput,
-  AcrossInputContradicted,
-  AcrossInputStanding,
-  AcrossInputUnestablished,
-  BoundContradicted,
-  BoundEstablished,
-  BoundUnestablished,
-  ControllerPinStanding,
-  EnableProjection,
-  EnableProjectionUnestablished,
-  EnableReachableWithinInputBound,
-  EnableUnreachableWithinInputBound,
-  InputBoundStanding,
-  InputDrawBounded,
-  InputDrawContradicted,
-  InputDrawStanding,
-  InputDrawUnestablished,
-  InputPolarity,
-  InputSwitchStanding,
-  PinAboveThreshold,
-  PinBelowThreshold,
-  PinThresholdUnestablished,
-  PitchFit,
-  PolarityContradicted,
-  PolarityEstablished,
-  PolarityUnestablished,
-  SwitchBlocking,
-  SwitchConducting,
-  SwitchStateUnestablished,
-  across_input,
-  caliper_pitch_fits,
-  controller_enable_standing,
-  controller_overvoltage_standing,
-  enable_projection,
-  input_bound,
-  input_draw,
-  input_polarity,
-  input_switch_standing,
-  installed,
-  phase_standing_in,
-  protected_bus_in,
-}
-import product.p4261.evidence {
-  InventoryAssessment,
-  InventoryContradicted,
-  InventoryMissing,
-  InventoryNotAttributable,
-  InventorySupportedOnSpecimen,
-  RecountEstablished,
-  ImageReadingGrounding,
-  board_image_reading_grounding,
-  image_readings_rest_on_stored_bytes,
-  RecountNotEstablished,
-  RecountStanding,
-  j20_inventory_assessment,
-  j20_recount,
-  NetPropositionAssessment,
-  NetRevisionConflict,
-  NetRevisionCounterevidence,
-  NetRevisionNotAttributable,
-  NetRevisionSupported,
-  NetRevisionUnresolved,
-  net_assessment,
-}
 
 type CarrierFinding
   = J20ContactInventory
   | J20InventoryMatchesRevision
   | J20Polarity
-  | ComponentAcrossInput { component: ComponentInstanceIdentity }
-  | ComponentIdentified { component: ComponentInstanceIdentity }
+  | ComponentAcrossInput { component: product.electrical.connectivity.ComponentInstanceIdentity }
+  | ComponentIdentified { component: product.electrical.connectivity.ComponentInstanceIdentity }
   | InputUpperBound
   | J20EnergizedDraw
-  | InputSwitchState { component: ComponentInstanceIdentity }
-  | ControllerEnableState { component: ComponentInstanceIdentity }
-  | ControllerOvervoltageState { component: ComponentInstanceIdentity }
-  | EnableInputProjection { component: ComponentInstanceIdentity }
-  | CarrierPhaseObserved { key: NonEmptyStr }
-  | ProtectedInputBusInPhase { key: NonEmptyStr }
-  | RevisionNetPropositionSupported { key: NonEmptyStr }
+  | InputSwitchState { component: product.electrical.connectivity.ComponentInstanceIdentity }
+  | ControllerEnableState { component: product.electrical.connectivity.ComponentInstanceIdentity }
+  | ControllerOvervoltageState { component: product.electrical.connectivity.ComponentInstanceIdentity }
+  | EnableInputProjection { component: product.electrical.connectivity.ComponentInstanceIdentity }
+  | CarrierPhaseObserved { key: std.types.NonEmptyStr }
+  | ProtectedInputBusInPhase { key: std.types.NonEmptyStr }
+  | RevisionNetPropositionSupported { key: std.types.NonEmptyStr }
   | ReadingsRestOnStoredFrames
 
 type J20ObservationContext {
-  census: ConnectorPositionCensus
-  observed: ObservedInventory
-  calipers: List<PitchFit>
+  census: product.p4261.carrier.ConnectorPositionCensus
+  observed: product.p4261.carrier.ObservedInventory
+  calipers: std.types.List<product.p4261.readings.PitchFit>
 }
 
 type FindingJudgment
-  = J20InventoryJudged { recount: RecountStanding, agreement: InventoryAssessment?, context: J20ObservationContext }
-  | J20AgreementJudged { agreement: InventoryAssessment?, context: J20ObservationContext }
-  | PolarityJudged { polarity: InputPolarity }
-  | AcrossJudged { standing: AcrossInputStanding }
-  | IdentificationJudged { observed: InstalledComponent }
-  | BoundJudged { bound: InputBoundStanding }
-  | DrawJudged { draw: InputDrawStanding }
-  | SwitchJudged { standing: InputSwitchStanding }
-  | EnableJudged { standing: ControllerPinStanding }
-  | OvervoltageJudged { standing: ControllerPinStanding }
-  | ProjectionJudged { projection: EnableProjection }
-  | PhaseJudged { key: NonEmptyStr, standing: CarrierPhaseStanding? }
-  | BusJudged { key: NonEmptyStr, standing: ProtectedBusStanding? }
-  | NotAComponent { component: ComponentInstanceIdentity }
-  | NetPropositionJudged { key: NonEmptyStr, assessment: NetPropositionAssessment? }
-  | ImageReadingsJudged { grounding: ImageReadingGrounding }
+  = J20InventoryJudged { recount: product.p4261.evidence.RecountStanding, agreement: product.p4261.evidence.InventoryAssessment?, context: J20ObservationContext }
+  | J20AgreementJudged { agreement: product.p4261.evidence.InventoryAssessment?, context: J20ObservationContext }
+  | PolarityJudged { polarity: product.p4261.readings.InputPolarity }
+  | AcrossJudged { standing: product.p4261.readings.AcrossInputStanding }
+  | IdentificationJudged { observed: product.electrical.identification.InstalledComponent }
+  | BoundJudged { bound: product.p4261.readings.InputBoundStanding }
+  | DrawJudged { draw: product.p4261.readings.InputDrawStanding }
+  | SwitchJudged { standing: product.p4261.readings.InputSwitchStanding }
+  | EnableJudged { standing: product.p4261.readings.ControllerPinStanding }
+  | OvervoltageJudged { standing: product.p4261.readings.ControllerPinStanding }
+  | ProjectionJudged { projection: product.p4261.readings.EnableProjection }
+  | PhaseJudged { key: std.types.NonEmptyStr, standing: product.electrical.carrier_phase.CarrierPhaseStanding? }
+  | BusJudged { key: std.types.NonEmptyStr, standing: product.electrical.carrier_phase.ProtectedBusStanding? }
+  | NotAComponent { component: product.electrical.connectivity.ComponentInstanceIdentity }
+  | NetPropositionJudged { key: std.types.NonEmptyStr, assessment: product.p4261.evidence.NetPropositionAssessment? }
+  | ImageReadingsJudged { grounding: product.p4261.evidence.ImageReadingGrounding }
 
-fn j20_context(layout: CarrierLayoutObservation) -> J20ObservationContext {
-  J20ObservationContext { census: layout.j20, observed: observed_inventory(census: layout.j20), calipers: caliper_pitch_fits(spans: layout.j20_calipers) }
+fn j20_context(layout: product.p4261.carrier.CarrierLayoutObservation) -> J20ObservationContext {
+  J20ObservationContext { census: layout.j20, observed: product.p4261.carrier.observed_inventory(census: layout.j20), calipers: product.p4261.readings.caliper_pitch_fits(spans: layout.j20_calipers) }
 }
 
-fn judge_component(layout: CarrierLayoutObservation, c: ComponentInstanceIdentity, f: CarrierFinding) -> FindingJudgment {
-  match installed(layout: layout, c: c) {
+fn judge_component(layout: product.p4261.carrier.CarrierLayoutObservation, c: product.electrical.connectivity.ComponentInstanceIdentity, f: CarrierFinding) -> FindingJudgment {
+  match product.p4261.readings.installed(layout: layout, c: c) {
     Absent => NotAComponent { component: c }
     Present { value: x } => match f {
-      ComponentAcrossInput { component: _ } => AcrossJudged { standing: across_input(layout: layout, c: x) }
+      ComponentAcrossInput { component: _ } => AcrossJudged { standing: product.p4261.readings.across_input(layout: layout, c: x) }
       ComponentIdentified { component: _ } => IdentificationJudged { observed: x }
-      InputSwitchState { component: _ } => SwitchJudged { standing: input_switch_standing(layout: layout, c: x) }
-      ControllerEnableState { component: _ } => EnableJudged { standing: controller_enable_standing(layout: layout, c: x) }
-      ControllerOvervoltageState { component: _ } => OvervoltageJudged { standing: controller_overvoltage_standing(layout: layout, c: x) }
-      EnableInputProjection { component: _ } => ProjectionJudged { projection: enable_projection(layout: layout, c: x) }
+      InputSwitchState { component: _ } => SwitchJudged { standing: product.p4261.readings.input_switch_standing(layout: layout, c: x) }
+      ControllerEnableState { component: _ } => EnableJudged { standing: product.p4261.readings.controller_enable_standing(layout: layout, c: x) }
+      ControllerOvervoltageState { component: _ } => OvervoltageJudged { standing: product.p4261.readings.controller_overvoltage_standing(layout: layout, c: x) }
+      EnableInputProjection { component: _ } => ProjectionJudged { projection: product.p4261.readings.enable_projection(layout: layout, c: x) }
       J20ContactInventory => NotAComponent { component: c }
       J20InventoryMatchesRevision => NotAComponent { component: c }
       J20Polarity => NotAComponent { component: c }
@@ -153,114 +69,114 @@ fn judge_component(layout: CarrierLayoutObservation, c: ComponentInstanceIdentit
   }
 }
 
-fn judge_finding(layout: CarrierLayoutObservation, f: CarrierFinding) -> FindingJudgment {
+fn judge_finding(layout: product.p4261.carrier.CarrierLayoutObservation, f: CarrierFinding) -> FindingJudgment {
   match f {
-    J20ContactInventory => J20InventoryJudged { recount: j20_recount(layout: layout), agreement: j20_inventory_assessment(layout: layout), context: j20_context(layout: layout) }
-    J20InventoryMatchesRevision => J20AgreementJudged { agreement: j20_inventory_assessment(layout: layout), context: j20_context(layout: layout) }
-    J20Polarity => PolarityJudged { polarity: input_polarity(layout: layout) }
+    J20ContactInventory => J20InventoryJudged { recount: product.p4261.evidence.j20_recount(layout: layout), agreement: product.p4261.evidence.j20_inventory_assessment(layout: layout), context: j20_context(layout: layout) }
+    J20InventoryMatchesRevision => J20AgreementJudged { agreement: product.p4261.evidence.j20_inventory_assessment(layout: layout), context: j20_context(layout: layout) }
+    J20Polarity => PolarityJudged { polarity: product.p4261.readings.input_polarity(layout: layout) }
     ComponentAcrossInput { component } => judge_component(layout: layout, c: component, f: f)
     ComponentIdentified { component } => judge_component(layout: layout, c: component, f: f)
-    InputUpperBound => BoundJudged { bound: input_bound(layout: layout) }
-    J20EnergizedDraw => DrawJudged { draw: input_draw(layout: layout) }
+    InputUpperBound => BoundJudged { bound: product.p4261.readings.input_bound(layout: layout) }
+    J20EnergizedDraw => DrawJudged { draw: product.p4261.readings.input_draw(layout: layout) }
     InputSwitchState { component } => judge_component(layout: layout, c: component, f: f)
     ControllerEnableState { component } => judge_component(layout: layout, c: component, f: f)
     ControllerOvervoltageState { component } => judge_component(layout: layout, c: component, f: f)
     EnableInputProjection { component } => judge_component(layout: layout, c: component, f: f)
-    CarrierPhaseObserved { key } => PhaseJudged { key: key, standing: phase_standing_in(layout: layout, key: key) }
-    ProtectedInputBusInPhase { key } => BusJudged { key: key, standing: protected_bus_in(layout: layout, key: key) }
-    RevisionNetPropositionSupported { key } => NetPropositionJudged { key: key, assessment: net_assessment(layout: layout, key: key) }
-    ReadingsRestOnStoredFrames => ImageReadingsJudged { grounding: board_image_reading_grounding(layout: layout) }
+    CarrierPhaseObserved { key } => PhaseJudged { key: key, standing: product.p4261.readings.phase_standing_in(layout: layout, key: key) }
+    ProtectedInputBusInPhase { key } => BusJudged { key: key, standing: product.p4261.readings.protected_bus_in(layout: layout, key: key) }
+    RevisionNetPropositionSupported { key } => NetPropositionJudged { key: key, assessment: product.p4261.evidence.net_assessment(layout: layout, key: key) }
+    ReadingsRestOnStoredFrames => ImageReadingsJudged { grounding: product.p4261.evidence.board_image_reading_grounding(layout: layout) }
   }
 }
 
 fn finding_established(j: FindingJudgment) -> Bool {
   match j {
     J20InventoryJudged { recount, agreement: _, context: _ } => match recount {
-      RecountEstablished { latch_row: _, away_row: _ } => true
-      RecountNotEstablished { gap: _, observed: _ } => false
+      product.p4261.evidence.RecountEstablished { latch_row: _, away_row: _ } => true
+      product.p4261.evidence.RecountNotEstablished { gap: _, observed: _ } => false
     }
     J20AgreementJudged { agreement, context: _ } => match agreement {
       Absent => false
       Present { value: a } => match a.outcome {
-        InventorySupportedOnSpecimen => true
-        InventoryContradicted { observed: _ } => false
-        InventoryMissing { gap: _ } => false
-        InventoryNotAttributable { gap: _ } => false
+        product.p4261.evidence.InventorySupportedOnSpecimen => true
+        product.p4261.evidence.InventoryContradicted { observed: _ } => false
+        product.p4261.evidence.InventoryMissing { gap: _ } => false
+        product.p4261.evidence.InventoryNotAttributable { gap: _ } => false
       }
     }
     PolarityJudged { polarity } => match polarity {
-      PolarityEstablished { fused_side: _, return_side: _, fused: _, returns: _, isolation: _ } => true
-      PolarityContradicted { readings: _ } => false
-      PolarityUnestablished { gaps: _ } => false
+      product.p4261.readings.PolarityEstablished { fused_side: _, return_side: _, fused: _, returns: _, isolation: _ } => true
+      product.p4261.readings.PolarityContradicted { readings: _ } => false
+      product.p4261.readings.PolarityUnestablished { gaps: _ } => false
     }
     AcrossJudged { standing } => match standing {
-      AcrossInput { component: _, on_fused: _, on_return: _, fused_path: _, return_path: _ } => true
-      AcrossInputContradicted { component: _, readings: _ } => false
-      AcrossInputUnestablished { component: _, gap: _ } => false
+      product.p4261.readings.AcrossInput { component: _, on_fused: _, on_return: _, fused_path: _, return_path: _ } => true
+      product.p4261.readings.AcrossInputContradicted { component: _, readings: _ } => false
+      product.p4261.readings.AcrossInputUnestablished { component: _, gap: _ } => false
     }
-    IdentificationJudged { observed } => identification_established(i: observed.identification)
+    IdentificationJudged { observed } => product.electrical.identification.identification_established(i: observed.identification)
     BoundJudged { bound } => match bound {
-      BoundEstablished { bound: _, equally_limiting: _, observed: _ } => true
-      BoundContradicted { contradicted: _, observed: _ } => false
-      BoundUnestablished { observed: _ } => false
+      product.p4261.readings.BoundEstablished { bound: _, equally_limiting: _, observed: _ } => true
+      product.p4261.readings.BoundContradicted { contradicted: _, observed: _ } => false
+      product.p4261.readings.BoundUnestablished { observed: _ } => false
     }
     DrawJudged { draw } => match draw {
-      InputDrawBounded { bounded: _, observed: _ } => true
-      InputDrawContradicted { contradicted: _, observed: _ } => false
-      InputDrawUnestablished { gaps: _ } => false
+      product.p4261.readings.InputDrawBounded { bounded: _, observed: _ } => true
+      product.p4261.readings.InputDrawContradicted { contradicted: _, observed: _ } => false
+      product.p4261.readings.InputDrawUnestablished { gaps: _ } => false
     }
     SwitchJudged { standing } => match standing {
-      SwitchBlocking { component: _, drain: _, sources: _ } => true
-      SwitchConducting { component: _, drain: _, sources: _ } => true
-      SwitchStateUnestablished { component: _, gap: _ } => false
+      product.p4261.readings.SwitchBlocking { component: _, drain: _, sources: _ } => true
+      product.p4261.readings.SwitchConducting { component: _, drain: _, sources: _ } => true
+      product.p4261.readings.SwitchStateUnestablished { component: _, gap: _ } => false
     }
     EnableJudged { standing } => pin_standing_read(s: standing)
     OvervoltageJudged { standing } => pin_standing_read(s: standing)
     ProjectionJudged { projection } => match projection {
-      EnableUnreachableWithinInputBound { component: _, readings: _, turn_on_millivolts: _, bound: _ } => true
-      EnableReachableWithinInputBound { component: _, readings: _, turn_on_millivolts: _, bound: _ } => true
-      EnableProjectionUnestablished { component: _, gap: _ } => false
+      product.p4261.readings.EnableUnreachableWithinInputBound { component: _, readings: _, turn_on_millivolts: _, bound: _ } => true
+      product.p4261.readings.EnableReachableWithinInputBound { component: _, readings: _, turn_on_millivolts: _, bound: _ } => true
+      product.p4261.readings.EnableProjectionUnestablished { component: _, gap: _ } => false
     }
     PhaseJudged { key: _, standing } => match standing {
       Absent => false
       Present { value: s } => match s {
-        InputBiasOnly { phase: _, draw: _, bias_ceiling: _ } => true
-        AuxiliaryDomainActive { phase: _, draw: _, bias_ceiling: _ } => true
-        SequenceTransient { phase: _ } => true
-        ControlSteady { phase: _ } => true
-        BridgeHeld { phase: _, bridge: _ } => true
-        BridgeReleaseRecovery { phase: _, bridge: _ } => true
-        PhaseUnclassified { phase: _, gap: _ } => false
+        product.electrical.carrier_phase.InputBiasOnly { phase: _, draw: _, bias_ceiling: _ } => true
+        product.electrical.carrier_phase.AuxiliaryDomainActive { phase: _, draw: _, bias_ceiling: _ } => true
+        product.electrical.carrier_phase.SequenceTransient { phase: _ } => true
+        product.electrical.carrier_phase.ControlSteady { phase: _ } => true
+        product.electrical.carrier_phase.BridgeHeld { phase: _, bridge: _ } => true
+        product.electrical.carrier_phase.BridgeReleaseRecovery { phase: _, bridge: _ } => true
+        product.electrical.carrier_phase.PhaseUnclassified { phase: _, gap: _ } => false
       }
     }
     BusJudged { key: _, standing } => match standing {
       Absent => false
       Present { value: s } => match s {
-        ProtectedInputBusActive { phase: _, readings: _, source: _ } => true
-        ProtectedInputBusHeldOff { phase: _, readings: _, source: _ } => true
-        ProtectedBusInconsistent { phase: _, readings: _, source: _ } => false
-        ProtectedBusUnread { phase: _, gap: _ } => false
+        product.electrical.carrier_phase.ProtectedInputBusActive { phase: _, readings: _, source: _ } => true
+        product.electrical.carrier_phase.ProtectedInputBusHeldOff { phase: _, readings: _, source: _ } => true
+        product.electrical.carrier_phase.ProtectedBusInconsistent { phase: _, readings: _, source: _ } => false
+        product.electrical.carrier_phase.ProtectedBusUnread { phase: _, gap: _ } => false
       }
     }
     NotAComponent { component: _ } => false
-    ImageReadingsJudged { grounding } => image_readings_rest_on_stored_bytes(grounding: grounding)
+    ImageReadingsJudged { grounding } => product.p4261.evidence.image_readings_rest_on_stored_bytes(grounding: grounding)
     NetPropositionJudged { key: _, assessment } => match assessment {
       Absent => false
       Present { value: a } => match a.revision {
-        NetRevisionSupported => true
-        NetRevisionCounterevidence => false
-        NetRevisionConflict => false
-        NetRevisionUnresolved => false
-        NetRevisionNotAttributable { gap: _ } => false
+        product.p4261.evidence.NetRevisionSupported => true
+        product.p4261.evidence.NetRevisionCounterevidence => false
+        product.p4261.evidence.NetRevisionConflict => false
+        product.p4261.evidence.NetRevisionUnresolved => false
+        product.p4261.evidence.NetRevisionNotAttributable { gap: _ } => false
       }
     }
   }
 }
 
-fn pin_standing_read(s: ControllerPinStanding) -> Bool {
+fn pin_standing_read(s: product.p4261.readings.ControllerPinStanding) -> Bool {
   match s {
-    PinBelowThreshold { component: _, readings: _, minimum: _ } => true
-    PinAboveThreshold { component: _, readings: _, maximum: _ } => true
-    PinThresholdUnestablished { component: _, readings: _, gap: _ } => false
+    product.p4261.readings.PinBelowThreshold { component: _, readings: _, minimum: _ } => true
+    product.p4261.readings.PinAboveThreshold { component: _, readings: _, maximum: _ } => true
+    product.p4261.readings.PinThresholdUnestablished { component: _, readings: _, gap: _ } => false
   }
 }

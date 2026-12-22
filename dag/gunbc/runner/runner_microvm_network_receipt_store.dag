@@ -1,66 +1,47 @@
 module gunbc.runner.runner_microvm_network_receipt_store
 
-import std.types { String, NonEmptyStr, Bool }
-import std.decl_ref { decl_ref }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, runner_slot_identities_of,
-  RunnerHostDeployFound, RunnerHostDeployZeroWidth, RunnerHostDeployUnmodeled, RunnerHostDeployRefused, runner_host_zero_width_slot_identities }
-import gunbc.file_access { path_ancestor_prefixes }
-import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, OwnershipRead, OwnershipUnread, entry_is_root_authoritative }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_create_new, FilesystemCreated, FilesystemCreateTargetOccupied,
-  FilesystemCreateRefused, FilesystemCreateKindUnrecognized,
-}
-import gunbc.runner.runner_microvm_network {
-  ConvergedSlotNetwork, runner_microvm_converged_receipt_path,
-  render_converged_slot_network, parse_converged_slot_network,
-  ConvergedSlotNetworkParsed, ConvergedSlotNetworkMalformed,
-}
 
 type NetworkReceiptRead
   = NetworkReceiptAbsent
-  | NetworkReceiptPresent { receipt: ConvergedSlotNetwork }
+  | NetworkReceiptPresent { receipt: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork }
   | StoredNetworkReceiptUnreadable { reason: String }
 
 fn network_receipt_ancestors_owned() -> Bool {
-  all(["/"] + path_ancestor_prefixes(path: runner_microvm_converged_receipt_path), path =>
-    match read_store_ownership(path: path) {
-      OwnershipRead { ownership: StoreRootOwned } => true
-      OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => false
-      OwnershipUnread { reason: _ } => false
+  all(["/"] + gunbc.file_access.path_ancestor_prefixes(path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path), path =>
+    match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: path) {
+      gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => true
+      gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => false
+      gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => false
     })
 }
 
-fn parse_host_network_receipt(text: String, host: HostIdentity) -> NetworkReceiptRead {
-  match runner_host_deploy_for(host: host) {
-    RunnerHostDeployUnmodeled { host: _ } => StoredNetworkReceiptUnreadable { reason: "network receipt host has no enrolled deployment" }
-    RunnerHostDeployRefused { host: _, cause } => StoredNetworkReceiptUnreadable { reason: cause }
-    RunnerHostDeployZeroWidth { spec } => parse_host_network_receipt_over(text: text, host: host, population: runner_host_zero_width_slot_identities(spec: spec))
-    RunnerHostDeployFound { deploy } => parse_host_network_receipt_over(text: text, host: host, population: runner_slot_identities_of(deploy: deploy))
+fn parse_host_network_receipt(text: String, host: product.host_identity.HostIdentity) -> NetworkReceiptRead {
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: host) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: _ } => StoredNetworkReceiptUnreadable { reason: "network receipt host has no enrolled deployment" }
+    gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: _, cause } => StoredNetworkReceiptUnreadable { reason: cause }
+    gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec } => parse_host_network_receipt_over(text: text, host: host, population: gunbc.runner.runner_host_deploy.runner_host_zero_width_slot_identities(spec: spec))
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy } => parse_host_network_receipt_over(text: text, host: host, population: gunbc.runner.runner_host_deploy.runner_slot_identities_of(deploy: deploy))
   }
 }
 
-fn parse_host_network_receipt_over(text: String, host: HostIdentity, population: List<RunnerSlotIdentity>) -> NetworkReceiptRead {
-  match parse_converged_slot_network(text: text, candidates: population) {
-    ConvergedSlotNetworkParsed { receipt } => if receipt.host == host { NetworkReceiptPresent { receipt: receipt } }
+fn parse_host_network_receipt_over(text: String, host: product.host_identity.HostIdentity, population: List<RunnerSlotIdentity>) -> NetworkReceiptRead {
+  match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: text, candidates: population) {
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt } => if receipt.host == host { NetworkReceiptPresent { receipt: receipt } }
       else { StoredNetworkReceiptUnreadable { reason: "network receipt names another host" } }
-    ConvergedSlotNetworkMalformed { cause } => StoredNetworkReceiptUnreadable { reason: to_string(cause) }
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => StoredNetworkReceiptUnreadable { reason: to_string(cause) }
   }
 }
 
-fn read_network_receipt(host: HostIdentity) -> NetworkReceiptRead {
+fn read_network_receipt(host: product.host_identity.HostIdentity) -> NetworkReceiptRead {
   if !network_receipt_ancestors_owned() { StoredNetworkReceiptUnreadable { reason: "network receipt ancestors are absent or outside root custody" } }
   else {
-    let read = Filesystem.Read(path: runner_microvm_converged_receipt_path)
-    match filesystem_exact_read(path: runner_microvm_converged_receipt_path, content: read.content,
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path)
+    match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path, content: read.content,
       success: read.success, error: read.error, error_kind: read.error_kind) {
-      FilesystemExactPathAbsent { path: _ } => NetworkReceiptAbsent
-      FilesystemExactPathUnreadable { path: _, kind: _, error } => StoredNetworkReceiptUnreadable { reason: error }
-      FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => StoredNetworkReceiptUnreadable { reason: error }
-      FilesystemExactPathRead { path: _, content } => match entry_is_root_authoritative(path: runner_microvm_converged_receipt_path) {
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => NetworkReceiptAbsent
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => StoredNetworkReceiptUnreadable { reason: error }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => StoredNetworkReceiptUnreadable { reason: error }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => match gunbc.runner.runner_microvm_cell_readiness_store.entry_is_root_authoritative(path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path) {
         Present { value: reason } => StoredNetworkReceiptUnreadable { reason: reason as String }
         Absent => parse_host_network_receipt(text: content, host: host)
       }
@@ -68,23 +49,23 @@ fn read_network_receipt(host: HostIdentity) -> NetworkReceiptRead {
   }
 }
 
-fn publish_initial_network_receipt(receipt: ConvergedSlotNetwork) -> NetworkReceiptRead
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_network_observe", decl_name: "initialize_local_network_receipt")]
+fn publish_initial_network_receipt(receipt: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork) -> NetworkReceiptRead
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_network_observe", decl_name: "initialize_local_network_receipt")]
 {
   if !network_receipt_ancestors_owned() { StoredNetworkReceiptUnreadable { reason: "network receipt store is not installed under root custody" } }
   else {
-    let text = render_converged_slot_network(c: receipt)
-    let write = Filesystem.WriteCreateNew(path: runner_microvm_converged_receipt_path, content: text)
-    let published = match filesystem_create_new(path: runner_microvm_converged_receipt_path,
+    let text = gunbc.runner.runner_microvm_network.render_converged_slot_network(c: receipt)
+    let write = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path, content: text)
+    let published = match extdeps.filesystem.filesystem_io.filesystem_create_new(path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path,
       success: write.success, error: write.error, error_kind: write.error_kind) {
-      FilesystemCreated { path: _ } => true
-      FilesystemCreateTargetOccupied { path: _ } => true
-      FilesystemCreateRefused { path: _, kind: _, error: _ } => false
-      FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } => false
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => true
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => true
+      extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: _ } => false
+      extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } => false
     }
     if !published { StoredNetworkReceiptUnreadable { reason: "network receipt publication refused" } }
     else { match read_network_receipt(host: receipt.host) {
-      NetworkReceiptPresent { receipt: actual } => if render_converged_slot_network(c: actual) == text {
+      NetworkReceiptPresent { receipt: actual } => if gunbc.runner.runner_microvm_network.render_converged_slot_network(c: actual) == text {
         NetworkReceiptPresent { receipt: actual }
       } else { StoredNetworkReceiptUnreadable { reason: "existing network generation differs; explicit recovery is required" } }
       other => other

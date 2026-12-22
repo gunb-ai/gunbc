@@ -1,28 +1,5 @@
 module gunbc.ensure
 
-import std.types { String, Bool, NonEmptyStr }
-import std.goal_assessment {
-  ObservationAttempt,
-  ObservationEstablished,
-  ObservationRefused,
-}
-import std.upsert_decision {
-  UpsertDecision,
-  Noop,
-  Apply,
-  Refuse,
-}
-import std.realization_reconcile {
-  ShowEffectiveRead,
-  ReadObserved,
-  ReadAbsent,
-  Grounds,
-  DoesNotGround,
-  Grounding,
-  ReconciledEffect,
-  Application,
-}
-import gunbc.host_convergence_protocol { reconcile_from_read_attempt }
 
 type EnsurePolicy
   = EnsureObserveOnly
@@ -35,14 +12,14 @@ type EnsureObservation<E>
 
 fn ensure_observation_as_attempt<E>(
   observation: EnsureObservation<E>,
-) -> ObservationAttempt<ShowEffectiveRead<E>, String> {
+) -> std.goal_assessment.ObservationAttempt<std.realization_reconcile.ShowEffectiveRead<E>, String> {
   match observation {
     EnsureObserved { evidence: evidence } =>
-      ObservationEstablished { observed: ReadObserved { value: evidence } }
+      std.goal_assessment.ObservationEstablished { observed: std.realization_reconcile.ReadObserved { value: evidence } }
     EnsureAbsent { reason: reason } =>
-      ObservationEstablished { observed: ReadAbsent { reason: reason } }
+      std.goal_assessment.ObservationEstablished { observed: std.realization_reconcile.ReadAbsent { reason: reason } }
     EnsureInaccessible { reason: reason } =>
-      ObservationRefused { cause: reason }
+      std.goal_assessment.ObservationRefused { cause: reason }
   }
 }
 
@@ -56,34 +33,34 @@ fn ensure_decide<P, E>(
   observation_satisfies: Bool,
   mismatch_reason: String,
   plan: EnsurePlan<P>,
-) -> UpsertDecision<P> {
+) -> std.upsert_decision.UpsertDecision<P> {
   match observation {
     EnsureInaccessible { reason } =>
-      Refuse { reason: reason as NonEmptyStr }
+      std.upsert_decision.Refuse { reason: reason as std.types.NonEmptyStr }
     EnsureObserved { evidence: _ } =>
       if observation_satisfies {
-        Noop
+        std.upsert_decision.Noop
       } else {
         match policy {
           EnsureObserveOnly =>
-            Refuse { reason: mismatch_reason as NonEmptyStr }
+            std.upsert_decision.Refuse { reason: mismatch_reason as std.types.NonEmptyStr }
           EnsureMayApply =>
             match plan {
-              EnsurePlanAvailable { plan: p } => Apply { plan: p }
+              EnsurePlanAvailable { plan: p } => std.upsert_decision.Apply { plan: p }
               EnsurePlanUnavailable { reason } =>
-                Refuse { reason: reason as NonEmptyStr }
+                std.upsert_decision.Refuse { reason: reason as std.types.NonEmptyStr }
             }
         }
       }
     EnsureAbsent { reason } =>
       match policy {
         EnsureObserveOnly =>
-          Refuse { reason: reason as NonEmptyStr }
+          std.upsert_decision.Refuse { reason: reason as std.types.NonEmptyStr }
         EnsureMayApply =>
           match plan {
-            EnsurePlanAvailable { plan: p } => Apply { plan: p }
+            EnsurePlanAvailable { plan: p } => std.upsert_decision.Apply { plan: p }
             EnsurePlanUnavailable { reason: why } =>
-              Refuse { reason: why as NonEmptyStr }
+              std.upsert_decision.Refuse { reason: why as std.types.NonEmptyStr }
           }
       }
   }
@@ -93,16 +70,16 @@ fn ensure_after_grounding<E>(
   after: EnsureObservation<E>,
   after_satisfies: Bool,
   after_mismatch_reason: String,
-) -> Grounding<E> {
+) -> std.realization_reconcile.Grounding<E> {
   match after {
     EnsureObserved { evidence: evidence } =>
       if after_satisfies {
-        Grounds { evidence: evidence }
+        std.realization_reconcile.Grounds { evidence: evidence }
       } else {
-        DoesNotGround { reason: after_mismatch_reason }
+        std.realization_reconcile.DoesNotGround { reason: after_mismatch_reason }
       }
-    EnsureAbsent { reason: reason } => DoesNotGround { reason: reason }
-    EnsureInaccessible { reason: reason } => DoesNotGround { reason: reason }
+    EnsureAbsent { reason: reason } => std.realization_reconcile.DoesNotGround { reason: reason }
+    EnsureInaccessible { reason: reason } => std.realization_reconcile.DoesNotGround { reason: reason }
   }
 }
 
@@ -112,12 +89,12 @@ fn ensure_reconcile<P, E>(
   before_satisfies: Bool,
   mismatch_reason: String,
   plan: EnsurePlan<P>,
-  application: Application,
+  application: std.realization_reconcile.Application,
   after: EnsureObservation<E>,
   after_satisfies: Bool,
   after_mismatch_reason: String,
-) -> ReconciledEffect<P, E> {
-  reconcile_from_read_attempt(
+) -> std.realization_reconcile.ReconciledEffect<P, E> {
+  gunbc.host_convergence_protocol.reconcile_from_read_attempt(
     decision: ensure_decide(
       policy: policy,
       observation: before,

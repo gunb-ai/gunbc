@@ -1,13 +1,9 @@
 module extdeps.github.repository
 
-import std.types { String, Bool }
-import extdeps.github.github { Repository }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/repos/repos#get-a-repository"
   }
 }
@@ -30,10 +26,10 @@ fn repository_visibility_label(visibility: RepositoryVisibility) -> String {
   }
 }
 
-fn repository_visibility(repository: Repository) -> RepositoryVisibility {
+fn repository_visibility(repository: extdeps.github.github.Repository) -> RepositoryVisibility {
   if repository.private { PrivateRepository } else { PublicRepository }
 }
 
-fn repository_is_world_readable(repository: Repository) -> Bool {
+fn repository_is_world_readable(repository: extdeps.github.github.Repository) -> Bool {
   visibility_is_world_readable(visibility: repository_visibility(repository: repository))
 }

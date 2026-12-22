@@ -1,26 +1,16 @@
 module extdeps.llm.openai
 
-import std.types { NonEmptyStr, string_non_empty, brand }
-import std.optional { Absent, Present }
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.llm.openai_contracts { openai_finish_reason_wire_contract }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.languages.json.grammar { JsonNumberLexeme, json_number_lexeme }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "platform.openai.com/docs/api-reference/chat/create"
   }
 }
 
-data extdeps_generated_sdk_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_generated_sdk_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/openai/openai-python/tree/0dcd904bc2fed26c737d9740bca5f6b0ecc4cb7f/src/openai/types"
   }
 }
@@ -69,7 +59,7 @@ type FunctionCall {
 
 type OpenAiToolCallType
   = OpenAiToolCallFunction
-  | OpenAiToolCallTypeOther { raw: NonEmptyStr }
+  | OpenAiToolCallTypeOther { raw: std.types.NonEmptyStr }
 
 data openai_tool_call_function_wire: String = "function"
 
@@ -187,7 +177,7 @@ type OpenAiChatCompletion200Body {
   system_fingerprint: String?
 }
 
-data structural_coverage_gap_openai_chat_completion_200_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_chat_completion_200_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiChatCompletion200Message" },
@@ -208,7 +198,7 @@ data structural_coverage_gap_openai_chat_completion_200_residual: List<CoverageC
   }
 ]
 
-data structural_coverage_gap_openai_chat_message_additive_content_parts: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_chat_message_additive_content_parts: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiChatMessagePart" },
@@ -220,7 +210,7 @@ data structural_coverage_gap_openai_chat_message_additive_content_parts: List<Co
   }
 ]
 
-data structural_coverage_gap_openai_chat_message_additive_tool_calls: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_chat_message_additive_tool_calls: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "ToolCall" },
@@ -232,7 +222,7 @@ data structural_coverage_gap_openai_chat_message_additive_tool_calls: List<Cover
 
 type OpenAiResponsesOutputContentType
   = OpenAiResponsesOutputText
-  | OpenAiResponsesOutputContentTypeOther { raw: NonEmptyStr }
+  | OpenAiResponsesOutputContentTypeOther { raw: std.types.NonEmptyStr }
 
 data openai_responses_output_text_wire: String = "output_text"
 
@@ -250,7 +240,7 @@ fn openai_responses_output_content_type_label(kind: OpenAiResponsesOutputContent
 
 type OpenAiResponsesOutputItemType
   = OpenAiResponsesOutputMessage
-  | OpenAiResponsesOutputItemTypeOther { raw: NonEmptyStr }
+  | OpenAiResponsesOutputItemTypeOther { raw: std.types.NonEmptyStr }
 
 data openai_responses_output_message_wire: String = "message"
 
@@ -273,7 +263,7 @@ type OpenAiResponsesStatus
   | OpenAiResponsesStatusIncomplete
   | OpenAiResponsesStatusCancelled
   | OpenAiResponsesStatusQueued
-  | OpenAiResponsesStatusOther { raw: NonEmptyStr }
+  | OpenAiResponsesStatusOther { raw: std.types.NonEmptyStr }
 
 data openai_responses_status_completed_wire: String = "completed"
 data openai_responses_status_failed_wire: String = "failed"
@@ -308,7 +298,7 @@ type OpenAiResponsesOutputItemStatus
   = OpenAiResponsesOutputItemInProgress
   | OpenAiResponsesOutputItemCompleted
   | OpenAiResponsesOutputItemIncomplete
-  | OpenAiResponsesOutputItemStatusOther { raw: NonEmptyStr }
+  | OpenAiResponsesOutputItemStatusOther { raw: std.types.NonEmptyStr }
 
 fn parse_openai_responses_output_item_status(raw: String) -> OpenAiResponsesOutputItemStatus {
   if raw == openai_responses_status_in_progress_wire { OpenAiResponsesOutputItemInProgress }
@@ -332,7 +322,7 @@ type OpenAiResponses200OutputContent {
   annotations: List<OpenAiResponses200Annotation>?
 }
 
-data structural_coverage_gap_openai_responses_200_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_responses_200_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiResponses200OutputContent" },
@@ -414,10 +404,10 @@ type OpenAiChatCompletionRequest {
   stream: Bool?
   stream_options: OpenAiStreamOptions?
   reasoning_effort: OpenAiReasoningEffort?
-  temperature: JsonNumberLexeme?
-  top_p: JsonNumberLexeme?
-  presence_penalty: JsonNumberLexeme?
-  frequency_penalty: JsonNumberLexeme?
+  temperature: extdeps.languages.json.grammar.JsonNumberLexeme?
+  top_p: extdeps.languages.json.grammar.JsonNumberLexeme?
+  presence_penalty: extdeps.languages.json.grammar.JsonNumberLexeme?
+  frequency_penalty: extdeps.languages.json.grammar.JsonNumberLexeme?
 }
 
 type OpenAiReasoningEffort
@@ -428,7 +418,7 @@ type OpenAiReasoningEffort
   | OpenAiReasoningEffortHigh
   | OpenAiReasoningEffortXHigh
   | OpenAiReasoningEffortMax
-  | OpenAiReasoningEffortUndocumented { raw: NonEmptyStr }
+  | OpenAiReasoningEffortUndocumented { raw: std.types.NonEmptyStr }
 
 data openai_reasoning_effort_none_wire: String = "none"
 data openai_reasoning_effort_minimal_wire: String = "minimal"
@@ -438,26 +428,26 @@ data openai_reasoning_effort_high_wire: String = "high"
 data openai_reasoning_effort_xhigh_wire: String = "xhigh"
 data openai_reasoning_effort_max_wire: String = "max"
 
-fn openai_documented_wire_name(raw: String) -> NonEmptyStr? {
-  if string_non_empty(value: raw) {
-    Present { value: raw as NonEmptyStr }
+fn openai_documented_wire_name(raw: String) -> std.types.NonEmptyStr? {
+  if std.types.string_non_empty(value: raw) {
+    std.optional.Present { value: raw as std.types.NonEmptyStr }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 fn parse_openai_reasoning_effort(raw: String) -> OpenAiReasoningEffort? {
-  if raw == openai_reasoning_effort_none_wire { Present { value: OpenAiReasoningEffortNone } }
-  else if raw == openai_reasoning_effort_minimal_wire { Present { value: OpenAiReasoningEffortMinimal } }
-  else if raw == openai_reasoning_effort_low_wire { Present { value: OpenAiReasoningEffortLow } }
-  else if raw == openai_reasoning_effort_medium_wire { Present { value: OpenAiReasoningEffortMedium } }
-  else if raw == openai_reasoning_effort_high_wire { Present { value: OpenAiReasoningEffortHigh } }
-  else if raw == openai_reasoning_effort_xhigh_wire { Present { value: OpenAiReasoningEffortXHigh } }
-  else if raw == openai_reasoning_effort_max_wire { Present { value: OpenAiReasoningEffortMax } }
+  if raw == openai_reasoning_effort_none_wire { std.optional.Present { value: OpenAiReasoningEffortNone } }
+  else if raw == openai_reasoning_effort_minimal_wire { std.optional.Present { value: OpenAiReasoningEffortMinimal } }
+  else if raw == openai_reasoning_effort_low_wire { std.optional.Present { value: OpenAiReasoningEffortLow } }
+  else if raw == openai_reasoning_effort_medium_wire { std.optional.Present { value: OpenAiReasoningEffortMedium } }
+  else if raw == openai_reasoning_effort_high_wire { std.optional.Present { value: OpenAiReasoningEffortHigh } }
+  else if raw == openai_reasoning_effort_xhigh_wire { std.optional.Present { value: OpenAiReasoningEffortXHigh } }
+  else if raw == openai_reasoning_effort_max_wire { std.optional.Present { value: OpenAiReasoningEffortMax } }
   else {
     match openai_documented_wire_name(raw: raw) {
-      Present { value: name } => Present { value: OpenAiReasoningEffortUndocumented { raw: name } }
-      Absent => Absent
+      std.optional.Present { value: name } => std.optional.Present { value: OpenAiReasoningEffortUndocumented { raw: name } }
+      std.optional.Absent => std.optional.Absent
     }
   }
 }
@@ -489,9 +479,9 @@ fn openai_chat_completion_chunk_object_unchecked(s: String) -> OpenAiChatComplet
 
 fn openai_chat_completion_chunk_object(s: String) -> OpenAiChatCompletionChunkObject? {
   if openai_chat_completion_chunk_object_valid(s: s) {
-    Present { value: openai_chat_completion_chunk_object_unchecked(s: s) }
+    std.optional.Present { value: openai_chat_completion_chunk_object_unchecked(s: s) }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -519,7 +509,7 @@ type OpenAiChatCompletionChunkBody {
   system_fingerprint: String?
 }
 
-data structural_coverage_gap_openai_chat_chunk_tool_call_deltas: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_chat_chunk_tool_call_deltas: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiChatCompletionChunkDelta" },
@@ -540,7 +530,7 @@ data structural_coverage_gap_openai_chat_chunk_tool_call_deltas: List<CoverageCl
   }
 ]
 
-data structural_coverage_gap_openai_chat_finish_reason_function_call: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_chat_finish_reason_function_call: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiFinishReason" },
@@ -550,7 +540,7 @@ data structural_coverage_gap_openai_chat_finish_reason_function_call: List<Cover
   }
 ]
 
-data structural_coverage_gap_openai_chat_completion_request_members: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_chat_completion_request_members: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiChatCompletionRequest" },
@@ -577,32 +567,32 @@ data structural_coverage_gap_openai_chat_completion_request_members: List<Covera
   }
 ]
 
-data openai_chat_completion_wire_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiChatCompletionRequest"),
+data openai_chat_completion_wire_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiChatCompletionRequest"),
     reason: "temperature, top_p, presence_penalty and frequency_penalty are carried as extdeps.languages.json.grammar's JsonNumberLexeme, built only through its checked constructor json_number_lexeme, because std.float declares Float as a name with no operators and no ruled literal home (v2 refuses a float literal: infer_reason_float_literal_home_unruled), and the json parser never evaluates a number's lexeme. Nothing here range-checks or orders them: that would be validation on text standing in for a number",
-    dissolution: unbound_dissolution(description: "feature:std-float-literal-and-operator-home - std.float rules a float literal home and the comparison operators for it, and extdeps.languages.json reads a lexeme into that value; then these four members are typed as that value, a read that rejects an out-of-range sampling parameter becomes meaningful and is placed at the caller that owns the range, and this row deletes. The lexeme path stays for a forwarder that must re-emit the client's bytes unchanged"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:std-float-literal-and-operator-home - std.float rules a float literal home and the comparison operators for it, and extdeps.languages.json reads a lexeme into that value; then these four members are typed as that value, a read that rejects an out-of-range sampling parameter becomes meaningful and is placed at the caller that owns the range, and this row deletes. The lexeme path stays for a forwarder that must re-emit the client's bytes unchanged"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiChatCompletionRequest"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiChatCompletionRequest"),
     reason: "no module reads this record yet: the only consumer today is its own witness, and a model nobody reads is not yet evidence that the shape is right",
-    dissolution: unbound_dissolution(description: "feature:s3-serving-request-read - the serving path's request read, which the approved plan gunbc.plans.fabric_serving_router puts in its S3 decisions, reads model, stream, stop and reasoning_effort out of this record, and the dashboard client builds it for the call it sends. It dissolves when that reader lands WITH a witness that builds a request of this shape and reads it back, so the record is paid for by an observation and not by a compile. The read belongs to that plan, not to this module: nothing here decides what to do with a request"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:s3-serving-request-read - the serving path's request read, which the approved plan gunbc.plans.fabric_serving_router puts in its S3 decisions, reads model, stream, stop and reasoning_effort out of this record, and the dashboard client builds it for the call it sends. It dissolves when that reader lands WITH a witness that builds a request of this shape and reads it back, so the record is paid for by an observation and not by a compile. The read belongs to that plan, not to this module: nothing here decides what to do with a request"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiReasoningEffort"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiReasoningEffort"),
     reason: "the wire-name pair (table, read chain, unknown-keeping arm, re-emitting match) is written out by hand for the sixth time in this module, and the five older copies are the same shape -- Other { raw: NonEmptyStr } filled straight from a String, which is why the empty-name check now lives in one shared checked constructor, openai_documented_wire_name, instead of a hand-written guard per member. What is still six copies is the documented-name TABLE, and gunbc.design_argument::earliest_unjustified_boundary's trigger for generalizing that was the second local implementation, so it is overdue: the reason it is deferred, and the fact that the idiom also stands in extdeps.cloud.gcp.errors and extdeps.container.oci.types, is in the comment above OpenAiReasoningEffort",
-    dissolution: unbound_dissolution(description: "feature:openai-wire-name-table-generalization - one wire-name table over a type parameter (parametric declarations exist: std.algebra's Magma and std.affine_space's SpatialResult) taking each member's rows plus its unknown-name behaviour, adopted by all six members of this module and then by the same idiom in extdeps.cloud.gcp.errors and extdeps.container.oci.types. The migrating PR carries the readers with it member by member, which is where the cost really is: the five older parse functions are called by test/claim/extdeps_llm_type_grounding_witness, and a parse's return type is reader-visible"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:openai-wire-name-table-generalization - one wire-name table over a type parameter (parametric declarations exist: std.algebra's Magma and std.affine_space's SpatialResult) taking each member's rows plus its unknown-name behaviour, adopted by all six members of this module and then by the same idiom in extdeps.cloud.gcp.errors and extdeps.container.oci.types. The migrating PR carries the readers with it member by member, which is where the cost really is: the five older parse functions are called by test/claim/extdeps_llm_type_grounding_witness, and a parse's return type is reader-visible"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiChatCompletionChunkBody"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiChatCompletionChunkBody"),
     reason: "no module reads one chunk payload yet; openai_compat_sse frames the events and this record describes their content, and the two are only joined by a reader",
-    dissolution: unbound_dissolution(description: "feature:s3-streamed-answer-read - the serving path's streamed read named in the approved plan gunbc.plans.fabric_serving_router's S3 decisions forwards one payload of this shape and closes the usage record at stream end. It dissolves when that reader lands WITH a witness that decodes a recorded chat.completion.chunk -- the role-only first event, a content delta, and the finish_reason-only last event -- into this record"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:s3-streamed-answer-read - the serving path's streamed read named in the approved plan gunbc.plans.fabric_serving_router's S3 decisions forwards one payload of this shape and closes the usage record at stream end. It dissolves when that reader lands WITH a witness that decodes a recorded chat.completion.chunk -- the role-only first event, a content delta, and the finish_reason-only last event -- into this record"),
   ),
 ]
 
-data extdeps_completions_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_completions_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "platform.openai.com/docs/api-reference/completions/create"
   }
 }
@@ -621,9 +611,9 @@ fn openai_text_completion_object_unchecked(s: String) -> OpenAiTextCompletionObj
 
 fn openai_text_completion_object(s: String) -> OpenAiTextCompletionObject? {
   if openai_text_completion_object_valid(s: s) {
-    Present { value: openai_text_completion_object_unchecked(s: s) }
+    std.optional.Present { value: openai_text_completion_object_unchecked(s: s) }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -646,10 +636,10 @@ type OpenAiTextCompletionRequest {
   stop: OpenAiCompletionStop?
   stream: Bool?
   stream_options: OpenAiStreamOptions?
-  temperature: JsonNumberLexeme?
-  top_p: JsonNumberLexeme?
-  presence_penalty: JsonNumberLexeme?
-  frequency_penalty: JsonNumberLexeme?
+  temperature: extdeps.languages.json.grammar.JsonNumberLexeme?
+  top_p: extdeps.languages.json.grammar.JsonNumberLexeme?
+  presence_penalty: extdeps.languages.json.grammar.JsonNumberLexeme?
+  frequency_penalty: extdeps.languages.json.grammar.JsonNumberLexeme?
 }
 
 type OpenAiTextCompletionChoice {
@@ -683,7 +673,7 @@ type OpenAiTextCompletionChunkBody {
   usage: OpenAiChatCompletion200Usage?
 }
 
-data structural_coverage_gap_openai_text_completion_members: List<CoverageClosureEntry> = [
+data structural_coverage_gap_openai_text_completion_members: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "OpenAiTextCompletionRequest" },
@@ -723,25 +713,25 @@ data structural_coverage_gap_openai_text_completion_members: List<CoverageClosur
   }
 ]
 
-data openai_text_completion_wire_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiTextCompletionRequest"),
+data openai_text_completion_wire_frontier_rows: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiTextCompletionRequest"),
     reason: "no module builds or reads this record yet: its only consumer is the naming of it in this module's own coverage rows",
-    dissolution: unbound_dissolution(description: "feature:s3-completions-request-read - the serving path's request read in the approved plan gunbc.plans.fabric_serving_router's S3 decisions, on the /v1/completions endpoint: it reads this record's model, stream, prompt shape and stop, and a client builds the record for the call it sends. It dissolves when that reader lands WITH a witness that builds a request of this shape and reads it back. The decisions about a request belong to that plan, not here"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:s3-completions-request-read - the serving path's request read in the approved plan gunbc.plans.fabric_serving_router's S3 decisions, on the /v1/completions endpoint: it reads this record's model, stream, prompt shape and stop, and a client builds the record for the call it sends. It dissolves when that reader lands WITH a witness that builds a request of this shape and reads it back. The decisions about a request belong to that plan, not here"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiTextCompletion200Body"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiTextCompletion200Body"),
     reason: "no module reads a non-streaming text-completion answer yet, and none refuses a body whose `object` member is not the documented constant",
-    dissolution: unbound_dissolution(description: "feature:s3-completions-answer-read - the serving path's read in the approved plan gunbc.plans.fabric_serving_router's S3 decisions closes a usage record from one body of this shape. It dissolves when that reader lands WITH a witness that decodes a recorded completions 200 body into this record and asserts its choices and usage, so a shape nobody has fed real bytes through is not carried as truth"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:s3-completions-answer-read - the serving path's read in the approved plan gunbc.plans.fabric_serving_router's S3 decisions closes a usage record from one body of this shape. It dissolves when that reader lands WITH a witness that decodes a recorded completions 200 body into this record and asserts its choices and usage, so a shape nobody has fed real bytes through is not carried as truth"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiTextCompletionChunkBody"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "OpenAiTextCompletionChunkBody"),
     reason: "no module reads one streamed text-completion event yet, and none refuses a payload whose `object` member is not the documented constant; openai_compat_sse frames such events but does not interpret their content",
-    dissolution: unbound_dissolution(description: "feature:s3-completions-chunk-read - the serving path's streamed read in the approved plan gunbc.plans.fabric_serving_router's S3 decisions forwards one payload of this shape and finishes the answer at the sentinel. It dissolves when that reader lands WITH a witness that decodes a recorded completions chunk into this record -- an unfinished event, whose finish_reason is null, and the final event, which carries a finish_reason; text is present on both"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:s3-completions-chunk-read - the serving path's streamed read in the approved plan gunbc.plans.fabric_serving_router's S3 decisions forwards one payload of this shape and finishes the answer at the sentinel. It dissolves when that reader lands WITH a witness that decodes a recorded completions chunk into this record -- an unfinished event, whose finish_reason is null, and the final event, which carries a finish_reason; text is present on both"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "extdeps.llm.openai", decl_name: "structural_coverage_gap_openai_text_completion_members"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "extdeps.llm.openai", decl_name: "structural_coverage_gap_openai_text_completion_members"),
     reason: "no module reads this coverage list; it is written by this module's own convention and read by nothing, as are its predecessors structural_coverage_gap_openai_chat_completion_200_residual and structural_coverage_gap_openai_chat_completion_request_members",
-    dissolution: unbound_dissolution(description: "feature:coverage-closure-rollup - a roll-up that reads each extdeps module's structural_coverage_gap_* lists into one census view retires this row together with the unread siblings it names, in this module and in the other extdeps modules written the same way. Checked rather than assumed: no consumer of extdeps.coverage's CoverageClosureEntry type exists in `dag` outside the declaring modules, and the seed's declaration_index roster names such a list only where its entries are cited-field debt"),
+    dissolution: std.dissolution.unbound_dissolution(description: "feature:coverage-closure-rollup - a roll-up that reads each extdeps module's structural_coverage_gap_* lists into one census view retires this row together with the unread siblings it names, in this module and in the other extdeps modules written the same way. Checked rather than assumed: no consumer of extdeps.coverage's CoverageClosureEntry type exists in `dag` outside the declaring modules, and the seed's declaration_index roster names such a list only where its entries are cited-field debt"),
   )
 ]

@@ -1,56 +1,48 @@
 module test.claim.census_histogram_comparator_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensusRow,
-  census_blocking_histograms_equal,
-  census_histograms_equal,
-  censuses_differ_by_exactly_the_target_key,
+
+fn row(class: String, subject: String, blocking: Bool, count: Int) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow { diagnostic_class: class as std.types.NonEmptyStr, subject_name: subject, blocking: blocking, count: count, rendered_pair: std.optional.Absent {} }
 }
 
-fn row(class: String, subject: String, blocking: Bool, count: Int) -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow { diagnostic_class: class as NonEmptyStr, subject_name: subject, blocking: blocking, count: count, rendered_pair: Absent {} }
-}
-
-fn base() -> List<CompileDiagnosticCensusRow> {
+fn base() -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   [row(class: "A", subject: "x", blocking: true, count: 2), row(class: "B", subject: "y", blocking: true, count: 1)]
 }
 
 test fn witness_order_and_row_splitting_do_not_matter() -> Bool {
   let reordered = [row(class: "B", subject: "y", blocking: true, count: 1), row(class: "A", subject: "x", blocking: true, count: 2)]
   let split = [row(class: "A", subject: "x", blocking: true, count: 1), row(class: "B", subject: "y", blocking: true, count: 1), row(class: "A", subject: "x", blocking: true, count: 1)]
-  census_histograms_equal(a: base(), b: reordered) && census_histograms_equal(a: base(), b: split)
+  gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: reordered) && gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: split)
 }
 
 test fn witness_offsetting_change_is_unequal() -> Bool {
   let swapped = [row(class: "A", subject: "x", blocking: true, count: 2), row(class: "C", subject: "z", blocking: true, count: 1)]
-  !census_histograms_equal(a: base(), b: swapped) && !census_histograms_equal(a: swapped, b: base())
+  !gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: swapped) && !gunbc.compile_diagnostic_census.census_histograms_equal(a: swapped, b: base())
 }
 
 test fn witness_summed_duplicate_count_is_compared() -> Bool {
   let more = [row(class: "A", subject: "x", blocking: true, count: 2), row(class: "A", subject: "x", blocking: true, count: 1), row(class: "B", subject: "y", blocking: true, count: 1)]
-  !census_histograms_equal(a: base(), b: more)
+  !gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: more)
 }
 
 test fn witness_one_sided_key_is_unequal() -> Bool {
   let extra = [row(class: "A", subject: "x", blocking: true, count: 2), row(class: "B", subject: "y", blocking: true, count: 1), row(class: "D", subject: "w", blocking: true, count: 1)]
   let missing = [row(class: "A", subject: "x", blocking: true, count: 2)]
-  !census_histograms_equal(a: base(), b: extra) && !census_histograms_equal(a: extra, b: base())
-    && !census_histograms_equal(a: base(), b: missing) && !census_histograms_equal(a: missing, b: base())
+  !gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: extra) && !gunbc.compile_diagnostic_census.census_histograms_equal(a: extra, b: base())
+    && !gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: missing) && !gunbc.compile_diagnostic_census.census_histograms_equal(a: missing, b: base())
 }
 
 test fn witness_blocking_is_part_of_the_key() -> Bool {
   let advisory_more = [row(class: "A", subject: "x", blocking: true, count: 2), row(class: "B", subject: "y", blocking: true, count: 1), row(class: "N", subject: "n", blocking: false, count: 3)]
-  !census_histograms_equal(a: base(), b: advisory_more) && census_blocking_histograms_equal(a: base(), b: advisory_more)
+  !gunbc.compile_diagnostic_census.census_histograms_equal(a: base(), b: advisory_more) && gunbc.compile_diagnostic_census.census_blocking_histograms_equal(a: base(), b: advisory_more)
 }
 
 test fn witness_differential_reuses_the_walk() -> Bool {
   let red = [row(class: "A", subject: "x", blocking: true, count: 3), row(class: "B", subject: "y", blocking: true, count: 1)]
   let red_twice = [row(class: "A", subject: "x", blocking: true, count: 4), row(class: "B", subject: "y", blocking: true, count: 1)]
   let red_offset = [row(class: "A", subject: "x", blocking: true, count: 3), row(class: "C", subject: "z", blocking: true, count: 1)]
-  censuses_differ_by_exactly_the_target_key(red: red, green: base(), target_class: "A", target_subject: "x")
-    && !censuses_differ_by_exactly_the_target_key(red: red_twice, green: base(), target_class: "A", target_subject: "x")
-    && !censuses_differ_by_exactly_the_target_key(red: red_offset, green: base(), target_class: "A", target_subject: "x")
-    && !censuses_differ_by_exactly_the_target_key(red: base(), green: base(), target_class: "A", target_subject: "x")
+  gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(red: red, green: base(), target_class: "A", target_subject: "x")
+    && !gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(red: red_twice, green: base(), target_class: "A", target_subject: "x")
+    && !gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(red: red_offset, green: base(), target_class: "A", target_subject: "x")
+    && !gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(red: base(), green: base(), target_class: "A", target_subject: "x")
 }

@@ -1,24 +1,19 @@
 module gunbc.devboot.outcome
 
-import std.types { String, Bool, NonEmptyStr, brand }
-import std.measure { ByteSize }
-import std.content_hash { ContentHash, Sha256Digest }
 
-import extdeps.git.object_store { GitObjectId }
 
-import gunbc.devboot.subject { BuildSubject, build_subject_digest, build_subject_equal }
 
-type DevbootWorkId = NonEmptyStr where brand("DevbootWorkId")
+type DevbootWorkId = std.types.NonEmptyStr where brand("DevbootWorkId")
 
 type StoredArtifact {
-  subject_digest: ContentHash
-  blob_oid: GitObjectId
-  sha256: Sha256Digest
-  bytes: ByteSize
+  subject_digest: std.content_hash.ContentHash
+  blob_oid: extdeps.git.object_store.GitObjectId
+  sha256: std.content_hash.Sha256Digest
+  bytes: std.measure.ByteSize
 }
 
 type StoredArtifactRecord {
-  subject: BuildSubject
+  subject: gunbc.devboot.subject.BuildSubject
   artifact: StoredArtifact
 }
 
@@ -41,12 +36,12 @@ type BuildExecutionOutcome
 type ArtifactAvailability
   = ArtifactAvailable { artifact: StoredArtifact }
   | ArtifactMissing
-  | ArtifactCorrupt { expected: Sha256Digest, observed: Sha256Digest }
+  | ArtifactCorrupt { expected: std.content_hash.Sha256Digest, observed: std.content_hash.Sha256Digest }
   | ArtifactUnreadable { detail: String }
 
 type DevbootWorkStatus {
   work_id: DevbootWorkId
-  subject: BuildSubject
+  subject: gunbc.devboot.subject.BuildSubject
   execution: BuildExecutionOutcome
   availability: ArtifactAvailability
 }
@@ -77,8 +72,8 @@ type SubjectMatch
   = SubjectMatches
   | SubjectDiffers
 
-fn record_matches_request(record: StoredArtifactRecord, requested: BuildSubject) -> SubjectMatch {
-  if build_subject_equal(left: record.subject, right: requested) {
+fn record_matches_request(record: StoredArtifactRecord, requested: gunbc.devboot.subject.BuildSubject) -> SubjectMatch {
+  if gunbc.devboot.subject.build_subject_equal(left: record.subject, right: requested) {
     SubjectMatches
   } else {
     SubjectDiffers
@@ -88,12 +83,12 @@ fn record_matches_request(record: StoredArtifactRecord, requested: BuildSubject)
 type ReuseDecision
   = ReuseGranted { artifact: StoredArtifact }
   | ReuseNoCandidate
-  | ReuseSubjectMismatch { candidate_digest: ContentHash, requested_digest: ContentHash }
+  | ReuseSubjectMismatch { candidate_digest: std.content_hash.ContentHash, requested_digest: std.content_hash.ContentHash }
   | ReuseUnavailable { availability: ArtifactAvailability }
 
 fn reuse_decision_from_match(
-  candidate_digest: ContentHash?,
-  requested: BuildSubject,
+  candidate_digest: std.content_hash.ContentHash?,
+  requested: gunbc.devboot.subject.BuildSubject,
   subject_match: SubjectMatch,
   availability: ArtifactAvailability,
 ) -> ReuseDecision {
@@ -104,7 +99,7 @@ fn reuse_decision_from_match(
         SubjectDiffers =>
           ReuseSubjectMismatch {
             candidate_digest: digest,
-            requested_digest: build_subject_digest(subject: requested),
+            requested_digest: gunbc.devboot.subject.build_subject_digest(subject: requested),
           }
         SubjectMatches =>
           match availability {
@@ -119,7 +114,7 @@ fn reuse_decision_from_match(
 
 fn reuse_decision(
   candidate: StoredArtifactRecord?,
-  requested: BuildSubject,
+  requested: gunbc.devboot.subject.BuildSubject,
   availability: ArtifactAvailability,
 ) -> ReuseDecision {
   match candidate {

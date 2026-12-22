@@ -1,138 +1,113 @@
 module test.claim.compute.host_capacity_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.measure { Kibibyte, kibibyte, kibibyte_count }
-import std.algebra { trim }
-import product.capacity.event_chain { PartitionId }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import std.types { FilePath }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, srv1_live_dashboard_instance, srv1_lab_dashboard_instance, host_capacity_carrier_of }
-import gunbc.compute.host_capacity { TermSeconds,
-  ComputeCapacitySubject, ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
-  ComputeCapacityLedger, ComputeBuildPool, compute_capacity_slots, compute_root_directory, compute_capacity_directories, host_capacity_subject_in, compute_capacity_subject, compute_capacity_root, compute_capacity_root_carrier, compute_root, compute_memory_partition, compute_memory_ceiling,
-  HostMemoryObservation, HostMemoryObserved, HostMemoryUnobserved, observe_host_memory,
-  ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  compute_reserve_on, compute_reserve_against, compute_release, ComputeRelease, ComputeNothingToRelease, ComputeReleased, ComputeReleaseContended, ComputeReleaseRefused,
-  ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing_on,
-  compute_release_of, host_capacity_seat_writers,
-  AgentSessionPool, compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, compute_memory_root_pool, compute_partition_read_budget,
-}
-import gunbc.fabric.fabric_event_log { fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused, SeatReleaseContended, HeadLoss }
-import product.capacity.event_chain { EventId, HeadAt }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import std.optional { Present, Absent }
 
 data one_gibibyte_in_kibibytes: Int = 1048576
 
 fn fresh_root() -> String {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_capacity.XXXXXX").path
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_capacity.XXXXXX").path
   let instance = instance_at(root: made)
-  let root_ok = shell.Mkdir.Parents(path: owned_directory_path(t: compute_root_directory(instance: instance)) as String).success
-  let cap_ok = all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d) as String).success)
+  let root_ok = extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: gunbc.compute.host_capacity.compute_root_directory(instance: instance)) as String).success
+  let cap_ok = all(gunbc.compute.host_capacity.compute_capacity_directories(instance: instance), d => extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: d) as String).success)
   if root_ok && cap_ok { made as String } else { "" }
 }
 
-data supplied_host: Kibibyte = kibibyte(count: 67108864)
+data supplied_host: std.measure.Kibibyte = std.measure.kibibyte(count: 67108864)
 
-fn reserve_with_room(subject: ComputeCapacitySubject, appropriation: Kibibyte, request: Kibibyte, reference: NonEmptyStr) -> ComputeReservation {
-  compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term: TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
+fn reserve_with_room(subject: gunbc.compute.host_capacity.ComputeCapacitySubject, appropriation: std.measure.Kibibyte, request: std.measure.Kibibyte, reference: std.types.NonEmptyStr) -> gunbc.compute.host_capacity.ComputeReservation {
+  gunbc.compute.host_capacity.compute_reserve_against(subject: subject, appropriation: appropriation, request: request, reference: reference, term: gunbc.compute.host_capacity.TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
 }
 
-fn instance_at(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "host-capacity-wet" as NonEmptyStr),
-    instance_id: "host-capacity-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: trim(s: root) as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_at(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "host-capacity-wet" as std.types.NonEmptyStr),
+    instance_id: "host-capacity-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: std.algebra.trim(s: root) as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18096,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn subject_at(root: String) -> ComputeCapacitySubject {
-  host_capacity_subject_in(requesting: instance_at(root: root), host_home: host_capacity_carrier_of(instance: instance_at(root: root)), pool: ComputeBuildPool).subject
+fn subject_at(root: String) -> gunbc.compute.host_capacity.ComputeCapacitySubject {
+  gunbc.compute.host_capacity.host_capacity_subject_in(requesting: instance_at(root: root), host_home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance_at(root: root)), pool: gunbc.compute.host_capacity.ComputeBuildPool).subject
 }
 
-fn reserved_amount(r: ComputeReservation) -> Int {
+fn reserved_amount(r: gunbc.compute.host_capacity.ComputeReservation) -> Int {
   match r {
-    ComputeReserved { grant: _, partition: _, amount: a, store: _, writers: _ } => kibibyte_count(k: a)
-    ComputeCapacityFull { wire: _ } => 0
-    ComputeHostBelowFloor { requested: _, available: _ } => 0
-    ComputeReservationRefused { detail: _ } => 0
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: a, store: _, writers: _ } => std.measure.kibibyte_count(k: a)
+    gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => 0
+    gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: _, available: _ } => 0
+    gunbc.compute.host_capacity.ComputeReservationRefused { detail: _ } => 0
   }
 }
 
-fn is_capacity_full(r: ComputeReservation) -> Bool {
+fn is_capacity_full(r: gunbc.compute.host_capacity.ComputeReservation) -> Bool {
   match r {
-    ComputeCapacityFull { wire: w } => string_contains(s: w, pattern: "pool-full")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
-    ComputeHostBelowFloor { requested: _, available: _ } => false
-    ComputeReservationRefused { detail: _ } => false
+    gunbc.compute.host_capacity.ComputeCapacityFull { wire: w } => string_contains(s: w, pattern: "pool-full")
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
+    gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: _, available: _ } => false
+    gunbc.compute.host_capacity.ComputeReservationRefused { detail: _ } => false
   }
 }
 
-fn is_ledger_refusal(r: ComputeReservation) -> Bool {
+fn is_ledger_refusal(r: gunbc.compute.host_capacity.ComputeReservation) -> Bool {
   match r {
-    ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "the capacity ledger refused the acquire")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
-    ComputeCapacityFull { wire: _ } => false
-    ComputeHostBelowFloor { requested: _, available: _ } => false
+    gunbc.compute.host_capacity.ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "the capacity ledger refused the acquire")
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
+    gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => false
+    gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: _, available: _ } => false
   }
 }
 
-fn released(r: ComputeRelease) -> Bool {
+fn released(r: gunbc.compute.host_capacity.ComputeRelease) -> Bool {
   match r {
-    ComputeReleased { partition: _, reference: _, reason: _ } => true
-    ComputeNothingToRelease { detail: _ } => false
-    ComputeReleaseContended { attempts: _, detail: _ } => false
-    ComputeReleaseRefused { detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => true
+    gunbc.compute.host_capacity.ComputeNothingToRelease { detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleaseContended { attempts: _, detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleaseRefused { detail: _ } => false
   }
 }
 
-fn nothing_to_release(r: ComputeRelease) -> Bool {
+fn nothing_to_release(r: gunbc.compute.host_capacity.ComputeRelease) -> Bool {
   match r {
-    ComputeReleased { partition: _, reference: _, reason: _ } => false
-    ComputeNothingToRelease { detail: _ } => true
-    ComputeReleaseContended { attempts: _, detail: _ } => false
-    ComputeReleaseRefused { detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => false
+    gunbc.compute.host_capacity.ComputeNothingToRelease { detail: _ } => true
+    gunbc.compute.host_capacity.ComputeReleaseContended { attempts: _, detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleaseRefused { detail: _ } => false
   }
 }
 
-fn release_refused(r: ComputeRelease) -> Bool {
+fn release_refused(r: gunbc.compute.host_capacity.ComputeRelease) -> Bool {
   match r {
-    ComputeReleased { partition: _, reference: _, reason: _ } => false
-    ComputeNothingToRelease { detail: _ } => false
-    ComputeReleaseContended { attempts: _, detail: _ } => false
-    ComputeReleaseRefused { detail: _ } => true
+    gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => false
+    gunbc.compute.host_capacity.ComputeNothingToRelease { detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleaseContended { attempts: _, detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleaseRefused { detail: _ } => true
   }
 }
 
-fn standing_committed(s: ComputeCapacityStanding) -> Int {
+fn standing_committed(s: gunbc.compute.host_capacity.ComputeCapacityStanding) -> Int {
   match s {
-    ComputeCapacityStandingRead { committed: c, ceiling: _, headroom: _, observed_available: _, observed_total: _ } => kibibyte_count(k: c)
-    ComputeCapacityStandingUnread { detail: _ } => 0 - 1
+    gunbc.compute.host_capacity.ComputeCapacityStandingRead { committed: c, ceiling: _, headroom: _, observed_available: _, observed_total: _ } => std.measure.kibibyte_count(k: c)
+    gunbc.compute.host_capacity.ComputeCapacityStandingUnread { detail: _ } => 0 - 1
   }
 }
 
 test fn competing_reservations_cannot_over_reserve_and_a_release_returns_the_capacity() -> Bool {
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: one_gibibyte_in_kibibytes * 2)
-  let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  let first = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-first" as NonEmptyStr)
-  let second = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-second" as NonEmptyStr)
-  let full = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-third" as NonEmptyStr)
-  let at_capacity = compute_capacity_standing_on(subject: subject, appropriation: app)
-  let back = compute_release(reservation: first, reason: "witness completion" as NonEmptyStr)
-  let after_release = compute_capacity_standing_on(subject: subject, appropriation: app)
-  let readmitted = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-fourth" as NonEmptyStr)
+  let app = std.measure.kibibyte(count: one_gibibyte_in_kibibytes * 2)
+  let req = std.measure.kibibyte(count: one_gibibyte_in_kibibytes)
+  let first = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-first" as std.types.NonEmptyStr)
+  let second = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-second" as std.types.NonEmptyStr)
+  let full = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-third" as std.types.NonEmptyStr)
+  let at_capacity = gunbc.compute.host_capacity.compute_capacity_standing_on(subject: subject, appropriation: app)
+  let back = gunbc.compute.host_capacity.compute_release(reservation: first, reason: "witness completion" as std.types.NonEmptyStr)
+  let after_release = gunbc.compute.host_capacity.compute_capacity_standing_on(subject: subject, appropriation: app)
+  let readmitted = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-fourth" as std.types.NonEmptyStr)
   reserved_amount(r: first) == one_gibibyte_in_kibibytes
     && reserved_amount(r: second) == one_gibibyte_in_kibibytes
     && is_capacity_full(r: full)
@@ -143,42 +118,42 @@ test fn competing_reservations_cannot_over_reserve_and_a_release_returns_the_cap
 }
 
 test fn a_request_the_machine_cannot_back_refuses_below_the_live_floor() -> Bool {
-  let total = kibibyte(count: 64 * one_gibibyte_in_kibibytes)
-  let available = kibibyte(count: 4 * one_gibibyte_in_kibibytes)
+  let total = std.measure.kibibyte(count: 64 * one_gibibyte_in_kibibytes)
+  let available = std.measure.kibibyte(count: 4 * one_gibibyte_in_kibibytes)
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: 52 * one_gibibyte_in_kibibytes)
-  let req = kibibyte(count: 26 * one_gibibyte_in_kibibytes)
-  match compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-floor" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: available) {
-    ComputeHostBelowFloor { requested: rq, available: av } =>
-      kibibyte_count(k: rq) == 26 * one_gibibyte_in_kibibytes && kibibyte_count(k: av) == 4 * one_gibibyte_in_kibibytes
-    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
-    ComputeCapacityFull { wire: _ } => false
-    ComputeReservationRefused { detail: _ } => false
+  let app = std.measure.kibibyte(count: 52 * one_gibibyte_in_kibibytes)
+  let req = std.measure.kibibyte(count: 26 * one_gibibyte_in_kibibytes)
+  match gunbc.compute.host_capacity.compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-floor" as std.types.NonEmptyStr, term: (gunbc.compute.host_capacity.TermSeconds { seconds: 60 }), total: total, available: available) {
+    gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: rq, available: av } =>
+      std.measure.kibibyte_count(k: rq) == 26 * one_gibibyte_in_kibibytes && std.measure.kibibyte_count(k: av) == 4 * one_gibibyte_in_kibibytes
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
+    gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => false
+    gunbc.compute.host_capacity.ComputeReservationRefused { detail: _ } => false
   }
 }
 
 test fn an_appropriation_larger_than_the_machine_refuses_rather_than_admitting() -> Bool {
-  let total = kibibyte(count: 64 * one_gibibyte_in_kibibytes)
+  let total = std.measure.kibibyte(count: 64 * one_gibibyte_in_kibibytes)
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: 64 * one_gibibyte_in_kibibytes + 1)
-  let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  match compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-oversized" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: total) {
-    ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "never backed by the machine")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
-    ComputeCapacityFull { wire: _ } => false
-    ComputeHostBelowFloor { requested: _, available: _ } => false
+  let app = std.measure.kibibyte(count: 64 * one_gibibyte_in_kibibytes + 1)
+  let req = std.measure.kibibyte(count: one_gibibyte_in_kibibytes)
+  match gunbc.compute.host_capacity.compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-oversized" as std.types.NonEmptyStr, term: (gunbc.compute.host_capacity.TermSeconds { seconds: 60 }), total: total, available: total) {
+    gunbc.compute.host_capacity.ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "never backed by the machine")
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
+    gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => false
+    gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: _, available: _ } => false
   }
 }
 
 test fn two_instances_on_one_host_resolve_to_one_pool_at_one_root() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
-  match compute_capacity_subject(instance: live) {
-    ComputeSubjectHostUnresolved { host: _ } => false
-    ComputeSubjectResolved { subject: a, appropriation: a_app } =>
-      match compute_capacity_subject(instance: lab) {
-        ComputeSubjectHostUnresolved { host: _ } => false
-        ComputeSubjectResolved { subject: b, appropriation: b_app } =>
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  match gunbc.compute.host_capacity.compute_capacity_subject(instance: live) {
+    gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: _ } => false
+    gunbc.compute.host_capacity.ComputeSubjectResolved { subject: a, appropriation: a_app } =>
+      match gunbc.compute.host_capacity.compute_capacity_subject(instance: lab) {
+        gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: _ } => false
+        gunbc.compute.host_capacity.ComputeSubjectResolved { subject: b, appropriation: b_app } =>
           (live.instance_id as String) != (lab.instance_id as String)
             && (live.instance_root as String) != (lab.instance_root as String)
             && (live.host_identity as String) == (lab.host_identity as String)
@@ -186,22 +161,22 @@ test fn two_instances_on_one_host_resolve_to_one_pool_at_one_root() -> Bool {
             && (a.home.instance_root as String) == (b.home.instance_root as String)
             && string_contains(s: a.partition as String, pattern: live.host_identity as String)
             && !string_contains(s: a.partition as String, pattern: lab.instance_id as String)
-            && (compute_capacity_root_carrier(home: a.home) as String) == (compute_capacity_root_carrier(home: b.home) as String)
-            && string_contains(s: compute_capacity_root_carrier(home: a.home) as String, pattern: a.home.instance_root as String)
-            && kibibyte_count(k: a_app) == kibibyte_count(k: b_app)
-            && kibibyte_count(k: a_app) == kibibyte_count(k: compute_memory_ceiling(instance: live)) * 2
-            && kibibyte_count(k: compute_memory_ceiling(instance: live)) > 0
+            && (gunbc.compute.host_capacity.compute_capacity_root_carrier(home: a.home) as String) == (gunbc.compute.host_capacity.compute_capacity_root_carrier(home: b.home) as String)
+            && string_contains(s: gunbc.compute.host_capacity.compute_capacity_root_carrier(home: a.home) as String, pattern: a.home.instance_root as String)
+            && std.measure.kibibyte_count(k: a_app) == std.measure.kibibyte_count(k: b_app)
+            && std.measure.kibibyte_count(k: a_app) == std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_ceiling(instance: live)) * 2
+            && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_ceiling(instance: live)) > 0
       }
   }
 }
 
 test fn a_reused_reference_is_a_ledger_refusal_and_never_reported_as_a_full_pool() -> Bool {
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
-  let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  let first = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-same-reference" as NonEmptyStr)
-  let again = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-same-reference" as NonEmptyStr)
-  let other = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-other-reference" as NonEmptyStr)
+  let app = std.measure.kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = std.measure.kibibyte(count: one_gibibyte_in_kibibytes)
+  let first = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-same-reference" as std.types.NonEmptyStr)
+  let again = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-same-reference" as std.types.NonEmptyStr)
+  let other = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-other-reference" as std.types.NonEmptyStr)
   reserved_amount(r: first) == one_gibibyte_in_kibibytes
     && is_ledger_refusal(r: again)
     && !is_capacity_full(r: again)
@@ -209,41 +184,41 @@ test fn a_reused_reference_is_a_ledger_refusal_and_never_reported_as_a_full_pool
 }
 
 test fn two_requests_summing_past_the_observed_headroom_cannot_both_admit() -> Bool {
-  let total = kibibyte(count: 64 * one_gibibyte_in_kibibytes)
-  let available = kibibyte(count: 30 * one_gibibyte_in_kibibytes)
+  let total = std.measure.kibibyte(count: 64 * one_gibibyte_in_kibibytes)
+  let available = std.measure.kibibyte(count: 30 * one_gibibyte_in_kibibytes)
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: 52 * one_gibibyte_in_kibibytes)
-  let req = kibibyte(count: 26 * one_gibibyte_in_kibibytes)
-  let first = compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-headroom-a" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: available)
-  let second = compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-headroom-b" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: available)
-  kibibyte_count(k: req) <= kibibyte_count(k: available)
-    && kibibyte_count(k: req) * 2 > kibibyte_count(k: available)
-    && kibibyte_count(k: app) >= kibibyte_count(k: req) * 2
-    && kibibyte_count(k: app) <= kibibyte_count(k: total)
-    && reserved_amount(r: first) == kibibyte_count(k: req)
+  let app = std.measure.kibibyte(count: 52 * one_gibibyte_in_kibibytes)
+  let req = std.measure.kibibyte(count: 26 * one_gibibyte_in_kibibytes)
+  let first = gunbc.compute.host_capacity.compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-headroom-a" as std.types.NonEmptyStr, term: gunbc.compute.host_capacity.TermSeconds { seconds: 60 }, total: total, available: available)
+  let second = gunbc.compute.host_capacity.compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-headroom-b" as std.types.NonEmptyStr, term: gunbc.compute.host_capacity.TermSeconds { seconds: 60 }, total: total, available: available)
+  std.measure.kibibyte_count(k: req) <= std.measure.kibibyte_count(k: available)
+    && std.measure.kibibyte_count(k: req) * 2 > std.measure.kibibyte_count(k: available)
+    && std.measure.kibibyte_count(k: app) >= std.measure.kibibyte_count(k: req) * 2
+    && std.measure.kibibyte_count(k: app) <= std.measure.kibibyte_count(k: total)
+    && reserved_amount(r: first) == std.measure.kibibyte_count(k: req)
     && is_capacity_full(r: second)
 }
 
 test fn the_real_observation_reads_this_machine() -> Bool {
-  match observe_host_memory() {
-    HostMemoryUnobserved { detail: _ } => false
-    HostMemoryObserved { total: total, available: available } =>
-      kibibyte_count(k: total) > 0
-        && kibibyte_count(k: available) > 0
-        && kibibyte_count(k: available) < kibibyte_count(k: total)
+  match gunbc.compute.host_capacity.observe_host_memory() {
+    gunbc.compute.host_capacity.HostMemoryUnobserved { detail: _ } => false
+    gunbc.compute.host_capacity.HostMemoryObserved { total: total, available: available } =>
+      std.measure.kibibyte_count(k: total) > 0
+        && std.measure.kibibyte_count(k: available) > 0
+        && std.measure.kibibyte_count(k: available) < std.measure.kibibyte_count(k: total)
   }
 }
 
 test fn releasing_one_seat_twice_is_not_a_ledger_failure_and_charges_nothing() -> Bool {
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: one_gibibyte_in_kibibytes * 2)
-  let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  let held = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-double" as NonEmptyStr)
-  let while_held = compute_capacity_standing_on(subject: subject, appropriation: app)
-  let first = compute_release(reservation: held, reason: "the producer finished" as NonEmptyStr)
-  let after_first = compute_capacity_standing_on(subject: subject, appropriation: app)
-  let second = compute_release(reservation: held, reason: "recovery got here too" as NonEmptyStr)
-  let after_second = compute_capacity_standing_on(subject: subject, appropriation: app)
+  let app = std.measure.kibibyte(count: one_gibibyte_in_kibibytes * 2)
+  let req = std.measure.kibibyte(count: one_gibibyte_in_kibibytes)
+  let held = reserve_with_room(subject: subject, appropriation: app, request: req, reference: "wet-double" as std.types.NonEmptyStr)
+  let while_held = gunbc.compute.host_capacity.compute_capacity_standing_on(subject: subject, appropriation: app)
+  let first = gunbc.compute.host_capacity.compute_release(reservation: held, reason: "the producer finished" as std.types.NonEmptyStr)
+  let after_first = gunbc.compute.host_capacity.compute_capacity_standing_on(subject: subject, appropriation: app)
+  let second = gunbc.compute.host_capacity.compute_release(reservation: held, reason: "recovery got here too" as std.types.NonEmptyStr)
+  let after_second = gunbc.compute.host_capacity.compute_capacity_standing_on(subject: subject, appropriation: app)
   reserved_amount(r: held) == one_gibibyte_in_kibibytes
     && standing_committed(s: while_held) == one_gibibyte_in_kibibytes
     && released(r: first)
@@ -255,27 +230,27 @@ test fn releasing_one_seat_twice_is_not_a_ledger_failure_and_charges_nothing() -
 
 test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bool {
   let subject = subject_at(root: fresh_root())
-  let app = kibibyte(count: 2048)
-  let req = kibibyte(count: 1024)
-  let reading = observe_host_memory()
-  let reserved = compute_reserve_on(subject: subject, appropriation: app, request: req, reference: "wet-live-route" as NonEmptyStr, term: TermSeconds { seconds: 60 })
+  let app = std.measure.kibibyte(count: 2048)
+  let req = std.measure.kibibyte(count: 1024)
+  let reading = gunbc.compute.host_capacity.observe_host_memory()
+  let reserved = gunbc.compute.host_capacity.compute_reserve_on(subject: subject, appropriation: app, request: req, reference: "wet-live-route" as std.types.NonEmptyStr, term: gunbc.compute.host_capacity.TermSeconds { seconds: 60 })
   match reading {
-    HostMemoryUnobserved { detail: _ } =>
+    gunbc.compute.host_capacity.HostMemoryUnobserved { detail: _ } =>
       match reserved {
-        ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "could not be observed")
-        ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
-        ComputeCapacityFull { wire: _ } => false
-        ComputeHostBelowFloor { requested: _, available: _ } => false
+        gunbc.compute.host_capacity.ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "could not be observed")
+        gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
+        gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => false
+        gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: _, available: _ } => false
       }
-    HostMemoryObserved { total: _, available: available } =>
-      if kibibyte_count(k: available) >= 1024 {
+    gunbc.compute.host_capacity.HostMemoryObserved { total: _, available: available } =>
+      if std.measure.kibibyte_count(k: available) >= 1024 {
         reserved_amount(r: reserved) == 1024
       } else {
         match reserved {
-          ComputeHostBelowFloor { requested: rq, available: _ } => kibibyte_count(k: rq) == 1024
-          ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
-          ComputeCapacityFull { wire: _ } => false
-          ComputeReservationRefused { detail: _ } => false
+          gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: rq, available: _ } => std.measure.kibibyte_count(k: rq) == 1024
+          gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
+          gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => false
+          gunbc.compute.host_capacity.ComputeReservationRefused { detail: _ } => false
         }
       }
   }
@@ -284,46 +259,46 @@ test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bo
 test fn an_expired_build_seat_folds_as_free_from_its_term_and_not_before() -> Bool {
   let root = fresh_root()
   let instance = instance_at(root: root)
-  let home = host_capacity_carrier_of(instance: instance)
-  let build = host_capacity_subject_in(requesting: instance, host_home: home, pool: ComputeBuildPool).subject
-  let session = host_capacity_subject_in(requesting: instance, host_home: home, pool: AgentSessionPool { slots: 4 }).subject
-  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
-  let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  let ok = match now_epoch_seconds() {
-    Absent => false
-    Present { value: now } =>
-      expiry_frees(subject: build, app: app, req: req, now: now, reference: "wet-term-build#1" as NonEmptyStr, expect_freed: true)
-        && expiry_frees(subject: session, app: app, req: req, now: now, reference: "wet-term-session#1" as NonEmptyStr, expect_freed: false)
+  let home = gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance)
+  let build = gunbc.compute.host_capacity.host_capacity_subject_in(requesting: instance, host_home: home, pool: gunbc.compute.host_capacity.ComputeBuildPool).subject
+  let session = gunbc.compute.host_capacity.host_capacity_subject_in(requesting: instance, host_home: home, pool: gunbc.compute.host_capacity.AgentSessionPool { slots: 4 }).subject
+  let app = std.measure.kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = std.measure.kibibyte(count: one_gibibyte_in_kibibytes)
+  let ok = match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => false
+    std.optional.Present { value: now } =>
+      expiry_frees(subject: build, app: app, req: req, now: now, reference: "wet-term-build#1" as std.types.NonEmptyStr, expect_freed: true)
+        && expiry_frees(subject: session, app: app, req: req, now: now, reference: "wet-term-session#1" as std.types.NonEmptyStr, expect_freed: false)
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn headroom_at(subject: ComputeCapacitySubject, app: Kibibyte, at: Int) -> Int {
-  match compute_capacity_store(subject: subject) {
-    ComputeCapacityStoreUnready { area: _, detail: _ } => 0 - 1
-    ComputeCapacityStoreReady { store: store } =>
-      match fabric_seat_observe(store: store, partition: subject.partition, root: compute_memory_root_pool(subject: subject, ceiling: app), at: at, budget: compute_partition_read_budget) {
-        SeatRoomObserved { headroom: h, generation: _ } => kibibyte_count(k: h)
-        SeatFullObserved { generation: _ } => 0
-        SeatStandingUnobserved { step: _, reason: _ } => 0 - 1
-        SeatStandingStoreRefused { cause: _ } => 0 - 1
+fn headroom_at(subject: gunbc.compute.host_capacity.ComputeCapacitySubject, app: std.measure.Kibibyte, at: Int) -> Int {
+  match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
+    gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: _, detail: _ } => 0 - 1
+    gunbc.compute.host_capacity.ComputeCapacityStoreReady { store: store } =>
+      match gunbc.fabric.fabric_event_log.fabric_seat_observe(store: store, partition: subject.partition, root: gunbc.compute.host_capacity.compute_memory_root_pool(subject: subject, ceiling: app), at: at, budget: gunbc.compute.host_capacity.compute_partition_read_budget) {
+        gunbc.fabric.fabric_event_log.SeatRoomObserved { headroom: h, generation: _ } => std.measure.kibibyte_count(k: h)
+        gunbc.fabric.fabric_event_log.SeatFullObserved { generation: _ } => 0
+        gunbc.fabric.fabric_event_log.SeatStandingUnobserved { step: _, reason: _ } => 0 - 1
+        gunbc.fabric.fabric_event_log.SeatStandingStoreRefused { cause: _ } => 0 - 1
       }
   }
 }
 
-fn expiry_frees(subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, now: Int, reference: NonEmptyStr, expect_freed: Bool) -> Bool {
-  match compute_capacity_store(subject: subject) {
-    ComputeCapacityStoreUnready { area: _, detail: _ } => false
-    ComputeCapacityStoreReady { store: store } =>
-      match compute_seat(subject: subject, store: store, request: req, reference: reference, now: now, term: TermSeconds { seconds: 60 }, ceiling: app) {
-        ComputeReserved { grant: g, partition: _, amount: _, store: _, writers: _ } =>
+fn expiry_frees(subject: gunbc.compute.host_capacity.ComputeCapacitySubject, app: std.measure.Kibibyte, req: std.measure.Kibibyte, now: Int, reference: std.types.NonEmptyStr, expect_freed: Bool) -> Bool {
+  match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
+    gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: _, detail: _ } => false
+    gunbc.compute.host_capacity.ComputeCapacityStoreReady { store: store } =>
+      match gunbc.compute.host_capacity.compute_seat(subject: subject, store: store, request: req, reference: reference, now: now, term: (gunbc.compute.host_capacity.TermSeconds { seconds: 60 }), ceiling: app) {
+        gunbc.compute.host_capacity.ComputeReserved { grant: g, partition: _, amount: _, store: _, writers: _ } =>
           g.expires_at == now + 60
-            && headroom_at(subject: subject, app: app, at: g.expires_at - 1) == kibibyte_count(k: app) - kibibyte_count(k: req)
+            && headroom_at(subject: subject, app: app, at: g.expires_at - 1) == std.measure.kibibyte_count(k: app) - std.measure.kibibyte_count(k: req)
             && (if expect_freed {
-                 headroom_at(subject: subject, app: app, at: g.expires_at) == kibibyte_count(k: app)
+                 headroom_at(subject: subject, app: app, at: g.expires_at) == std.measure.kibibyte_count(k: app)
                } else {
-                 headroom_at(subject: subject, app: app, at: g.expires_at) == kibibyte_count(k: app) - kibibyte_count(k: req)
+                 headroom_at(subject: subject, app: app, at: g.expires_at) == std.measure.kibibyte_count(k: app) - std.measure.kibibyte_count(k: req)
                })
         _ => false
       }
@@ -331,12 +306,12 @@ fn expiry_frees(subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, n
 }
 
 test fn a_release_contended_at_its_bound_is_its_own_arm_and_says_the_seat_returns_at_its_term() -> Bool {
-  let lost = HeadLoss { expected: HeadAt { id: "event-before" as EventId }, won: "event-that-won" as EventId }
-  match compute_release_of(partition: "compute-memory-witness" as PartitionId, reason: "done" as NonEmptyStr, released: SeatReleaseContended { attempts: host_capacity_seat_writers(seats: 8), lost: lost }) {
-    ComputeReleaseContended { attempts: n, detail: d } =>
-      n == host_capacity_seat_writers(seats: 8) && string_contains(s: d, pattern: "returns at its term") && string_contains(s: d, pattern: "event-that-won")
-    ComputeReleased { partition: _, reference: _, reason: _ } => false
-    ComputeNothingToRelease { detail: _ } => false
-    ComputeReleaseRefused { detail: _ } => false
+  let lost = gunbc.fabric.fabric_event_log.HeadLoss { expected: product.capacity.event_chain.HeadAt { id: "event-before" as product.capacity.event_chain.EventId }, won: "event-that-won" as product.capacity.event_chain.EventId }
+  match gunbc.compute.host_capacity.compute_release_of(partition: "compute-memory-witness" as product.capacity.event_chain.PartitionId, reason: "done" as std.types.NonEmptyStr, released: (gunbc.fabric.fabric_event_log.SeatReleaseContended { attempts: gunbc.compute.host_capacity.host_capacity_seat_writers(seats: 8), lost: lost })) {
+    gunbc.compute.host_capacity.ComputeReleaseContended { attempts: n, detail: d } =>
+      n == gunbc.compute.host_capacity.host_capacity_seat_writers(seats: 8) && string_contains(s: d, pattern: "returns at its term") && string_contains(s: d, pattern: "event-that-won")
+    gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => false
+    gunbc.compute.host_capacity.ComputeNothingToRelease { detail: _ } => false
+    gunbc.compute.host_capacity.ComputeReleaseRefused { detail: _ } => false
   }
 }

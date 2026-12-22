@@ -1,0 +1,110 @@
+module test.claim.auth.github_environment_provision_witness
+
+
+data fx_ruled_reviewer_id: Int = 11205878
+
+fn fx_reviewer_rule(ids: std.types.List<Int>) -> extdeps.github.deployment_environments.EnvironmentProtectionRuleWire {
+  extdeps.github.deployment_environments.EnvironmentProtectionRuleWire {
+    type: "required_reviewers",
+    reviewers: std.optional.Present { value: map(ids, i => extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: "User", reviewer: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: i } }) },
+  }
+}
+
+fn fx_env(name: String, settings: std.optional.Optional<extdeps.github.deployment_environments.DeploymentBranchPolicySettingsWire>, ids: std.types.List<Int>) -> extdeps.transports.rest.RestResult<extdeps.github.deployment_environments.EnvironmentWire> {
+  extdeps.transports.rest.RestAnswered { answer: extdeps.github.deployment_environments.EnvironmentWire {
+    id: 7,
+    name: name,
+    protection_rules: std.optional.Present { value: [fx_reviewer_rule(ids: ids), extdeps.github.deployment_environments.EnvironmentProtectionRuleWire { type: "branch_policy", reviewers: std.optional.Absent }] },
+    deployment_branch_policy: settings,
+  } }
+}
+
+fn fx_policies(names: std.types.List<String>) -> extdeps.transports.rest.RestResult<std.types.List<extdeps.github.deployment_environments.DeploymentBranchPolicyWire>> {
+  extdeps.transports.rest.RestAnswered { answer: map(names, n => extdeps.github.deployment_environments.DeploymentBranchPolicyWire { id: 1, name: n, type: std.optional.Present { value: "branch" } }) }
+}
+
+data fx_custom_only: std.optional.Optional<extdeps.github.deployment_environments.DeploymentBranchPolicySettingsWire> = std.optional.Present { value: extdeps.github.deployment_environments.DeploymentBranchPolicySettingsWire { protected_branches: false, custom_branch_policies: true } }
+
+fn fx_name() -> String { gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection.environment as String }
+
+fn provisioned(o: gunbc.auth.github_environment_provision.EnvironmentProvisionOutcome) -> Bool {
+  match o {
+    gunbc.auth.github_environment_provision.EnvironmentProvisioned { receipt: _ } => true
+    gunbc.auth.github_environment_provision.EnvironmentProvisionRefused { refusal: _ } => false
+  }
+}
+
+fn diverged(o: gunbc.auth.github_environment_provision.EnvironmentProvisionOutcome) -> Bool {
+  match o {
+    gunbc.auth.github_environment_provision.EnvironmentProvisioned { receipt: _ } => false
+    gunbc.auth.github_environment_provision.EnvironmentProvisionRefused { refusal } => match refusal {
+      gunbc.auth.github_environment_provision.EnvironmentProtectionDiverged { environment: _, detail: _ } => true
+      gunbc.auth.github_environment_provision.EnvironmentCreationNotPermitted { environment: _ } => false
+      gunbc.auth.github_environment_provision.EnvironmentStepRefused { step: _, cause: _ } => false
+    }
+  }
+}
+
+test fn the_put_body_is_derived_from_the_ruled_reviewer_and_the_main_only_rule() -> Bool {
+  map(gunbc.auth.github_environment_provision.arrival_environment_reviewer_wires(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection), w => w.id) == [fx_ruled_reviewer_id]
+    && all(gunbc.auth.github_environment_provision.arrival_environment_reviewer_wires(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection), w => w.type == "User")
+    && !gunbc.auth.github_environment_provision.arrival_environment_branch_settings.protected_branches
+    && gunbc.auth.github_environment_provision.arrival_environment_branch_settings.custom_branch_policies
+    && (gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection.branch_policy.name as String) == "main"
+}
+
+test fn the_gate_admits_the_ruled_decision_and_refuses_an_awaiting_one_before_any_call() -> Bool {
+  (match gunbc.auth.github_environment_provision.arrival_environment_admission(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, decision: gunbc.auth.github_deployment_environment.host_021171_arrival_reviewer_decision) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.auth.github_environment_provision.arrival_environment_admission(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, decision: (gunbc.auth.github_deployment_environment.ArrivalReviewerAwaitingOperatorDecision { candidates: [], decision_obligation: "fixture" })) {
+      std.optional.Absent => false
+      std.optional.Present { value: refusal } => match refusal {
+        gunbc.auth.github_environment_provision.EnvironmentCreationNotPermitted { environment: _ } => true
+        gunbc.auth.github_environment_provision.EnvironmentStepRefused { step: _, cause: _ } => false
+        gunbc.auth.github_environment_provision.EnvironmentProtectionDiverged { environment: _, detail: _ } => false
+      }
+    })
+}
+
+test fn the_modeled_protection_read_back_holds() -> Bool {
+  provisioned(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
+}
+
+test fn a_missing_or_extra_reviewer_diverges() -> Bool {
+  diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: []), policies: fx_policies(names: ["main"])))
+    && diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id, 42]), policies: fx_policies(names: ["main"])))
+}
+
+test fn an_open_or_protected_branch_policy_diverges() -> Bool {
+  diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: std.optional.Absent, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
+    && diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: std.optional.Present { value: extdeps.github.deployment_environments.DeploymentBranchPolicySettingsWire { protected_branches: true, custom_branch_policies: false } }, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: [])))
+}
+
+test fn a_branch_rule_other_than_exactly_main_diverges() -> Bool {
+  diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main", "release/*"])))
+    && diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: fx_name(), settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: [])))
+}
+
+test fn a_read_back_of_another_environment_or_a_refused_read_does_not_provision() -> Bool {
+  diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: fx_env(name: "another-arrival", settings: fx_custom_only, ids: [fx_ruled_reviewer_id]), policies: fx_policies(names: ["main"])))
+    && !provisioned(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } }, policies: fx_policies(names: ["main"])))
+}
+
+test fn a_team_reviewer_beside_the_ruled_user_diverges() -> Bool {
+  let with_team = extdeps.transports.rest.RestAnswered { answer: extdeps.github.deployment_environments.EnvironmentWire {
+    id: 7,
+    name: fx_name(),
+    protection_rules: std.optional.Present { value: [
+      extdeps.github.deployment_environments.EnvironmentProtectionRuleWire {
+        type: "required_reviewers",
+        reviewers: std.optional.Present { value: [
+          extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: "User", reviewer: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: fx_ruled_reviewer_id } },
+          extdeps.github.deployment_environments.EnvironmentReviewerEntryWire { type: "Team", reviewer: extdeps.github.deployment_environments.EnvironmentReviewerAccountWire { id: 9001 } },
+        ] },
+      },
+      extdeps.github.deployment_environments.EnvironmentProtectionRuleWire { type: "branch_policy", reviewers: std.optional.Absent },
+    ] },
+    deployment_branch_policy: fx_custom_only,
+  } }
+  diverged(o: gunbc.auth.github_environment_provision.arrival_environment_readback_fold(protection: gunbc.auth.github_deployment_environment.host_021171_arrival_environment_protection, env: with_team, policies: fx_policies(names: ["main"])))
+}
+

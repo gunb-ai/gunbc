@@ -1,31 +1,6 @@
 module gunbc.auth.access_token_source
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.types { Secret, NonEmptyStr, Bool, String }
-import std.measure { Second, second }
-import extdeps.cloud.gcp.iam { default_token_lifetime }
-import std.algebra { trim }
-import std.upsert_decision {
-  Absent,
-  Apply,
-  Converged,
-  Noop,
-  Refuse,
-  UnknownRefused,
-  UpsertClassification,
-}
-import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome,
-}
-import extdeps.cloud.gcp.auth_print_access_token {
-  gcloud_stderr_auth_deficit,
-}
 
 type AccessTokenSource
   = GcloudPrintToken
@@ -39,11 +14,11 @@ type AccessEnsurePlan = GoogleCloudInteractiveAuthenticationRequired
 type AccessTokenResolution
   = AccessTokenReady { token: Secret }
   | AccessTokenUpsertRequired { plan: AccessEnsurePlan }
-  | AccessTokenEnsureRefused { reason: NonEmptyStr }
+  | AccessTokenEnsureRefused { reason: std.types.NonEmptyStr }
 
-data workload_identity_token_env: NonEmptyStr = "WIF_ACCESS_TOKEN" as NonEmptyStr
+data workload_identity_token_env: std.types.NonEmptyStr = "WIF_ACCESS_TOKEN" as std.types.NonEmptyStr
 
-data workload_identity_access_token_lifetime: Second = default_token_lifetime.default_lifetime
+data workload_identity_access_token_lifetime: std.measure.Second = extdeps.cloud.gcp.iam.default_token_lifetime.default_lifetime
 
 fn workload_identity_token_resolution(present: Bool, raw: String) -> AccessTokenResolution {
   if present == false {
@@ -51,16 +26,16 @@ fn workload_identity_token_resolution(present: Bool, raw: String) -> AccessToken
       reason: join([
         "no ", workload_identity_token_env as String,
         " in the environment: this run has no workload identity token, so the Workload Identity Federation auth step did not run or did not export one. Refusing rather than falling back to an operator credential, which a workflow run must never hold.",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
-    let token = trim(s: raw)
+    let token = std.algebra.trim(s: raw)
     if token == "" {
       AccessTokenEnsureRefused {
         reason: join([
           workload_identity_token_env as String,
           " is set but empty: the Workload Identity Federation auth step ran and exported no token, which is never a usable bearer token.",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     } else {
       AccessTokenReady { token: token as Secret }
@@ -68,36 +43,36 @@ fn workload_identity_token_resolution(present: Bool, raw: String) -> AccessToken
   }
 }
 
-fn gcloud_access_ensure_refusal_reason(stderr: String) -> NonEmptyStr {
+fn gcloud_access_ensure_refusal_reason(stderr: String) -> std.types.NonEmptyStr {
   if string_length(s: stderr) > 0 {
-    stderr as NonEmptyStr
+    stderr as std.types.NonEmptyStr
   } else {
-    "gcloud auth print-access-token failed without observable authentication deficit" as NonEmptyStr
+    "gcloud auth print-access-token failed without observable authentication deficit" as std.types.NonEmptyStr
   }
 }
 
 fn gcloud_access_ensure_classification(
   success: Bool,
   stderr: String,
-) -> UpsertClassification<AccessEnsurePlan> {
+) -> std.upsert_decision.UpsertClassification<AccessEnsurePlan> {
   if success {
-    UpsertClassification {
-      verdict: Converged,
-      decision: Noop,
+    std.upsert_decision.UpsertClassification {
+      verdict: std.upsert_decision.Converged,
+      decision: std.upsert_decision.Noop,
     }
   } else {
-    match gcloud_stderr_auth_deficit(stderr: stderr) {
+    match extdeps.cloud.gcp.auth_print_access_token.gcloud_stderr_auth_deficit(stderr: stderr) {
       Present { value: _ } =>
-        UpsertClassification {
-          verdict: Absent,
-          decision: Apply {
+        std.upsert_decision.UpsertClassification {
+          verdict: std.upsert_decision.Absent,
+          decision: std.upsert_decision.Apply {
             plan: GoogleCloudInteractiveAuthenticationRequired {},
           },
         }
-      Absent =>
-        UpsertClassification {
-          verdict: UnknownRefused,
-          decision: Refuse {
+      std.upsert_decision.Absent =>
+        std.upsert_decision.UpsertClassification {
+          verdict: std.upsert_decision.UnknownRefused,
+          decision: std.upsert_decision.Refuse {
             reason: gcloud_access_ensure_refusal_reason(stderr: stderr),
           },
         }
@@ -111,11 +86,11 @@ fn gcloud_access_token_resolution(
   token: Secret,
 ) -> AccessTokenResolution {
   match gcloud_access_ensure_classification(success: success, stderr: stderr) {
-    UpsertClassification { verdict: _, decision: Noop } =>
+    std.upsert_decision.UpsertClassification { verdict: _, decision: std.upsert_decision.Noop } =>
       AccessTokenReady { token: token }
-    UpsertClassification { verdict: _, decision: Apply { plan: plan } } =>
+    std.upsert_decision.UpsertClassification { verdict: _, decision: std.upsert_decision.Apply { plan: plan } } =>
       AccessTokenUpsertRequired { plan: plan }
-    UpsertClassification { verdict: _, decision: Refuse { reason: reason } } =>
+    std.upsert_decision.UpsertClassification { verdict: _, decision: std.upsert_decision.Refuse { reason: reason } } =>
       AccessTokenEnsureRefused { reason: reason }
   }
 }
@@ -131,7 +106,7 @@ fn ensure_access_token(source: AccessTokenSource) -> AccessTokenResolution
 {
   match source {
     GcloudPrintToken => {
-      let printed = shell.GCloud.AuthPrintAccessToken()
+      let printed = extdeps.shell.shell.GCloud.AuthPrintAccessToken()
       gcloud_access_token_resolution(
         success: printed.success,
         stderr: printed.stderr,
@@ -140,32 +115,32 @@ fn ensure_access_token(source: AccessTokenSource) -> AccessTokenResolution
     }
     OperatorSuppliedToken { token: t } => AccessTokenReady { token: t }
     WorkloadIdentityToken =>
-      match shell.Env.Get(name: workload_identity_token_env).value {
-        Absent => workload_identity_token_resolution(present: false, raw: "")
+      match extdeps.shell.shell.Env.Get(name: workload_identity_token_env).value {
+        std.upsert_decision.Absent => workload_identity_token_resolution(present: false, raw: "")
         Present { value: raw } => workload_identity_token_resolution(present: true, raw: raw)
       }
   }
 }
 
-data ensure_access_token_eager_bootstrap_fork_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: gunbc.assimilate.bmc_bootstrap_provision bmc_bootstrap_provision_srv3 still eagerly calls shell.GCloud.AuthPrintAccessToken() at node auth (pre-existing, out of #7423 scope) — a second gunbc.design_argument::single_authority authority beside ensure_access_token for the same access-token concept. DISSOLVES WHEN bootstrap provision acquires tokens only through ensure_access_token(source: GcloudPrintToken) (or a typed wra")
+data ensure_access_token_eager_bootstrap_fork_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: gunbc.assimilate.bmc_bootstrap_provision bmc_bootstrap_provision_srv3 still eagerly calls shell.GCloud.AuthPrintAccessToken() at node auth (pre-existing, out of #7423 scope) — a second gunbc.design_argument::single_authority authority beside ensure_access_token for the same access-token concept. DISSOLVES WHEN bootstrap provision acquires tokens only through ensure_access_token(source: GcloudPrintToken) (or a typed wra")
 
-data secret_access_token_path_env: NonEmptyStr = "GUNBC_GCP_ACCESS_TOKEN_FILE" as NonEmptyStr
+data secret_access_token_path_env: std.types.NonEmptyStr = "GUNBC_GCP_ACCESS_TOKEN_FILE" as std.types.NonEmptyStr
 
 type SuppliedTokenResolution
   = SuppliedTokenReady { token: Secret }
-  | SuppliedTokenUnavailable { cause: NonEmptyStr }
+  | SuppliedTokenUnavailable { cause: std.types.NonEmptyStr }
 
-fn classify_supplied_token(read: FilesystemReadOutcome) -> SuppliedTokenResolution {
+fn classify_supplied_token(read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> SuppliedTokenResolution {
   match read {
-    FilesystemReadRefused { error } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
       SuppliedTokenUnavailable {
-        cause: join(["the access token file could not be read: ", error], "") as NonEmptyStr,
+        cause: join(["the access token file could not be read: ", error], "") as std.types.NonEmptyStr,
       }
-    FilesystemReadSucceeded { content } => {
-      let token = trim(s: content)
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
+      let token = std.algebra.trim(s: content)
       if token == "" {
         SuppliedTokenUnavailable {
-          cause: "the access token file is empty, which is never a usable bearer token" as NonEmptyStr,
+          cause: "the access token file is empty, which is never a usable bearer token" as std.types.NonEmptyStr,
         }
       } else {
         SuppliedTokenReady { token: token as Secret }
@@ -175,41 +150,68 @@ fn classify_supplied_token(read: FilesystemReadOutcome) -> SuppliedTokenResoluti
 }
 
 fn read_supplied_access_token() -> SuppliedTokenResolution {
-  match shell.Env.Get(name: secret_access_token_path_env).value {
-    Absent =>
-      SuppliedTokenUnavailable {
-        cause: join([
-          "no ", secret_access_token_path_env as String,
-          " in the environment: this legacy entry requires an explicit bootstrap credential. For normal secret workflows, request the exact operation through approval/convergence; do not request a pasted GCP login code or bearer token",
-        ], "") as NonEmptyStr,
-      }
+  read_supplied_token_from(
+    env: secret_access_token_path_env,
+    absent_cause: join([
+      "no ", secret_access_token_path_env as String,
+      " in the environment: this legacy entry requires an explicit bootstrap credential. For normal secret workflows, request the exact operation through approval/convergence; do not request a pasted GCP login code or bearer token",
+    ], "") as std.types.NonEmptyStr,
+  )
+}
+
+fn read_supplied_token_from(env: std.types.NonEmptyStr, absent_cause: std.types.NonEmptyStr) -> SuppliedTokenResolution {
+  match extdeps.shell.shell.Env.Get(name: env).value {
+    std.upsert_decision.Absent => SuppliedTokenUnavailable { cause: absent_cause }
     Present { value: raw } => {
-      let path = trim(s: raw)
+      let path = std.algebra.trim(s: raw)
       if path == "" {
         SuppliedTokenUnavailable {
           cause: join([
-            secret_access_token_path_env as String, " is set but empty, which is not a path",
-          ], "") as NonEmptyStr,
+            env as String, " is set but empty, which is not a path",
+          ], "") as std.types.NonEmptyStr,
         }
       } else {
-        let read = Filesystem.Read(path: path)
-        classify_supplied_token(read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+        classify_supplied_token(read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
       }
     }
   }
 }
 
+data github_access_token_path_env: std.types.NonEmptyStr = "GUNBC_GITHUB_ACCESS_TOKEN_FILE" as std.types.NonEmptyStr
+
+fn github_operator_token_absent_cause() -> std.types.NonEmptyStr {
+  join([
+    "no ", github_access_token_path_env as String,
+    " in the environment: this entry runs in the operator's own session with the operator's own GitHub credential, supplied as a file path (no workflow token and no App holds repository Administration: write); the entry never reads ambient gh authentication",
+  ], "") as std.types.NonEmptyStr
+}
+
+fn select_github_access_token_source() -> AccessTokenSourceSelection {
+  selected_access_token_source(
+    workload_present: false,
+    supplied: Present { value: read_supplied_token_from(env: github_access_token_path_env, absent_cause: github_operator_token_absent_cause()) },
+  )
+}
+
+fn resolve_github_access_token() -> AccessTokenResolution {
+  match select_github_access_token_source() {
+    AccessTokenSourceUnavailable { cause: cause } => AccessTokenEnsureRefused { reason: cause }
+    AccessTokenSourceSelected { source: source } => ensure_access_token(source: source)
+  }
+}
+
 type AccessTokenSourceSelection
   = AccessTokenSourceSelected { source: AccessTokenSource }
-  | AccessTokenSourceUnavailable { cause: NonEmptyStr }
+  | AccessTokenSourceUnavailable { cause: std.types.NonEmptyStr }
 
-fn no_access_token_source_cause() -> NonEmptyStr {
+fn no_access_token_source_cause() -> std.types.NonEmptyStr {
   join([
     "this run has no access token source: neither ", workload_identity_token_env as String,
     " (set by the Workload Identity Federation auth step of a federated workflow run) nor ",
     secret_access_token_path_env as String,
     " (the explicit legacy bootstrap token-file source) is in the environment. A federated workflow needs its scoped auth step. For missing secret access, use the approval/convergence workflow for the exact secret operation; do not ask the operator to paste a GCP login code or bearer token. Approval alone does not supply a workload credential.",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn selected_access_token_source(
@@ -220,7 +222,7 @@ fn selected_access_token_source(
     AccessTokenSourceSelected { source: WorkloadIdentityToken }
   } else {
     match supplied {
-      Absent => AccessTokenSourceUnavailable { cause: no_access_token_source_cause() }
+      std.upsert_decision.Absent => AccessTokenSourceUnavailable { cause: no_access_token_source_cause() }
       Present { value: resolution } =>
         match resolution {
           SuppliedTokenUnavailable { cause: c } => AccessTokenSourceUnavailable { cause: c }
@@ -232,11 +234,11 @@ fn selected_access_token_source(
 }
 
 fn select_access_token_source() -> AccessTokenSourceSelection {
-  match shell.Env.Get(name: workload_identity_token_env).value {
+  match extdeps.shell.shell.Env.Get(name: workload_identity_token_env).value {
     Present { value: _ } => selected_access_token_source(workload_present: true, supplied: none)
-    Absent =>
-      match shell.Env.Get(name: secret_access_token_path_env).value {
-        Absent => selected_access_token_source(workload_present: false, supplied: none)
+    std.upsert_decision.Absent =>
+      match extdeps.shell.shell.Env.Get(name: secret_access_token_path_env).value {
+        std.upsert_decision.Absent => selected_access_token_source(workload_present: false, supplied: none)
         Present { value: _ } =>
           selected_access_token_source(
             workload_present: false,

@@ -1,30 +1,13 @@
 module gunbc.site.element.node_chain
 
-import std.types { Bool, Int, List, String }
-import std.markup { Fragment, Attribute, attr }
-import gunbc.site.markup { el_attrs, txt }
-import gunbc.roadmap.roadmap_hierarchy_view {
-  NodePresentation, NodeChain, NodeChainRooted, NodeChainRefused, node_chain_refusal_text,
-}
-import gunbc.design.material { BuildRule, StaticRule, ResponseRule, SelfResponse, OnHover, OnFocusVisible, respond_fast, CssDecl, decl }
-import gunbc.design.scale { scale_var, scale_pair, scale_border, space_0, space_2, space_4, space_24, border_2 }
-import gunbc.site.element.tokens { radius_element }
-import gunbc.site.element.palette { palette_var, SlotText, SlotTextDim, SlotAction, SlotError }
-import gunbc.site.element.chip { chip_surface_decls }
-import gunbc.site.element.touch_target { touch_target_rule, TouchTargetBox, TouchTargetCentredLink }
-import extdeps.languages.css.selectors { ClassSelector }
-import extdeps.languages.css.properties {
-  AlignItems, Background, BorderRadius, Color, Cursor, Display, FlexWrap, Gap, JustifyContent, ListStyle, Margin,
-  MinHeight, MinWidth, Outline, Padding, TextDecoration, WhiteSpace, RawProperty,
-}
 
 data node_chain_unfolded_levels: Int = 4
 
 type NodeChainLayout
-  = NodeChainUnfolded { ancestors: List<NodePresentation> }
-  | NodeChainFolded { first: NodePresentation, middle: List<NodePresentation>, last: NodePresentation }
+  = NodeChainUnfolded { ancestors: std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodePresentation> }
+  | NodeChainFolded { first: gunbc.roadmap.roadmap_hierarchy_view.NodePresentation, middle: std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodePresentation>, last: gunbc.roadmap.roadmap_hierarchy_view.NodePresentation }
 
-fn node_chain_layout(ancestors: List<NodePresentation>) -> NodeChainLayout {
+fn node_chain_layout(ancestors: std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodePresentation>) -> NodeChainLayout {
   if count(ancestors) + 1 <= node_chain_unfolded_levels {
     NodeChainUnfolded { ancestors: ancestors }
   } else {
@@ -55,34 +38,34 @@ data node_chain_state_attribute: String = "data-chain-state"
 data node_chain_label: String = "Issue hierarchy"
 data node_chain_separator_text: String = "›"
 
-fn node_chain_level_name(node: NodePresentation) -> String {
+fn node_chain_level_name(node: gunbc.roadmap.roadmap_hierarchy_view.NodePresentation) -> String {
   join([node.slug, ": ", node.title], "")
 }
 
-fn node_chain_separator() -> Fragment {
-  el_attrs("span", [attr(name: "class", value: node_chain_separator_class), attr(name: "aria-hidden", value: "true")], [txt(node_chain_separator_text)])
+fn node_chain_separator() -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: node_chain_separator_class), std.markup.attr(name: "aria-hidden", value: "true")], [gunbc.site.markup.txt(node_chain_separator_text)])
 }
 
-fn node_chain_level(opens: Bool, content: Fragment) -> Fragment {
-  el_attrs("li", [attr(name: "class", value: node_chain_level_class)], if opens { [content] } else { [node_chain_separator(), content] })
+fn node_chain_level(opens: Bool, content: std.markup.Fragment) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("li", [std.markup.attr(name: "class", value: node_chain_level_class)], if opens { [content] } else { [node_chain_separator(), content] })
 }
 
-fn node_chain_ancestor(node: NodePresentation) -> Fragment {
-  el_attrs("a", [
-    attr(name: "class", value: node_chain_link_class),
-    attr(name: "href", value: node.route),
-    attr(name: "title", value: node.title),
-    attr(name: "aria-label", value: node_chain_level_name(node: node)),
-  ], [txt(node.slug)])
+fn node_chain_ancestor(node: gunbc.roadmap.roadmap_hierarchy_view.NodePresentation) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("a", [
+    std.markup.attr(name: "class", value: node_chain_link_class),
+    std.markup.attr(name: "href", value: node.route),
+    std.markup.attr(name: "title", value: node.title),
+    std.markup.attr(name: "aria-label", value: node_chain_level_name(node: node)),
+  ], [gunbc.site.markup.txt(node.slug)])
 }
 
-fn node_chain_current(node: NodePresentation) -> Fragment {
-  el_attrs("span", [
-    attr(name: "class", value: node_chain_current_class),
-    attr(name: "aria-current", value: "page"),
-    attr(name: "title", value: node.title),
-    attr(name: "aria-label", value: node_chain_level_name(node: node)),
-  ], [txt(node.slug)])
+fn node_chain_current(node: gunbc.roadmap.roadmap_hierarchy_view.NodePresentation) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", [
+    std.markup.attr(name: "class", value: node_chain_current_class),
+    std.markup.attr(name: "aria-current", value: "page"),
+    std.markup.attr(name: "title", value: node.title),
+    std.markup.attr(name: "aria-label", value: node_chain_level_name(node: node)),
+  ], [gunbc.site.markup.txt(node.slug)])
 }
 
 fn node_chain_fold_count_text(n: Int) -> String {
@@ -93,18 +76,18 @@ fn node_chain_fold_label(n: Int) -> String {
   join([to_string(n), " more levels"], "")
 }
 
-fn node_chain_fold(middle: List<NodePresentation>) -> Fragment {
-  el_attrs("details", [attr(name: "class", value: node_chain_fold_class)], [
-    el_attrs("summary", [
-      attr(name: "class", value: node_chain_fold_count_class),
-      attr(name: "aria-label", value: node_chain_fold_label(n: count(middle))),
-      attr(name: "title", value: node_chain_fold_label(n: count(middle))),
-    ], [txt(node_chain_fold_count_text(n: count(middle)))]),
-    el_attrs("ol", [attr(name: "class", value: node_chain_levels_class)], map(middle, node => node_chain_level(opens: false, content: node_chain_ancestor(node: node)))),
+fn node_chain_fold(middle: std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodePresentation>) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("details", [std.markup.attr(name: "class", value: node_chain_fold_class)], [
+    gunbc.site.markup.el_attrs("summary", [
+      std.markup.attr(name: "class", value: node_chain_fold_count_class),
+      std.markup.attr(name: "aria-label", value: node_chain_fold_label(n: count(middle))),
+      std.markup.attr(name: "title", value: node_chain_fold_label(n: count(middle))),
+    ], [gunbc.site.markup.txt(node_chain_fold_count_text(n: count(middle)))]),
+    gunbc.site.markup.el_attrs("ol", [std.markup.attr(name: "class", value: node_chain_levels_class)], map(middle, node => node_chain_level(opens: false, content: node_chain_ancestor(node: node)))),
   ])
 }
 
-fn node_chain_ancestor_levels(ancestors: List<NodePresentation>) -> List<Fragment> {
+fn node_chain_ancestor_levels(ancestors: std.types.List<gunbc.roadmap.roadmap_hierarchy_view.NodePresentation>) -> std.types.List<std.markup.Fragment> {
   match node_chain_layout(ancestors: ancestors) {
     NodeChainUnfolded { ancestors: shown } =>
       map(enumerate(shown), pair => node_chain_level(opens: pair.first == 0, content: node_chain_ancestor(node: pair.second)))
@@ -116,103 +99,103 @@ fn node_chain_ancestor_levels(ancestors: List<NodePresentation>) -> List<Fragmen
   }
 }
 
-fn node_chain_state_key(chain: NodeChain) -> String {
+fn node_chain_state_key(chain: gunbc.roadmap.roadmap_hierarchy_view.NodeChain) -> String {
   match chain {
-    NodeChainRooted { ancestors: _, self_node: _ } => "rooted"
-    NodeChainRefused { refusal: _ } => "refused"
+    gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors: _, self_node: _ } => "rooted"
+    gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal: _ } => "refused"
   }
 }
 
-fn node_chain_nodes(chain: NodeChain) -> List<Fragment> {
+fn node_chain_nodes(chain: gunbc.roadmap.roadmap_hierarchy_view.NodeChain) -> std.types.List<std.markup.Fragment> {
   match chain {
-    NodeChainRefused { refusal } => [
-      el_attrs("span", [attr(name: "class", value: node_chain_refused_class)], [txt(node_chain_refusal_text(refusal: refusal))]),
+    gunbc.roadmap.roadmap_hierarchy_view.NodeChainRefused { refusal } => [
+      gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: node_chain_refused_class)], [gunbc.site.markup.txt(gunbc.roadmap.roadmap_hierarchy_view.node_chain_refusal_text(refusal: refusal))]),
     ]
-    NodeChainRooted { ancestors, self_node } => [
-      el_attrs("ol", [attr(name: "class", value: node_chain_levels_class)], concat(
+    gunbc.roadmap.roadmap_hierarchy_view.NodeChainRooted { ancestors, self_node } => [
+      gunbc.site.markup.el_attrs("ol", [std.markup.attr(name: "class", value: node_chain_levels_class)], concat(
         node_chain_ancestor_levels(ancestors: ancestors),
         [node_chain_level(opens: count(ancestors) == 0, content: node_chain_current(node: self_node))])),
     ]
   }
 }
 
-fn node_chain(chain: NodeChain) -> Fragment {
-  el_attrs("nav", [
-    attr(name: "class", value: node_chain_class),
-    attr(name: "aria-label", value: node_chain_label),
-    attr(name: node_chain_state_attribute, value: node_chain_state_key(chain: chain)),
+fn node_chain(chain: gunbc.roadmap.roadmap_hierarchy_view.NodeChain) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("nav", [
+    std.markup.attr(name: "class", value: node_chain_class),
+    std.markup.attr(name: "aria-label", value: node_chain_label),
+    std.markup.attr(name: node_chain_state_attribute, value: node_chain_state_key(chain: chain)),
   ], node_chain_nodes(chain: chain))
 }
 
-fn node_chain_row_decls() -> List<CssDecl> {
+fn node_chain_row_decls() -> std.types.List<gunbc.design.material.CssDecl> {
   [
-    decl(prop: Display, value: "inline-flex"),
-    decl(prop: FlexWrap, value: "wrap"),
-    decl(prop: AlignItems, value: "center"),
-    decl(prop: Gap, value: scale_pair(a: space_0, b: space_4)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.FlexWrap, value: "wrap"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.design.scale.space_4)),
   ]
 }
 
-fn node_chain_focus_rule(class_name: String) -> BuildRule {
-  ResponseRule { subject: ClassSelector { name: class_name }, shape: SelfResponse, trigger: OnFocusVisible, transition_props: "outline-color", timing: respond_fast, base_decls: [], response_decls: [
-    decl(prop: Outline, value: scale_border(w: border_2, color_var: palette_var(slot: SlotAction))),
-    decl(prop: RawProperty { name: "outline-offset" }, value: scale_var(t: space_2)),
+fn node_chain_focus_rule(class_name: String) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: class_name }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnFocusVisible, transition_props: "outline-color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Outline, value: gunbc.design.scale.scale_border(w: gunbc.design.scale.border_2, color_var: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotAction))),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "outline-offset" }, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_2)),
   ] }
 }
 
-fn node_chain_rules() -> List<BuildRule> {
+fn node_chain_rules() -> std.types.List<gunbc.design.material.BuildRule> {
   [
-    StaticRule { selector: ClassSelector { name: node_chain_class }, decls: concat(chip_surface_decls(), [
-      decl(prop: FlexWrap, value: "wrap"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_class }, decls: concat(gunbc.site.element.chip.chip_surface_decls(), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FlexWrap, value: "wrap"),
     ]) },
-    StaticRule { selector: ClassSelector { name: node_chain_levels_class }, decls: concat(node_chain_row_decls(), [
-      decl(prop: Margin, value: scale_var(t: space_0)),
-      decl(prop: Padding, value: scale_var(t: space_0)),
-      decl(prop: ListStyle, value: "none"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_levels_class }, decls: concat(node_chain_row_decls(), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.ListStyle, value: "none"),
     ]) },
-    StaticRule { selector: ClassSelector { name: node_chain_level_class }, decls: concat(node_chain_row_decls(), [
-      decl(prop: WhiteSpace, value: "nowrap"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_level_class }, decls: concat(node_chain_row_decls(), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
     ]) },
-    StaticRule { selector: ClassSelector { name: node_chain_separator_class }, decls: [
-      decl(prop: Color, value: palette_var(slot: SlotTextDim)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_separator_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
     ] },
-    StaticRule { selector: ClassSelector { name: node_chain_link_class }, decls: [
-      decl(prop: Color, value: palette_var(slot: SlotTextDim)),
-      decl(prop: TextDecoration, value: "none"),
-      decl(prop: BorderRadius, value: scale_var(t: radius_element)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_link_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextDecoration, value: "none"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
     ] },
-    StaticRule { selector: ClassSelector { name: node_chain_current_class }, decls: [
-      decl(prop: Color, value: palette_var(slot: SlotText)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_current_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotText)),
     ] },
-    StaticRule { selector: ClassSelector { name: node_chain_fold_class }, decls: node_chain_row_decls() },
-    StaticRule { selector: ClassSelector { name: node_chain_fold_count_class }, decls: [
-      decl(prop: Display, value: "inline-flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: JustifyContent, value: "center"),
-      decl(prop: Gap, value: scale_var(t: space_4)),
-      decl(prop: MinWidth, value: scale_var(t: space_24)),
-      decl(prop: MinHeight, value: scale_var(t: space_0)),
-      decl(prop: Padding, value: scale_pair(a: space_0, b: space_4)),
-      decl(prop: ListStyle, value: "none"),
-      decl(prop: Cursor, value: "pointer"),
-      decl(prop: Color, value: palette_var(slot: SlotTextDim)),
-      decl(prop: BorderRadius, value: scale_var(t: radius_element)),
-      decl(prop: WhiteSpace, value: "nowrap"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_fold_class }, decls: node_chain_row_decls() },
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_fold_count_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.JustifyContent, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_4)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_24)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.design.scale.space_4)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.ListStyle, value: "none"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Cursor, value: "pointer"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
     ] },
-    StaticRule { selector: ClassSelector { name: node_chain_refused_class }, decls: [
-      decl(prop: Color, value: palette_var(slot: SlotError)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_refused_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotError)),
     ] },
-    ResponseRule { subject: ClassSelector { name: node_chain_link_class }, shape: SelfResponse, trigger: OnHover, transition_props: "color", timing: respond_fast, base_decls: [], response_decls: [
-      decl(prop: Color, value: palette_var(slot: SlotText)),
-      decl(prop: TextDecoration, value: "underline"),
+    gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: node_chain_link_class }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnHover, transition_props: "color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotText)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextDecoration, value: "underline"),
     ] },
-    ResponseRule { subject: ClassSelector { name: node_chain_fold_count_class }, shape: SelfResponse, trigger: OnHover, transition_props: "color", timing: respond_fast, base_decls: [], response_decls: [
-      decl(prop: Background, value: "transparent"),
-      decl(prop: Color, value: palette_var(slot: SlotText)),
+    gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: node_chain_fold_count_class }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnHover, transition_props: "color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: "transparent"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotText)),
     ] },
     node_chain_focus_rule(class_name: node_chain_link_class),
     node_chain_focus_rule(class_name: node_chain_fold_count_class),
-    touch_target_rule(selector: ClassSelector { name: node_chain_link_class }, shape: TouchTargetCentredLink),
-    touch_target_rule(selector: ClassSelector { name: node_chain_fold_count_class }, shape: TouchTargetBox),
+    gunbc.site.element.touch_target.touch_target_rule(selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_link_class }, shape: gunbc.site.element.touch_target.TouchTargetCentredLink),
+    gunbc.site.element.touch_target.touch_target_rule(selector: extdeps.languages.css.selectors.ClassSelector { name: node_chain_fold_count_class }, shape: gunbc.site.element.touch_target.TouchTargetBox),
   ]
 }

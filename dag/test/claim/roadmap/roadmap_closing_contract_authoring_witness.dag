@@ -1,265 +1,204 @@
 module test.claim.roadmap.roadmap_closing_contract_authoring_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_execution_contract {
-  WorkItemExecutionContract,
-  ExecutionContract,
-  ExecutionContractUnspecified,
-  NotAgentWork,
-  OperatorExclusiveMode,
-  ValidationOperation,
-  GunbcClaimValidation,
-  CargoTestValidation,
-  CargoFmtValidation,
-  ClosingContractAuthoringValidation,
-  CapabilityRealization,
-  DispatchHostEnvironment,
-  GunbcClaimRunnerCapability,
-  closing_contract_authoring_contract,
-  validation_operation_command,
-  ValidationCommandBuilt,
-  ValidationCommandCapabilityUnrealized,
-  ValidationCommandSubjectUnnameable,
-  PublicWorktreeLayout,
-  PathsUnrestricted,
-  ModeledValidationCommand,
-}
-import gunbc.ensure { EnsureObserveOnly }
-import gunbc.roadmap.roadmap_validation_oracle {
-  ValidationOracleRef,
-  OracleObservation,
-  OracleFound,
-  OracleMissing,
-  OracleAmbiguous,
-  OracleDependsOnUnpinnedOracle,
-  ValidationVerdict,
-  ValidationNotRun,
-  ValidationPassed,
-  ValidationFailed,
-  ValidationRefused,
-  validation_command_exit_verdict,
-  validation_refusal_cause_key,
-  validation_refusal_cause_detail,
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.content_hash { content_hash_atom, as_content_hash_structural }
-import gunbc.roadmap.roadmap_closing_contract_authoring {
-  ClosingContractAuthoringVerdict,
-  ClosingContractAuthored,
-  ClosingContractTargetNotDeclared,
-  ClosingContractTargetUnspecified,
-  ClosingContractTargetNotAgentWork,
-  ClosingContractTargetClosesNothing,
-  ClosingContractTargetClosesItself,
-  ClosingContractTargetOracleIncomplete,
-  closing_contract_verdict_for_observed,
-  closing_contract_authoring_verdict,
-  closing_contract_authored,
-  closing_contract_witness_run_of_exit,
-  closing_contract_execution_verdict_of_runs,
-  closing_contract_execution_exit,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn target() -> RoadmapNodeId { "example-node" as RoadmapNodeId }
+fn target() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "example-node" as gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn resolving_validation() -> ValidationOperation {
-  GunbcClaimValidation {
-    entry: "dag/test/claim/example_test.dag" as FilePath,
-    function: "example_holds" as NonEmptyStr,
+fn resolving_validation() -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+    entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+    function: "example_holds" as std.types.NonEmptyStr,
   }
 }
 
-fn resolving_oracle() -> ValidationOracleRef {
-  ValidationOracleRef {
-    entry: "dag/test/claim/example_test.dag" as FilePath,
-    function: "example_holds" as NonEmptyStr,
+fn resolving_oracle() -> gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+  gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+    entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+    function: "example_holds" as std.types.NonEmptyStr,
   }
 }
 
-fn found_observation() -> OracleObservation {
-  OracleFound {
+fn found_observation() -> gunbc.roadmap.roadmap_validation_oracle.OracleObservation {
+  gunbc.roadmap.roadmap_validation_oracle.OracleFound {
     oracle: resolving_oracle(),
     members: [],
-    identity: content_hash_atom(value: "example-oracle" as NonEmptyStr),
+    identity: std.content_hash.content_hash_atom(value: "example-oracle" as std.types.NonEmptyStr),
   }
 }
 
-fn authored_contract() -> WorkItemExecutionContract {
-  ExecutionContract {
+fn authored_contract() -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
     validations: [resolving_validation()],
     extra_capabilities: [],
-    path_scope: PathsUnrestricted,
-    source_roots: PublicWorktreeLayout,
+    path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
   }
 }
 
 test fn a_resolving_contract_closes_its_target() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
     contract: authored_contract(),
     observations: [found_observation()],
   ) {
-    ClosingContractAuthored { target: t } => (t as String) == "example-node"
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: t } => (t as String) == "example-node"
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
   }
 }
 
 test fn an_unspecified_contract_refuses() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
-    contract: ExecutionContractUnspecified,
+    contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     observations: [],
   ) {
-    ClosingContractTargetUnspecified { target: t } => (t as String) == "example-node"
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: t } => (t as String) == "example-node"
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
   }
 }
 
 test fn operator_exclusive_is_not_an_unspecified_closing_contract() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
-    contract: NotAgentWork { mode: OperatorExclusiveMode },
+    contract: (gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode }),
     observations: [],
   ) {
-    ClosingContractTargetNotAgentWork { target: t, mode: OperatorExclusiveMode } =>
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: t, mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode } =>
       (t as String) == "example-node"
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
   }
 }
 
 test fn a_contract_with_no_validation_refuses_separately() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
-    contract: ExecutionContract { validations: [], extra_capabilities: [], path_scope: PathsUnrestricted, source_roots: PublicWorktreeLayout },
+    contract: (gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations: [], extra_capabilities: [], path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted, source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout }),
     observations: [],
   ) {
-    ClosingContractTargetClosesNothing { target: t } => (t as String) == "example-node"
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: t } => (t as String) == "example-node"
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
   }
 }
 
 test fn a_target_closed_by_another_closing_contract_task_refuses() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
-    contract: closing_contract_authoring_contract(target: "some-other-node" as NonEmptyStr),
+    contract: gunbc.roadmap.roadmap_execution_contract.closing_contract_authoring_contract(target: "some-other-node" as std.types.NonEmptyStr),
     observations: [found_observation()],
   ) {
-    ClosingContractTargetClosesItself { target: t } => (t as String) == "example-node"
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: t } => (t as String) == "example-node"
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
   }
 }
 
 test fn a_validation_whose_oracle_is_missing_refuses() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
     contract: authored_contract(),
     observations: [
-      OracleMissing {
+      (gunbc.roadmap.roadmap_validation_oracle.OracleMissing {
         oracle: resolving_oracle(),
         detail: "planted: the entry declares no such function",
-      },
+      }),
     ],
   ) {
-    ClosingContractTargetOracleIncomplete { target: t, blocking } =>
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: t, blocking } =>
       (t as String) == "example-node"
         && match blocking {
-          OracleMissing { oracle: _, detail: _ } => true
-          OracleFound { oracle: _, identity: _, members: _ } => false
-          OracleAmbiguous { oracle: _, declaration_count: _ } => false
-          OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => false
+          gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail: _ } => true
+          gunbc.roadmap.roadmap_validation_oracle.OracleFound { oracle: _, identity: _, members: _ } => false
+          gunbc.roadmap.roadmap_validation_oracle.OracleAmbiguous { oracle: _, declaration_count: _ } => false
+          gunbc.roadmap.roadmap_validation_oracle.OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => false
         }
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
   }
 }
 
 test fn a_validation_whose_oracle_is_ambiguous_refuses() -> Bool {
-  match closing_contract_verdict_for_observed(
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_verdict_for_observed(
     node: target(),
     contract: authored_contract(),
     observations: [
-      OracleAmbiguous { oracle: resolving_oracle(), declaration_count: 2 },
+      (gunbc.roadmap.roadmap_validation_oracle.OracleAmbiguous { oracle: resolving_oracle(), declaration_count: 2 }),
     ],
   ) {
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => true
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetNotDeclared { target: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => true
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
   }
 }
 
 test fn an_undeclared_target_refuses_against_the_live_authority() -> Bool {
-  match closing_contract_authoring_verdict(target: "no-such-roadmap-node") {
-    ClosingContractTargetNotDeclared { target: t } => t == "no-such-roadmap-node"
-    ClosingContractAuthored { target: _ } => false
-    ClosingContractTargetUnspecified { target: _ } => false
-    ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
-    ClosingContractTargetClosesNothing { target: _ } => false
-    ClosingContractTargetClosesItself { target: _ } => false
-    ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
+  match gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_authoring_verdict(target: "no-such-roadmap-node") {
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotDeclared { target: t } => t == "no-such-roadmap-node"
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractAuthored { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetUnspecified { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetNotAgentWork { target: _, mode: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesNothing { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetClosesItself { target: _ } => false
+    gunbc.roadmap.roadmap_closing_contract_authoring.ClosingContractTargetOracleIncomplete { target: _, blocking: _ } => false
   }
 }
 
 test fn the_validation_projects_the_target_into_its_argv() -> Bool {
-  match validation_operation_command(
-    validation: ClosingContractAuthoringValidation {
-      target: "example-node" as NonEmptyStr,
-    },
-    environment: DispatchHostEnvironment {
+  match gunbc.roadmap.roadmap_execution_contract.validation_operation_command(
+    validation: (gunbc.roadmap.roadmap_execution_contract.ClosingContractAuthoringValidation {
+      target: "example-node" as std.types.NonEmptyStr,
+    }),
+    environment: (gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
       realizations: [
-        CapabilityRealization {
-          capability: GunbcClaimRunnerCapability,
-          executable: "/opt/gunbc/bin/gunbc" as FilePath,
+        (gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+          capability: gunbc.roadmap.roadmap_execution_contract.GunbcClaimRunnerCapability,
+          executable: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
           identity_args: ["--help"],
-          identity_contains: "A causal compiler" as NonEmptyStr,
-          ensure_policy: EnsureObserveOnly,
-        },
+          identity_contains: "A causal compiler" as std.types.NonEmptyStr,
+          ensure_policy: gunbc.ensure.EnsureObserveOnly,
+        }),
       ],
-    },
-    source_roots: PublicWorktreeLayout,
+    }),
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
   ) {
-    ValidationCommandBuilt { command: command } =>
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandBuilt { command: command } =>
       join(command.args, " ")
         == "run --source-root dag --source-root src/v2 --source-root src/v1 --entry dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag --function closing_contract_authoring_exit --arg target=example-node --arg runner=/opt/gunbc/bin/gunbc"
-    ValidationCommandCapabilityUnrealized => false
-    ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandCapabilityUnrealized => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
   }
 }
 
@@ -267,70 +206,70 @@ fn stale_runner_stderr() -> String {
   "memory-cgroup-bind: not requested\ngunbc test: REFUSED cause=StaleBinary — /lab/bin/gunbc: it was built from build slice sha256:aaaa and this checkout's build slice is sha256:bbbb; rebuild before measuring"
 }
 
-fn closing_validation() -> ValidationOperation {
-  ClosingContractAuthoringValidation { target: "example-node" as NonEmptyStr }
+fn closing_validation() -> gunbc.roadmap.roadmap_execution_contract.ValidationOperation {
+  gunbc.roadmap.roadmap_execution_contract.ClosingContractAuthoringValidation { target: "example-node" as std.types.NonEmptyStr }
 }
 
-fn closing_command() -> ModeledValidationCommand {
-  ModeledValidationCommand {
-    label: "closing-contract-authoring" as NonEmptyStr,
-    program: "/lab/bin/gunbc" as FilePath,
+fn closing_command() -> gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+  gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+    label: "closing-contract-authoring" as std.types.NonEmptyStr,
+    program: "/lab/bin/gunbc" as std.types.FilePath,
     args: ["run", "--entry", "dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag", "--function", "closing_contract_authoring_exit", "--arg", "target=example-node"],
   }
 }
 
-fn verify_verdict_for_exit(validation: ValidationOperation, exit_code: Int, stderr: String) -> ValidationVerdict {
-  validation_command_exit_verdict(
+fn verify_verdict_for_exit(validation: gunbc.roadmap.roadmap_execution_contract.ValidationOperation, exit_code: Int, stderr: String) -> gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict {
+  gunbc.roadmap.roadmap_validation_oracle.validation_command_exit_verdict(
     validation: validation,
     command: closing_command(),
     passed_command: "earlier; this",
-    oracle_identity: as_content_hash_structural(structural: content_hash_atom(value: "example-oracle" as NonEmptyStr)),
+    oracle_identity: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "example-oracle" as std.types.NonEmptyStr)),
     exit_code: exit_code,
     stderr: stderr,
   )
 }
 
-fn driver_exit_for_child_exits(exits: List<Int>, stderr: String) -> ProcessExit {
-  closing_contract_execution_exit(
-    verdict: closing_contract_execution_verdict_of_runs(
+fn driver_exit_for_child_exits(exits: std.types.List<Int>, stderr: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_execution_exit(
+    verdict: gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_execution_verdict_of_runs(
       target: target(),
-      runs: map(exits, code => closing_contract_witness_run_of_exit(oracle: resolving_oracle(), exit_code: code, stderr: stderr)),
+      runs: map(exits, code => gunbc.roadmap.roadmap_closing_contract_authoring.closing_contract_witness_run_of_exit(oracle: resolving_oracle(), exit_code: code, stderr: stderr)),
     ),
   )
 }
 
-fn exit_code_of(e: ProcessExit) -> Int {
+fn exit_code_of(e: std.process.ProcessExit) -> Int {
   match e {
-    ExitSuccess => 0
-    ExitFailure { code, reason: _ } => code
+    std.process.ExitSuccess => 0
+    std.process.ExitFailure { code, reason: _ } => code
   }
 }
 
 test fn a_witness_runner_that_observed_nothing_leaves_the_driver_unobserved() -> Bool {
   let e = driver_exit_for_child_exits(exits: [2], stderr: stale_runner_stderr())
   exit_code_of(e: e) == 2 && match e {
-    ExitSuccess => false
-    ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "cause=StaleBinary")
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "cause=StaleBinary")
   }
 }
 
 test fn a_verify_command_that_observed_nothing_refuses_rather_than_fails() -> Bool {
   match verify_verdict_for_exit(validation: closing_validation(), exit_code: 2, stderr: stale_runner_stderr()) {
-    ValidationRefused { cause } =>
-      validation_refusal_cause_key(cause: cause) == "command-refused"
-        && string_contains(s: validation_refusal_cause_detail(cause: cause), pattern: "cause=StaleBinary")
-    ValidationFailed { command: _, exit_code: _, detail: _ } => false
-    ValidationPassed { command: _, oracle_identity: _ } => false
-    ValidationNotRun => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause } =>
+      gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "command-refused"
+        && string_contains(s: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: cause), pattern: "cause=StaleBinary")
+    gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: _, exit_code: _, detail: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: _, oracle_identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun => false
   }
 }
 
 test fn a_verify_status_outside_the_claim_vocabulary_refuses() -> Bool {
   match verify_verdict_for_exit(validation: closing_validation(), exit_code: 137, stderr: "") {
-    ValidationRefused { cause } => validation_refusal_cause_key(cause: cause) == "command-refused"
-    ValidationFailed { command: _, exit_code: _, detail: _ } => false
-    ValidationPassed { command: _, oracle_identity: _ } => false
-    ValidationNotRun => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause } => gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "command-refused"
+    gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: _, exit_code: _, detail: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: _, oracle_identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun => false
   }
 }
 
@@ -340,10 +279,10 @@ test fn a_witness_that_did_not_hold_still_fails_the_driver() -> Bool {
 
 test fn a_verify_command_whose_observation_did_not_hold_still_fails() -> Bool {
   match verify_verdict_for_exit(validation: closing_validation(), exit_code: 1, stderr: "FAIL example_holds") {
-    ValidationFailed { command: _, exit_code, detail } => exit_code == 1 && detail == "FAIL example_holds"
-    ValidationRefused { cause: _ } => false
-    ValidationPassed { command: _, oracle_identity: _ } => false
-    ValidationNotRun => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: _, exit_code, detail } => exit_code == 1 && detail == "FAIL example_holds"
+    gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: _, oracle_identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun => false
   }
 }
 
@@ -354,18 +293,18 @@ test fn a_witness_that_did_not_hold_dominates_an_unobserved_one() -> Bool {
 test fn a_witness_that_held_passes_the_driver_and_verify() -> Bool {
   exit_code_of(e: driver_exit_for_child_exits(exits: [0], stderr: "")) == 0
     && match verify_verdict_for_exit(validation: closing_validation(), exit_code: 0, stderr: "") {
-      ValidationPassed { command, oracle_identity: _ } => command == "earlier; this"
-      ValidationFailed { command: _, exit_code: _, detail: _ } => false
-      ValidationRefused { cause: _ } => false
-      ValidationNotRun => false
+      gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command, oracle_identity: _ } => command == "earlier; this"
+      gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: _, exit_code: _, detail: _ } => false
+      gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: _ } => false
+      gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun => false
     }
 }
 
 test fn a_cargo_status_is_not_read_in_the_claim_vocabulary() -> Bool {
-  match verify_verdict_for_exit(validation: CargoFmtValidation, exit_code: 2, stderr: "diff") {
-    ValidationFailed { command: _, exit_code, detail: _ } => exit_code == 2
-    ValidationRefused { cause: _ } => false
-    ValidationPassed { command: _, oracle_identity: _ } => false
-    ValidationNotRun => false
+  match verify_verdict_for_exit(validation: gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation, exit_code: 2, stderr: "diff") {
+    gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: _, exit_code, detail: _ } => exit_code == 2
+    gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: _, oracle_identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun => false
   }
 }

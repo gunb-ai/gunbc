@@ -1,10 +1,5 @@
 module gunbc.tools.bmc_first_contact
 
-import gunbc.tools.bmc_onboard {
-  bmc_authenticated_call, bmc_call_succeeded, bmc_call_failure_reason,
-}
-import std.types { Secret }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
 
 
 fn bmc_first_contact_host(value: String?) -> NonEmptyStr {
@@ -14,17 +9,17 @@ fn bmc_first_contact_host(value: String?) -> NonEmptyStr {
   }
 }
 
-fn bmc_first_contact() -> ProcessExit
+fn bmc_first_contact() -> std.process.ProcessExit
 {
   host = shell.Env.Get(name: "BMC_HOST")
   let bmc = bmc_first_contact_host(value: host.value)
 
-  let resp = bmc_authenticated_call(
+  let resp = gunbc.tools.bmc_onboard.bmc_authenticated_call(
     stage: "first-contact",
     host: bmc,
     account: openbmc_factory_login.username,
     password: openbmc_factory_login.published_password as Secret,
   )
 
-  return if bmc_call_succeeded(outcome: resp) { ExitSuccess } else { exit_failure(reason: bmc_call_failure_reason(outcome: resp, rejected_prefix: "")) }
+  return if gunbc.tools.bmc_onboard.bmc_call_succeeded(outcome: resp) { std.process.ExitSuccess } else { std.process.exit_failure(reason: gunbc.tools.bmc_onboard.bmc_call_failure_reason(outcome: resp, rejected_prefix: "")) }
 }

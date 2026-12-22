@@ -1,108 +1,85 @@
 module extdeps.ci_runner.warpbuild
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { MoneyPerMinute, hardware_thread_count, money_amount_micro }
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import extdeps.toolchain.types { Aarch64, Architecture, X86_64 }
-import extdeps.github.actions { github_actions_runs_on_surface }
-import extdeps.currency.currency { Usd }
-import extdeps.ci_runner.types {
-  ArmUsdPerMinute,
-  ArmListPriceStanding,
-  CatalogSnapshot,
-  label_catalog_of_shapes,
-  RunnerLabelCatalog,
-  EntitlementUnstated,
-  RunnerCatalogAvailability,
-  QuotedWithoutBasis,
-  RunnerShapeRow,
-  RunnerShapesCited,
-  CurrentlyAcceptingCustomers,
-  SellerOfferStanding,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.warpbuild.com/docs/ci/cloud-runners"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ci_runner.warpbuild",
       decl_name: "warpbuild_runner_catalog",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data warpbuild_catalog_authority: ExternalAuthority = extdeps_external_authority_anchor
+data warpbuild_catalog_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data warpbuild_provider_identity: DeclarationRef = decl_ref(
+data warpbuild_provider_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.warpbuild",
   decl_name: "warpbuild_catalog_authority",
 )
 
 fn warpbuild_shape(
-  label: NonEmptyStr,
-  architecture: Architecture,
-  vcpus: Nat,
-  quoted_numeral: Nat,
-) -> RunnerShapeRow {
-  RunnerShapeRow {
+  label: std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Architecture,
+  vcpus: std.nat.Nat,
+  quoted_numeral: std.nat.Nat,
+) -> extdeps.ci_runner.types.RunnerShapeRow {
+  extdeps.ci_runner.types.RunnerShapeRow {
     provider: warpbuild_provider_identity,
     label: label,
     architecture: architecture,
-    entitlement: EntitlementUnstated,
-    vcpus: hardware_thread_count(vcpus),
-    memory: QuotedWithoutBasis { numeral: quoted_numeral, unit_label: "GB" },
+    entitlement: extdeps.ci_runner.types.EntitlementUnstated,
+    vcpus: std.measure.hardware_thread_count(vcpus),
+    memory: extdeps.ci_runner.types.QuotedWithoutBasis { numeral: quoted_numeral, unit_label: "GB" },
   }
 }
 
-data warpbuild_runner_catalog: RunnerCatalogAvailability = RunnerShapesCited {
+data warpbuild_runner_catalog: extdeps.ci_runner.types.RunnerCatalogAvailability = extdeps.ci_runner.types.RunnerShapesCited {
   rows: [
-    warpbuild_shape(label: "warp-ubuntu-latest-arm64-2x", architecture: Aarch64, vcpus: 2, quoted_numeral: 7),
-    warpbuild_shape(label: "warp-ubuntu-latest-arm64-4x", architecture: Aarch64, vcpus: 4, quoted_numeral: 16),
-    warpbuild_shape(label: "warp-ubuntu-latest-arm64-8x", architecture: Aarch64, vcpus: 8, quoted_numeral: 32),
-    warpbuild_shape(label: "warp-ubuntu-latest-arm64-16x", architecture: Aarch64, vcpus: 16, quoted_numeral: 64),
-    warpbuild_shape(label: "warp-ubuntu-latest-arm64-32x", architecture: Aarch64, vcpus: 32, quoted_numeral: 128),
-    warpbuild_shape(label: "warp-ubuntu-latest-x64-2x", architecture: X86_64, vcpus: 2, quoted_numeral: 8),
-    warpbuild_shape(label: "warp-ubuntu-latest-x64-4x", architecture: X86_64, vcpus: 4, quoted_numeral: 16),
-    warpbuild_shape(label: "warp-ubuntu-latest-x64-8x", architecture: X86_64, vcpus: 8, quoted_numeral: 32),
-    warpbuild_shape(label: "warp-ubuntu-latest-x64-16x", architecture: X86_64, vcpus: 16, quoted_numeral: 64),
-    warpbuild_shape(label: "warp-ubuntu-latest-x64-32x", architecture: X86_64, vcpus: 32, quoted_numeral: 128),
+    warpbuild_shape(label: "warp-ubuntu-latest-arm64-2x", architecture: extdeps.toolchain.types.Aarch64, vcpus: 2, quoted_numeral: 7),
+    warpbuild_shape(label: "warp-ubuntu-latest-arm64-4x", architecture: extdeps.toolchain.types.Aarch64, vcpus: 4, quoted_numeral: 16),
+    warpbuild_shape(label: "warp-ubuntu-latest-arm64-8x", architecture: extdeps.toolchain.types.Aarch64, vcpus: 8, quoted_numeral: 32),
+    warpbuild_shape(label: "warp-ubuntu-latest-arm64-16x", architecture: extdeps.toolchain.types.Aarch64, vcpus: 16, quoted_numeral: 64),
+    warpbuild_shape(label: "warp-ubuntu-latest-arm64-32x", architecture: extdeps.toolchain.types.Aarch64, vcpus: 32, quoted_numeral: 128),
+    warpbuild_shape(label: "warp-ubuntu-latest-x64-2x", architecture: extdeps.toolchain.types.X86_64, vcpus: 2, quoted_numeral: 8),
+    warpbuild_shape(label: "warp-ubuntu-latest-x64-4x", architecture: extdeps.toolchain.types.X86_64, vcpus: 4, quoted_numeral: 16),
+    warpbuild_shape(label: "warp-ubuntu-latest-x64-8x", architecture: extdeps.toolchain.types.X86_64, vcpus: 8, quoted_numeral: 32),
+    warpbuild_shape(label: "warp-ubuntu-latest-x64-16x", architecture: extdeps.toolchain.types.X86_64, vcpus: 16, quoted_numeral: 64),
+    warpbuild_shape(label: "warp-ubuntu-latest-x64-32x", architecture: extdeps.toolchain.types.X86_64, vcpus: 32, quoted_numeral: 128),
   ],
 }
 
-data warpbuild_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
+data warpbuild_catalog_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-09-13T00:00:00Z",
   declared_scope: "Linux ubuntu-latest cloud-runner families only, both architectures, from the cloud-runners documentation cited above, re-read 2026-09-13. The ARM 2x memory figure on that page is 7 GB. Any other family that documentation publishes is absent from this catalog because this repository has not read it.",
 }
 
-data warpbuild_label_catalog: RunnerLabelCatalog = label_catalog_of_shapes(
-  catalog: decl_ref(module_path: "extdeps.ci_runner.warpbuild", decl_name: "warpbuild_label_catalog"),
+data warpbuild_label_catalog: extdeps.ci_runner.types.RunnerLabelCatalog = extdeps.ci_runner.types.label_catalog_of_shapes(
+  catalog: std.decl_ref.decl_ref(module_path: "extdeps.ci_runner.warpbuild", decl_name: "warpbuild_label_catalog"),
   provider: warpbuild_provider_identity,
-  selection_surface: github_actions_runs_on_surface,
+  selection_surface: extdeps.github.actions.github_actions_runs_on_surface,
   snapshot: warpbuild_catalog_snapshot,
   availability: warpbuild_runner_catalog,
 )
 
-data warpbuild_arm_list_price: ArmListPriceStanding = ArmUsdPerMinute {
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 3000),
-    currency: Usd,
+data warpbuild_arm_list_price: extdeps.ci_runner.types.ArmListPriceStanding = extdeps.ci_runner.types.ArmUsdPerMinute {
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 3000),
+    currency: extdeps.currency.currency.Usd,
   },
   priced_label: "warp-ubuntu-latest-arm64-2x",
 }
 
-data warpbuild_offer_standing: SellerOfferStanding = CurrentlyAcceptingCustomers {
+data warpbuild_offer_standing: extdeps.ci_runner.types.SellerOfferStanding = extdeps.ci_runner.types.CurrentlyAcceptingCustomers {
   status_surface: "warpbuild.com Get Started Free, no credit card required (read 2026-09-13).",
 }

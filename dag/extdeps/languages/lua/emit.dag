@@ -1,0 +1,37 @@
+module extdeps.languages.lua.emit
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.lua.org/manual/5.1/manual.html#2.1"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.languages.lua.emit", decl_name: "lua_short_string_literal", field: std.decl_ref.WholeDeclaration
+  } },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn lua_short_string_literal(s: String) -> String {
+  "'" + std.coercion.unicode_scalar_fold(xs: std.algebra.list_flat_map(xs: std.coercion.unicode_scalar_unfold(s: s), f: lua_escape_scalar)) + "'"
+}
+
+fn lua_escape_scalar(c: std.types.Char) -> std.types.List<std.types.Char> {
+  if c == 39 { std.coercion.unicode_scalar_unfold(s: "\\'") }
+  else if c == 34 { std.coercion.unicode_scalar_unfold(s: "\\\"") }
+  else if c == 92 { std.coercion.unicode_scalar_unfold(s: "\\\\") }
+  else if c == 10 { std.coercion.unicode_scalar_unfold(s: "\\n") }
+  else if c == 13 { std.coercion.unicode_scalar_unfold(s: "\\r") }
+  else if c < 32 || c == 127 { std.algebra.list_append(left: std.coercion.unicode_scalar_unfold(s: "\\"), right: std.coercion.unicode_scalar_unfold(s: lua_decimal_escape_digits(code_point: c))) }
+  else { [c] }
+}
+
+fn lua_decimal_escape_digits(code_point: Int) -> String {
+  if code_point < 10 { "00" + to_string(code_point) }
+  else if code_point < 100 { "0" + to_string(code_point) }
+  else { to_string(code_point) }
+}

@@ -1,56 +1,35 @@
 module gunbc.fleet.print_record_stores
 
-import gunbc.durable_create_once { create_once_record, CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused }
-import std.types { String, NonEmptyStr, Bool, FilePath, List }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem, listed_entry_presence, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json, json_array }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string_list, FieldRead }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import gunbc.durable_cas_file_store { listed_slot_store, SlotStoreAdmission, SlotStoreListed, SlotStoreAbsent, SlotStoreRefused, slot_store_absent_detail }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerGroupWritableSetgid }
-import gunbc.owned_directory { OwnedDirectoryTarget }
-import gunbc.host_state_root { HostStateTree }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity }
-import gunbc.fleet.printer_workflow_artifact {
-  printer_starts_member_path, printer_state_directory, printer_starts_legacy_scan,
-  PrinterStartsClean, PrinterStartsLegacyEntries, PrinterStartsUnreadable,
-}
-import gunbc.fleet.print_request {
-  PrintRequest, PrintRequestRecord, print_attempt_id, request_record_name, record_matches, field, field_is,
-  completion_matches, plates_from_names,
-}
-import std.algebra { non_empty_to_list, FreeSemigroup }
 
-type PrintRecordStoreDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type PrintRecordStoreDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data print_request_slots: PrintRecordStoreDeclaration = PrintRecordStoreDeclaration {
-  member: "requests" as NonEmptyStr,
-  mode: DirectoryOwnerGroupWritableSetgid,
+  member: "requests" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid,
 }
 
 data print_completion_slots: PrintRecordStoreDeclaration = PrintRecordStoreDeclaration {
-  member: "completions" as NonEmptyStr,
-  mode: DirectoryOwnerGroupWritableSetgid,
+  member: "completions" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid,
 }
 
-fn print_request_path(tree: HostStateTree) -> NonEmptyStr { printer_starts_member_path(tree: tree, member: print_request_slots.member) }
-fn print_completion_path(tree: HostStateTree) -> NonEmptyStr { printer_starts_member_path(tree: tree, member: print_completion_slots.member) }
+fn print_request_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr { gunbc.fleet.printer_workflow_artifact.printer_starts_member_path(tree: tree, member: print_request_slots.member) }
+fn print_completion_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr { gunbc.fleet.printer_workflow_artifact.printer_starts_member_path(tree: tree, member: print_completion_slots.member) }
 
-fn print_request_directory_target(tree: HostStateTree) -> OwnedDirectoryTarget {
-  printer_state_directory(member: print_request_slots.member as String, path: print_request_path(tree: tree), mode: print_request_slots.mode)
+fn print_request_directory_target(tree: gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: print_request_slots.member as String, path: print_request_path(tree: tree), mode: print_request_slots.mode)
 }
 
-fn print_completion_directory_target(tree: HostStateTree) -> OwnedDirectoryTarget {
-  printer_state_directory(member: print_completion_slots.member as String, path: print_completion_path(tree: tree), mode: print_completion_slots.mode)
+fn print_completion_directory_target(tree: gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: print_completion_slots.member as String, path: print_completion_path(tree: tree), mode: print_completion_slots.mode)
 }
 
 type PrintRequestStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type PrintCompletionStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type PrintRequestStoreReading
@@ -61,15 +40,15 @@ type PrintCompletionStoreReading
   = PrintCompletionStoreReady { store: PrintCompletionStore }
   | PrintCompletionStoreUnready { detail: String }
 
-fn print_request_store(tree: HostStateTree) -> PrintRequestStoreReading {
-  print_request_store_admitted(admission: listed_slot_store(member: print_request_slots.member as String, root: print_request_path(tree: tree)))
+fn print_request_store(tree: gunbc.host_state_root.HostStateTree) -> PrintRequestStoreReading {
+  print_request_store_admitted(admission: gunbc.durable_cas_file_store.listed_slot_store(member: print_request_slots.member as String, root: print_request_path(tree: tree)))
 }
 
-fn print_request_store_admitted(admission: SlotStoreAdmission) -> PrintRequestStoreReading {
+fn print_request_store_admitted(admission: gunbc.durable_cas_file_store.SlotStoreAdmission) -> PrintRequestStoreReading {
   match admission {
-    SlotStoreAbsent { member: m, root: r } => PrintRequestStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
-    SlotStoreRefused { detail: d } => PrintRequestStoreUnready { detail: d }
-    SlotStoreListed { root: r } => PrintRequestStoreReady { store: PrintRequestStore { root: r } }
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: m, root: r } => PrintRequestStoreUnready { detail: gunbc.durable_cas_file_store.slot_store_absent_detail(member: m, root: r) }
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: d } => PrintRequestStoreUnready { detail: d }
+    gunbc.durable_cas_file_store.SlotStoreListed { root: r } => PrintRequestStoreReady { store: PrintRequestStore { root: r } }
   }
 }
 
@@ -77,98 +56,98 @@ data legacy_completed_suffix: String = ".claimed.completed.json"
 
 fn print_completion_legacy_entry(name: String) -> Bool { ends_with(s: name, suffix: legacy_completed_suffix) }
 
-fn print_completion_store(tree: HostStateTree) -> PrintCompletionStoreReading {
-  match printer_starts_legacy_scan(tree: tree, owns: n => print_completion_legacy_entry(name: n)) {
-    PrinterStartsUnreadable { detail: d } => PrintCompletionStoreUnready { detail: d }
-    PrinterStartsLegacyEntries { names: n } => PrintCompletionStoreUnready { detail: join(["printer-starts still holds the flat layout (", join(n, ", "), "); the flat layout is retired, so these entries must be removed by hand"], "") }
-    PrinterStartsClean => print_completion_store_admitted(admission: listed_slot_store(member: print_completion_slots.member as String, root: print_completion_path(tree: tree)))
+fn print_completion_store(tree: gunbc.host_state_root.HostStateTree) -> PrintCompletionStoreReading {
+  match gunbc.fleet.printer_workflow_artifact.printer_starts_legacy_scan(tree: tree, owns: n => print_completion_legacy_entry(name: n)) {
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsUnreadable { detail: d } => PrintCompletionStoreUnready { detail: d }
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsLegacyEntries { names: n } => PrintCompletionStoreUnready { detail: join(["printer-starts still holds the flat layout (", join(n, ", "), "); the flat layout is retired, so these entries must be removed by hand"], "") }
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsClean => print_completion_store_admitted(admission: gunbc.durable_cas_file_store.listed_slot_store(member: print_completion_slots.member as String, root: print_completion_path(tree: tree)))
   }
 }
 
-fn print_completion_store_admitted(admission: SlotStoreAdmission) -> PrintCompletionStoreReading {
+fn print_completion_store_admitted(admission: gunbc.durable_cas_file_store.SlotStoreAdmission) -> PrintCompletionStoreReading {
   match admission {
-    SlotStoreAbsent { member: m, root: r } => PrintCompletionStoreUnready { detail: slot_store_absent_detail(member: m, root: r) }
-    SlotStoreRefused { detail: d } => PrintCompletionStoreUnready { detail: d }
-    SlotStoreListed { root: r } => PrintCompletionStoreReady { store: PrintCompletionStore { root: r } }
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: m, root: r } => PrintCompletionStoreUnready { detail: gunbc.durable_cas_file_store.slot_store_absent_detail(member: m, root: r) }
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: d } => PrintCompletionStoreUnready { detail: d }
+    gunbc.durable_cas_file_store.SlotStoreListed { root: r } => PrintCompletionStoreReady { store: PrintCompletionStore { root: r } }
   }
 }
 
-type RecordRead = RecordAbsent | RecordPresent { record: PrintRequestRecord } | RecordRefused { cause: String }
+type RecordRead = RecordAbsent | RecordPresent { record: gunbc.fleet.print_request.PrintRequestRecord } | RecordRefused { cause: String }
 
 fn missing(name: String) -> RecordRead { RecordRefused { cause: join(["Request record field ", name, " is absent or malformed"], "") } }
 
-fn record_json(r: PrintRequestRecord) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "gunbc.print-request-record.v4")),
-    json_kv(key: "request_id", value: json_string(s: r.request.request_id as String)),
-    json_kv(key: "root", value: json_string(s: r.request.root as String)),
-    json_kv(key: "plates", value: json_array(elements: map(non_empty_to_list(xs: r.request.plates), p => json_string(s: p as String)))),
-    json_kv(key: "recipe", value: json_string(s: r.request.recipe as String)),
-    json_kv(key: "printer", value: json_string(s: r.request.printer as String)),
-    json_kv(key: "source_revision", value: json_string(s: r.source_revision as String)),
-    json_kv(key: "artifact_location", value: json_string(s: r.artifact_location as String)),
-    json_kv(key: "artifact_sha256", value: json_string(s: r.artifact_sha256.hex as String)),
-    json_kv(key: "attempt_id", value: json_string(s: r.attempt_id as String)),
+fn record_json(r: gunbc.fleet.print_request.PrintRequestRecord) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "gunbc.print-request-record.v4")),
+    extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: r.request.request_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_string(s: r.request.root as String)),
+    extdeps.languages.json.emit.json_kv(key: "plates", value: extdeps.languages.json.emit.json_array(elements: map(std.algebra.non_empty_to_list(xs: r.request.plates), p => extdeps.languages.json.emit.json_string(s: p as String)))),
+    extdeps.languages.json.emit.json_kv(key: "recipe", value: extdeps.languages.json.emit.json_string(s: r.request.recipe as String)),
+    extdeps.languages.json.emit.json_kv(key: "printer", value: extdeps.languages.json.emit.json_string(s: r.request.printer as String)),
+    extdeps.languages.json.emit.json_kv(key: "source_revision", value: extdeps.languages.json.emit.json_string(s: r.source_revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "artifact_location", value: extdeps.languages.json.emit.json_string(s: r.artifact_location as String)),
+    extdeps.languages.json.emit.json_kv(key: "artifact_sha256", value: extdeps.languages.json.emit.json_string(s: r.artifact_sha256.hex as String)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_id", value: extdeps.languages.json.emit.json_string(s: r.attempt_id as String)),
   ]))
 }
 
-fn digest_field(v: JsonValue, key: String) -> Sha256Digest? {
-  match field(v: v, key: key) { Present { value: s } => sha256_hex_digest(hex: s as String) Absent => none }
+fn digest_field(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.content_hash.Sha256Digest? {
+  match gunbc.fleet.print_request.field(v: v, key: key) { std.optional.Present { value: s } => std.content_hash.sha256_hex_digest(hex: s as String) std.optional.Absent => none }
 }
 
-fn request_record_path(store: PrintRequestStore, request: PrintRequest) -> String {
-  join([store.root as String, "/", request_record_name(request_id: request.request_id)], "")
+fn request_record_path(store: PrintRequestStore, request: gunbc.fleet.print_request.PrintRequest) -> String {
+  join([store.root as String, "/", gunbc.fleet.print_request.request_record_name(request_id: request.request_id)], "")
 }
 
-fn print_request_read(store: PrintRequestStore, request: PrintRequest) -> RecordRead {
-  match listed_entry_presence(directory: store.root as String, name: request_record_name(request_id: request.request_id)) {
-    FilesystemEntryAbsent(_) => RecordAbsent
-    FilesystemEntryPresenceIndeterminate { cause: c } => RecordRefused { cause: concat("Request records unreadable: ", c) }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => RecordRefused { cause: c }
-    FilesystemEntryListed { directory: _, name: _ } => {
-      let read = Filesystem.Read(path: request_record_path(store: store, request: request))
+fn print_request_read(store: PrintRequestStore, request: gunbc.fleet.print_request.PrintRequest) -> RecordRead {
+  match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: store.root as String, name: gunbc.fleet.print_request.request_record_name(request_id: request.request_id)) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => RecordAbsent
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => RecordRefused { cause: concat("Request records unreadable: ", c) }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => RecordRefused { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: request_record_path(store: store, request: request))
       if !read.success { return RecordRefused { cause: "Request record listed but unreadable" } }
       decode_request_record(text: read.content, request: request)
     }
   }
 }
 
-fn recorded_plates(v: JsonValue, v4: Bool) -> FreeSemigroup<NonEmptyStr>? {
-  if v4 { match json_field_string_list(obj: v, key: "plates") { FieldRead { value: names } => plates_from_names(names: names) _ => none } }
-  else { match field(v: v, key: "plate") { Present { value: x } => plates_from_names(names: [x as String]) Absent => none } }
+fn recorded_plates(v: extdeps.languages.json.emit.JsonValue, v4: Bool) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr>? {
+  if v4 { match extdeps.languages.json.parse.json_field_string_list(obj: v, key: "plates") { extdeps.languages.json.parse.FieldRead { value: names } => gunbc.fleet.print_request.plates_from_names(names: names) _ => none } }
+  else { match gunbc.fleet.print_request.field(v: v, key: "plate") { std.optional.Present { value: x } => gunbc.fleet.print_request.plates_from_names(names: [x as String]) std.optional.Absent => none } }
 }
 
-fn decode_request_record(text: String, request: PrintRequest) -> RecordRead {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
-    JsonDocumentParsed { value: v } => {
-      let request_id = match field(v: v, key: "request_id") { Present { value: x } => x Absent => return missing(name: "request_id") }
-      let root = match field(v: v, key: "root") { Present { value: x } => x Absent => return missing(name: "root") }
-      let v4 = field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4")
-      if !v4 && !field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") { return RecordRefused { cause: "Request record declares neither schema gunbc.print-request-record.v4 nor its predecessor v3" } }
-      let plates = match recorded_plates(v: v, v4: v4) { Present { value: ps } => ps Absent => return missing(name: if v4 { "plates" } else { "plate" }) }
-      let recipe = match field(v: v, key: "recipe") { Present { value: x } => x Absent => return missing(name: "recipe") }
-      let printer = match field(v: v, key: "printer") { Present { value: x } => x Absent => return missing(name: "printer") }
-      let revision = match field(v: v, key: "source_revision") { Present { value: x } => x Absent => return missing(name: "source_revision") }
-      let location = match field(v: v, key: "artifact_location") { Present { value: x } => x Absent => return missing(name: "artifact_location") }
-      let artifact = match digest_field(v: v, key: "artifact_sha256") { Present { value: x } => x Absent => return missing(name: "artifact_sha256") }
-      let attempt = match field(v: v, key: "attempt_id") { Present { value: x } => x Absent => return missing(name: "attempt_id") }
-      let recorded = PrintRequestRecord {
-        request: PrintRequest { request_id: request_id, root: root, plates: plates, recipe: recipe, printer: printer as PhysicalAssetIdentity },
+fn decode_request_record(text: String, request: gunbc.fleet.print_request.PrintRequest) -> RecordRead {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RecordRefused { cause: "Request record is not JSON" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => {
+      let request_id = match gunbc.fleet.print_request.field(v: v, key: "request_id") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "request_id") }
+      let root = match gunbc.fleet.print_request.field(v: v, key: "root") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "root") }
+      let v4 = gunbc.fleet.print_request.field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v4")
+      if !v4 && !gunbc.fleet.print_request.field_is(v: v, key: "schema", expected: "gunbc.print-request-record.v3") { return RecordRefused { cause: "Request record declares neither schema gunbc.print-request-record.v4 nor its predecessor v3" } }
+      let plates = match recorded_plates(v: v, v4: v4) { std.optional.Present { value: ps } => ps std.optional.Absent => return missing(name: if v4 { "plates" } else { "plate" }) }
+      let recipe = match gunbc.fleet.print_request.field(v: v, key: "recipe") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "recipe") }
+      let printer = match gunbc.fleet.print_request.field(v: v, key: "printer") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "printer") }
+      let revision = match gunbc.fleet.print_request.field(v: v, key: "source_revision") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "source_revision") }
+      let location = match gunbc.fleet.print_request.field(v: v, key: "artifact_location") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "artifact_location") }
+      let artifact = match digest_field(v: v, key: "artifact_sha256") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "artifact_sha256") }
+      let attempt = match gunbc.fleet.print_request.field(v: v, key: "attempt_id") { std.optional.Present { value: x } => x std.optional.Absent => return missing(name: "attempt_id") }
+      let recorded = gunbc.fleet.print_request.PrintRequestRecord {
+        request: gunbc.fleet.print_request.PrintRequest { request_id: request_id, root: root, plates: plates, recipe: recipe, printer: printer as product.placement_supply.PhysicalAssetIdentity },
         source_revision: revision, artifact_sha256: artifact, artifact_location: location, attempt_id: attempt,
       }
-      if !record_matches(record: recorded, request: request) { RecordRefused { cause: "This request id is recorded for a different root, plate list, recipe or printer; use a new request id" } }
-      else { if recorded.attempt_id != print_attempt_id(request: request, artifact_sha256: recorded.artifact_sha256) { RecordRefused { cause: "Recorded attempt does not derive from the recorded request and artifact" } }
+      if !gunbc.fleet.print_request.record_matches(record: recorded, request: request) { RecordRefused { cause: "This request id is recorded for a different root, plate list, recipe or printer; use a new request id" } }
+      else { if recorded.attempt_id != gunbc.fleet.print_request.print_attempt_id(request: request, artifact_sha256: recorded.artifact_sha256) { RecordRefused { cause: "Recorded attempt does not derive from the recorded request and artifact" } }
       else { RecordPresent { record: recorded } } }
     }
   }
 }
 
-fn print_request_record(store: PrintRequestStore, record: PrintRequestRecord) -> RecordRead {
-  match create_once_record(path: request_record_path(store: store, request: record.request), content: record_json(r: record)) {
-    CreateOnceAlreadyRecorded { path: _ } => return RecordRefused { cause: "Another pass wrote the request record first; re-run" }
-    CreateOnceRefused { path: _, cause: c } => return RecordRefused { cause: join(["Cannot write the request record: ", c], "") }
-    CreateOnceRecorded { path: _ } => {}
+fn print_request_record(store: PrintRequestStore, record: gunbc.fleet.print_request.PrintRequestRecord) -> RecordRead {
+  match gunbc.durable_create_once.create_once_record(path: request_record_path(store: store, request: record.request), content: record_json(r: record)) {
+    gunbc.durable_create_once.CreateOnceAlreadyRecorded { path: _ } => return RecordRefused { cause: "Another pass wrote the request record first; re-run" }
+    gunbc.durable_create_once.CreateOnceRefused { path: _, cause: c } => return RecordRefused { cause: join(["Cannot write the request record: ", c], "") }
+    gunbc.durable_create_once.CreateOnceRecorded { path: _ } => {}
   }
   match print_request_read(store: store, request: record.request) {
     RecordPresent { record: r } => if record_json(r: r) == record_json(r: record) { RecordPresent { record: r } } else { RecordRefused { cause: "The request record read back differently from what was written" } }
@@ -177,37 +156,37 @@ fn print_request_record(store: PrintRequestStore, record: PrintRequestRecord) ->
   }
 }
 
-fn completion_record_name(claim_key: NonEmptyStr) -> String { concat(claim_key as String, ".completed.json") }
-fn completion_record_path(store: PrintCompletionStore, claim_key: NonEmptyStr) -> String {
+fn completion_record_name(claim_key: std.types.NonEmptyStr) -> String { concat(claim_key as String, ".completed.json") }
+fn completion_record_path(store: PrintCompletionStore, claim_key: std.types.NonEmptyStr) -> String {
   join([store.root as String, "/", completion_record_name(claim_key: claim_key)], "")
 }
 
 type CompletionPresence = CompletionListed | CompletionNotListed | CompletionPresenceUnreadable { cause: String }
 
-fn print_completion_presence(store: PrintCompletionStore, claim_key: NonEmptyStr) -> CompletionPresence {
-  match listed_entry_presence(directory: store.root as String, name: completion_record_name(claim_key: claim_key)) {
-    FilesystemEntryListed { directory: _, name: _ } => CompletionListed
-    FilesystemEntryAbsent(_) => CompletionNotListed
-    FilesystemEntryPresenceIndeterminate { cause: c } => CompletionPresenceUnreadable { cause: c }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => CompletionPresenceUnreadable { cause: c }
+fn print_completion_presence(store: PrintCompletionStore, claim_key: std.types.NonEmptyStr) -> CompletionPresence {
+  match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: store.root as String, name: completion_record_name(claim_key: claim_key)) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => CompletionListed
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => CompletionNotListed
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => CompletionPresenceUnreadable { cause: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => CompletionPresenceUnreadable { cause: c }
   }
 }
 
 type CompletionStanding = CompletionMatchesRequest | CompletionDoesNotMatchRequest | CompletionUnreadable { cause: String }
 
-fn print_completion_standing(store: PrintCompletionStore, claim_key: NonEmptyStr, record: PrintRequestRecord, remote: NonEmptyStr) -> CompletionStanding {
-  let read = Filesystem.Read(path: completion_record_path(store: store, claim_key: claim_key))
+fn print_completion_standing(store: PrintCompletionStore, claim_key: std.types.NonEmptyStr, record: gunbc.fleet.print_request.PrintRequestRecord, remote: std.types.NonEmptyStr) -> CompletionStanding {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: completion_record_path(store: store, claim_key: claim_key))
   if !read.success { return CompletionUnreadable { cause: "Completion record unreadable" } }
-  if completion_matches(text: read.content, record: record, remote: remote) { CompletionMatchesRequest } else { CompletionDoesNotMatchRequest }
+  if gunbc.fleet.print_request.completion_matches(text: read.content, record: record, remote: remote) { CompletionMatchesRequest } else { CompletionDoesNotMatchRequest }
 }
 
 type CompletionWrite = CompletionWritten | CompletionWriteRefused { cause: String }
 
-fn print_completion_record(store: PrintCompletionStore, claim_key: NonEmptyStr, text: String) -> CompletionWrite {
+fn print_completion_record(store: PrintCompletionStore, claim_key: std.types.NonEmptyStr, text: String) -> CompletionWrite {
   let path = completion_record_path(store: store, claim_key: claim_key)
-  match create_once_record(path: path, content: text) {
-    CreateOnceRecorded { path: _ } => CompletionWritten
-    CreateOnceAlreadyRecorded { path: _ } => CompletionWriteRefused { cause: "Another pass wrote the completion record first" }
-    CreateOnceRefused { path: _, cause: c } => CompletionWriteRefused { cause: join(["Cannot write the completion record: ", c], "") }
+  match gunbc.durable_create_once.create_once_record(path: path, content: text) {
+    gunbc.durable_create_once.CreateOnceRecorded { path: _ } => CompletionWritten
+    gunbc.durable_create_once.CreateOnceAlreadyRecorded { path: _ } => CompletionWriteRefused { cause: "Another pass wrote the completion record first" }
+    gunbc.durable_create_once.CreateOnceRefused { path: _, cause: c } => CompletionWriteRefused { cause: join(["Cannot write the completion record: ", c], "") }
   }
 }

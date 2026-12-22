@@ -1,40 +1,25 @@
 module v1.compiler.dag_collect
 
-import v1.std.core {
-  Node,
-  InferredNode, Resolved,
-  ExprData, ExprCall, ResolvedDirectCallSemantics,
-  Connective, NoConnective,
-  MatchPattern, Bind, LitPattern, VariantPattern, Wildcard,
-  ErrorNode,
-  import_is_all
+
+
+
+
+fn is_import_slot_node(n: v1.std.core.Node) -> Bool {
+  v1.std.core.import_is_all(n: n) || (
+    n.params |> count == 0 && n.ident_span != none && n.body == none && n.expr_data == v1.std.core.NoExprData)
 }
 
-import v1.compiler.dag_collect_support {
-  DagCollectAcc, DagCollectSlot,
-  dag_collect_fp_memo_reset, dag_collect_pack_slots, dag_collect_slot_seq,
-  dag_node_surface_fingerprint, dag_node_surface_fingerprint_memo
-}
-
-import v1.compiler.infer_items { ResolvedGraph, TypedModule }
-
-
-fn is_import_slot_node(n: Node) -> Bool {
-  import_is_all(n: n) || (
-    n.params |> count == 0 && n.ident_span != none && n.body == none && n.expr_data == NoExprData)
-}
-
-fn is_module_shell_node(n: Node) -> Bool {
-  n.inferred == none && n.expr_data == NoExprData && n.connective == NoConnective && n.body == none
+fn is_module_shell_node(n: v1.std.core.Node) -> Bool {
+  n.inferred == none && n.expr_data == v1.std.core.NoExprData && n.connective == v1.std.core.NoConnective && n.body == none
     && n.transport == none && n.uses |> count == 0
     && n.params |> all(p => is_import_slot_node(n: p))
 }
 
-fn dag_node_is_resolved_identity_shell(node: Node) -> Bool {
+fn dag_node_is_resolved_identity_shell(node: v1.std.core.Node) -> Bool {
   match node.expr_data {
-    NoExprData =>
+    v1.std.core.NoExprData =>
       match node.inferred {
-        Present { value: Resolved { node: _ } } =>
+        Present { value: v1.std.core.Resolved { node: _ } } =>
           node.body == none && node.transport == none
             && (node.children |> count) == 0 && (node.params |> count) == 0
         _ => false
@@ -43,10 +28,10 @@ fn dag_node_is_resolved_identity_shell(node: Node) -> Bool {
   }
 }
 
-fn dag_node_collection_anchor(node: Node) -> Node {
+fn dag_node_collection_anchor(node: v1.std.core.Node) -> v1.std.core.Node {
   if dag_node_is_resolved_identity_shell(node: node) {
     match node.inferred {
-      Present { value: Resolved { node: target } } => dag_node_collection_anchor(node: target)
+      Present { value: v1.std.core.Resolved { node: target } } => dag_node_collection_anchor(node: target)
       _ => node
     }
   } else {
@@ -54,10 +39,10 @@ fn dag_node_collection_anchor(node: Node) -> Node {
   }
 }
 
-fn dag_node_key(node: Node) -> String {
+fn dag_node_key(node: v1.std.core.Node) -> String {
   let anchor = dag_node_collection_anchor(node: node)
   if anchor.span.start == 0 && anchor.span.end == 0 {
-    concat(":0..0:", dag_node_surface_fingerprint_memo(node: anchor))
+    concat(":0..0:", v1.compiler.dag_collect_support.dag_node_surface_fingerprint_memo(node: anchor))
   } else {
     concat(
       anchor.span.file, ":", to_string(value: anchor.span.start), "..", to_string(value: anchor.span.end),
@@ -68,44 +53,44 @@ fn dag_node_key(node: Node) -> String {
   }
 }
 
-fn dag_node_fingerprint(node: Node) -> String {
-  dag_node_surface_fingerprint_memo(node: dag_node_collection_anchor(node: node))
+fn dag_node_fingerprint(node: v1.std.core.Node) -> String {
+  v1.compiler.dag_collect_support.dag_node_surface_fingerprint_memo(node: dag_node_collection_anchor(node: node))
 }
 
-fn dag_collect_nodes_list(nodes: List<Node>, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_nodes_list(nodes: List<v1.std.core.Node>, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   nodes |> fold(init: slots, f: (s, n) => dag_collect_insert_slots(node: n, slots: s, collision_errors: collision_errors))
 }
 
-fn dag_collect_optional_node(value: Node?, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_optional_node(value: v1.std.core.Node?, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   match value {
     Present { value: inner } => dag_collect_insert_slots(node: inner, slots: slots, collision_errors: collision_errors)
     Absent => slots
   }
 }
 
-fn dag_collect_inferred(value: InferredNode?, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_inferred(value: v1.std.core.InferredNode?, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   match value {
-    Present { value: Resolved { node: n } } => dag_collect_insert_slots(node: n, slots: slots, collision_errors: collision_errors)
+    Present { value: v1.std.core.Resolved { node: n } } => dag_collect_insert_slots(node: n, slots: slots, collision_errors: collision_errors)
     _ => slots
   }
 }
 
-fn dag_collect_match_pattern(pattern: MatchPattern?, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_match_pattern(pattern: v1.std.core.MatchPattern?, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   match pattern {
-    Present { value: Bind { declaration: d } } => dag_collect_insert_slots(node: d, slots: slots, collision_errors: collision_errors)
-    Present { value: VariantPattern { name: _, parent_enum: _, field_bindings: fbs, parent_identity: _ } } =>
+    Present { value: v1.std.core.Bind { declaration: d } } => dag_collect_insert_slots(node: d, slots: slots, collision_errors: collision_errors)
+    Present { value: v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: fbs, parent_identity: _ } } =>
       dag_collect_nodes_list(nodes: fbs, slots: slots, collision_errors: collision_errors)
-    Present { value: LitPattern { value: _ } } => slots
-    Present { value: Wildcard } => slots
+    Present { value: v1.std.core.LitPattern { value: _ } } => slots
+    Present { value: v1.std.core.Wildcard } => slots
     Absent => slots
   }
 }
 
-fn dag_collect_call_formals(expr_data: ExprData, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_call_formals(expr_data: v1.std.core.ExprData, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   match expr_data {
-    ExprCall { call_semantics: call_semantics, descent_evidence: _ } => match call_semantics {
+    v1.std.core.ExprCall { call_semantics: call_semantics, descent_evidence: _ } => match call_semantics {
       Present { value: semantics } => match semantics {
-        ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
+        v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } =>
           fold(plan, init: slots, f: (acc, application) =>
             let acc = dag_collect_insert_slots(node: application.formal.declared_type, slots: acc, collision_errors: collision_errors)
             let acc = dag_collect_insert_slots(node: application.formal.declaration_bound_conformance, slots: acc, collision_errors: collision_errors)
@@ -119,7 +104,7 @@ fn dag_collect_call_formals(expr_data: ExprData, slots: Map<String, DagCollectSl
   }
 }
 
-fn dag_collect_node_tree(node: Node, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_node_tree(node: v1.std.core.Node, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   let slots = dag_collect_nodes_list(nodes: node.children, slots: slots, collision_errors: collision_errors)
   let slots = if is_module_shell_node(n: node) {
     slots
@@ -136,7 +121,7 @@ fn dag_collect_node_tree(node: Node, slots: Map<String, DagCollectSlot>, collisi
   dag_collect_inferred(value: node.inferred, slots: slots, collision_errors: collision_errors)
 }
 
-fn dag_collect_insert_slots(node: Node, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_insert_slots(node: v1.std.core.Node, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   let anchor = dag_node_collection_anchor(node: node)
   let key = dag_node_key(node: anchor)
   match map_get(slots, key) {
@@ -147,25 +132,25 @@ fn dag_collect_insert_slots(node: Node, slots: Map<String, DagCollectSlot>, coll
       } else {
         dag_node_fingerprint(node: anchor)
       }
-      let seq = dag_collect_slot_seq(slots: slots)
+      let seq = v1.compiler.dag_collect_support.dag_collect_slot_seq(slots: slots)
       dag_collect_node_tree(
         node: anchor,
-        slots: map_insert(slots, key, DagCollectSlot { key: key, fp: fp, node: anchor, seq: seq }),
+        slots: map_insert(slots, key, v1.compiler.dag_collect_support.DagCollectSlot { key: key, fp: fp, node: anchor, seq: seq }),
         collision_errors: collision_errors
       )
     }
   }
 }
 
-fn dag_collect_from_module(module: TypedModule, slots: Map<String, DagCollectSlot>, collision_errors: List<ErrorNode>) -> Map<String, DagCollectSlot> {
+fn dag_collect_from_module(module: v1.compiler.infer_items.TypedModule, slots: Map<String, v1.compiler.dag_collect_support.DagCollectSlot>, collision_errors: List<v1.std.core.ErrorNode>) -> Map<String, v1.compiler.dag_collect_support.DagCollectSlot> {
   let slots = dag_collect_insert_slots(node: module.module, slots: slots, collision_errors: collision_errors)
   module.items |> fold(init: slots, f: (s, item) => dag_collect_insert_slots(node: item, slots: s, collision_errors: collision_errors))
 }
 
-fn collect_dag_nodes(typed: ResolvedGraph) -> DagCollectAcc {
-  let _memo_reset = dag_collect_fp_memo_reset()
+fn collect_dag_nodes(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.dag_collect_support.DagCollectAcc {
+  let _memo_reset = v1.compiler.dag_collect_support.dag_collect_fp_memo_reset()
   let collision_errors = []
   let slots = typed.modules
     |> fold(init: empty_map(), f: (s, m) => dag_collect_from_module(module: m, slots: s, collision_errors: collision_errors))
-  dag_collect_pack_slots(slots: slots, collision_errors: collision_errors)
+  v1.compiler.dag_collect_support.dag_collect_pack_slots(slots: slots, collision_errors: collision_errors)
 }

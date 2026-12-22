@@ -1,38 +1,27 @@
 module v2.test.claim.repair_input_origin_split_witness
 
-import std.types { String, Bool, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.repair_input_origin {
-  RepairInputOriginCandidate,
-  SourceCarrierCandidate,
-  RenderedTargetVocabularyCarrier,
-  SourceDeclarationCarrier,
-  repair_input_origin_candidates,
-  repair_input_origin_compatibility_names,
-  qualified_item_emit_surface_compatibility_names,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn is_rendered(candidate: RepairInputOriginCandidate, want: String) -> Bool {
+fn is_rendered(candidate: std.repair_input_origin.RepairInputOriginCandidate, want: String) -> Bool {
   match candidate {
-    RenderedTargetVocabularyCarrier { identity } => identity.rendered_identifier == want
-    SourceCarrierCandidate { identity: _ } => false
-    SourceDeclarationCarrier { identity: _ } => false
+    std.repair_input_origin.RenderedTargetVocabularyCarrier { identity } => identity.rendered_identifier == want
+    std.repair_input_origin.SourceCarrierCandidate { identity: _ } => false
+    std.repair_input_origin.SourceDeclarationCarrier { identity: _ } => false
   }
 }
 
-fn is_source(candidate: RepairInputOriginCandidate, want: String) -> Bool {
+fn is_source(candidate: std.repair_input_origin.RepairInputOriginCandidate, want: String) -> Bool {
   match candidate {
-    SourceCarrierCandidate { identity } =>
-      repair_input_origin_compatibility_names(candidates: [SourceCarrierCandidate { identity: identity }]) |> any(name => name == want)
-    RenderedTargetVocabularyCarrier { identity: _ } => false
-    SourceDeclarationCarrier { identity: _ } => false
+    std.repair_input_origin.SourceCarrierCandidate { identity } =>
+      std.repair_input_origin.repair_input_origin_compatibility_names(candidates: [std.repair_input_origin.SourceCarrierCandidate { identity: identity }]) |> any(name => name == want)
+    std.repair_input_origin.RenderedTargetVocabularyCarrier { identity: _ } => false
+    std.repair_input_origin.SourceDeclarationCarrier { identity: _ } => false
   }
 }
 
 test fn realized_only_token_has_one_rendered_origin_and_no_source_origin() -> Bool {
-  let candidates = repair_input_origin_candidates(
+  let candidates = std.repair_input_origin.repair_input_origin_candidates(
     emitting_module: "fixture.consumer",
     unlisted_type_names: [],
     value_reference_names: [],
@@ -43,11 +32,11 @@ test fn realized_only_token_has_one_rendered_origin_and_no_source_origin() -> Bo
   )
   (candidates |> filter(candidate => is_rendered(candidate: candidate, want: "Vec")) |> count) == 1
     && (candidates |> filter(candidate => is_source(candidate: candidate, want: "Vec")) |> count) == 0
-    && repair_input_origin_compatibility_names(candidates: candidates) == ["Vec"]
+    && std.repair_input_origin.repair_input_origin_compatibility_names(candidates: candidates) == ["Vec"]
 }
 
 test fn emitted_text_only_token_is_not_an_origin() -> Bool {
-  repair_input_origin_candidates(
+  std.repair_input_origin.repair_input_origin_candidates(
     emitting_module: "fixture.consumer",
     unlisted_type_names: [],
     value_reference_names: [],
@@ -59,7 +48,7 @@ test fn emitted_text_only_token_is_not_an_origin() -> Bool {
 }
 
 test fn qualified_item_surface_route_is_origin_derived() -> Bool {
-  let both = repair_input_origin_candidates(
+  let both = std.repair_input_origin.repair_input_origin_candidates(
     emitting_module: "fixture.consumer",
     unlisted_type_names: [],
     value_reference_names: ["authored.Member"],
@@ -68,7 +57,7 @@ test fn qualified_item_surface_route_is_origin_derived() -> Bool {
     variant_payload_surface_names: [],
     rendered_type_surface_names: [],
   )
-  let value_only = repair_input_origin_candidates(
+  let value_only = std.repair_input_origin.repair_input_origin_candidates(
     emitting_module: "fixture.consumer",
     unlisted_type_names: [],
     value_reference_names: ["authored.Member"],
@@ -77,19 +66,19 @@ test fn qualified_item_surface_route_is_origin_derived() -> Bool {
     variant_payload_surface_names: [],
     rendered_type_surface_names: [],
   )
-  qualified_item_emit_surface_compatibility_names(candidates: both) == ["authored.Member"]
-    && qualified_item_emit_surface_compatibility_names(candidates: value_only) == []
-    && repair_input_origin_compatibility_names(candidates: value_only) == ["authored.Member"]
+  std.repair_input_origin.qualified_item_emit_surface_compatibility_names(candidates: both) == ["authored.Member"]
+    && std.repair_input_origin.qualified_item_emit_surface_compatibility_names(candidates: value_only) == []
+    && std.repair_input_origin.repair_input_origin_compatibility_names(candidates: value_only) == ["authored.Member"]
 }
 
-fn unique_compatibility_names(names: List<String>) -> List<String> {
+fn unique_compatibility_names(names: std.types.List<String>) -> std.types.List<String> {
   names |> fold(init: [], f: (acc, name) =>
     if acc |> any(existing => existing == name) { acc } else { concat(acc, [name]) }
   )
 }
 
 test fn partition_conservation_keeps_six_origins_before_compatibility_dedup() -> Bool {
-  let candidates = repair_input_origin_candidates(
+  let candidates = std.repair_input_origin.repair_input_origin_candidates(
     emitting_module: "fixture.consumer",
     unlisted_type_names: ["Shared"],
     value_reference_names: ["Shared"],
@@ -98,7 +87,7 @@ test fn partition_conservation_keeps_six_origins_before_compatibility_dedup() ->
     variant_payload_surface_names: ["Shared"],
     rendered_type_surface_names: ["Shared"],
   )
-  let compatibility = repair_input_origin_compatibility_names(candidates: candidates)
+  let compatibility = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: candidates)
   (candidates |> count) == 6
     && (compatibility |> count) == 6
     && unique_compatibility_names(names: compatibility) == ["Shared"]

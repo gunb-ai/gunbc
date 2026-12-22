@@ -939,6 +939,38 @@ pub fn make_kernel_record_type(type_name: String, fields: Rc<Vec<Rc<Node>>>) -> 
     })
 }
 
+pub fn kernel_container_carrier_module() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "std.algebra".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn kernel_container_carrier(name: String) -> Option<Rc<DeclarationRef>> {
+    match crate::std_types::container_template_alias_algebra(name) {
+        Some(carrier) => Some(crate::std_decl_ref::decl_ref(
+            kernel_container_carrier_module(),
+            carrier.clone(),
+        )),
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn kernel_container_declaration(kind_name: String) -> Option<Rc<DeclarationRef>> {
+    match crate::std_kernel_spelling::kernel_spelling_admission_optional(kind_name) {
+        Some(row) => {
+            if ((row.declarations.clone().len() as i64) == 1) {
+                row.declarations.clone().first().cloned()
+            } else {
+                std::option::Option::None
+            }
+        }
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn make_container_type(kind_name: String, element: Rc<Node>) -> Rc<KernelTypeBuild> {
     match crate::std_types::container_param_name(kind_name.clone(), 0) {
         Some(param_name) => Rc::new(KernelTypeBuild {
@@ -988,7 +1020,7 @@ pub fn make_container_type(kind_name: String, element: Rc<Node>) -> Rc<KernelTyp
                 match_pattern: std::option::Option::None,
                 module_item_kind: ParsedModuleItemKind::NotAModuleItem,
                 declaration_marker: DeclarationMarker::Unmarked,
-                declaration: std::option::Option::None,
+                declaration: kernel_container_declaration(kind_name.clone()),
                 expr_data: Rc::new(ExprData::NoExprData),
             }),
             diagnostics: Rc::new(vec![]),

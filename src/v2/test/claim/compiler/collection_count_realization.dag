@@ -1,20 +1,8 @@
 module v2.test.claim.compiler.collection_count_realization
 
-import v2.compiler.fold_lowering { collection_roster_carrier_type, collection_roster_primitive_call_row_optional, collection_roster_signature_arrow }
-import v2.compiler.infer { InferFormalMatched, InferFormalShapeMismatch, infer_formals_from_domain, infer_match_generic_formal }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer_tree, fmi_reason }
-import std.types { Bool, List }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import std.optional { optional_eq, Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, positional_child_target_nodes, Atom, Instantiation, Node, TypeNode, node_subtree_nodes, node_synthetic }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.extdeps.languages.dag { dag_binding_denotation }
-import std.algebra { Cons, Empty, list_at_optional }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ccc_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_count_shape }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Bool {\n  count(xs) == 0\n}\n\nfn g(xs: List<Pair>) -> Int {\n  count(xs)\n}\n"
 
@@ -24,17 +12,17 @@ type CccRouteReading {
 }
 
 fn ccc_route_reading() -> CccRouteReading {
-  match fmi_assemble(src: ccc_route_source) {
-    Rejected { diagnostics: _ } => CccRouteReading { row_references: 0, infer_accepted: false }
-    Accepted { value: tree, diagnostics: _ } =>
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: ccc_route_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => CccRouteReading { row_references: 0, infer_accepted: false }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       CccRouteReading {
-        row_references: fold(node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
-          match declaration_reference_path_optional(node: n) {
-            Present { value: p } => if qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_count_shape" { acc + 1 } else { acc }
-            Absent => acc
+        row_references: fold(v2.std.node.node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
+          match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+            std.optional.Present { value: p } => if v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_count_shape" { acc + 1 } else { acc }
+            std.optional.Absent => acc
           }
         }),
-        infer_accepted: fmi_reason(o: fmi_infer_tree(tree: tree)) == ^accepted
+        infer_accepted: v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree)) == ^accepted
       }
   }
 }
@@ -44,56 +32,56 @@ test fn ccc_route_runs_on_the_real_path() -> Bool {
   r.row_references == 2 && r.infer_accepted
 }
 
-fn ccc_arrow() -> Optional<Node> {
-  match collection_roster_primitive_call_row_optional(head: ^count) {
-    Absent => Absent
-    Present { value: row } => collection_roster_signature_arrow(row: row)
+fn ccc_arrow() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: ^count) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => v2.compiler.fold_lowering.collection_roster_signature_arrow(row: row)
   }
 }
 
-fn ccc_formals() -> List<Node> {
+fn ccc_formals() -> std.types.List<v2.std.node.Node> {
   match ccc_arrow() {
-    Absent => Empty
-    Present { value: arrow } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
-        Absent => Empty
-        Present { value: domain } =>
-          match infer_formals_from_domain(domain: domain) {
-            Absent => Empty
-            Present { value: formals } => fold(formals, init: Empty, f: fn(acc, formal) { Cons { head: formal.declared, tail: acc } })
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: arrow } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 0) {
+        std.optional.Absent => std.algebra.Empty
+        std.optional.Present { value: domain } =>
+          match v2.compiler.infer.infer_formals_from_domain(domain: domain) {
+            std.optional.Absent => std.algebra.Empty
+            std.optional.Present { value: formals } => fold(formals, init: std.algebra.Empty, f: fn(acc, formal) { std.algebra.Cons { head: formal.declared, tail: acc } })
           }
       }
   }
 }
 
-fn ccc_int_type() -> Node {
-  match dag_binding_denotation(sym: ^dag_binding_type_int) {
-    Present { value: t } => t
-    Absent => node_synthetic(kind: TypeNode { connective: Atom { identity: ^dag_binding_type_int } }, children: [])
+fn ccc_int_type() -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_binding_denotation(sym: ^dag_binding_type_int) {
+    std.optional.Present { value: t } => t
+    std.optional.Absent => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_type_int } }, children: [])
   }
 }
 
 test fn ccc_signature_is_one_carrier_formal() -> Bool {
   match ccc_formals() {
-    Cons { head: f, tail: Empty } => node_same_occurrence(a: f, b: collection_roster_carrier_type())
+    std.algebra.Cons { head: f, tail: std.algebra.Empty } => v2.std.node.node_same_occurrence(a: f, b: v2.compiler.fold_lowering.collection_roster_carrier_type())
     _ => false
   }
 }
 
 test fn ccc_int_binds_the_carrier_formal() -> Bool {
-  match list_at_optional(xs: ccc_formals(), index: 0) {
-    Absent => false
-    Present { value: formal } =>
-      match infer_match_generic_formal(formal: formal, produced: ccc_int_type(), type_params: [^collection_roster_carrier], instances: Empty, declarations: empty_symbol_index()) {
-        InferFormalShapeMismatch => false
-        InferFormalMatched { instances: _ } => true
+  match std.algebra.list_at_optional(xs: ccc_formals(), index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: formal } =>
+      match v2.compiler.infer.infer_match_generic_formal(formal: formal, produced: ccc_int_type(), type_params: [^collection_roster_carrier], instances: std.algebra.Empty, declarations: v2.std.symbol_index.empty_symbol_index()) {
+        v2.compiler.infer.InferFormalShapeMismatch => false
+        v2.compiler.infer.InferFormalMatched { instances: _ } => true
       }
   }
 }
 
 test fn ccc_size_result_is_the_stated_int() -> Bool {
   match ccc_arrow() {
-    Absent => false
-    Present { value: arrow } => optional_eq(a: list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1), b: Present { value: ccc_int_type() }, eq: fn(p, q) { node_same_occurrence(a: p, b: q) })
+    std.optional.Absent => false
+    std.optional.Present { value: arrow } => std.optional.optional_eq(a: std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1), b: std.optional.Present { value: ccc_int_type() }, eq: fn(p, q) { v2.std.node.node_same_occurrence(a: p, b: q) })
   }
 }

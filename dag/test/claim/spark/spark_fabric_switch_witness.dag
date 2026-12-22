@@ -1,99 +1,78 @@
 module test.claim.spark.spark_fabric_switch_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv9, operator_host_srv11, operator_host_srv12, operator_host_srv1 }
-import extdeps.mikrotik.crs812 { crs812_lane_speed_wire, Lane50GCr2, crs812_passive_dac_requires_forced_mode }
-import extdeps.transceiver.sff_8636 {
-  Sff8636NominalRate, NominalRateUnspecified, NominalRateDirect, NominalRateEscaped,
-  transceiver_identifier_from_byte, sff8636_encoding_from_byte,
-  sff8636_nominal_rate_from_byte140,
-  ComplianceUnderstood, ComplianceUnspecified, ComplianceCodeUnmodelled,
-  sff8636_interpret_extended_compliance,
-}
-import extdeps.ethernet.link_mode { ieee_100gbase_cr2, link_mode_eq }
-import std.measure { symbol_rate_count }
-import product.cable_leg_observation {
-  CableLegObservation, cable_leg_observation, cable_leg_declared_nominal_rate,
-  SecondaryNotObserved, ExtendedRateNotObserved,
-}
-import product.cable_plant_assessment { CableLegReading, LegReadingTaken, LegNeverRead }
-import gunbc.spark.fabric_switch_observed {
-  fabric_lane_observations, fabric_lane_interface, fabric_lane_for_host, fabric_leg_cable_observed, fabric_leg_eeprom_observations, fabric_leg_reading, fabric_cable_plant, fabric_leg_reading_of_row, FabricLegEepromObservation, AcquisitionInvalidatedByReflash, AcquisitionCurrent, fabric_forced_100g_attempts, fabric_forced_100g_ever_trained, FabricGroup, FabricGroupB, fabric_group_hosts, fabric_group_of_host,
-}
 
-fn fabric_delivered_leg_coding_probe() -> CableLegObservation {
-  match fabric_leg_eeprom_observations.first() {
+fn fabric_delivered_leg_coding_probe() -> product.cable_leg_observation.CableLegObservation {
+  match gunbc.spark.fabric_switch_observed.fabric_leg_eeprom_observations.first() {
     Present { value: r } => r.coding
-    Absent => cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 0),
+    Absent => product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 0),
       primary_compliance_code: 0,
-      secondary_compliance: SecondaryNotObserved,
-      encoding: sff8636_encoding_from_byte(code: 0),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 0),
-      extended_rate: ExtendedRateNotObserved)
+      secondary_compliance: product.cable_leg_observation.SecondaryNotObserved,
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 0),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 0),
+      extended_rate: product.cable_leg_observation.ExtendedRateNotObserved)
   }
 }
 
 test fn every_unit_has_exactly_one_leg_on_an_odd_lane() -> Bool {
-  length(fabric_lane_observations) == 4
-    && all(fabric_lane_observations, o => o.lane == 1 || o.lane == 3 || o.lane == 5 || o.lane == 7)
-    && all(fabric_lane_observations, o => length(filter(fabric_lane_observations, p => host_identity_eq(a: p.host, b: o.host))) == 1)
-    && (match fabric_lane_for_host(host: operator_host_srv11) { Present { value: o } => (fabric_lane_interface(o: o) as String) == "qsfp56-dd-2-7"  Absent => false })
+  length(gunbc.spark.fabric_switch_observed.fabric_lane_observations) == 4
+    && all(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o => o.lane == 1 || o.lane == 3 || o.lane == 5 || o.lane == 7)
+    && all(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o => length(filter(gunbc.spark.fabric_switch_observed.fabric_lane_observations, p => product.host_identity.host_identity_eq(a: p.host, b: o.host))) == 1)
+    && (match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_f1a125) { Present { value: o } => (gunbc.spark.fabric_switch_observed.fabric_lane_interface(o: o) as String) == "qsfp56-dd-2-7"  Absent => false })
 }
 
 test fn groups_derive_from_the_cage_and_a_host_off_the_fabric_has_none() -> Bool {
-  let b = fabric_group_hosts(g: FabricGroupB {})
+  let b = gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: gunbc.spark.fabric_switch_observed.FabricGroupB {})
   length(b) == 4
-    && any(b, h => host_identity_eq(a: h, b: operator_host_srv9)) && any(b, h => host_identity_eq(a: h, b: operator_host_srv12))
-    && (match fabric_group_of_host(host: operator_host_srv11) { Present { value: FabricGroupB {} } => true  _ => false })
-    && (match fabric_group_of_host(host: operator_host_srv1) { Absent => true  Present { value: _ } => false })
+    && any(b, h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_5b57b9)) && any(b, h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_8d4987))
+    && (match gunbc.spark.fabric_switch_observed.fabric_group_of_host(host: gunbc.fleet.fleet_host_identity.operator_host_f1a125) { Present { value: gunbc.spark.fabric_switch_observed.FabricGroupB {} } => true  _ => false })
+    && (match gunbc.spark.fabric_switch_observed.fabric_group_of_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) { Absent => true  Present { value: _ } => false })
 }
 
 test fn the_link_runs_at_50g_while_the_coding_now_attests_more() -> Bool {
-  fabric_leg_cable_observed.linked_speed_gbps == 50
-    && (crs812_lane_speed_wire(s: Lane50GCr2) as String) == "50G-baseCR2"
-    && crs812_passive_dac_requires_forced_mode
+  gunbc.spark.fabric_switch_observed.fabric_leg_cable_observed.linked_speed_gbps == 50
+    && (extdeps.mikrotik.crs812.crs812_lane_speed_wire(s: extdeps.mikrotik.crs812.Lane50GCr2) as String) == "50G-baseCR2"
+    && extdeps.mikrotik.crs812.crs812_passive_dac_requires_forced_mode
 }
 
 test fn forcing_100gbase_cr2_has_never_trained_on_this_plant() -> Bool {
-  length(fabric_forced_100g_attempts) == 4
-    && fabric_forced_100g_ever_trained() == false
-    && any(fabric_forced_100g_attempts, a => (a.nic_forced_modes as String) == "100G_2X" && a.nic_status_opcode == 2)
-    && any(fabric_forced_100g_attempts, a => (a.switch_fec as String) == "auto")
+  length(gunbc.spark.fabric_switch_observed.fabric_forced_100g_attempts) == 4
+    && gunbc.spark.fabric_switch_observed.fabric_forced_100g_ever_trained() == false
+    && any(gunbc.spark.fabric_switch_observed.fabric_forced_100g_attempts, a => (a.nic_forced_modes as String) == "100G_2X" && a.nic_status_opcode == 2)
+    && any(gunbc.spark.fabric_switch_observed.fabric_forced_100g_attempts, a => (a.switch_fec as String) == "auto")
 }
 
 
 test fn the_escape_resolves_to_the_declared_rate_byte_222_holds() -> Bool {
-  match cable_leg_declared_nominal_rate(obs: fabric_delivered_leg_coding_probe()) {
-    NominalRateDirect { rate: r } => symbol_rate_count(r: r) == 26500000000
-    NominalRateEscaped => false
-    NominalRateUnspecified => false
+  match product.cable_leg_observation.cable_leg_declared_nominal_rate(obs: fabric_delivered_leg_coding_probe()) {
+    extdeps.transceiver.sff_8636.NominalRateDirect { rate: r } => std.measure.symbol_rate_count(r: r) == 26500000000
+    extdeps.transceiver.sff_8636.NominalRateEscaped => false
+    extdeps.transceiver.sff_8636.NominalRateUnspecified => false
   }
 }
 
 test fn the_escaped_nominal_rate_is_not_a_measurement() -> Bool {
   match fabric_delivered_leg_coding_probe().nominal_rate {
-    NominalRateEscaped => true
-    NominalRateDirect { rate: r } => false
-    NominalRateUnspecified => false
+    extdeps.transceiver.sff_8636.NominalRateEscaped => true
+    extdeps.transceiver.sff_8636.NominalRateDirect { rate: r } => false
+    extdeps.transceiver.sff_8636.NominalRateUnspecified => false
   }
 }
 
 
 fn plant_readings_taken() -> Nat {
-  length(flat_map(fabric_lane_observations, o =>
-    match fabric_leg_reading(o: o) {
-      LegReadingTaken { endpoint: e, observation: ob } => [e]
-      LegNeverRead { endpoint: e } => []
+  length(flat_map(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o =>
+    match gunbc.spark.fabric_switch_observed.fabric_leg_reading(o: o) {
+      product.cable_plant_assessment.LegReadingTaken { endpoint: e, observation: ob } => [e]
+      product.cable_plant_assessment.LegNeverRead { endpoint: e } => []
     }))
 }
 
 fn plant_readings_never() -> Nat {
-  length(flat_map(fabric_lane_observations, o =>
-    match fabric_leg_reading(o: o) {
-      LegNeverRead { endpoint: e } => [e]
-      LegReadingTaken { endpoint: e, observation: ob } => []
+  length(flat_map(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o =>
+    match gunbc.spark.fabric_switch_observed.fabric_leg_reading(o: o) {
+      product.cable_plant_assessment.LegNeverRead { endpoint: e } => [e]
+      product.cable_plant_assessment.LegReadingTaken { endpoint: e, observation: ob } => []
     }))
 }
 
@@ -102,27 +81,27 @@ test fn all_four_legs_carry_a_reading() -> Bool {
 }
 
 test fn a_reflashed_but_unread_leg_reads_as_never_not_as_its_stale_value() -> Bool {
-  match fabric_leg_eeprom_observations.first() {
+  match gunbc.spark.fabric_switch_observed.fabric_leg_eeprom_observations.first() {
     Absent => false
     Present { value: r } =>
-      match fabric_leg_reading_of_row(
-        endpoint: "qsfp56-dd-1-1" as NonEmptyStr,
-        r: FabricLegEepromObservation {
+      match gunbc.spark.fabric_switch_observed.fabric_leg_reading_of_row(
+        endpoint: "qsfp56-dd-1-1" as std.types.NonEmptyStr,
+        r: (gunbc.spark.fabric_switch_observed.FabricLegEepromObservation {
           host: r.host, vendor_serial: r.vendor_serial, date_code: r.date_code,
           observed_on: r.observed_on, coding: r.coding,
-          acquisition: AcquisitionInvalidatedByReflash { invalidating_event: "a re-flash with no re-read" as NonEmptyStr },
-        },
+          acquisition: (gunbc.spark.fabric_switch_observed.AcquisitionInvalidatedByReflash { invalidating_event: "a re-flash with no re-read" as std.types.NonEmptyStr }),
+        }),
       ) {
-        LegNeverRead { endpoint: _ } => true
-        LegReadingTaken { endpoint: _, observation: _ } => false
+        product.cable_plant_assessment.LegNeverRead { endpoint: _ } => true
+        product.cable_plant_assessment.LegReadingTaken { endpoint: _, observation: _ } => false
       }
   }
 }
 
-fn switch_current_receipts() -> List<FabricLegEepromObservation> {
-  filter(fabric_leg_eeprom_observations, r => match r.acquisition {
-    AcquisitionCurrent => true
-    AcquisitionInvalidatedByReflash { invalidating_event: _ } => false
+fn switch_current_receipts() -> std.types.List<gunbc.spark.fabric_switch_observed.FabricLegEepromObservation> {
+  filter(gunbc.spark.fabric_switch_observed.fabric_leg_eeprom_observations, r => match r.acquisition {
+    gunbc.spark.fabric_switch_observed.AcquisitionCurrent => true
+    gunbc.spark.fabric_switch_observed.AcquisitionInvalidatedByReflash { invalidating_event: _ } => false
   })
 }
 
@@ -130,17 +109,17 @@ test fn every_receipt_has_a_distinct_module_identity() -> Bool {
   length(switch_current_receipts()) == 8
     && all(switch_current_receipts(), a =>
          length(filter(switch_current_receipts(), r => r.vendor_serial == a.vendor_serial)) == 1)
-    && all(fabric_lane_observations, o =>
+    && all(gunbc.spark.fabric_switch_observed.fabric_lane_observations, o =>
          length(filter(switch_current_receipts(), a => (o.spark_hostname as String) == (a.host as String))) == 1)
-    && length(fabric_leg_eeprom_observations) > length(switch_current_receipts())
+    && length(gunbc.spark.fabric_switch_observed.fabric_leg_eeprom_observations) > length(switch_current_receipts())
 }
 
 test fn every_legs_coding_attests_100gbase_cr2_after_the_reflash() -> Bool {
   all(switch_current_receipts(), r =>
-    match sff8636_interpret_extended_compliance(code: 64) {
-      ComplianceUnderstood { code: c, modes: ms } =>
-        any(ms, a => link_mode_eq(a: a.mode, b: ieee_100gbase_cr2))
-      ComplianceUnspecified { code: c } => false
-      ComplianceCodeUnmodelled { code: c } => false
+    match extdeps.transceiver.sff_8636.sff8636_interpret_extended_compliance(code: 64) {
+      extdeps.transceiver.sff_8636.ComplianceUnderstood { code: c, modes: ms } =>
+        any(ms, a => extdeps.ethernet.link_mode.link_mode_eq(a: a.mode, b: extdeps.ethernet.link_mode.ieee_100gbase_cr2))
+      extdeps.transceiver.sff_8636.ComplianceUnspecified { code: c } => false
+      extdeps.transceiver.sff_8636.ComplianceCodeUnmodelled { code: c } => false
     })
 }

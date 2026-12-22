@@ -1,109 +1,59 @@
 module test.claim.compiler_gate_contract_stamp_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { for_all, length, list_append, list_map, string_contains }
-import std.optional { Present, Absent }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_required_job, compiler_gate_judged_tree_step_names }
-import v2.std.diagnostic { outcome_accepted_value }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { dissolution_description }
-import gunbc.witness.compiler_gate_contract_stamp {
-  StampAbsent,
-  StampMismatch,
-  StampPresent,
-  StampUnreadable,
-  compiler_gate_contract_stamp,
-  compiler_gate_contract_stamp_compare,
-  compiler_gate_contract_stamp_env_key,
-  compiler_gate_contract_stamp_evidence_case_proceeds,
-  compiler_gate_contract_stamp_evidence_cases,
-  compiler_gate_contract_stamp_evidence_emit_refused_poison,
-  compiler_gate_contract_stamp_evidence_fail_marker_name,
-  compiler_gate_contract_stamp_evidence_fail_marker_var,
-  compiler_gate_contract_stamp_evidence_dir_var,
-  compiler_gate_contract_stamp_evidence_transcript_var,
-  compiler_gate_contract_stamp_evidence_harness_path,
-  compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger,
-  compiler_gate_contract_stamp_evidence_shell_emit_scaffold,
-  compiler_gate_contract_stamp_evidence_step_name,
-  compiler_gate_contract_stamp_evidence_subject_text,
-  compiler_gate_contract_stamp_evidence_subject_is_fixture,
-  compiler_gate_contract_stamp_evidence_table_discriminates,
-  compiler_gate_contract_stamp_guard_script,
-  compiler_gate_contract_stamp_read_from,
-  compiler_gate_contract_stamp_refusal_line,
-  compiler_gate_contract_stamp_step_name,
-  compiler_gate_contract_stamp_literal_shape_holds,
-  compiler_gate_contract_stamp_output_population_is_exact,
-  compiler_gate_contract_stamp_preimage_discriminator_holds,
-  compiler_gate_invocation_contract_canonical_rows,
-  compiler_gate_contract_stamp_after_env_marker,
-  compiler_gate_contract_stamp_evidence_transcript_marker,
-  compiler_gate_contract_stamp_fixture_other_stamp,
-  compiler_gate_contract_stamp_fixture_stamp,
-  compiler_gate_contract_stamp_stamped_env,
-  compiler_gate_contract_stamp_workflow_with_env
-}
-import gunbc.parse_verdict_schema {
-  parse_verdict_restore_ancestor_ordinals
-}
 
-import v2.cli.parse_verdict_reuse { parse_verdict_reuse_counts_field_names }
 
-data stamp: String = compiler_gate_contract_stamp_fixture_stamp()
-data stamp_other: String = compiler_gate_contract_stamp_fixture_other_stamp()
+data stamp: String = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_fixture_stamp()
+data stamp_other: String = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_fixture_other_stamp()
 
 fn workflow_with_env(extra: String, after_env: String) -> String {
-  compiler_gate_contract_stamp_workflow_with_env(extra: extra, after_env: after_env)
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_workflow_with_env(extra: extra, after_env: after_env)
 }
 
 fn stamped_env() -> String {
-  compiler_gate_contract_stamp_stamped_env(stamp: stamp)
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_stamped_env(stamp: stamp)
 }
 
 fn after_env_marker() -> String {
-  compiler_gate_contract_stamp_after_env_marker()
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_after_env_marker()
 }
 
 test fn a_head_older_than_the_instruction_is_refused_holds() -> Bool {
   let running = stamp
-  let tree = compiler_gate_contract_stamp_read_from(
-    src: workflow_with_env(extra: join(["  ", compiler_gate_contract_stamp_env_key, ": '", stamp_other, "'\n"], ""), after_env: after_env_marker())
+  let tree = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
+    src: workflow_with_env(extra: join(["  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": '", stamp_other, "'\n"], ""), after_env: after_env_marker())
   )
-  match compiler_gate_contract_stamp_compare(running: running, tree: tree) {
-    StampMismatch { running: r, tree: t } =>
+  match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_compare(running: running, tree: tree) {
+    gunbc.witness.compiler_gate_contract_stamp.StampMismatch { running: r, tree: t } =>
       r == stamp && t == stamp_other
-        && string_contains(s: compiler_gate_contract_stamp_refusal_line(
-             verdict: StampMismatch { running: r, tree: t }
+        && std.algebra.string_contains(s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(
+             verdict: gunbc.witness.compiler_gate_contract_stamp.StampMismatch { running: r, tree: t }
            ), pattern: "StampMismatch")
-        && string_contains(s: compiler_gate_contract_stamp_refusal_line(
-             verdict: StampMismatch { running: r, tree: t }
+        && std.algebra.string_contains(s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(
+             verdict: gunbc.witness.compiler_gate_contract_stamp.StampMismatch { running: r, tree: t }
            ), pattern: stamp)
-        && string_contains(s: compiler_gate_contract_stamp_refusal_line(
-             verdict: StampMismatch { running: r, tree: t }
+        && std.algebra.string_contains(s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(
+             verdict: gunbc.witness.compiler_gate_contract_stamp.StampMismatch { running: r, tree: t }
            ), pattern: stamp_other)
     _ => false
   }
 }
 
 test fn a_head_predating_the_stamp_entirely_is_refused_holds() -> Bool {
-  let tree = compiler_gate_contract_stamp_read_from(
+  let tree = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: workflow_with_env(extra: "", after_env: after_env_marker())
   )
-  match compiler_gate_contract_stamp_compare(running: stamp, tree: tree) {
-    StampAbsent =>
-      string_contains(
-        s: compiler_gate_contract_stamp_refusal_line(verdict: StampAbsent),
+  match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_compare(running: stamp, tree: tree) {
+    gunbc.witness.compiler_gate_contract_stamp.StampAbsent =>
+      std.algebra.string_contains(
+        s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(verdict: gunbc.witness.compiler_gate_contract_stamp.StampAbsent),
         pattern: "StampAbsent"
       )
-      && string_contains(
-        s: compiler_gate_contract_stamp_refusal_line(verdict: StampAbsent),
-        pattern: compiler_gate_contract_stamp_env_key
+      && std.algebra.string_contains(
+        s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(verdict: gunbc.witness.compiler_gate_contract_stamp.StampAbsent),
+        pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key
       )
-      && string_contains(
-        s: compiler_gate_contract_stamp_refusal_line(verdict: StampAbsent),
+      && std.algebra.string_contains(
+        s: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(verdict: gunbc.witness.compiler_gate_contract_stamp.StampAbsent),
         pattern: "merge origin/main"
       )
     _ => false
@@ -111,34 +61,34 @@ test fn a_head_predating_the_stamp_entirely_is_refused_holds() -> Bool {
 }
 
 test fn a_head_carrying_the_current_stamp_proceeds_holds() -> Bool {
-  let tree = compiler_gate_contract_stamp_read_from(
+  let tree = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: workflow_with_env(extra: stamped_env(), after_env: after_env_marker())
   )
-  match compiler_gate_contract_stamp_compare(running: stamp, tree: tree) {
-    StampPresent { stamp: s } => s == stamp && compiler_gate_contract_stamp_refusal_line(verdict: StampPresent { stamp: s }) == ""
+  match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_compare(running: stamp, tree: tree) {
+    gunbc.witness.compiler_gate_contract_stamp.StampPresent { stamp: s } => s == stamp && gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_refusal_line(verdict: gunbc.witness.compiler_gate_contract_stamp.StampPresent { stamp: s }) == ""
     _ => false
   }
 }
 
 test fn a_pr_changing_the_contract_itself_proceeds_holds() -> Bool {
   let head_after_the_change = workflow_with_env(
-    extra: join(["  ", compiler_gate_contract_stamp_env_key, ": '", stamp_other, "'\n"], ""),
+    extra: join(["  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": '", stamp_other, "'\n"], ""),
     after_env: after_env_marker()
   )
   let running_after_the_change = stamp_other
-  match compiler_gate_contract_stamp_compare(
+  match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_compare(
     running: running_after_the_change,
-    tree: compiler_gate_contract_stamp_read_from(src: head_after_the_change)
+    tree: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(src: head_after_the_change)
   ) {
-    StampPresent { stamp: s } =>
+    gunbc.witness.compiler_gate_contract_stamp.StampPresent { stamp: s } =>
       s == stamp_other
-      && match compiler_gate_contract_stamp_compare(
+      && match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_compare(
            running: stamp_other,
-           tree: compiler_gate_contract_stamp_read_from(
+           tree: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
              src: workflow_with_env(extra: stamped_env(), after_env: after_env_marker())
            )
          ) {
-           StampMismatch { running: _, tree: _ } => true
+           gunbc.witness.compiler_gate_contract_stamp.StampMismatch { running: _, tree: _ } => true
            _ => false
          }
     _ => false
@@ -146,22 +96,22 @@ test fn a_pr_changing_the_contract_itself_proceeds_holds() -> Bool {
 }
 
 test fn an_unreadable_stamp_member_refuses_holds() -> Bool {
-  let with_expression = compiler_gate_contract_stamp_read_from(
+  let with_expression = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: workflow_with_env(
-      extra: join(["  ", compiler_gate_contract_stamp_env_key, ": ${{ github.sha }}\n"], ""),
+      extra: join(["  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": ${{ github.sha }}\n"], ""),
       after_env: after_env_marker()
     )
   )
-  let with_empty = compiler_gate_contract_stamp_read_from(
+  let with_empty = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: workflow_with_env(
-      extra: join(["  ", compiler_gate_contract_stamp_env_key, ": \"\"\n"], ""),
+      extra: join(["  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": \"\"\n"], ""),
       after_env: after_env_marker()
     )
   )
   match with_expression {
-    StampUnreadable { detail: _ } =>
+    gunbc.witness.compiler_gate_contract_stamp.StampUnreadable { detail: _ } =>
       match with_empty {
-        StampUnreadable { detail: _ } => true
+        gunbc.witness.compiler_gate_contract_stamp.StampUnreadable { detail: _ } => true
         _ => false
       }
     _ => false
@@ -169,168 +119,168 @@ test fn an_unreadable_stamp_member_refuses_holds() -> Bool {
 }
 
 test fn a_workflow_declaring_the_stamp_twice_is_unreadable_not_first_wins_holds() -> Bool {
-  let tree = compiler_gate_contract_stamp_read_from(
+  let tree = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: workflow_with_env(
       extra: join(
         [
-          "  ", compiler_gate_contract_stamp_env_key, ": '", stamp, "'\n",
-          "  ", compiler_gate_contract_stamp_env_key, ": '", stamp_other, "'\n"
+          "  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": '", stamp, "'\n",
+          "  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": '", stamp_other, "'\n"
         ],
         ""
       ),
       after_env: after_env_marker()
     )
   )
-  let alone = compiler_gate_contract_stamp_read_from(
+  let alone = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: workflow_with_env(
-      extra: join(["  ", compiler_gate_contract_stamp_env_key, ": '", stamp, "'\n"], ""),
+      extra: join(["  ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": '", stamp, "'\n"], ""),
       after_env: after_env_marker()
     )
   )
   let control = match alone {
-    StampPresent { stamp: s } => s == stamp
+    gunbc.witness.compiler_gate_contract_stamp.StampPresent { stamp: s } => s == stamp
     _ => false
   }
   if !control {
     false
   } else {
     match tree {
-      StampPresent { stamp: _ } => false
-      StampAbsent => false
-      StampMismatch { running: _, tree: _ } => false
-      StampUnreadable { detail: d } =>
-        !string_contains(s: d, pattern: stamp)
-        && !string_contains(s: d, pattern: stamp_other)
+      gunbc.witness.compiler_gate_contract_stamp.StampPresent { stamp: _ } => false
+      gunbc.witness.compiler_gate_contract_stamp.StampAbsent => false
+      gunbc.witness.compiler_gate_contract_stamp.StampMismatch { running: _, tree: _ } => false
+      gunbc.witness.compiler_gate_contract_stamp.StampUnreadable { detail: d } =>
+        !std.algebra.string_contains(s: d, pattern: stamp)
+        && !std.algebra.string_contains(s: d, pattern: stamp_other)
     }
   }
 }
 
 test fn a_document_that_is_not_a_workflow_is_unreadable_holds() -> Bool {
-  match compiler_gate_contract_stamp_read_from(src: "- name: witnesses\n- env: nothing\n") {
-    StampUnreadable { detail: _ } => true
+  match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(src: "- name: witnesses\n- env: nothing\n") {
+    gunbc.witness.compiler_gate_contract_stamp.StampUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn a_step_level_env_member_does_not_satisfy_the_check_holds() -> Bool {
-  let tree = compiler_gate_contract_stamp_read_from(
+  let tree = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_read_from(
     src: join(
       [
         "name: witnesses\nenv:\n  CARGO_TERM_COLOR: always\n",
         "jobs:\n  v2-bootstrap:\n    steps:\n",
-        "      - name: ", compiler_gate_contract_stamp_step_name, "\n",
-        "        env:\n          ", compiler_gate_contract_stamp_env_key, ": '", stamp, "'\n",
+        "      - name: ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_step_name, "\n",
+        "        env:\n          ", gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_env_key, ": '", stamp, "'\n",
         "        run: true\n"
       ],
       ""
     )
   )
   match tree {
-    StampAbsent => true
+    gunbc.witness.compiler_gate_contract_stamp.StampAbsent => true
     _ => false
   }
 }
 
 test fn the_generated_step_has_no_warning_arm_and_no_override_input_holds() -> Bool {
-  let script = compiler_gate_contract_stamp_guard_script()
-  string_contains(s: script, pattern: "exit 1")
-    && string_contains(s: script, pattern: "StampMismatch")
-    && string_contains(s: script, pattern: "StampAbsent")
-    && string_contains(s: script, pattern: "StampUnreadable")
-    && string_contains(s: script, pattern: "STAMP_TREE=$('awk'")
-    && string_contains(s: script, pattern: "|| 'true'")
-    && string_contains(s: script, pattern: "'[' '-z' \"$STAMP_TREE\" ']'")
-    && string_contains(s: script, pattern: "'[' \"$STAMP_TREE\" '!=' \"$STAMP_RUNNING\" ']'")
-    && !string_contains(s: script, pattern: "if ! STAMP_TREE=")
-    && string_contains(s: script, pattern: "dissolve-on: ")
-    && !string_contains(s: script, pattern: "__GUNBC_ORCH_EMIT_REFUSED__")
-    && string_contains(s: script, pattern: "'awk' '-v' 'key=GUNBC_COMPILER_GATE_CONTRACT_STAMP'")
-    && !string_contains(s: script, pattern: "'-v key='")
-    && !string_contains(s: script, pattern: "STAMP_STATUS")
-    && string_contains(s: script, pattern: "'printf' '%s\\n' ")
-    && string_contains(s: script, pattern: "merge origin/main")
-    && !string_contains(s: script, pattern: "continue-on-error")
-    && !string_contains(s: script, pattern: "::warning::")
-    && !string_contains(s: script, pattern: "inputs.")
-    && !string_contains(s: script, pattern: "env.GUNBC_ALLOW")
+  let script = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_guard_script()
+  std.algebra.string_contains(s: script, pattern: "exit 1")
+    && std.algebra.string_contains(s: script, pattern: "StampMismatch")
+    && std.algebra.string_contains(s: script, pattern: "StampAbsent")
+    && std.algebra.string_contains(s: script, pattern: "StampUnreadable")
+    && std.algebra.string_contains(s: script, pattern: "STAMP_TREE=$('awk'")
+    && std.algebra.string_contains(s: script, pattern: "|| 'true'")
+    && std.algebra.string_contains(s: script, pattern: "'[' '-z' \"$STAMP_TREE\" ']'")
+    && std.algebra.string_contains(s: script, pattern: "'[' \"$STAMP_TREE\" '!=' \"$STAMP_RUNNING\" ']'")
+    && !std.algebra.string_contains(s: script, pattern: "if ! STAMP_TREE=")
+    && std.algebra.string_contains(s: script, pattern: "dissolve-on: ")
+    && !std.algebra.string_contains(s: script, pattern: "__GUNBC_ORCH_EMIT_REFUSED__")
+    && std.algebra.string_contains(s: script, pattern: "'awk' '-v' 'key=GUNBC_COMPILER_GATE_CONTRACT_STAMP'")
+    && !std.algebra.string_contains(s: script, pattern: "'-v key='")
+    && !std.algebra.string_contains(s: script, pattern: "STAMP_STATUS")
+    && std.algebra.string_contains(s: script, pattern: "'printf' '%s\\n' ")
+    && std.algebra.string_contains(s: script, pattern: "merge origin/main")
+    && !std.algebra.string_contains(s: script, pattern: "continue-on-error")
+    && !std.algebra.string_contains(s: script, pattern: "::warning::")
+    && !std.algebra.string_contains(s: script, pattern: "inputs.")
+    && !std.algebra.string_contains(s: script, pattern: "env.GUNBC_ALLOW")
 }
 
 test fn the_stamp_is_derived_from_the_invocation_contract_only_holds() -> Bool {
-  compiler_gate_contract_stamp_literal_shape_holds()
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_literal_shape_holds()
 }
 
 test fn the_stamp_moves_when_an_invoked_field_is_added_holds() -> Bool {
-  compiler_gate_contract_stamp_preimage_discriminator_holds()
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_preimage_discriminator_holds()
 }
 
 test fn the_output_rows_cover_the_declared_field_population_exactly_holds() -> Bool {
-  compiler_gate_contract_stamp_output_population_is_exact()
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_output_population_is_exact()
 }
 
 test fn the_locator_window_is_in_the_preimage_holds() -> Bool {
-  length(
+  std.algebra.length(
     filter(
-      compiler_gate_invocation_contract_canonical_rows(),
-      row => string_contains(s: row, pattern: "locator:first-parent-ordinal:")
+      gunbc.witness.compiler_gate_contract_stamp.compiler_gate_invocation_contract_canonical_rows(),
+      row => std.algebra.string_contains(s: row, pattern: "locator:first-parent-ordinal:")
     )
-  ) == length(parse_verdict_restore_ancestor_ordinals)
-    && length(
+  ) == std.algebra.length(gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals)
+    && std.algebra.length(
       filter(
-        compiler_gate_invocation_contract_canonical_rows(),
-        row => string_contains(s: row, pattern: "reuse:standing:")
+        gunbc.witness.compiler_gate_contract_stamp.compiler_gate_invocation_contract_canonical_rows(),
+        row => std.algebra.string_contains(s: row, pattern: "reuse:standing:")
       )
     ) == 2
-    && length(
+    && std.algebra.length(
       filter(
-        compiler_gate_invocation_contract_canonical_rows(),
+        gunbc.witness.compiler_gate_contract_stamp.compiler_gate_invocation_contract_canonical_rows(),
         row => row == "reuse:standing:generator-identity"
       )
     ) == 1
-    && length(
+    && std.algebra.length(
       filter(
-        compiler_gate_invocation_contract_canonical_rows(),
+        gunbc.witness.compiler_gate_contract_stamp.compiler_gate_invocation_contract_canonical_rows(),
         row => row == "reuse:standing:source-digest"
       )
     ) == 1
-    && length(compiler_gate_invocation_contract_canonical_rows()) > length(parse_verdict_reuse_counts_field_names())
+    && std.algebra.length(gunbc.witness.compiler_gate_contract_stamp.compiler_gate_invocation_contract_canonical_rows()) > std.algebra.length(v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_field_names())
 }
 
-fn step_run_text(step: Step) -> String {
+fn step_run_text(step: extdeps.github.actions.Step) -> String {
   match step {
-    RunStep { name: _, id: _, run: run, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => run
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+    extdeps.github.actions.RunStep { name: _, id: _, run: run, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => run
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
-fn step_name_text(step: Step) -> String {
+fn step_name_text(step: extdeps.github.actions.Step) -> String {
   match step {
-    RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match n { Present { value: v } => v  Absent => "" }
-    UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match n { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match n { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match n { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn cg_required_steps() -> List<Step> {
-  match outcome_accepted_value(compiler_gate_required_job()) {
-    Present { value: j } => j.steps
-    Absent => []
+fn cg_required_steps() -> std.types.List<extdeps.github.actions.Step> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_required_job()) {
+    std.optional.Present { value: j } => j.steps
+    std.optional.Absent => []
   }
 }
 
 test fn the_guard_precedes_every_binary_invoking_step_holds() -> Bool {
   let steps = cg_required_steps()
-  let names = list_map(steps, step_name_text)
-  length(filter(names, n => n == compiler_gate_contract_stamp_step_name)) == 1
+  let names = std.algebra.list_map(steps, step_name_text)
+  std.algebra.length(filter(names, n => n == gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_step_name)) == 1
     && guard_follows_the_judged_tree(names: names)
     && first_invoking_index(steps) > guard_index(names)
 }
 
-fn guard_follows_the_judged_tree(names: List<String>) -> Bool {
-  let tree = compiler_gate_judged_tree_step_names()
-  length(xs: tree) > 0
-    && guard_index(names) == length(xs: tree)
-    && for_all(xs: zip_index(tree), predicate: fn(p) { name_at(names: names, index: p.index) == p.name })
+fn guard_follows_the_judged_tree(names: std.types.List<String>) -> Bool {
+  let tree = gunbc.witness.compiler_gate_workflow.compiler_gate_judged_tree_step_names()
+  std.algebra.length(xs: tree) > 0
+    && guard_index(names) == std.algebra.length(xs: tree)
+    && std.algebra.for_all(xs: zip_index(tree), predicate: fn(p) { name_at(names: names, index: p.index) == p.name })
 }
 
 type IndexedName {
@@ -338,11 +288,11 @@ type IndexedName {
   name: String
 }
 
-fn zip_index(names: List<String>) -> List<IndexedName> {
-  fold(names, init: [], f: fn(acc, n) { list_append(left: acc, right: [IndexedName { index: length(xs: acc), name: n }]) })
+fn zip_index(names: std.types.List<String>) -> std.types.List<IndexedName> {
+  fold(names, init: [], f: fn(acc, n) { std.algebra.list_append(left: acc, right: [IndexedName { index: std.algebra.length(xs: acc), name: n }]) })
 }
 
-fn name_at(names: List<String>, index: Int) -> String {
+fn name_at(names: std.types.List<String>, index: Int) -> String {
   fold(zip_index(names), init: "", f: fn(acc, p) { if p.index == index { p.name } else { acc } })
 }
 
@@ -356,22 +306,22 @@ data guard_position: GuardPosition = GuardPosition { index: 0, found: -1 }
 fn guard_position_step(acc: GuardPosition, name: String) -> GuardPosition {
   if acc.found >= 0 {
     GuardPosition { index: acc.index + 1, found: acc.found }
-  } else if name == compiler_gate_contract_stamp_step_name {
+  } else if name == gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_step_name {
     GuardPosition { index: acc.index + 1, found: acc.index }
   } else {
     GuardPosition { index: acc.index + 1, found: -1 }
   }
 }
 
-fn guard_index(names: List<String>) -> Int {
+fn guard_index(names: std.types.List<String>) -> Int {
   fold(names, init: guard_position, f: guard_position_step).found
 }
 
-fn first_invoking_index(steps: List<Step>) -> Int {
+fn first_invoking_index(steps: std.types.List<extdeps.github.actions.Step>) -> Int {
   fold(steps, init: guard_position, f: invoking_position_step).found
 }
 
-fn invoking_position_step(acc: GuardPosition, step: Step) -> GuardPosition {
+fn invoking_position_step(acc: GuardPosition, step: extdeps.github.actions.Step) -> GuardPosition {
   if acc.found >= 0 {
     GuardPosition { index: acc.index + 1, found: acc.found }
   } else if step_invokes_built_binary(body: step_run_text(step: step)) {
@@ -382,25 +332,25 @@ fn invoking_position_step(acc: GuardPosition, step: Step) -> GuardPosition {
 }
 
 fn step_invokes_built_binary(body: String) -> Bool {
-  string_contains(s: body, pattern: "target/release/gunbc")
-    || string_contains(s: body, pattern: "target/debug/gunbc")
-    || string_contains(s: body, pattern: "parse-population ")
+  std.algebra.string_contains(s: body, pattern: "target/release/gunbc")
+    || std.algebra.string_contains(s: body, pattern: "target/debug/gunbc")
+    || std.algebra.string_contains(s: body, pattern: "parse-population ")
 }
 
 test fn the_guard_step_depends_on_nothing_the_checkout_does_not_give_holds() -> Bool {
-  let body = compiler_gate_contract_stamp_guard_script()
-  !string_contains(s: body, pattern: "cargo")
-    && !string_contains(s: body, pattern: "rustup")
-    && !string_contains(s: body, pattern: "target/release/gunbc")
-    && !string_contains(s: body, pattern: "target/debug/gunbc")
-    && !string_contains(s: body, pattern: "curl")
-    && !string_contains(s: body, pattern: "wget")
-    && !string_contains(s: body, pattern: "actions/cache")
+  let body = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_guard_script()
+  !std.algebra.string_contains(s: body, pattern: "cargo")
+    && !std.algebra.string_contains(s: body, pattern: "rustup")
+    && !std.algebra.string_contains(s: body, pattern: "target/release/gunbc")
+    && !std.algebra.string_contains(s: body, pattern: "target/debug/gunbc")
+    && !std.algebra.string_contains(s: body, pattern: "curl")
+    && !std.algebra.string_contains(s: body, pattern: "wget")
+    && !std.algebra.string_contains(s: body, pattern: "actions/cache")
 }
 
 test fn the_evidence_step_is_enrolled_in_the_required_gate_holds() -> Bool {
-  let names = list_map(cg_required_steps(), step_name_text)
-  length(filter(names, n => n == compiler_gate_contract_stamp_evidence_step_name)) == 1
+  let names = std.algebra.list_map(cg_required_steps(), step_name_text)
+  std.algebra.length(filter(names, n => n == gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step_name)) == 1
     && guard_follows_the_judged_tree(names: names)
     && evidence_index(names) == guard_index(names) + 1
     && first_invoking_index(cg_required_steps()) > evidence_index(names)
@@ -408,59 +358,59 @@ test fn the_evidence_step_is_enrolled_in_the_required_gate_holds() -> Bool {
 
 test fn the_evidence_step_carries_the_dissolution_marker_and_refuses_on_the_marker_holds() -> Bool {
   let body = evidence_step_body()
-  string_contains(s: body, pattern: "dissolve-on: ")
-    && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_harness_path)
-    && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_fail_marker_name)
-    && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_fail_marker_var)
-    && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_transcript_var)
-    && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_dir_var)
-    && string_contains(s: body, pattern: "RUNNER_TEMP")
-    && !string_contains(s: body, pattern: "/tmp/")
-    && string_contains(s: body, pattern: "exit 1")
-    && string_contains(s: body, pattern: "'[' '-e' ")
-    && string_contains(s: body, pattern: "'grep' '-c' ")
-    && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_transcript_marker)
-    && string_contains(s: body, pattern: "'[' \"$GUNBC_CONTRACT_STAMP_CASES_RAN\" '!='")
-    && string_contains(s: body, pattern: "'--prepare'")
-    && string_contains(s: body, pattern: "GUNBC_CONTRACT_STAMP_RUN_TOKEN=")
-    && string_contains(s: body, pattern: "GITHUB_RUN_ATTEMPT")
-    && string_contains(s: body, pattern: "'--run-token'")
-    && string_contains(s: body, pattern: "--transcript' \"$GUNBC_CONTRACT_STAMP_EVIDENCE_LOG\"")
-    && !string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_emit_refused_poison)
+  std.algebra.string_contains(s: body, pattern: "dissolve-on: ")
+    && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_harness_path)
+    && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_fail_marker_name)
+    && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_fail_marker_var)
+    && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_transcript_var)
+    && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_dir_var)
+    && std.algebra.string_contains(s: body, pattern: "RUNNER_TEMP")
+    && !std.algebra.string_contains(s: body, pattern: "/tmp/")
+    && std.algebra.string_contains(s: body, pattern: "exit 1")
+    && std.algebra.string_contains(s: body, pattern: "'[' '-e' ")
+    && std.algebra.string_contains(s: body, pattern: "'grep' '-c' ")
+    && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_transcript_marker)
+    && std.algebra.string_contains(s: body, pattern: "'[' \"$GUNBC_CONTRACT_STAMP_CASES_RAN\" '!='")
+    && std.algebra.string_contains(s: body, pattern: "'--prepare'")
+    && std.algebra.string_contains(s: body, pattern: "GUNBC_CONTRACT_STAMP_RUN_TOKEN=")
+    && std.algebra.string_contains(s: body, pattern: "GITHUB_RUN_ATTEMPT")
+    && std.algebra.string_contains(s: body, pattern: "'--run-token'")
+    && std.algebra.string_contains(s: body, pattern: "--transcript' \"$GUNBC_CONTRACT_STAMP_EVIDENCE_LOG\"")
+    && !std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_emit_refused_poison)
 }
 
 test fn every_modelled_case_survives_into_the_emitted_step_holds() -> Bool {
   let body = evidence_step_body()
-  let cases = compiler_gate_contract_stamp_evidence_cases()
-  for_all(cases, c =>
-    string_contains(s: body, pattern: c.label)
-      && string_contains(s: body, pattern: compiler_gate_contract_stamp_evidence_subject_text(s: c.subject))
-      && string_contains(s: body, pattern: c.expected_exit)
-      && string_contains(s: body, pattern: c.expected_finding)
+  let cases = gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_cases()
+  std.algebra.for_all(cases, c =>
+    std.algebra.string_contains(s: body, pattern: c.label)
+      && std.algebra.string_contains(s: body, pattern: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_subject_text(s: c.subject))
+      && std.algebra.string_contains(s: body, pattern: c.expected_exit)
+      && std.algebra.string_contains(s: body, pattern: c.expected_finding)
   )
-    && length(cases) > 0
+    && std.algebra.length(cases) > 0
 }
 
 test fn the_evidence_table_has_both_a_refusal_and_a_proceeding_control_holds() -> Bool {
-  compiler_gate_contract_stamp_evidence_table_discriminates()
-    && 1 == length(filter(compiler_gate_contract_stamp_evidence_cases(),
-         c => compiler_gate_contract_stamp_evidence_subject_is_fixture(s: c.subject)))
-    && 0 < length(filter(compiler_gate_contract_stamp_evidence_cases(),
-         c => compiler_gate_contract_stamp_evidence_case_proceeds(c: c)))
+  gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_table_discriminates()
+    && 1 == std.algebra.length(filter(gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_cases(),
+         c => gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_subject_is_fixture(s: c.subject)))
+    && 0 < std.algebra.length(filter(gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_cases(),
+         c => gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_case_proceeds(c: c)))
 }
 
 test fn the_evidence_carrier_declares_its_scaffold_and_trigger_holds() -> Bool {
-  let trigger = dissolution_description(
-    condition: compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger
+  let trigger = std.dissolution.dissolution_description(
+    condition: gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger
   )
-  let c1 = string_contains(s: trigger, pattern: "dissolve-on: compiler_gate_contract_stamp_evidence_statements")
-  let c2 = string_contains(s: trigger, pattern: "v2.extdeps.languages.bash_build")
-  let c3 = string_contains(s: trigger, pattern: "gunbc.rung_drop v1_required_lanes_withdrawn")
-  let scaffold_ok = match compiler_gate_contract_stamp_evidence_shell_emit_scaffold {
-    Scaffold { dissolves_to: SingleAuthority,
-               bind: DeclarationRef { module_path: "gunbc.witness.compiler_gate_contract_stamp",
+  let c1 = std.algebra.string_contains(s: trigger, pattern: "dissolve-on: compiler_gate_contract_stamp_evidence_statements")
+  let c2 = std.algebra.string_contains(s: trigger, pattern: "v2.extdeps.languages.bash_build")
+  let c3 = std.algebra.string_contains(s: trigger, pattern: "gunbc.rung_drop v1_required_lanes_withdrawn")
+  let scaffold_ok = match gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_shell_emit_scaffold {
+    std.disposition.Scaffold { dissolves_to: std.disposition.SingleAuthority,
+               bind: std.decl_ref.DeclarationRef { module_path: "gunbc.witness.compiler_gate_contract_stamp",
                                       decl_name: "compiler_gate_contract_stamp_evidence_statements",
-                                      field: WholeDeclaration } } => true
+                                      field: std.decl_ref.WholeDeclaration } } => true
     _ => false
   }
   c1 && c2 && c3 && scaffold_ok
@@ -476,22 +426,22 @@ data evidence_position: EvidencePosition = EvidencePosition { index: 0, found: -
 fn evidence_position_step(acc: EvidencePosition, name: String) -> EvidencePosition {
   if acc.found >= 0 {
     EvidencePosition { index: acc.index + 1, found: acc.found }
-  } else if name == compiler_gate_contract_stamp_evidence_step_name {
+  } else if name == gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step_name {
     EvidencePosition { index: acc.index + 1, found: acc.index }
   } else {
     EvidencePosition { index: acc.index + 1, found: -1 }
   }
 }
 
-fn evidence_index(names: List<String>) -> Int {
+fn evidence_index(names: std.types.List<String>) -> Int {
   fold(names, init: evidence_position, f: evidence_position_step).found
 }
 
 fn evidence_step_body() -> String {
   let steps = cg_required_steps()
-  let hits = filter(steps, s => step_name_text(step: s) == compiler_gate_contract_stamp_evidence_step_name)
+  let hits = filter(steps, s => step_name_text(step: s) == gunbc.witness.compiler_gate_contract_stamp.compiler_gate_contract_stamp_evidence_step_name)
   match hits.first() {
-    Present { value: s0 } => step_run_text(step: s0)
-    Absent => ""
+    std.optional.Present { value: s0 } => step_run_text(step: s0)
+    std.optional.Absent => ""
   }
 }

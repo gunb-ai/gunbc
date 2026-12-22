@@ -1,69 +1,51 @@
 module gunbc.machine_intake.supermicro_release_observation
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.network.mac { Eui48Address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity { supermicro_h11ssl_unit1_bmc_mac }
-import gunbc.machine_intake.supermicro_h11ssl_first_contact {
-  H11sslFirstContactReceipt, supermicro_h11ssl_first_contact_receipt, supermicro_h11ssl_redfish_root_answered_after_activation,
-  ActivationTransitionObserved, ActivationTransitionNotObserved, H11sslActivationTransitionReading,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.firmware.types { FirmwareSemanticVersion, firmware_semantic_version }
-import extdeps.bmc.types {
-  RedfishServiceRootMember, ServiceRootSystems, ServiceRootChassis, ServiceRootManagers, ServiceRootTasks,
-  ServiceRootSessionService, ServiceRootAccountService, ServiceRootEventService, ServiceRootUpdateService,
-  ServiceRootRegistries, ServiceRootCertificateService, ServiceRootJsonSchemas,
-}
 
 type SupermicroObservationScope {
-  unit_bmc_mac: Eui48Address
+  unit_bmc_mac: extdeps.network.mac.Eui48Address
   observed: SupermicroObservedWhen
-  receipt: DeclarationRef
+  receipt: std.decl_ref.DeclarationRef
 }
 
 type SupermicroObservedWhen
-  = ObservedAtInstant { at: Rfc3339Timestamp }
+  = ObservedAtInstant { at: extdeps.time.rfc3339.Rfc3339Timestamp }
   | ObservedUntimedInReceipt
 
 type SupermicroRowBasis
-  = SupermicroStatedForRelease { authority: ExternalAuthority }
-  | SupermicroSeenOnOneUnit { scope: SupermicroObservationScope, read_obligation: NonEmptyStr }
+  = SupermicroStatedForRelease { authority: extdeps.external_authority.ExternalAuthority }
+  | SupermicroSeenOnOneUnit { scope: SupermicroObservationScope, read_obligation: std.types.NonEmptyStr }
 
 type SupermicroServiceRootFigures {
-  redfish_version: NonEmptyStr
-  root_schema: NonEmptyStr
-  members: List<RedfishServiceRootMember>
+  redfish_version: std.types.NonEmptyStr
+  root_schema: std.types.NonEmptyStr
+  members: std.types.List<extdeps.bmc.types.RedfishServiceRootMember>
 }
 
 type SupermicroServiceRootRow {
-  firmware: FirmwareSemanticVersion
+  firmware: extdeps.firmware.types.FirmwareSemanticVersion
   figures: SupermicroServiceRootFigures
   basis: SupermicroRowBasis
 }
 
-fn first_contact_scope(r: H11sslFirstContactReceipt, at: Rfc3339Timestamp) -> SupermicroObservationScope {
+fn first_contact_scope(r: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslFirstContactReceipt, at: extdeps.time.rfc3339.Rfc3339Timestamp) -> SupermicroObservationScope {
   SupermicroObservationScope {
     unit_bmc_mac: r.bmc_mac,
     observed: ObservedAtInstant { at: at },
-    receipt: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_first_contact", decl_name: "supermicro_h11ssl_first_contact_receipt"),
+    receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_first_contact", decl_name: "supermicro_h11ssl_first_contact_receipt"),
   }
 }
 
-fn first_contact_transition(r: H11sslFirstContactReceipt) -> H11sslActivationTransitionReading? {
-  match supermicro_h11ssl_redfish_root_answered_after_activation(r: r) {
-    ActivationTransitionObserved { reading: t } => Present { value: t }
-    ActivationTransitionNotObserved => none
+fn first_contact_transition(r: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslFirstContactReceipt) -> gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslActivationTransitionReading? {
+  match gunbc.machine_intake.supermicro_h11ssl_first_contact.supermicro_h11ssl_redfish_root_answered_after_activation(r: r) {
+    gunbc.machine_intake.supermicro_h11ssl_first_contact.ActivationTransitionObserved { reading: t } => std.optional.Present { value: t }
+    gunbc.machine_intake.supermicro_h11ssl_first_contact.ActivationTransitionNotObserved => none
   }
 }
 
-fn supermicro_service_root_row_of_first_contact(r: H11sslFirstContactReceipt) -> SupermicroServiceRootRow? {
+fn supermicro_service_root_row_of_first_contact(r: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslFirstContactReceipt) -> SupermicroServiceRootRow? {
   match first_contact_transition(r: r) {
-    Absent => none
-    Present { value: t } => Present { value: SupermicroServiceRootRow {
+    std.optional.Absent => none
+    std.optional.Present { value: t } => std.optional.Present { value: SupermicroServiceRootRow {
       firmware: r.bmc_firmware,
       figures: SupermicroServiceRootFigures { redfish_version: t.redfish_version, root_schema: t.root_schema, members: t.members },
       basis: SupermicroSeenOnOneUnit {
@@ -75,51 +57,51 @@ fn supermicro_service_root_row_of_first_contact(r: H11sslFirstContactReceipt) ->
 }
 
 data supermicro_service_root_row_01_52_25: SupermicroServiceRootRow = SupermicroServiceRootRow {
-  firmware: firmware_semantic_version(major: 1, minor: 52, patch: 25),
+  firmware: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 52, patch: 25),
   figures: SupermicroServiceRootFigures {
     redfish_version: "1.8.0",
     root_schema: "ServiceRoot.v1_5_2",
-    members: [ServiceRootAccountService, ServiceRootCertificateService, ServiceRootChassis, ServiceRootEventService, ServiceRootJsonSchemas, ServiceRootManagers, ServiceRootRegistries, ServiceRootSessionService, ServiceRootSystems, ServiceRootTasks, ServiceRootUpdateService],
+    members: [extdeps.bmc.types.ServiceRootAccountService, extdeps.bmc.types.ServiceRootCertificateService, extdeps.bmc.types.ServiceRootChassis, extdeps.bmc.types.ServiceRootEventService, extdeps.bmc.types.ServiceRootJsonSchemas, extdeps.bmc.types.ServiceRootManagers, extdeps.bmc.types.ServiceRootRegistries, extdeps.bmc.types.ServiceRootSessionService, extdeps.bmc.types.ServiceRootSystems, extdeps.bmc.types.ServiceRootTasks, extdeps.bmc.types.ServiceRootUpdateService],
   },
   basis: SupermicroSeenOnOneUnit {
     scope: SupermicroObservationScope {
-      unit_bmc_mac: supermicro_h11ssl_unit1_bmc_mac,
+      unit_bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac,
       observed: ObservedUntimedInReceipt,
-      receipt: decl_ref(module_path: "gunbc.machine_intake.supermicro_bmc_reading", decl_name: "supermicro_h11ssl_unit1_captures_2026_10_27"),
+      receipt: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_bmc_reading", decl_name: "supermicro_h11ssl_unit1_captures_2026_10_27"),
     },
     read_obligation: "The Supermicro Redfish Reference Guide's ServiceRoot for 01.52.25, which would make this row release-wide.",
   },
 }
 
-data supermicro_service_root_rows: List<SupermicroServiceRootRow> = match supermicro_service_root_row_of_first_contact(r: supermicro_h11ssl_first_contact_receipt) {
-  Absent => [supermicro_service_root_row_01_52_25]
-  Present { value: row } => [row, supermicro_service_root_row_01_52_25]
+data supermicro_service_root_rows: std.types.List<SupermicroServiceRootRow> = match supermicro_service_root_row_of_first_contact(r: gunbc.machine_intake.supermicro_h11ssl_first_contact.supermicro_h11ssl_first_contact_receipt) {
+  std.optional.Absent => [supermicro_service_root_row_01_52_25]
+  std.optional.Present { value: row } => [row, supermicro_service_root_row_01_52_25]
 }
 
 type SupermicroServiceRootReading
-  = ServiceRootStatedForRelease { figures: SupermicroServiceRootFigures, authority: ExternalAuthority }
-  | ServiceRootSeenOnOneUnit { figures: SupermicroServiceRootFigures, scope: SupermicroObservationScope, read_obligation: NonEmptyStr }
+  = ServiceRootStatedForRelease { figures: SupermicroServiceRootFigures, authority: extdeps.external_authority.ExternalAuthority }
+  | ServiceRootSeenOnOneUnit { figures: SupermicroServiceRootFigures, scope: SupermicroObservationScope, read_obligation: std.types.NonEmptyStr }
 
-fn supermicro_service_root_of_release(firmware: FirmwareSemanticVersion) -> SupermicroServiceRootReading? {
+fn supermicro_service_root_of_release(firmware: extdeps.firmware.types.FirmwareSemanticVersion) -> SupermicroServiceRootReading? {
   match first(filter(supermicro_service_root_rows, r => r.firmware == firmware)) {
-    Absent => none
-    Present { value: r } => match r.basis {
-      SupermicroStatedForRelease { authority: a } => Present { value: ServiceRootStatedForRelease { figures: r.figures, authority: a } }
-      SupermicroSeenOnOneUnit { scope: sc, read_obligation: o } => Present { value: ServiceRootSeenOnOneUnit { figures: r.figures, scope: sc, read_obligation: o } }
+    std.optional.Absent => none
+    std.optional.Present { value: r } => match r.basis {
+      SupermicroStatedForRelease { authority: a } => std.optional.Present { value: ServiceRootStatedForRelease { figures: r.figures, authority: a } }
+      SupermicroSeenOnOneUnit { scope: sc, read_obligation: o } => std.optional.Present { value: ServiceRootSeenOnOneUnit { figures: r.figures, scope: sc, read_obligation: o } }
     }
   }
 }
 
 type SupermicroLicenceActivationAcceptedRow {
-  firmware: FirmwareSemanticVersion
-  check: Nat
+  firmware: extdeps.firmware.types.FirmwareSemanticVersion
+  check: std.nat.Nat
   basis: SupermicroRowBasis
 }
 
-fn supermicro_licence_activation_row_of_first_contact(r: H11sslFirstContactReceipt) -> SupermicroLicenceActivationAcceptedRow? {
+fn supermicro_licence_activation_row_of_first_contact(r: gunbc.machine_intake.supermicro_h11ssl_first_contact.H11sslFirstContactReceipt) -> SupermicroLicenceActivationAcceptedRow? {
   match first_contact_transition(r: r) {
-    Absent => none
-    Present { value: t } => Present { value: SupermicroLicenceActivationAcceptedRow {
+    std.optional.Absent => none
+    std.optional.Present { value: t } => std.optional.Present { value: SupermicroLicenceActivationAcceptedRow {
       firmware: r.bmc_firmware,
       check: t.check,
       basis: SupermicroSeenOnOneUnit {
@@ -130,14 +112,14 @@ fn supermicro_licence_activation_row_of_first_contact(r: H11sslFirstContactRecei
   }
 }
 
-data supermicro_licence_activation_accepted_rows: List<SupermicroLicenceActivationAcceptedRow> = match supermicro_licence_activation_row_of_first_contact(r: supermicro_h11ssl_first_contact_receipt) {
-  Absent => []
-  Present { value: row } => [row]
+data supermicro_licence_activation_accepted_rows: std.types.List<SupermicroLicenceActivationAcceptedRow> = match supermicro_licence_activation_row_of_first_contact(r: gunbc.machine_intake.supermicro_h11ssl_first_contact.supermicro_h11ssl_first_contact_receipt) {
+  std.optional.Absent => []
+  std.optional.Present { value: row } => [row]
 }
 
-fn supermicro_licence_activation_accepted_basis(firmware: FirmwareSemanticVersion, check: Nat) -> SupermicroRowBasis? {
+fn supermicro_licence_activation_accepted_basis(firmware: extdeps.firmware.types.FirmwareSemanticVersion, check: std.nat.Nat) -> SupermicroRowBasis? {
   match first(filter(supermicro_licence_activation_accepted_rows, r => r.firmware == firmware && r.check == check)) {
-    Absent => none
-    Present { value: r } => Present { value: r.basis }
+    std.optional.Absent => none
+    std.optional.Present { value: r } => std.optional.Present { value: r.basis }
   }
 }

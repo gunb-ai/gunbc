@@ -1,24 +1,7 @@
 module test.claim.infer_sibling_operand_effect_order_witness
 
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  census_relation_total_blocking_delta,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data sibling_effect_order_argument_red_source: String = "module probe_sibling_effect_order_args\nimport std.resources { Filesystem }\nfn touch_a(p: String) -> Int uses fs: Filesystem { 1 }\nfn touch_b(p: String) -> Int uses fs: Filesystem { 2 }\nfn sink(x: Int, y: Int) -> Int { x + y }\nfn f() -> Int uses fs: Filesystem { sink(x: touch_a(p: \"a\"), y: touch_b(p: \"b\")) }\n"
 
@@ -32,63 +15,63 @@ data sibling_effect_order_record_green_source: String = "module probe_sibling_ef
 
 data sibling_effect_order_class: String = "SiblingOperandEffectOrderUndetermined"
 
-test data two_effect_reaching_arguments_refuse: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_argument_red_source)),
-    selector: selector_classes([sibling_effect_order_class], severity_blocking()),
-    cmp: cmp_eq(),
+test data two_effect_reaching_arguments_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_argument_red_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([sibling_effect_order_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data the_let_rewritten_arguments_are_accepted: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_argument_green_source)),
-      selector: selector_classes([sibling_effect_order_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data the_let_rewritten_arguments_are_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_argument_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([sibling_effect_order_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_argument_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_argument_red_source)),
       source_b: sibling_effect_order_argument_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])
 
-test data one_effect_reaching_argument_is_accepted: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_single_effect_source)),
-      selector: selector_classes([sibling_effect_order_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data one_effect_reaching_argument_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_single_effect_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([sibling_effect_order_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_argument_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_argument_red_source)),
       source_b: sibling_effect_order_single_effect_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])
 
-test data two_effect_reaching_record_fields_refuse: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_record_red_source)),
-    selector: selector_classes([sibling_effect_order_class], severity_blocking()),
-    cmp: cmp_eq(),
+test data two_effect_reaching_record_fields_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_record_red_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([sibling_effect_order_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data the_let_rewritten_record_fields_are_accepted: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_record_green_source)),
-      selector: selector_classes([sibling_effect_order_class], severity_blocking()),
-      cmp: cmp_eq(),
+test data the_let_rewritten_record_fields_are_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_record_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([sibling_effect_order_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_census_pair(
-      fixture: single_module_fixture(inline_fixture_module(sibling_effect_order_record_red_source)),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sibling_effect_order_record_red_source)),
       source_b: sibling_effect_order_record_green_source,
-      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
     ),
   ])

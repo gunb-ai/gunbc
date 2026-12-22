@@ -1,64 +1,5 @@
 module gunbc.spark.managed_access_apply
 
-import std.types { String, Bool, List, NonEmptyStr, Int, Secret, PathSegment }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { ContentHash, serialize_content_hash }
-import product.host_identity { HostIdentity }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { shell_quote }
-import extdeps.ssh.keys { ssh_public_key_line }
-import gunbc.fleet.fleet_bootstrap_principal_session {
-  exec_as_fleet_principal_with_stdin,
-  BootstrapCredentialFileHeld,
-  BootstrapCredentialNotHeld,
-  FleetPrincipalLegRan,
-  FleetPrincipalLegRefused,
-  FleetPrincipalLegOverran,
-}
-import gunbc.typed_argv_exec { typed_argv_exec_overran_reason }
-import gunbc.auth.private_secret_file {
-  with_private_secret_file,
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import gunbc.clock_read { clock_now_probed_at, probed_at_word }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  SshTargetResolved, SshTargetRefused, fleet_ssh_target_at_standard_port, ssh_target_refusal_text,
-  ProvisioningLeg,
-  FleetSshExecutionContext,
-  FleetSshAttemptIdentity,
-  fleet_ssh_attempt_identity,
-  FleetSshCredentialBinding,
-  fleet_ssh_execution_context_of,
-  materialize_fleet_ssh_multiplex_directory,
-  fleet_ssh_multiplex_receipt,
-  materialize_fleet_known_hosts_anchor,
-  known_hosts_materialization_receipt,
-  SshTarget,
-  portable_remote_word,
-  PortableRemoteWord,
-  portable_remote_words,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_multi_principal_probe {
-  spark_converge_target_selection,
-  SparkConvergeTargetRefused, SparkConvergeTargetAllObserveOnly, SparkConvergeTargetSingle,
-}
-import gunbc.spark.grant_privileged_operation { read_bootstrap_credential, BootstrapCredentialReady, BootstrapCredentialNotMaterialized }
-import gunbc.auth.access_token_source { GcloudPrintToken }
-import gunbc.spark.credential_workflow {
-  SparkAdministratorCredentialRefused,
-  SparkAdministratorCredentialResolved,
-  resolve_spark_administrator_credential,
-  run_with_materialized_fleet_ssh_binding,
-}
-import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key }
 
 type SparkApplyOutcome
   = ApplyConverged { detail: String }
@@ -70,7 +11,7 @@ type SparkApplyStep {
 }
 
 type SparkApplyReport
-  = ApplyAttempted { first: SparkApplyStep, more: List<SparkApplyStep> }
+  = ApplyAttempted { first: SparkApplyStep, more: std.types.List<SparkApplyStep> }
   | ApplyNotAttempted { cause: String }
 
 fn report_with_credential_residue(report: SparkApplyReport) -> SparkApplyReport {
@@ -87,7 +28,7 @@ fn report_with_credential_residue(report: SparkApplyReport) -> SparkApplyReport 
   }
 }
 
-fn spark_apply_steps(report: SparkApplyReport) -> List<SparkApplyStep> {
+fn spark_apply_steps(report: SparkApplyReport) -> std.types.List<SparkApplyStep> {
   match report {
     ApplyAttempted { first: f, more: m } => concat([f], m)
     ApplyNotAttempted { cause: _ } => []
@@ -138,40 +79,40 @@ fn apply_outcome_label(outcome: SparkApplyOutcome) -> String {
   }
 }
 
-fn spark_admin_credential_file_name(attempt: FleetSshAttemptIdentity) -> PathSegment {
-  join(["gunbc-spark-attempt-", attempt as String, "-admin-password"], "") as PathSegment
+fn spark_admin_credential_file_name(attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity) -> std.types.PathSegment {
+  join(["gunbc-spark-attempt-", attempt as String, "-admin-password"], "") as std.types.PathSegment
 }
 
 fn privileged_leg(
-  context: FleetSshExecutionContext,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   host: String,
   admin_principal: String,
   admin_credential: Secret,
-  admin_credential_file: NonEmptyStr,
+  admin_credential_file: std.types.NonEmptyStr,
   script: String,
 ) -> SparkApplyOutcome {
-  match portable_remote_words(raws: ["sudo", "-S", "sh", "-s"]) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["sudo", "-S", "sh", "-s"]) {
     Absent => ApplyRefused { cause: "the privileged invocation is not expressible as portable remote words" }
     Present { value: words } =>
-      match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host), principal: admin_principal as NonEmptyStr) {
-      SshTargetRefused { endpoint: e, refusal: why } => ApplyRefused { cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
-      SshTargetResolved { target: target } =>
-      match exec_as_fleet_principal_with_stdin(
-        kind: ProvisioningLeg,
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host), principal: admin_principal as std.types.NonEmptyStr) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => ApplyRefused { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_with_stdin(
+        kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg,
         context: context,
         target: target,
         words: words,
         stdin_payload: join([admin_credential as String, "\n", script, "\n"], ""),
-        credential: BootstrapCredentialFileHeld { path: admin_credential_file },
+        credential: (gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialFileHeld { path: admin_credential_file }),
       ) {
-        FleetPrincipalLegRefused { cause: why } => ApplyRefused { cause: why as String }
-        FleetPrincipalLegOverran { session: _, deadline: d } =>
-          ApplyRefused { cause: typed_argv_exec_overran_reason(leg_hint: "spark managed access apply", deadline: d) }
-        FleetPrincipalLegRan { session: _, result: r } =>
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => ApplyRefused { cause: why as String }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { session: _, deadline: d } =>
+          ApplyRefused { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark managed access apply", deadline: d) }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } =>
           if r.success {
-            ApplyConverged { detail: trim(s: r.stdout) }
+            ApplyConverged { detail: std.algebra.trim(s: r.stdout) }
           } else {
-            ApplyRefused { cause: join(["exit=", to_string(r.exit_code), " stderr=", trim(s: r.stderr)], "") }
+            ApplyRefused { cause: join(["exit=", to_string(r.exit_code), " stderr=", std.algebra.trim(s: r.stderr)], "") }
           }
       }
       }
@@ -179,33 +120,33 @@ fn privileged_leg(
 }
 
 fn managed_principal_leg(
-  context: FleetSshExecutionContext,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   host: String,
   managed_principal: String,
-  raw_words: List<String>,
+  raw_words: std.types.List<String>,
 ) -> SparkApplyOutcome {
-  match portable_remote_words(raws: raw_words) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: raw_words) {
     Absent => ApplyRefused { cause: "non-portable remote word" }
     Present { value: words } =>
-      match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: host), principal: managed_principal as NonEmptyStr) {
-      SshTargetRefused { endpoint: e, refusal: why } => ApplyRefused { cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
-      SshTargetResolved { target: target } =>
-      match exec_as_fleet_principal_with_stdin(
-        kind: ProvisioningLeg,
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: host), principal: managed_principal as std.types.NonEmptyStr) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => ApplyRefused { cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.fleet.fleet_bootstrap_principal_session.exec_as_fleet_principal_with_stdin(
+        kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg,
         context: context,
         target: target,
         words: words,
         stdin_payload: "",
-        credential: BootstrapCredentialNotHeld,
+        credential: gunbc.fleet.fleet_bootstrap_principal_session.BootstrapCredentialNotHeld,
       ) {
-        FleetPrincipalLegRefused { cause: why } => ApplyRefused { cause: why as String }
-        FleetPrincipalLegOverran { session: _, deadline: d } =>
-          ApplyRefused { cause: typed_argv_exec_overran_reason(leg_hint: "spark managed access apply", deadline: d) }
-        FleetPrincipalLegRan { session: _, result: r } =>
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRefused { cause: why } => ApplyRefused { cause: why as String }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegOverran { session: _, deadline: d } =>
+          ApplyRefused { cause: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark managed access apply", deadline: d) }
+        gunbc.fleet.fleet_bootstrap_principal_session.FleetPrincipalLegRan { session: _, result: r } =>
           if r.success {
-            ApplyConverged { detail: trim(s: r.stdout) }
+            ApplyConverged { detail: std.algebra.trim(s: r.stdout) }
           } else {
-            ApplyRefused { cause: join(["exit=", to_string(r.exit_code), " stderr=", trim(s: r.stderr)], "") }
+            ApplyRefused { cause: join(["exit=", to_string(r.exit_code), " stderr=", std.algebra.trim(s: r.stderr)], "") }
           }
       }
       }
@@ -215,7 +156,7 @@ fn managed_principal_leg(
 data spark_managed_login: String = "gunbc-automation"
 data spark_inference_login: String = "gunbc-inference"
 
-fn create_managed_account_script(admitted: PortableRemoteWord) -> String {
+fn create_managed_account_script(admitted: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWord) -> String {
   let login = admitted.value as String
   join([
     "set -e\n",
@@ -224,7 +165,7 @@ fn create_managed_account_script(admitted: PortableRemoteWord) -> String {
   ], "")
 }
 
-fn create_inference_identity_script(admitted: PortableRemoteWord) -> String {
+fn create_inference_identity_script(admitted: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWord) -> String {
   let login = admitted.value as String
   join([
     "set -e\n",
@@ -236,7 +177,7 @@ fn create_inference_identity_script(admitted: PortableRemoteWord) -> String {
 }
 
 fn authorized_key_install_script_for_login(login: String, key_line: String, halt_on_error: Bool) -> String {
-  let quoted_key_line = shell_quote(arg: key_line)
+  let quoted_key_line = extdeps.exec.command.shell_quote(arg: key_line)
   let steps = [
     join(["H=$(getent passwd ", login, ")"], ""),
     join(["H=$(printf '%s' \"$H\" | cut -d: -f6)"], ""),
@@ -256,18 +197,18 @@ fn authorized_key_install_script_for_login(login: String, key_line: String, halt
   }
 }
 
-data authorized_key_install_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: the authorized_keys writer (this module, authorized_key_install_script_for_login) and the diskless-runner boot stage that embeds it (gunbc.runner.runner_host_medium runner_host_fleet_authorized_keys_command with its sshd drop-in and effective-config read-back helpers, and its InterimShell renderer) are assembled from string-built shell; DISSOLVES WHEN gunbc.languages.bash gains the grammar rows that v2.workflow.bash_emit renders for -- pipeline, and-or sequencing, file and stderr redirection, the bracket and double-bracket test, command substitution, subshell grouping, and comment -- after which both stages are EMITTED from typed intent through bash_emit_stmts (the orchestration-to-shell capability v2.workflow.bash_emit, tracked as #5828) over their argv authorities and the InterimShell renderer and the string-assembly fragments are deleted byte-identically, so step sequencing is modeled rather than reasoned by hand; this is a bootstrap and foreign-executor emission (census §1.A: the live Subiquity early-command on mtcollins1, whose static anchor is absent so gunbc.host.anchored_host_transport refuses before contact and no typed transport exists, permitted by gunbc.plans.shell_emission_model scope -- bootstrap before a runtime or typed transport exists). (gunbc.design_argument::source_annotations a dissolution condition belongs in a typed carrier; gunbc.design_argument::closed_grounded_substrate one-grammar-both-directions.)")
+data authorized_key_install_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: the authorized_keys writer (this module, authorized_key_install_script_for_login) and the diskless-runner boot stage that embeds it (gunbc.runner.runner_host_medium runner_host_fleet_authorized_keys_command with its sshd drop-in and effective-config read-back helpers, and its InterimShell renderer) are assembled from string-built shell; DISSOLVES WHEN gunbc.languages.bash gains the grammar rows that v2.workflow.bash_emit renders for -- pipeline, and-or sequencing, file and stderr redirection, the bracket and double-bracket test, command substitution, subshell grouping, and comment -- after which both stages are EMITTED from typed intent through bash_emit_stmts (the orchestration-to-shell capability v2.workflow.bash_emit, tracked as #5828) over their argv authorities and the InterimShell renderer and the string-assembly fragments are deleted byte-identically, so step sequencing is modeled rather than reasoned by hand; this is a bootstrap and foreign-executor emission (census §1.A: the live Subiquity early-command on mtcollins1, whose static anchor is absent so gunbc.host.anchored_host_transport refuses before contact and no typed transport exists, permitted by gunbc.plans.shell_emission_model scope -- bootstrap before a runtime or typed transport exists). (gunbc.design_argument::source_annotations a dissolution condition belongs in a typed carrier; gunbc.design_argument::closed_grounded_substrate one-grammar-both-directions.)")
 
-fn install_authorized_key_script(admitted: PortableRemoteWord, key_line: String) -> String {
+fn install_authorized_key_script(admitted: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWord, key_line: String) -> String {
   concat(
     "# ",
-    concat(dissolution_description(condition: authorized_key_install_dissolution_trigger), "\n"),
+    concat(std.dissolution.dissolution_description(condition: authorized_key_install_dissolution_trigger), "\n"),
     authorized_key_install_script_for_login(login: admitted.value as String, key_line: key_line, halt_on_error: true)
   )
 }
 
 fn fleet_authorized_key_line() -> String {
-  ssh_public_key_line(k: fleet_automation_ssh_key)
+  extdeps.ssh.keys.ssh_public_key_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)
 }
 
 data spark_apply_receipt_path: String = "target/spark-managed-access-apply-receipt.txt"
@@ -276,24 +217,24 @@ fn spark_managed_access_apply_with_resolved_credentials(
   attempt_raw: String,
   host: String,
   admin_credential: Secret,
-  credential_binding: FleetSshCredentialBinding,
+  credential_binding: gunbc.fleet.fleet_known_hosts_anchor.FleetSshCredentialBinding,
 ) -> SparkApplyReport {
-  match fleet_ssh_attempt_identity(raw: attempt_raw) {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: attempt_raw) {
     Absent => ApplyNotAttempted { cause: "attempt identity is not a safe path segment" }
     Present { value: attempt } => {
-      let materialization = materialize_fleet_known_hosts_anchor(attempt: attempt)
-      let multiplex = materialize_fleet_ssh_multiplex_directory()
-      match fleet_ssh_execution_context_of(outcome: materialization, credential: credential_binding, multiplex: multiplex) {
+      let materialization = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
+      let multiplex = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_ssh_multiplex_directory()
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_execution_context_of(outcome: materialization, credential: credential_binding, multiplex: multiplex) {
         Absent => ApplyNotAttempted {
-          cause: join(["trust could not be established, so no ssh leg ran: ", known_hosts_materialization_receipt(outcome: materialization), " ", fleet_ssh_multiplex_receipt(preparation: multiplex)], ""),
+          cause: join(["trust could not be established, so no ssh leg ran: ", gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: materialization), " ", gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_receipt(preparation: multiplex)], ""),
         }
-        Present { value: context } => match portable_remote_word(raw: spark_managed_login) {
+        Present { value: context } => match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_word(raw: spark_managed_login) {
           Absent => ApplyNotAttempted { cause: "the managed login is not a portable word, so no script may name it" }
-          Present { value: managed_word } => match portable_remote_word(raw: spark_inference_login) {
+          Present { value: managed_word } => match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_word(raw: spark_inference_login) {
             Absent => ApplyNotAttempted { cause: "the inference login is not a portable word, so no script may name it" }
             Present { value: inference_word } => {
-          let admin_principal = fleet_bootstrap_principal_login() as String
-          match with_private_secret_file(
+          let admin_principal = gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String
+          match gunbc.auth.private_secret_file.with_private_secret_file(
             file_name: spark_admin_credential_file_name(attempt: attempt),
             content: admin_credential,
             use: fn(admin_credential_file) {
@@ -325,11 +266,11 @@ fn spark_managed_access_apply_with_resolved_credentials(
           }
             },
           ) {
-            PrivateSecretFileCompleted { value: report } => report
-            PrivateSecretFileCompletedResidueRemains { value: report } => report_with_credential_residue(report: report)
-            PrivateSecretFileNotEntered { cause: cause } =>
+            gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: report } => report
+            gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: report } => report_with_credential_residue(report: report)
+            gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: cause } =>
               ApplyNotAttempted { cause: join(["the administrator credential could not be materialized owner-only, so no privileged leg ran: ", cause as String], "") }
-            PrivateSecretFileNotEnteredResidueRemains { cause: cause } =>
+            gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: cause } =>
               ApplyNotAttempted { cause: join(["the administrator credential could not be materialized owner-only, so no privileged leg ran, and material may remain on disk: ", cause as String], "") }
           }
             }
@@ -340,15 +281,15 @@ fn spark_managed_access_apply_with_resolved_credentials(
   }
 }
 
-fn spark_managed_access_apply_wet(attempt_raw: String, host: String) -> ProcessExit
+fn spark_managed_access_apply_wet(attempt_raw: String, host: String) -> std.process.ProcessExit
 {
-  let now = clock_now_probed_at()
-  let token_source = GcloudPrintToken
-  match resolve_spark_administrator_credential(host: host as HostIdentity, token_source: token_source) {
-    SparkAdministratorCredentialRefused { reason: reason } =>
-      exit_failure(reason: reason as String)
-    SparkAdministratorCredentialResolved { credential: administrator } =>
-      run_with_materialized_fleet_ssh_binding(
+  let now = gunbc.clock_read.clock_now_probed_at()
+  let token_source = gunbc.auth.access_token_source.GcloudPrintToken
+  match gunbc.spark.credential_workflow.resolve_spark_administrator_credential(host: host as product.host_identity.HostIdentity, token_source: token_source) {
+    gunbc.spark.credential_workflow.SparkAdministratorCredentialRefused { reason: reason } =>
+      std.process.exit_failure(reason: reason as String)
+    gunbc.spark.credential_workflow.SparkAdministratorCredentialResolved { credential: administrator } =>
+      gunbc.spark.credential_workflow.run_with_materialized_fleet_ssh_binding(
         attempt_raw: attempt_raw,
         token_source: token_source,
         body: fn(binding) {
@@ -359,22 +300,22 @@ fn spark_managed_access_apply_wet(attempt_raw: String, host: String) -> ProcessE
             credential_binding: binding,
           )
           let body = join([
-            "spark managed-access apply host=", host, " at=", probed_at_word(reading: now) as String,
-            " credential_identity=", serialize_content_hash(hash: binding.credential_identity) as String, "\n",
+            "spark managed-access apply host=", host, " at=", gunbc.clock_read.probed_at_word(reading: now) as String,
+            " credential_identity=", std.content_hash.serialize_content_hash(hash: binding.credential_identity) as String, "\n",
             spark_apply_report_text(report: report),
           ], "")
-          let w = Filesystem.Write(path: spark_apply_receipt_path, content: body)
+          let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spark_apply_receipt_path, content: body)
           if !w.success {
-            exit_failure(reason: join(["spark apply receipt write failed: ", w.error], ""))
+            std.process.exit_failure(reason: join(["spark apply receipt write failed: ", w.error], ""))
           } else {
             if spark_apply_converged(report: report) {
-              ExitSuccess
+              std.process.ExitSuccess
             } else {
               match spark_apply_first_refusal(report: report) {
                 Present { value: why } =>
-                  exit_failure(reason: join(["spark managed-access apply did not converge -- ", why], ""))
+                  std.process.exit_failure(reason: join(["spark managed-access apply did not converge -- ", why], ""))
                 Absent =>
-                  exit_failure(reason: "spark managed-access apply did not converge and produced no refusal, which is a contradiction in the report")
+                  std.process.exit_failure(reason: "spark managed-access apply did not converge and produced no refusal, which is a contradiction in the report")
               }
             }
           }
@@ -385,20 +326,20 @@ fn spark_managed_access_apply_wet(attempt_raw: String, host: String) -> ProcessE
 
 data spark_bootstrap_ci_attempt_raw: String = "spark-bootstrap-ci"
 
-fn spark_managed_access_bootstrap_ci_wet() -> ProcessExit
+fn spark_managed_access_bootstrap_ci_wet() -> std.process.ProcessExit
 {
-  let now = clock_now_probed_at()
-  match prepare_fleet_ssh_agent_context(attempt_raw: spark_bootstrap_ci_attempt_raw) {
-    FleetSshContextRefused { cause: cause } => exit_failure(reason: cause)
-    FleetSshContextReady { context: context, receipt: _ } =>
-      match spark_converge_target_selection(execute_apply: true) {
-        SparkConvergeTargetRefused { reason: why } => exit_failure(reason: why)
-        SparkConvergeTargetAllObserveOnly =>
-          exit_failure(reason: "spark_managed_access_bootstrap_ci_wet: SPARK_CONVERGE_TARGET names no host, and a bootstrap must never fan out across the fleet from an unset variable")
-        SparkConvergeTargetSingle { host: only } =>
-          match read_bootstrap_credential() {
-            BootstrapCredentialNotMaterialized { cause: c } => exit_failure(reason: c as String)
-            BootstrapCredentialReady { secret: administrator } => {
+  let now = gunbc.clock_read.clock_now_probed_at()
+  match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: spark_bootstrap_ci_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: cause } => std.process.exit_failure(reason: cause)
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+      match gunbc.fleet.fleet_multi_principal_probe.spark_converge_target_selection(execute_apply: true) {
+        gunbc.fleet.fleet_multi_principal_probe.SparkConvergeTargetRefused { reason: why } => std.process.exit_failure(reason: why)
+        gunbc.fleet.fleet_multi_principal_probe.SparkConvergeTargetAllObserveOnly =>
+          std.process.exit_failure(reason: "spark_managed_access_bootstrap_ci_wet: SPARK_CONVERGE_TARGET names no host, and a bootstrap must never fan out across the fleet from an unset variable")
+        gunbc.fleet.fleet_multi_principal_probe.SparkConvergeTargetSingle { host: only } =>
+          match gunbc.spark.grant_privileged_operation.read_bootstrap_credential() {
+            gunbc.spark.grant_privileged_operation.BootstrapCredentialNotMaterialized { cause: c } => std.process.exit_failure(reason: c as String)
+            gunbc.spark.grant_privileged_operation.BootstrapCredentialReady { secret: administrator } => {
               let report = spark_managed_access_apply_with_resolved_credentials(
                 attempt_raw: spark_bootstrap_ci_attempt_raw,
                 host: only as String,
@@ -406,22 +347,22 @@ fn spark_managed_access_bootstrap_ci_wet() -> ProcessExit
                 credential_binding: context.credential,
               )
               let body = join([
-                "spark managed-access bootstrap host=", only as String, " at=", probed_at_word(reading: now) as String,
-                " credential_identity=", serialize_content_hash(hash: context.credential.credential_identity) as String, "\n",
+                "spark managed-access bootstrap host=", only as String, " at=", gunbc.clock_read.probed_at_word(reading: now) as String,
+                " credential_identity=", std.content_hash.serialize_content_hash(hash: context.credential.credential_identity) as String, "\n",
                 spark_apply_report_text(report: report),
               ], "")
-              let w = Filesystem.Write(path: spark_apply_receipt_path, content: body)
+              let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: spark_apply_receipt_path, content: body)
               if !w.success {
-                exit_failure(reason: join(["spark bootstrap receipt write failed: ", w.error], ""))
+                std.process.exit_failure(reason: join(["spark bootstrap receipt write failed: ", w.error], ""))
               } else {
                 if spark_apply_converged(report: report) {
-                  ExitSuccess
+                  std.process.ExitSuccess
                 } else {
                   match spark_apply_first_refusal(report: report) {
                     Present { value: why } =>
-                      exit_failure(reason: join(["spark managed-access bootstrap did not converge -- ", why], ""))
+                      std.process.exit_failure(reason: join(["spark managed-access bootstrap did not converge -- ", why], ""))
                     Absent =>
-                      exit_failure(reason: "spark managed-access bootstrap did not converge and produced no refusal, which is a contradiction in the report")
+                      std.process.exit_failure(reason: "spark managed-access bootstrap did not converge and produced no refusal, which is a contradiction in the report")
                   }
                 }
               }

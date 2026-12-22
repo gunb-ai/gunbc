@@ -1,41 +1,5 @@
 module gunbc.instruments.pr_containment_instrument
 
-import std.types { Bool, FilePath, GitRef, Int, List, Map, NonEmptyStr, String }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.git { ThreeDot }
-import extdeps.git.inspect {
-  ConfigSet,
-  ConfigUnset,
-  ConfigUnreadable,
-  MergeTreeClean,
-  MergeTreeConflicted,
-  MergeTreeRefused,
-  merge_tree_outcome,
-  config_reading
-}
-import extdeps.github.pulls
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonString,
-  JsonArray,
-  JsonObject
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_document_gap_text,
-  json_object_unique_member,
-  parse_json_document
-}
 
 data containment_candidate_threshold_per_mille: Int = 850
 
@@ -47,7 +11,7 @@ type ContainmentSubject {
   base_tree: String
   remote: String
   merge_driver: String
-  base_paths: Map<String, Bool>
+  base_paths: std.types.Map<String, Bool>
 }
 
 type ContainmentSubjectRead
@@ -55,16 +19,16 @@ type ContainmentSubjectRead
   | SubjectUnreadable { cause: String }
 
 fn observed_merge_driver() -> String {
-  let read = git.Inspect.ConfigGet(key: "merge.generated-artifact.driver")
-  match config_reading(exit_code: read.exit_code, stdout: read.value, stderr: read.stderr) {
-    ConfigSet { value: v } => v
-    ConfigUnset => "unset -- generated-artifact paths merge as vanilla text in this clone"
-    ConfigUnreadable { exit_code: code, stderr: _ } =>
+  let read = extdeps.git.inspect.git.Inspect.ConfigGet(key: "merge.generated-artifact.driver")
+  match extdeps.git.inspect.config_reading(exit_code: read.exit_code, stdout: read.value, stderr: read.stderr) {
+    extdeps.git.inspect.ConfigSet { value: v } => v
+    extdeps.git.inspect.ConfigUnset => "unset -- generated-artifact paths merge as vanilla text in this clone"
+    extdeps.git.inspect.ConfigUnreadable { exit_code: code, stderr: _ } =>
       concat("unreadable -- git config --get exited ", to_string(code))
   }
 }
 
-fn base_path_set(paths_nul: String) -> Map<String, Bool> {
+fn base_path_set(paths_nul: String) -> std.types.Map<String, Bool> {
   fold(
     filter(split(s: paths_nul, delimiter: "\u{0}"), p => p != ""),
     init: empty_map(),
@@ -73,19 +37,19 @@ fn base_path_set(paths_nul: String) -> Map<String, Bool> {
 }
 
 fn establish_containment_subject(base_ref: String, remote: String) -> ContainmentSubjectRead {
-  let commit = git.Inspect.ResolveRefCommit(ref: base_ref as GitRef)
+  let commit = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: base_ref as std.types.GitRef)
   if !commit.success {
     SubjectUnreadable {
       cause: concat("could not resolve the base ref ", concat(base_ref, concat(": ", commit.stderr)))
     }
   } else {
-    let tree = git.Inspect.ShowTree(ref: base_ref as GitRef)
+    let tree = extdeps.git.inspect.git.Inspect.ShowTree(ref: base_ref as std.types.GitRef)
     if !tree.success {
       SubjectUnreadable {
         cause: concat("could not read the base tree at ", concat(base_ref, concat(": ", tree.stderr)))
       }
     } else {
-      let listed = git.Inspect.ListTreePathsAtRevision(ref: base_ref as GitRef)
+      let listed = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(ref: base_ref as std.types.GitRef)
       if !listed.success {
         SubjectUnreadable {
           cause: concat("could not list the base tree paths at ", concat(base_ref, concat(": ", listed.stderr)))
@@ -94,8 +58,8 @@ fn establish_containment_subject(base_ref: String, remote: String) -> Containmen
         SubjectEstablished {
           subject: ContainmentSubject {
             base_ref: base_ref,
-            base_commit: trim(s: commit.sha as String),
-            base_tree: trim(s: tree.tree),
+            base_commit: std.algebra.trim(s: commit.sha as String),
+            base_tree: std.algebra.trim(s: tree.tree),
             remote: remote,
             merge_driver: observed_merge_driver(),
             base_paths: base_path_set(paths_nul: listed.paths_nul)
@@ -113,7 +77,7 @@ type AddedLine {
 
 type AddedLineScan {
   current_path: String
-  lines: List<AddedLine>
+  lines: std.types.List<AddedLine>
 }
 
 fn added_line_scan_step(acc: AddedLineScan, line: String) -> AddedLineScan {
@@ -133,7 +97,7 @@ fn added_line_scan_step(acc: AddedLineScan, line: String) -> AddedLineScan {
   } else if !starts_with(s: line, prefix: "+") {
     acc
   } else {
-    let text = trim(s: substring(s: line, start: 1, end: string_length(s: line)))
+    let text = std.algebra.trim(s: substring(s: line, start: 1, end: string_length(s: line)))
     if text == "" {
       acc
     } else {
@@ -145,7 +109,7 @@ fn added_line_scan_step(acc: AddedLineScan, line: String) -> AddedLineScan {
   }
 }
 
-fn added_lines_of_diff(diff_text: String) -> List<AddedLine> {
+fn added_lines_of_diff(diff_text: String) -> std.types.List<AddedLine> {
   fold(
     split(s: diff_text, delimiter: "\n"),
     init: AddedLineScan { current_path: "", lines: [] },
@@ -155,14 +119,14 @@ fn added_lines_of_diff(diff_text: String) -> List<AddedLine> {
 
 type BaseFileReading
   = BaseFileAbsent
-  | BaseFileLines { lines: Map<String, Bool> }
+  | BaseFileLines { lines: std.types.Map<String, Bool> }
   | BaseFileUnreadable { path: String, cause: String }
 
 fn base_file_reading(subject: ContainmentSubject, path: String) -> BaseFileReading {
   if !map_contains_key(subject.base_paths, path) {
     BaseFileAbsent
   } else {
-    let shown = git.Core.Show(ref: subject.base_ref as GitRef, path: path as FilePath)
+    let shown = extdeps.git.git.Core.Show(ref: subject.base_ref as std.types.GitRef, path: path as std.types.FilePath)
     if !shown.success {
       BaseFileUnreadable {
         path: path,
@@ -176,7 +140,7 @@ fn base_file_reading(subject: ContainmentSubject, path: String) -> BaseFileReadi
         lines: fold(
           split(s: shown.content, delimiter: "\n"),
           init: empty_map(),
-          f: (acc, line) => map_insert(acc, trim(s: line), true)
+          f: (acc, line) => map_insert(acc, std.algebra.trim(s: line), true)
         )
       }
     }
@@ -186,14 +150,14 @@ fn base_file_reading(subject: ContainmentSubject, path: String) -> BaseFileReadi
 type ContainmentTally {
   added: Int
   present: Int
-  residue: List<AddedLine>
+  residue: std.types.List<AddedLine>
 }
 
 type TallyReading
   = TallyRead { tally: ContainmentTally }
   | TallyUnreadable { path: String, cause: String }
 
-fn tally_counted_lines(acc: ContainmentTally, base_lines: Map<String, Bool>, lines: List<AddedLine>) -> ContainmentTally {
+fn tally_counted_lines(acc: ContainmentTally, base_lines: std.types.Map<String, Bool>, lines: std.types.List<AddedLine>) -> ContainmentTally {
   fold(
     lines,
     init: acc,
@@ -210,7 +174,7 @@ fn tally_counted_lines(acc: ContainmentTally, base_lines: Map<String, Bool>, lin
   )
 }
 
-fn tally_file(acc: TallyReading, subject: ContainmentSubject, path: String, lines: List<AddedLine>) -> TallyReading {
+fn tally_file(acc: TallyReading, subject: ContainmentSubject, path: String, lines: std.types.List<AddedLine>) -> TallyReading {
   match acc {
     TallyUnreadable { path: p, cause: c } => TallyUnreadable { path: p, cause: c }
     TallyRead { tally: tally } =>
@@ -224,13 +188,13 @@ fn tally_file(acc: TallyReading, subject: ContainmentSubject, path: String, line
   }
 }
 
-fn distinct_added_paths(lines: List<AddedLine>) -> List<String> {
+fn distinct_added_paths(lines: std.types.List<AddedLine>) -> std.types.List<String> {
   sorted_map_keys(
     fold(lines, init: empty_map(), f: (acc, added) => map_insert(acc, added.path, true))
   )
 }
 
-fn tally_added_lines(subject: ContainmentSubject, lines: List<AddedLine>) -> TallyReading {
+fn tally_added_lines(subject: ContainmentSubject, lines: std.types.List<AddedLine>) -> TallyReading {
   fold(
     distinct_added_paths(lines: lines),
     init: TallyRead { tally: ContainmentTally { added: 0, present: 0, residue: [] } },
@@ -255,13 +219,13 @@ fn containment_per_mille(tally: ContainmentTally) -> Int {
 type ContainmentDisposition
   = ContentContained { head_commit: String, merged_tree: String, added: Int }
   | PositionOnlyDivergence { head_commit: String, merged_tree: String, added: Int }
-  | ResidueCandidate { head_commit: String, per_mille: Int, added: Int, present: Int, residue: List<AddedLine> }
+  | ResidueCandidate { head_commit: String, per_mille: Int, added: Int, present: Int, residue: std.types.List<AddedLine> }
   | MergeDidNotCompleteReading {
       head_commit: String
       per_mille: Int
       added: Int
       present: Int
-      residue: List<AddedLine>
+      residue: std.types.List<AddedLine>
     }
   | ContributesNewContent { head_commit: String, per_mille: Int, added: Int, present: Int }
   | BranchUnobserved { branch_ref: String, cause: String }
@@ -278,20 +242,20 @@ fn branch_ref_of(remote: String, branch: String) -> String {
 
 fn classify_branch(subject: ContainmentSubject, remote: String, branch: String) -> ContainmentDisposition {
   let ref_text = branch_ref_of(remote: remote, branch: branch)
-  let head = git.Inspect.ResolveRefCommit(ref: ref_text as GitRef)
+  let head = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: ref_text as std.types.GitRef)
   if !head.success {
     BranchUnobserved {
       branch_ref: ref_text,
       cause: concat("could not resolve ", concat(ref_text, " -- fetch the remote before measuring"))
     }
   } else {
-    let head_commit = trim(s: head.sha as String)
-    let merged = git.Inspect.MergeTreeWriteTree(
-      left: subject.base_ref as GitRef,
-      right: ref_text as GitRef
+    let head_commit = std.algebra.trim(s: head.sha as String)
+    let merged = extdeps.git.inspect.git.Inspect.MergeTreeWriteTree(
+      left: subject.base_ref as std.types.GitRef,
+      right: ref_text as std.types.GitRef
     )
-    match merge_tree_outcome(exit_code: merged.exit_code, stdout: merged.stdout, stderr: merged.stderr) {
-      MergeTreeRefused { exit_code: code, stderr: err } =>
+    match extdeps.git.inspect.merge_tree_outcome(exit_code: merged.exit_code, stdout: merged.stdout, stderr: merged.stderr) {
+      extdeps.git.inspect.MergeTreeRefused { exit_code: code, stderr: err } =>
         BranchUnobserved {
           branch_ref: ref_text,
           cause: concat(
@@ -299,14 +263,14 @@ fn classify_branch(subject: ContainmentSubject, remote: String, branch: String) 
             concat(" (exit ", concat(to_string(code), concat("): ", err)))
           )
         }
-      MergeTreeClean { tree_hex: tree } =>
+      extdeps.git.inspect.MergeTreeClean { tree_hex: tree } =>
         classify_against_tree(
           subject: subject,
           branch_ref: ref_text,
           head_commit: head_commit,
           tree_answer: MergeCompleted { merged_tree: tree }
         )
-      MergeTreeConflicted { tree_hex: _ } =>
+      extdeps.git.inspect.MergeTreeConflicted { tree_hex: _ } =>
         classify_against_tree(
           subject: subject,
           branch_ref: ref_text,
@@ -326,10 +290,10 @@ fn classify_against_tree(
   head_commit: String,
   tree_answer: TreeGrainAnswer
 ) -> ContainmentDisposition {
-  let diff = git.Core.DiffUnified0(
-    base: subject.base_ref as GitRef,
-    head: branch_ref as GitRef,
-    range: ThreeDot
+  let diff = extdeps.git.git.Core.DiffUnified0(
+    base: subject.base_ref as std.types.GitRef,
+    head: branch_ref as std.types.GitRef,
+    range: extdeps.git.ThreeDot
   )
   if !diff.success {
     BranchUnobserved {
@@ -393,7 +357,7 @@ fn containment_disposition_of_completed_merge(
   }
 }
 
-fn residue_within_payload_bound(tally: ContainmentTally) -> List<AddedLine> {
+fn residue_within_payload_bound(tally: ContainmentTally) -> std.types.List<AddedLine> {
   if containment_per_mille(tally: tally) >= containment_candidate_threshold_per_mille {
     tally.residue
   } else {
@@ -433,66 +397,66 @@ type RosterEntry {
 }
 
 type RosterRead
-  = RosterDecoded { entries: List<RosterEntry> }
+  = RosterDecoded { entries: std.types.List<RosterEntry> }
   | RosterUnreadable { cause: String }
 
 fn open_pull_request_roster(repo: String) -> RosterRead {
-  let listed = github.CliPulls.ListOpenJson(repo: repo as NonEmptyStr)
+  let listed = extdeps.github.pulls.github.CliPulls.ListOpenJson(repo: repo as std.types.NonEmptyStr)
   if !listed.success {
     RosterUnreadable {
       cause: concat("gh pr list refused for ", concat(repo, concat(": ", listed.stderr)))
     }
   } else {
-    match parse_json_document(s: listed.stdout) {
-      JsonDocumentUnreadable { gap: g } =>
+    match extdeps.languages.json.parse.parse_json_document(s: listed.stdout) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
         RosterUnreadable {
           cause: concat(
             concat("could not decode the gh pr list document for ", repo),
-            concat(" -- ", json_document_gap_text(gap: g))
+            concat(" -- ", extdeps.languages.json.parse.json_document_gap_text(gap: g))
           )
         }
-      JsonDocumentParsed { value: v } => roster_of_json(value: v)
+      extdeps.languages.json.parse.JsonDocumentParsed { value: v } => roster_of_json(value: v)
     }
   }
 }
 
-fn roster_of_json(value: JsonValue) -> RosterRead {
+fn roster_of_json(value: extdeps.languages.json.emit.JsonValue) -> RosterRead {
   match value {
-    JsonArray { elements: es } =>
+    extdeps.languages.json.emit.JsonArray { elements: es } =>
       fold(
         es,
         init: RosterDecoded { entries: [] },
         f: (acc, element) => roster_with_member(acc: acc, element: element)
       )
-    JsonNull => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
-    JsonBool { value: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
-    JsonNumber { lexeme: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
-    JsonString { value: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
-    JsonObject { members: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
+    extdeps.languages.json.emit.JsonNull => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
+    extdeps.languages.json.emit.JsonBool { value: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
+    extdeps.languages.json.emit.JsonString { value: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
+    extdeps.languages.json.emit.JsonObject { members: _ } => RosterUnreadable { cause: "gh pr list did not return a JSON array" }
   }
 }
 
-fn roster_member_field(element: JsonValue, key: String) -> String {
-  match json_object_unique_member(v: element, key: key) {
-    JsonMemberFound { value: v } => json_scalar_text(value: v)
-    JsonMemberAbsent => ""
-    JsonMemberDuplicated { count: _ } => ""
-    JsonMemberNotAnObject => ""
+fn roster_member_field(element: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: element, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } => json_scalar_text(value: v)
+    extdeps.languages.json.parse.JsonMemberAbsent => ""
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ""
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ""
   }
 }
 
-fn json_scalar_text(value: JsonValue) -> String {
+fn json_scalar_text(value: extdeps.languages.json.emit.JsonValue) -> String {
   match value {
-    JsonString { value: sv } => sv
-    JsonNumber { lexeme: lx } => lx as String
-    JsonNull => ""
-    JsonBool { value: _ } => ""
-    JsonArray { elements: _ } => ""
-    JsonObject { members: _ } => ""
+    extdeps.languages.json.emit.JsonString { value: sv } => sv
+    extdeps.languages.json.emit.JsonNumber { lexeme: lx } => lx as String
+    extdeps.languages.json.emit.JsonNull => ""
+    extdeps.languages.json.emit.JsonBool { value: _ } => ""
+    extdeps.languages.json.emit.JsonArray { elements: _ } => ""
+    extdeps.languages.json.emit.JsonObject { members: _ } => ""
   }
 }
 
-fn roster_with_member(acc: RosterRead, element: JsonValue) -> RosterRead {
+fn roster_with_member(acc: RosterRead, element: extdeps.languages.json.emit.JsonValue) -> RosterRead {
   match acc {
     RosterUnreadable { cause: c } => RosterUnreadable { cause: c }
     RosterDecoded { entries: es } => {
@@ -511,11 +475,11 @@ fn roster_with_member(acc: RosterRead, element: JsonValue) -> RosterRead {
   }
 }
 
-fn disposition_count(rows: List<PullRequestContainment>, name: String) -> Int {
+fn disposition_count(rows: std.types.List<PullRequestContainment>, name: String) -> Int {
   count(filter(rows, r => disposition_name(d: r.disposition) == name))
 }
 
-fn containment_count_rows(rows: List<PullRequestContainment>) -> List<String> {
+fn containment_count_rows(rows: std.types.List<PullRequestContainment>) -> std.types.List<String> {
   [
     concat("count\ttotal\t", to_string(count(rows))),
     concat("count\tcontent-contained\t", to_string(disposition_count(rows: rows, name: "content-contained"))),
@@ -539,7 +503,7 @@ fn containment_count_rows(rows: List<PullRequestContainment>) -> List<String> {
   ]
 }
 
-fn containment_subject_rows(subject: ContainmentSubject) -> List<String> {
+fn containment_subject_rows(subject: ContainmentSubject) -> std.types.List<String> {
   [
     concat("base_ref\t", subject.base_ref),
     concat("base_commit\t", subject.base_commit),
@@ -562,7 +526,7 @@ fn disposition_name(d: ContainmentDisposition) -> String {
   }
 }
 
-fn containment_rows(pr: PullRequestContainment) -> List<String> {
+fn containment_rows(pr: PullRequestContainment) -> std.types.List<String> {
   let prefix = concat(
     concat("pr\t", pr.number_lexeme),
     concat("\t", concat(pr.branch, concat("\t", disposition_name(d: pr.disposition))))
@@ -661,7 +625,7 @@ fn containment_rows(pr: PullRequestContainment) -> List<String> {
 }
 
 type ContainmentReport
-  = ContainmentMeasured { subject: ContainmentSubject, rows: List<PullRequestContainment> }
+  = ContainmentMeasured { subject: ContainmentSubject, rows: std.types.List<PullRequestContainment> }
   | ContainmentUnreached { cause: String }
 
 fn measure_open_pull_request_containment(repo: String, base_ref: String, remote: String) -> ContainmentReport {
@@ -707,11 +671,11 @@ fn containment_report_text(report: ContainmentReport) -> String {
   }
 }
 
-fn measure(repo: String, base: String, remote: String, report: String) -> ProcessExit {
+fn measure(repo: String, base: String, remote: String, report: String) -> std.process.ProcessExit {
   if repo == "" {
-    exit_failure(reason: "measure: --arg repo=<owner/name> is required")
+    std.process.exit_failure(reason: "measure: --arg repo=<owner/name> is required")
   } else if report == "" {
-    exit_failure(reason: "measure: --arg report=<path> is required -- the measurement is written, not printed")
+    std.process.exit_failure(reason: "measure: --arg report=<path> is required -- the measurement is written, not printed")
   } else {
     let base_ref = if base == "" { "origin/main" } else { base }
     let branch_remote = if remote == "" { "origin" } else { remote }
@@ -720,14 +684,14 @@ fn measure(repo: String, base: String, remote: String, report: String) -> Proces
       base_ref: base_ref,
       remote: branch_remote
     )
-    let write = Filesystem.Write(path: report, content: containment_report_text(report: measured))
+    let write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report, content: containment_report_text(report: measured))
     if !write.success {
-      exit_failure(reason: concat("measure: could not write the report to ", report))
+      std.process.exit_failure(reason: concat("measure: could not write the report to ", report))
     } else {
       match measured {
-        ContainmentMeasured { subject: _, rows: _ } => ExitSuccess
+        ContainmentMeasured { subject: _, rows: _ } => std.process.ExitSuccess
         ContainmentUnreached { cause: c } =>
-          exit_failure(reason: concat("measure: the instrument did not complete -- ", c))
+          std.process.exit_failure(reason: concat("measure: the instrument did not complete -- ", c))
       }
     }
   }

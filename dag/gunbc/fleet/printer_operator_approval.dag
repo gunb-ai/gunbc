@@ -1,97 +1,75 @@
 module gunbc.fleet.printer_operator_approval
-import extdeps.tools.hostname
-import std.algebra {trim}
-import gunbc.fleet.printer_federation {printer_lan_host_identity}
-import std.types { String, NonEmptyStr }
-import extdeps.printing.bambu_lab_lan_protocol { BambuAmsTray }
-import std.process { ProcessExit, exit_failure }
-import std.measure { Second, second, Minute, minute }
-import gunbc.fleet.printer_selection { select_printer, PrinterSelected, PrinterSelectionRefused, print_inputs_admitted }
-import gunbc.fleet.fleet_printer_access {read_existing_printer_session,PrinterSessionReady,PrinterSessionRefused}
-import gunbc.fleet.printer_tool_readiness { printer_mqtt_tool_ready }
-import gunbc.fleet.printer_start_evidence_store { StartEvidenceStore }
-import gunbc.fleet.printer_actuation { PrinterStartClaims, print_request, start_authorized, printer_state_generation, report_allows_start }
-import gunbc.fleet.printer_report { report_using_session }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.auth.approval_request_client { stored_request_from_authorization }
-import gunbc.auth.approval_gate {
-  approval_instant_now, approval_expires_at, approval_file_stored_request, approval_submit_timeout,
-  ApprovalFiled, ApprovalFilingRefused, approval_poll_ticks, PollObservedAt,
-  PollClockUnreadable, PollBudgetExhausted, approval_gate_from_poll,
-  GateAdmitted, GateRefused, approval_refusal_text, approval_request_window, approval_poll_tick_budget, approval_poll_step_timeout_minutes,
-  approval_poll_overrun_ticks,
-}
 
-data printer_approval_pre_decision_allowance: Second = second(count: 300)
-data printer_approval_post_decision_allowance: Second = second(count: 300)
+data printer_approval_pre_decision_allowance: std.measure.Second = std.measure.second(count: 300)
+data printer_approval_post_decision_allowance: std.measure.Second = std.measure.second(count: 300)
 
-data printer_operator_approval_poll_cadence: Second = second(count: 10)
+data printer_operator_approval_poll_cadence: std.measure.Second = std.measure.second(count: 10)
 
-data printer_converge_preparation_allowance: Second = second(count: 1800)
+data printer_converge_preparation_allowance: std.measure.Second = std.measure.second(count: 1800)
 
 
-fn printer_operator_approval_window() -> Second {
-  approval_request_window
+fn printer_operator_approval_window() -> std.measure.Second {
+  gunbc.auth.approval_gate.approval_request_window
 }
 
 fn printer_operator_approval_poll_tick_budget() -> Int {
-  approval_poll_tick_budget(
+  gunbc.auth.approval_gate.approval_poll_tick_budget(
     window: printer_operator_approval_window(),
     cadence: printer_operator_approval_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks
   )
 }
 
-data printer_approval_step_margin: Second = second(count: 180)
+data printer_approval_step_margin: std.measure.Second = std.measure.second(count: 180)
 
-fn printer_approval_step_timeout_minutes() -> Minute {
-  approval_poll_step_timeout_minutes(
+fn printer_approval_step_timeout_minutes() -> std.measure.Minute {
+  gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
     window: printer_operator_approval_window(),
     cadence: printer_operator_approval_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks,
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks,
     pre_decision_allowance: printer_approval_pre_decision_allowance,
     post_decision_allowance: printer_approval_post_decision_allowance,
     step_margin: printer_approval_step_margin
   )
 }
 
-fn approve_and_print(claims: PrinterStartClaims, evidence: StartEvidenceStore, printer: String, path: String, digest: String, version: String, attempt: String, credential_source: PrinterCredentialSource, ams_tray: BambuAmsTray) -> ProcessExit {
-  let host=os.Hostname.ReadShort()
-  if !host.success || trim(s:host.value)!=(printer_lan_host_identity() as String) {
-    return exit_failure(reason:"Print starts must run on the modeled printer LAN host so approvals share one durable claim store")
+fn approve_and_print(claims: gunbc.fleet.printer_actuation.PrinterStartClaims, evidence: gunbc.fleet.printer_start_evidence_store.StartEvidenceStore, printer: String, path: String, digest: String, version: String, attempt: String, credential_source: PrinterCredentialSource, ams_tray: extdeps.printing.bambu_lab_lan_protocol.BambuAmsTray) -> std.process.ProcessExit {
+  let host=extdeps.tools.hostname.os.Hostname.ReadShort()
+  if !host.success || std.algebra.trim(s:host.value)!=(gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {
+    return std.process.exit_failure(reason:"Print starts must run on the modeled printer LAN host so approvals share one durable claim store")
   }
-  if path == "" || attempt == "" || !print_inputs_admitted(version: version, digest: digest) {
-    return exit_failure(reason: "Print requires a path, digest, numeric credential version and attempt")
+  if path == "" || attempt == "" || !gunbc.fleet.printer_selection.print_inputs_admitted(version: version, digest: digest) {
+    return std.process.exit_failure(reason: "Print requires a path, digest, numeric credential version and attempt")
   }
-  if !printer_mqtt_tool_ready() { return exit_failure(reason: "MQTT tool is not ready; nothing requested or sent") }
-  let p = match select_printer(name: printer) { PrinterSelected { printer: x } => x PrinterSelectionRefused => return exit_failure(reason: "Unknown printer") }
-  let session = match read_existing_printer_session(printer:p,version:version as NonEmptyStr,credential_source:credential_source) {
-    PrinterSessionRefused {cause:c}=>return exit_failure(reason:c as String)
-    PrinterSessionReady {session:s}=>s
+  if !gunbc.fleet.printer_tool_readiness.printer_mqtt_tool_ready() { return std.process.exit_failure(reason: "MQTT tool is not ready; nothing requested or sent") }
+  let p = match gunbc.fleet.printer_selection.select_printer(name: printer) { gunbc.fleet.printer_selection.PrinterSelected { printer: x } => x gunbc.fleet.printer_selection.PrinterSelectionRefused => return std.process.exit_failure(reason: "Unknown printer") }
+  let session = match gunbc.fleet.fleet_printer_access.read_existing_printer_session(printer:p,version:version as std.types.NonEmptyStr,credential_source:credential_source) {
+    gunbc.fleet.fleet_printer_access.PrinterSessionRefused {cause:c}=>return std.process.exit_failure(reason:c as String)
+    gunbc.fleet.fleet_printer_access.PrinterSessionReady {session:s}=>s
   }
-  let report = match report_using_session(session:session) {
-    ProcessOutputPresent {text:t}=>t
-    ProcessOutputAbsent=>return exit_failure(reason:"Printer report empty; no approval requested")
-    ProcessRefused {exit_code:_,stderr:_}=>return exit_failure(reason:"Printer report unreadable; no approval requested")
+  let report = match gunbc.fleet.printer_report.report_using_session(session:session) {
+    extdeps.shell.exec.ProcessOutputPresent {text:t}=>t
+    extdeps.shell.exec.ProcessOutputAbsent=>return std.process.exit_failure(reason:"Printer report empty; no approval requested")
+    extdeps.shell.exec.ProcessRefused {exit_code:_,stderr:_}=>return std.process.exit_failure(reason:"Printer report unreadable; no approval requested")
   }
-  if !report_allows_start(text:report) { return exit_failure(reason:"Printer is not ready; no approval requested") }
-  let state = match printer_state_generation(text:report) {Present {value:g}=>g Absent=>return exit_failure(reason:"Printer state cannot be identified; no approval requested")}
-  match print_request(printer: p, digest: digest, version: version, attempt: attempt, printer_state: state, ams_slot: ams_tray.index + 1) {
-    Absent => exit_failure(reason: "Cannot identify print request")
-    Present { value: request } => match approval_instant_now() {
-      Absent => exit_failure(reason: "Cannot read clock")
+  if !gunbc.fleet.printer_actuation.report_allows_start(text:report) { return std.process.exit_failure(reason:"Printer is not ready; no approval requested") }
+  let state = match gunbc.fleet.printer_actuation.printer_state_generation(text:report) {Present {value:g}=>g Absent=>return std.process.exit_failure(reason:"Printer state cannot be identified; no approval requested")}
+  match gunbc.fleet.printer_actuation.print_request(printer: p, digest: digest, version: version, attempt: attempt, printer_state: state, ams_slot: ams_tray.index + 1) {
+    Absent => std.process.exit_failure(reason: "Cannot identify print request")
+    Present { value: request } => match gunbc.auth.approval_gate.approval_instant_now() {
+      Absent => std.process.exit_failure(reason: "Cannot read clock")
       Present { value: now } => {
-        let expires = approval_expires_at(issued: now, window: printer_operator_approval_window())
-        let stored = stored_request_from_authorization(request: request, issued_at: now, expires_at: expires)
-        match approval_file_stored_request(stored: stored, body_file_name: concat(printer, "-approval.json"), submit_timeout: approval_submit_timeout) {
-          ApprovalFilingRefused { reason: r } => exit_failure(reason: r)
-          ApprovalFiled => match approval_poll_ticks(remaining: printer_operator_approval_poll_tick_budget(), cadence: printer_operator_approval_poll_cadence, escalation_id: request.escalation_id, expires_at: expires) {
-            PollClockUnreadable => exit_failure(reason: "Cannot read approval clock")
-            PollBudgetExhausted { escalation_id: _, observed_at: _ } => exit_failure(reason: "Print approval did not arrive; nothing sent")
-            PollObservedAt { standing: s, observed_at: at } => match approval_gate_from_poll(poll: s, request: request, observed_at: at) {
-              GateRefused { cause: c } => exit_failure(reason: approval_refusal_text(cause: c))
-              GateAdmitted { authorization: authorization } =>
-                start_authorized(claims:claims,evidence:evidence,printer:p,path:path,digest:digest,version:version as NonEmptyStr,credential_source:credential_source,authorization:authorization,request:request,ams_tray:ams_tray)
+        let expires = gunbc.auth.approval_gate.approval_expires_at(issued: now, window: printer_operator_approval_window())
+        let stored = gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: now, expires_at: expires)
+        match gunbc.auth.approval_gate.approval_file_stored_request(stored: stored, body_file_name: concat(printer, "-approval.json"), submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout) {
+          gunbc.auth.approval_gate.ApprovalFilingRefused { reason: r } => std.process.exit_failure(reason: r)
+          gunbc.auth.approval_gate.ApprovalFiled => match gunbc.auth.approval_gate.approval_poll_ticks(remaining: printer_operator_approval_poll_tick_budget(), cadence: printer_operator_approval_poll_cadence, escalation_id: request.escalation_id, expires_at: expires) {
+            gunbc.auth.approval_gate.PollClockUnreadable => std.process.exit_failure(reason: "Cannot read approval clock")
+            gunbc.auth.approval_gate.PollBudgetExhausted { escalation_id: _, observed_at: _ } => std.process.exit_failure(reason: "Print approval did not arrive; nothing sent")
+            gunbc.auth.approval_gate.PollObservedAt { standing: s, observed_at: at } => match gunbc.auth.approval_gate.approval_gate_from_poll(poll: s, request: request, observed_at: at) {
+              gunbc.auth.approval_gate.GateRefused { cause: c } => std.process.exit_failure(reason: gunbc.auth.approval_gate.approval_refusal_text(cause: c))
+              gunbc.auth.approval_gate.GateAdmitted { authorization: authorization } =>
+                gunbc.fleet.printer_actuation.start_authorized(claims:claims,evidence:evidence,printer:p,path:path,digest:digest,version:version as std.types.NonEmptyStr,credential_source:credential_source,authorization:authorization,request:request,ams_tray:ams_tray)
             }
           }
         }

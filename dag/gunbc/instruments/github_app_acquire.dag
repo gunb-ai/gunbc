@@ -1,121 +1,8 @@
 module gunbc.instruments.github_app_acquire
 
-import std.types { NonEmptyStr, String, Secret, List }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
-import std.algebra { trim }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused }
-import std.upsert_decision {
-  ObservationVerdict,
-  Converged,
-  Absent,
-  Drifted,
-  Conflict,
-  Inaccessible,
-  UnknownRefused,
-  Noop,
-  Apply,
-  Refuse,
-}
-import std.human_intervention {
-  HumanIntervention,
-}
-import gunbc.ensure { EnsureObserveOnly, EnsureMayApply }
-import gunbc.github_app_acquisition {
-  GitHubAppAcquisitionRecord,
-  AppNeverAcquired,
-  AppAcquired,
-  census_app_declared_adoption,
-  census_app_identity,
-  AcquisitionRecordReading,
-  AcquisitionRecordRead,
-  AcquisitionRecordConflict,
-  AcquisitionRecordUnparseable,
-  acquisition_record_from_document,
-  reconcile_acquisition_record,
-  app_registration_capture_intervention,
-  CensusAppReadAddress,
-  ReadAddressedAt,
-  ReadNotAddressable,
-  census_app_read_address,
-  CensusAppObservation,
-  AppRecordObserved,
-  AppRecordAbsent,
-  AppRecordUnreadable,
-  AppNotYetAddressable,
-  observe_census_app_live,
-  classify_census_app,
-  CensusAppExchangeAnswer,
-  ExchangeIssued,
-  ExchangeCodeNotLive,
-  ExchangeRefused,
-  ExchangeReplyIncomplete,
-  classify_census_app_exchange,
-  CensusAppReadback,
-  ReadbackConverged,
-  ReadbackDisagrees,
-  ReadbackUnavailable,
-  census_app_readback,
-  RegistrationInstructionReady,
-  RegistrationInstructionUnavailable,
-  census_app_registration_instruction,
-  CustodyHandoffPaths,
-  CustodyAddressed,
-  CustodyNameNotPathSafe,
-  custody_handoff_addressing,
-  custody_identity_document,
-  census_app_custody_handoff_directory,
-  ManifestHandoffValue,
-  HandoffValueRead,
-  HandoffValueMissing,
-  HandoffValueEmpty,
-  handoff_value_refusal,
-  ManifestCodeAdmission,
-  ManifestCodeAdmitted,
-  ManifestCodeStateMismatch,
-  ManifestCodeUnavailable,
-  admit_manifest_code,
-  AppInstallationInstruction,
-  InstallationInstructionReady,
-  InstallationInstructionUnavailable,
-  census_app_installation_instruction,
-  InstallationsFirstPageOnly,
-  InstallationsUndecodable,
-  InstallationsUnreadable,
-  read_census_app_installations,
-  CensusAppAcquisitionStanding,
-  CensusAppAcquired,
-  AcquisitionIncomplete,
-  census_app_acquisition_standing,
-  acquisition_standing_line,
-  AcquisitionFactMissing,
-  RegistrationMissing,
-  InstallationConsentMissing,
-  InstallationConsentInsufficient,
-  InstallationReadingAmbiguous,
-  InstallationReadingUnavailable,
-  CustodyMissing,
-  app_key_supply_intervention,
-}
-import extdeps.github.app {
-  GitHubAppManifestCode,
-  GitHubAppManifestState,
-  GitHubAppId,
-  GitHubAppCredentialIssuance,
-  CredentialIssuedOnce,
-  GitHubAppInstallation,
-  repository_selection_wire_name,
-  GitHubInstallationTokenRequest,
-  RepositoryNarrowingOmitted,
-  PermissionNarrowingOmitted,
-  installation_token_request_url,
-  installation_token_request_body,
-}
 
 fn manifest_handoff_path(suffix: String) -> String {
-  join([census_app_custody_handoff_directory, "/github-app-manifest-", suffix], "")
+  join([gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/github-app-manifest-", suffix], "")
 }
 
 data census_app_state_path: String = manifest_handoff_path(suffix: "state")
@@ -124,37 +11,37 @@ data census_app_code_path: String = manifest_handoff_path(suffix: "code")
 
 data census_app_observed_state_path: String = manifest_handoff_path(suffix: "observed-state")
 
-fn read_handoff_value(path: String) -> ManifestHandoffValue uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: path)
+fn read_handoff_value(path: String) -> gunbc.github_app_acquisition.ManifestHandoffValue uses fs: std.resources.Filesystem {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
-    let trimmed = trim(read.content)
+    let trimmed = std.algebra.trim(read.content)
     if trimmed == "" {
-      HandoffValueEmpty { path: path }
+      gunbc.github_app_acquisition.HandoffValueEmpty { path: path }
     } else {
-      HandoffValueRead { value: trimmed as NonEmptyStr }
+      gunbc.github_app_acquisition.HandoffValueRead { value: trimmed as std.types.NonEmptyStr }
     }
   } else {
-    HandoffValueMissing { path: path, cause: read.error }
+    gunbc.github_app_acquisition.HandoffValueMissing { path: path, cause: read.error }
   }
 }
 
-fn intervention_text(intervention: HumanIntervention) -> String {
+fn intervention_text(intervention: std.human_intervention.HumanIntervention) -> String {
   join(["HUMAN STEP ", intervention.identity as String, ": ", intervention.instruction as String], "")
 }
 
-fn observed_acquisition_reading() -> AcquisitionRecordReading uses fs: std.resources.Filesystem {
-  match custody_handoff_addressing(name: census_app_identity.name) {
-    CustodyNameNotPathSafe { name: s } =>
-      AcquisitionRecordUnparseable {
+fn observed_acquisition_reading() -> gunbc.github_app_acquisition.AcquisitionRecordReading uses fs: std.resources.Filesystem {
+  match gunbc.github_app_acquisition.custody_handoff_addressing(name: gunbc.github_app_acquisition.census_app_identity.name) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: s } =>
+      gunbc.github_app_acquisition.AcquisitionRecordUnparseable {
         path: s as String,
-        cause: "the declared App name is not safe to address a handoff file with" as NonEmptyStr,
+        cause: "the declared App name is not safe to address a handoff file with" as std.types.NonEmptyStr,
       }
-    CustodyAddressed { paths: paths } => {
-      let read = Filesystem.Read(path: paths.identity)
-      reconcile_acquisition_record(
-        declared: census_app_declared_adoption,
+    gunbc.github_app_acquisition.CustodyAddressed { paths: paths } => {
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: paths.identity)
+      gunbc.github_app_acquisition.reconcile_acquisition_record(
+        declared: gunbc.github_app_acquisition.census_app_declared_adoption,
         from_handoff: if read.success {
-          Present { value: acquisition_record_from_document(path: paths.identity, content_document: read.content) }
+          Present { value: gunbc.github_app_acquisition.acquisition_record_from_document(path: paths.identity, content_document: read.content) }
         } else {
           none
         },
@@ -163,57 +50,57 @@ fn observed_acquisition_reading() -> AcquisitionRecordReading uses fs: std.resou
   }
 }
 
-fn acquisition_reading_exit(reading: AcquisitionRecordReading) -> ProcessExit {
+fn acquisition_reading_exit(reading: gunbc.github_app_acquisition.AcquisitionRecordReading) -> std.process.ProcessExit {
   match reading {
-    AcquisitionRecordRead { record: _, source: _ } =>
-      exit_failure(reason: "acquisition_reading_exit reached with a successful reading")
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
-      exit_failure(reason: join([
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: _, source: _ } =>
+      std.process.exit_failure(reason: "acquisition_reading_exit reached with a successful reading")
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+      std.process.exit_failure(reason: join([
         "census_app_declared_adoption names App id ", to_string(da.value), " slug ", d as String,
         " and the custody handoff names App id ", to_string(ha.value), " slug ", h as String,
         "; two answers to which App this converge is about, and neither is preferred silently. Reconcile them before any converge is authorized.",
       ], ""))
-    AcquisitionRecordUnparseable { path: p, cause: c } =>
-      exit_failure(reason: join([
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c } =>
+      std.process.exit_failure(reason: join([
         "the custody handoff at ", p, " could not be read as an acquisition record: ", c as String,
         ". Refusing rather than reading it as never-acquired, which would authorize a registration duplicating the App that file is about.",
       ], ""))
   }
 }
 
-fn census_app_registration_instruction_receipt() -> ProcessExit uses fs: std.resources.Filesystem {
+fn census_app_registration_instruction_receipt() -> std.process.ProcessExit uses fs: std.resources.Filesystem {
   match observed_acquisition_reading() {
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
       acquisition_reading_exit(
-        reading: AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
+        reading: gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
       )
-    AcquisitionRecordUnparseable { path: p, cause: c } =>
-      acquisition_reading_exit(reading: AcquisitionRecordUnparseable { path: p, cause: c })
-    AcquisitionRecordRead { record: record, source: _ } =>
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c } =>
+      acquisition_reading_exit(reading: gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c })
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: record, source: _ } =>
       match record {
-        AppAcquired { app_id: _, slug: _ } => ExitSuccess
-        AppNeverAcquired =>
+        gunbc.github_app_acquisition.AppAcquired { app_id: _, slug: _ } => std.process.ExitSuccess
+        gunbc.github_app_acquisition.AppNeverAcquired =>
           match read_handoff_value(path: census_app_state_path) {
-            HandoffValueMissing { path: p, cause: c } =>
-              exit_failure(reason: join([
+            gunbc.github_app_acquisition.HandoffValueMissing { path: p, cause: c } =>
+              std.process.exit_failure(reason: join([
                 "no registration state nonce at ", p, " (", c,
                 "); write an unguessable random string there first, then re-run. It binds the code GitHub returns to this request.",
               ], ""))
-            HandoffValueEmpty { path: p } =>
-              exit_failure(reason: join(["registration state nonce at ", p, " is empty"], ""))
-            HandoffValueRead { value: state } =>
-              match census_app_registration_instruction(state: state as GitHubAppManifestState) {
-                RegistrationInstructionUnavailable { reason: r } => exit_failure(reason: r as String)
-                RegistrationInstructionReady { intervention: i, artifact_path: path, artifact_html: html } => {
-                  let wrote = Filesystem.Write(path: path, content: html)
+            gunbc.github_app_acquisition.HandoffValueEmpty { path: p } =>
+              std.process.exit_failure(reason: join(["registration state nonce at ", p, " is empty"], ""))
+            gunbc.github_app_acquisition.HandoffValueRead { value: state } =>
+              match gunbc.github_app_acquisition.census_app_registration_instruction(state: state as extdeps.github.app.GitHubAppManifestState) {
+                gunbc.github_app_acquisition.RegistrationInstructionUnavailable { reason: r } => std.process.exit_failure(reason: r as String)
+                gunbc.github_app_acquisition.RegistrationInstructionReady { intervention: i, artifact_path: path, artifact_html: html } => {
+                  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: html)
                   if wrote.success {
-                    exit_failure(reason: join([
+                    std.process.exit_failure(reason: join([
                       intervention_text(intervention: i),
                       " || ",
-                      intervention_text(intervention: app_registration_capture_intervention(identity: census_app_identity)),
+                      intervention_text(intervention: gunbc.github_app_acquisition.app_registration_capture_intervention(identity: gunbc.github_app_acquisition.census_app_identity)),
                     ], ""))
                   } else {
-                    exit_failure(reason: join([
+                    std.process.exit_failure(reason: join([
                       "the registration submission document could not be written to ", path, ": ", wrote.error,
                       ". REFUSING TO PRINT THE INSTRUCTION: it names that file, and an instruction naming an artifact nobody wrote is the defect this step replaced.",
                     ], ""))
@@ -225,84 +112,84 @@ fn census_app_registration_instruction_receipt() -> ProcessExit uses fs: std.res
   }
 }
 
-fn verdict_text(verdict: ObservationVerdict) -> String {
+fn verdict_text(verdict: std.upsert_decision.ObservationVerdict) -> String {
   match verdict {
-    Converged => "converged"
-    Absent => "absent"
-    Drifted => "drifted"
-    Conflict => "conflict"
-    Inaccessible => "inaccessible"
-    UnknownRefused => "unknown-refused"
+    std.upsert_decision.Converged => "converged"
+    std.upsert_decision.Absent => "absent"
+    std.upsert_decision.Drifted => "drifted"
+    std.upsert_decision.Conflict => "conflict"
+    std.upsert_decision.Inaccessible => "inaccessible"
+    std.upsert_decision.UnknownRefused => "unknown-refused"
   }
 }
 
-fn census_app_observe_receipt() -> ProcessExit {
+fn census_app_observe_receipt() -> std.process.ProcessExit {
   match observed_acquisition_reading() {
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
       acquisition_reading_exit(
-        reading: AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
+        reading: gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
       )
-    AcquisitionRecordUnparseable { path: p, cause: c } =>
-      acquisition_reading_exit(reading: AcquisitionRecordUnparseable { path: p, cause: c })
-    AcquisitionRecordRead { record: record, source: _ } =>
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c } =>
+      acquisition_reading_exit(reading: gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c })
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: record, source: _ } =>
       census_app_observe_classified(record: record)
   }
 }
 
-fn census_app_observe_classified(record: GitHubAppAcquisitionRecord) -> ProcessExit
+fn census_app_observe_classified(record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord) -> std.process.ProcessExit
 {
-  let observation = observe_census_app_live(
-    address: census_app_read_address(record: record),
+  let observation = gunbc.github_app_acquisition.observe_census_app_live(
+    address: gunbc.github_app_acquisition.census_app_read_address(record: record),
   )
-  let classified = classify_census_app(
-    policy: EnsureObserveOnly,
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureObserveOnly,
     record: record,
     observation: observation,
     code: none,
   )
   match classified.decision {
-    Noop => ExitSuccess
-    Apply { plan: _ } =>
-      exit_failure(reason: "observe-only classification produced an Apply, which is unreachable for EnsureObserveOnly")
-    Refuse { reason: r } =>
-      exit_failure(reason: join([verdict_text(verdict: classified.verdict), ": ", r as String], ""))
+    std.upsert_decision.Noop => std.process.ExitSuccess
+    std.upsert_decision.Apply { plan: _ } =>
+      std.process.exit_failure(reason: "observe-only classification produced an Apply, which is unreachable for EnsureObserveOnly")
+    std.upsert_decision.Refuse { reason: r } =>
+      std.process.exit_failure(reason: join([verdict_text(verdict: classified.verdict), ": ", r as String], ""))
   }
 }
 
-fn exchange_census_app_code(code: GitHubAppManifestCode) -> Delivery<CensusAppExchangeAnswer, NonEmptyStr> {
-  let result = github.AppManifests.ConvertManifestCode(code: code as String)
-  classify_census_app_exchange(outcome: match result {
-    RestAnswered { answer } => RestAnswered { answer: answer.result }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+fn exchange_census_app_code(code: extdeps.github.app.GitHubAppManifestCode) -> std.delivery.Delivery<gunbc.github_app_acquisition.CensusAppExchangeAnswer, std.types.NonEmptyStr> {
+  let result = extdeps.github.app.github.AppManifests.ConvertManifestCode(code: code as String)
+  gunbc.github_app_acquisition.classify_census_app_exchange(outcome: match result {
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   })
 }
 
-fn issued_slug(issuance: GitHubAppCredentialIssuance) -> NonEmptyStr {
+fn issued_slug(issuance: extdeps.github.app.GitHubAppCredentialIssuance) -> std.types.NonEmptyStr {
   match issuance {
-    CredentialIssuedOnce { app_id: _, slug: s, pem: _, webhook_secret: _, client_id: _, client_secret: _ } => s
+    extdeps.github.app.CredentialIssuedOnce { app_id: _, slug: s, pem: _, webhook_secret: _, client_id: _, client_secret: _ } => s
   }
 }
 
-fn acquisition_readback_live(issuance: GitHubAppCredentialIssuance) -> CensusAppReadback {
-  census_app_readback(
+fn acquisition_readback_live(issuance: extdeps.github.app.GitHubAppCredentialIssuance) -> gunbc.github_app_acquisition.CensusAppReadback {
+  gunbc.github_app_acquisition.census_app_readback(
     issuance: issuance,
-    observation: observe_census_app_live(
-      address: ReadAddressedAt { slug: issued_slug(issuance: issuance) },
+    observation: gunbc.github_app_acquisition.observe_census_app_live(
+      address: gunbc.github_app_acquisition.ReadAddressedAt { slug: issued_slug(issuance: issuance) },
     ),
   )
 }
 
 type IssuedCredentialCustody
-  = CredentialsHandedOff { paths: CustodyHandoffPaths }
+  = CredentialsHandedOff { paths: gunbc.github_app_acquisition.CustodyHandoffPaths }
   | CredentialPersistRefused { path: String, cause: String }
-  | CredentialNameUnsafe { name: NonEmptyStr }
+  | CredentialNameUnsafe { name: std.types.NonEmptyStr }
 
 type SecretFileWrite
   = SecretFileWritten
   | SecretFileWriteRefused { path: String, cause: String }
 
 fn write_secret_file(path: String, value: Secret) -> SecretFileWrite {
-  let wrote = Filesystem.WriteOwnerOnly(path: path, content: value as String)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: value as String)
   if wrote.success {
     SecretFileWritten
   } else {
@@ -312,7 +199,7 @@ fn write_secret_file(path: String, value: Secret) -> SecretFileWrite {
 
 fn write_optional_secret_file(path: String, value: Secret?) -> SecretFileWrite {
   match value {
-    Absent => SecretFileWritten
+    std.upsert_decision.Absent => SecretFileWritten
     Present { value: v } => write_secret_file(path: path, value: v)
   }
 }
@@ -332,15 +219,15 @@ fn then_write_optional_secret(prior: SecretFileWrite, path: String, value: Secre
 }
 
 fn persist_issued_credentials(
-  custody_name: NonEmptyStr,
-  issuance: GitHubAppCredentialIssuance,
+  custody_name: std.types.NonEmptyStr,
+  issuance: extdeps.github.app.GitHubAppCredentialIssuance,
 ) -> IssuedCredentialCustody
 {
   match issuance {
-    CredentialIssuedOnce { app_id: _, slug: _, pem: pem, webhook_secret: hook, client_id: _, client_secret: client } =>
-      match custody_handoff_addressing(name: custody_name) {
-        CustodyNameNotPathSafe { name: s } => CredentialNameUnsafe { name: s }
-        CustodyAddressed { paths: paths } =>
+    extdeps.github.app.CredentialIssuedOnce { app_id: _, slug: _, pem: pem, webhook_secret: hook, client_id: _, client_secret: client } =>
+      match gunbc.github_app_acquisition.custody_handoff_addressing(name: custody_name) {
+        gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: s } => CredentialNameUnsafe { name: s }
+        gunbc.github_app_acquisition.CustodyAddressed { paths: paths } =>
           match then_write_optional_secret(
             prior: then_write_secret(
               prior: write_secret_file(path: paths.pem, value: pem),
@@ -353,9 +240,9 @@ fn persist_issued_credentials(
             SecretFileWriteRefused { path: p, cause: c } =>
               CredentialPersistRefused { path: p, cause: c }
             SecretFileWritten => {
-              let identity = Filesystem.Write(
+              let identity = extdeps.filesystem.filesystem_io.Filesystem.Write(
                 path: paths.identity,
-                content: custody_identity_document(issuance: issuance),
+                content: gunbc.github_app_acquisition.custody_identity_document(issuance: issuance),
               )
               if identity.success {
                 CredentialsHandedOff { paths: paths }
@@ -369,18 +256,18 @@ fn persist_issued_credentials(
 }
 
 type CustodyPreflight
-  = CustodyPathsClear { paths: CustodyHandoffPaths }
+  = CustodyPathsClear { paths: gunbc.github_app_acquisition.CustodyHandoffPaths }
   | CustodyPathOccupied { path: String }
-  | CustodyPreflightNameUnsafe { name: NonEmptyStr }
+  | CustodyPreflightNameUnsafe { name: std.types.NonEmptyStr }
 
 fn custody_path_occupied(path: String) -> Bool {
-  Filesystem.Read(path: path).success
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).success
 }
 
-fn custody_preflight(name: NonEmptyStr) -> CustodyPreflight uses fs: std.resources.Filesystem {
-  match custody_handoff_addressing(name: name) {
-    CustodyNameNotPathSafe { name: s } => CustodyPreflightNameUnsafe { name: s }
-    CustodyAddressed { paths: paths } =>
+fn custody_preflight(name: std.types.NonEmptyStr) -> CustodyPreflight uses fs: std.resources.Filesystem {
+  match gunbc.github_app_acquisition.custody_handoff_addressing(name: name) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: s } => CustodyPreflightNameUnsafe { name: s }
+    gunbc.github_app_acquisition.CustodyAddressed { paths: paths } =>
       if custody_path_occupied(path: paths.pem) {
         CustodyPathOccupied { path: paths.pem }
       } else if custody_path_occupied(path: paths.client_secret) {
@@ -393,18 +280,18 @@ fn custody_preflight(name: NonEmptyStr) -> CustodyPreflight uses fs: std.resourc
   }
 }
 
-fn custody_failure_exit(custody: IssuedCredentialCustody) -> ProcessExit {
+fn custody_failure_exit(custody: IssuedCredentialCustody) -> std.process.ProcessExit {
   match custody {
     CredentialsHandedOff { paths: _ } =>
-      exit_failure(reason: "custody_failure_exit reached with a successful handoff")
+      std.process.exit_failure(reason: "custody_failure_exit reached with a successful handoff")
     CredentialNameUnsafe { name: s } =>
-      exit_failure(reason: join([
+      std.process.exit_failure(reason: join([
         "THE APP WAS CREATED AND ITS CREDENTIALS COULD NOT BE STORED. GitHub returned slug ",
         s as String,
         ", which is not safe to interpolate into a handoff path, so nothing was written. The private key existed only in that reply and is now gone. Delete the App in its settings and re-run the flow; it cannot be authenticated as.",
       ], ""))
     CredentialPersistRefused { path: p, cause: c } =>
-      exit_failure(reason: join([
+      std.process.exit_failure(reason: join([
         "THE APP WAS CREATED AND ITS CREDENTIALS COULD NOT BE STORED. Writing ",
         p, " failed: ", c,
         ". The private key was returned once and no endpoint returns it again, and it cannot be printed here. Delete the App in its settings and re-run the flow after fixing the write; it cannot be authenticated as.",
@@ -412,14 +299,14 @@ fn custody_failure_exit(custody: IssuedCredentialCustody) -> ProcessExit {
   }
 }
 
-fn readback_exit(readback: CensusAppReadback, paths: CustodyHandoffPaths) -> ProcessExit {
+fn readback_exit(readback: gunbc.github_app_acquisition.CensusAppReadback, paths: gunbc.github_app_acquisition.CustodyHandoffPaths) -> std.process.ProcessExit {
   match readback {
-    ReadbackConverged { record: r } =>
+    gunbc.github_app_acquisition.ReadbackConverged { record: r } =>
       match r {
-        AppNeverAcquired =>
-          exit_failure(reason: "readback converged onto a record that says the App was never acquired")
-        AppAcquired { app_id: id, slug: s } =>
-          exit_failure(reason: join(
+        gunbc.github_app_acquisition.AppNeverAcquired =>
+          std.process.exit_failure(reason: "readback converged onto a record that says the App was never acquired")
+        gunbc.github_app_acquisition.AppAcquired { app_id: id, slug: s } =>
+          std.process.exit_failure(reason: join(
             [
               "ACQUIRED AND READ BACK. The credentials are on disk at ",
               paths.pem, ", ", paths.client_secret, ", ", paths.webhook_secret,
@@ -433,119 +320,119 @@ fn readback_exit(readback: CensusAppReadback, paths: CustodyHandoffPaths) -> Pro
             "",
           ))
       }
-    ReadbackDisagrees { agreement: _ } =>
-      exit_failure(reason: join([
+    gunbc.github_app_acquisition.ReadbackDisagrees { agreement: _ } =>
+      std.process.exit_failure(reason: join([
         "the exchange reported success and the independent public read disagrees with the declared manifest. The credentials ARE stored at ",
         paths.pem, " and beside it, so nothing is lost; reconcile the App against the manifest before recording it.",
       ], ""))
-    ReadbackUnavailable { reason: r } =>
-      exit_failure(reason: join([
+    gunbc.github_app_acquisition.ReadbackUnavailable { reason: r } =>
+      std.process.exit_failure(reason: join([
         r as String,
         " -- the credentials ARE stored at ", paths.pem, " and beside it, so the App is recoverable whatever the read says.",
       ], ""))
   }
 }
 
-fn census_app_acquire_receipt() -> ProcessExit {
+fn census_app_acquire_receipt() -> std.process.ProcessExit {
   match observed_acquisition_reading() {
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
       acquisition_reading_exit(
-        reading: AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
+        reading: gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
       )
-    AcquisitionRecordUnparseable { path: p, cause: c } =>
-      acquisition_reading_exit(reading: AcquisitionRecordUnparseable { path: p, cause: c })
-    AcquisitionRecordRead { record: record, source: _ } => census_app_acquire_for(record: record)
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c } =>
+      acquisition_reading_exit(reading: gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c })
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: record, source: _ } => census_app_acquire_for(record: record)
   }
 }
 
-fn census_app_acquire_for(record: GitHubAppAcquisitionRecord) -> ProcessExit
+fn census_app_acquire_for(record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord) -> std.process.ProcessExit
 {
-  let observation = observe_census_app_live(
-    address: census_app_read_address(record: record),
+  let observation = gunbc.github_app_acquisition.observe_census_app_live(
+    address: gunbc.github_app_acquisition.census_app_read_address(record: record),
   )
   let issued = read_handoff_value(path: census_app_state_path)
   let observed = read_handoff_value(path: census_app_observed_state_path)
   let code = read_handoff_value(path: census_app_code_path)
-  let admission = admit_manifest_code(
+  let admission = gunbc.github_app_acquisition.admit_manifest_code(
     issued: issued,
     observed: observed,
     code: code,
   )
   match admission {
-    ManifestCodeStateMismatch { issued: i, observed: o } =>
-      exit_failure(reason: join([
+    gunbc.github_app_acquisition.ManifestCodeStateMismatch { issued: i, observed: o } =>
+      std.process.exit_failure(reason: join([
         "the state returned with the code is not the state this flow issued (issued ", i as String,
         ", observed ", o as String,
         "); the code came back from a different registration flow and is refused rather than spent",
       ], ""))
-    ManifestCodeUnavailable { reason: r } =>
+    gunbc.github_app_acquisition.ManifestCodeUnavailable { reason: r } =>
       census_app_acquire_without_code(record: record, observation: observation, reason: r)
-    ManifestCodeAdmitted { code: code } =>
+    gunbc.github_app_acquisition.ManifestCodeAdmitted { code: code } =>
       census_app_acquire_with_code(record: record, observation: observation, code: code)
   }
 }
 
 fn census_app_acquire_without_code(
-  record: GitHubAppAcquisitionRecord,
-  observation: CensusAppObservation,
+  record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord,
+  observation: gunbc.github_app_acquisition.CensusAppObservation,
   reason: String,
-) -> ProcessExit {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
+) -> std.process.ProcessExit {
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
     record: record,
     observation: observation,
     code: none,
   )
   match classified.decision {
-    Noop => ExitSuccess
-    Apply { plan: _ } =>
-      exit_failure(reason: "classification produced an Apply with no code in hand")
-    Refuse { reason: r } =>
-      exit_failure(reason: join([verdict_text(verdict: classified.verdict), ": ", r as String, " [", reason, "]"], ""))
+    std.upsert_decision.Noop => std.process.ExitSuccess
+    std.upsert_decision.Apply { plan: _ } =>
+      std.process.exit_failure(reason: "classification produced an Apply with no code in hand")
+    std.upsert_decision.Refuse { reason: r } =>
+      std.process.exit_failure(reason: join([verdict_text(verdict: classified.verdict), ": ", r as String, " [", reason, "]"], ""))
   }
 }
 
 fn census_app_acquire_with_code(
-  record: GitHubAppAcquisitionRecord,
-  observation: CensusAppObservation,
-  code: GitHubAppManifestCode,
-) -> ProcessExit {
-  let classified = classify_census_app(
-    policy: EnsureMayApply,
+  record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord,
+  observation: gunbc.github_app_acquisition.CensusAppObservation,
+  code: extdeps.github.app.GitHubAppManifestCode,
+) -> std.process.ProcessExit {
+  let classified = gunbc.github_app_acquisition.classify_census_app(
+    policy: gunbc.ensure.EnsureMayApply,
     record: record,
     observation: observation,
     code: Present { value: code },
   )
   match classified.decision {
-    Noop => ExitSuccess
-    Refuse { reason: r } =>
-      exit_failure(reason: join([verdict_text(verdict: classified.verdict), ": ", r as String], ""))
-    Apply { plan: plan } =>
+    std.upsert_decision.Noop => std.process.ExitSuccess
+    std.upsert_decision.Refuse { reason: r } =>
+      std.process.exit_failure(reason: join([verdict_text(verdict: classified.verdict), ": ", r as String], ""))
+    std.upsert_decision.Apply { plan: plan } =>
       match custody_preflight(name: plan.custody_name) {
         CustodyPreflightNameUnsafe { name: n } =>
-          exit_failure(reason: join([
+          std.process.exit_failure(reason: join([
             "the custody name ", n as String,
             " is not safe to interpolate into a handoff path, so the credentials could not be stored. NOTHING WAS EXCHANGED and the code is still live: fix the name and re-run.",
           ], ""))
         CustodyPathOccupied { path: p } =>
-          exit_failure(reason: join([
+          std.process.exit_failure(reason: join([
             "a file already exists at ", p,
             " and WriteOwnerOnly is create-only, so an exchange now would create the App and then fail to store its private key. NOTHING WAS EXCHANGED and the code is still live: move the existing handoff files aside and re-run within the code's hour.",
           ], ""))
         CustodyPathsClear { paths: _ } =>
           match exchange_census_app_code(code: plan.code) {
-            Answered { answer: ExchangeCodeNotLive { body: b }, running: _ } =>
-              exit_failure(reason: join([
+            std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeCodeNotLive { body: b }, running: _ } =>
+              std.process.exit_failure(reason: join([
                 "the manifest code is not live: GitHub answered 404 for it. A code is spendable once and expires one hour after the click, so re-run census_app_registration_instruction_receipt and submit the form again. Body: ", b,
               ], ""))
-            Answered { answer: ExchangeRefused { reason: r }, running: _ } => exit_failure(reason: r as String)
-            Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } =>
-              exit_failure(reason: "the conversion answered 201 with a reply missing the slug or client id, so the App it created cannot be addressed")
-            Answered { answer: ExchangeIssued { issuance: issuance }, running: _ } =>
+            std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeRefused { reason: r }, running: _ } => std.process.exit_failure(reason: r as String)
+            std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeReplyIncomplete { issuance: _ }, running: _ } =>
+              std.process.exit_failure(reason: "the conversion answered 201 with a reply missing the slug or client id, so the App it created cannot be addressed")
+            std.delivery.Answered { answer: gunbc.github_app_acquisition.ExchangeIssued { issuance: issuance }, running: _ } =>
               persist_then_read_back(custody_name: plan.custody_name, issuance: issuance)
-            Uncertain { cause: d } => exit_failure(reason: d as String)
-            ProvenNotSent { cause: c } =>
-              exit_failure(reason: join([
+            std.delivery.Uncertain { cause: d } => std.process.exit_failure(reason: d as String)
+            std.delivery.ProvenNotSent { cause: c } =>
+              std.process.exit_failure(reason: join([
                 "the exchange request never left this process, so NOTHING WAS EXCHANGED and the code is still live: re-run. Cause: ", c as String,
               ], ""))
           }
@@ -553,67 +440,67 @@ fn census_app_acquire_with_code(
   }
 }
 
-data inhabitance_probe_app_slug: NonEmptyStr = "dependabot"
+data inhabitance_probe_app_slug: std.types.NonEmptyStr = "dependabot"
 
-data inhabitance_probe_absent_app_slug: NonEmptyStr = "gunbc-slug-that-no-app-holds"
+data inhabitance_probe_absent_app_slug: std.types.NonEmptyStr = "gunbc-slug-that-no-app-holds"
 
-fn public_app_record_wire_receipt() -> ProcessExit {
-  match observe_census_app_live(address: ReadAddressedAt { slug: inhabitance_probe_app_slug }) {
-    AppNotYetAddressable =>
-      exit_failure(reason: "the probe slug is addressable by construction; this arm is unreachable")
-    AppRecordUnreadable { reason: r } => exit_failure(reason: r as String)
-    AppRecordAbsent =>
-      exit_failure(reason: join(["public app ", inhabitance_probe_app_slug as String, " answered 404"], ""))
-    AppRecordObserved { record: record } =>
+fn public_app_record_wire_receipt() -> std.process.ProcessExit {
+  match gunbc.github_app_acquisition.observe_census_app_live(address: (gunbc.github_app_acquisition.ReadAddressedAt { slug: inhabitance_probe_app_slug })) {
+    gunbc.github_app_acquisition.AppNotYetAddressable =>
+      std.process.exit_failure(reason: "the probe slug is addressable by construction; this arm is unreachable")
+    gunbc.github_app_acquisition.AppRecordUnreadable { reason: r } => std.process.exit_failure(reason: r as String)
+    gunbc.github_app_acquisition.AppRecordAbsent =>
+      std.process.exit_failure(reason: join(["public app ", inhabitance_probe_app_slug as String, " answered 404"], ""))
+    gunbc.github_app_acquisition.AppRecordObserved { record: record } =>
       if record.slug != (inhabitance_probe_app_slug as String) {
-        exit_failure(reason: join(["public app record answered for slug ", record.slug], ""))
+        std.process.exit_failure(reason: join(["public app record answered for slug ", record.slug], ""))
       } else {
         public_app_absence_receipt()
       }
   }
 }
 
-fn public_app_absence_receipt() -> ProcessExit {
-  match observe_census_app_live(address: ReadAddressedAt { slug: inhabitance_probe_absent_app_slug }) {
-    AppRecordAbsent => ExitSuccess
-    AppRecordObserved { record: r } =>
-      exit_failure(reason: join(["expected no App at ", inhabitance_probe_absent_app_slug as String, ", found ", r.slug], ""))
-    AppNotYetAddressable =>
-      exit_failure(reason: "the probe slug is addressable by construction; this arm is unreachable")
-    AppRecordUnreadable { reason: r } =>
-      exit_failure(reason: join(["absent-slug read was unreadable rather than a 404: ", r as String], ""))
+fn public_app_absence_receipt() -> std.process.ProcessExit {
+  match gunbc.github_app_acquisition.observe_census_app_live(address: (gunbc.github_app_acquisition.ReadAddressedAt { slug: inhabitance_probe_absent_app_slug })) {
+    gunbc.github_app_acquisition.AppRecordAbsent => std.process.ExitSuccess
+    gunbc.github_app_acquisition.AppRecordObserved { record: r } =>
+      std.process.exit_failure(reason: join(["expected no App at ", inhabitance_probe_absent_app_slug as String, ", found ", r.slug], ""))
+    gunbc.github_app_acquisition.AppNotYetAddressable =>
+      std.process.exit_failure(reason: "the probe slug is addressable by construction; this arm is unreachable")
+    gunbc.github_app_acquisition.AppRecordUnreadable { reason: r } =>
+      std.process.exit_failure(reason: join(["absent-slug read was unreadable rather than a 404: ", r as String], ""))
   }
 }
 
-fn installation_token_plan_line(installation: GitHubAppInstallation) -> String {
-  let request = GitHubInstallationTokenRequest {
+fn installation_token_plan_line(installation: extdeps.github.app.GitHubAppInstallation) -> String {
+  let request = extdeps.github.app.GitHubInstallationTokenRequest {
     installation_id: installation.installation_id,
-    repositories: RepositoryNarrowingOmitted,
-    permissions: PermissionNarrowingOmitted,
+    repositories: extdeps.github.app.RepositoryNarrowingOmitted,
+    permissions: extdeps.github.app.PermissionNarrowingOmitted,
   }
   join([
-    "POST ", installation_token_request_url(request: request),
-    " body ", installation_token_request_body(request: request),
+    "POST ", extdeps.github.app.installation_token_request_url(request: request),
+    " body ", extdeps.github.app.installation_token_request_body(request: request),
     " account ", installation.account.login,
-    " selection ", repository_selection_wire_name(mode: installation.repository_selection) as String,
+    " selection ", extdeps.github.app.repository_selection_wire_name(mode: installation.repository_selection) as String,
   ], "")
 }
 
-fn census_app_installations_receipt() -> ProcessExit {
-  match read_census_app_installations() {
-    InstallationsUnreadable { reason: r } => exit_failure(reason: r as String)
-    InstallationsUndecodable { decode: _ } =>
-      exit_failure(reason: "an installation record did not decode; refusing rather than reporting a partial budget")
-    InstallationsFirstPageOnly { installations: installations } =>
+fn census_app_installations_receipt() -> std.process.ProcessExit {
+  match gunbc.github_app_acquisition.read_census_app_installations() {
+    gunbc.github_app_acquisition.InstallationsUnreadable { reason: r } => std.process.exit_failure(reason: r as String)
+    gunbc.github_app_acquisition.InstallationsUndecodable { decode: _ } =>
+      std.process.exit_failure(reason: "an installation record did not decode; refusing rather than reporting a partial budget")
+    gunbc.github_app_acquisition.InstallationsFirstPageOnly { installations: installations } =>
       installations_read_exit(installations: installations)
   }
 }
 
 fn installations_report_path() -> String {
-  join([census_app_custody_handoff_directory, "/github-app-installations"], "")
+  join([gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/github-app-installations"], "")
 }
 
-fn installations_report(installations: List<GitHubAppInstallation>) -> String {
+fn installations_report(installations: std.types.List<extdeps.github.app.GitHubAppInstallation>) -> String {
   join([
     "installations_on_first_page=", to_string(count(installations)),
     " (the listing's continuation is not observable through this transport, so this is not the population)\n",
@@ -622,53 +509,53 @@ fn installations_report(installations: List<GitHubAppInstallation>) -> String {
   ], "")
 }
 
-fn installations_read_exit(installations: List<GitHubAppInstallation>) -> ProcessExit
+fn installations_read_exit(installations: std.types.List<extdeps.github.app.GitHubAppInstallation>) -> std.process.ProcessExit
 {
   let path = installations_report_path()
-  let wrote = Filesystem.Write(path: path, content: installations_report(installations: installations))
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: installations_report(installations: installations))
   if wrote.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join([
+    std.process.exit_failure(reason: join([
       "the installation listing was read and its report could not be written to ", path, ": ", wrote.error,
     ], ""))
   }
 }
 
-fn census_app_acquisition_receipt() -> ProcessExit {
+fn census_app_acquisition_receipt() -> std.process.ProcessExit {
   match observed_acquisition_reading() {
-    AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
+    gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h } =>
       acquisition_reading_exit(
-        reading: AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
+        reading: gunbc.github_app_acquisition.AcquisitionRecordConflict { declared_app_id: da, declared_slug: d, handoff_app_id: ha, handoff_slug: h }
       )
-    AcquisitionRecordUnparseable { path: p, cause: c } =>
-      acquisition_reading_exit(reading: AcquisitionRecordUnparseable { path: p, cause: c })
-    AcquisitionRecordRead { record: record, source: _ } =>
+    gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c } =>
+      acquisition_reading_exit(reading: gunbc.github_app_acquisition.AcquisitionRecordUnparseable { path: p, cause: c })
+    gunbc.github_app_acquisition.AcquisitionRecordRead { record: record, source: _ } =>
       census_app_acquisition_receipt_for(record: record)
   }
 }
 
-fn census_app_acquisition_receipt_for(record: GitHubAppAcquisitionRecord) -> ProcessExit
+fn census_app_acquisition_receipt_for(record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord) -> std.process.ProcessExit
 {
-  let standing = census_app_acquisition_standing(record: record)
+  let standing = gunbc.github_app_acquisition.census_app_acquisition_standing(record: record)
   match standing {
-    CensusAppAcquired { receipt: r } => {
-      let wrote = Filesystem.Write(
+    gunbc.github_app_acquisition.CensusAppAcquired { receipt: r } => {
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: acquisition_receipt_path(),
-        content: acquisition_standing_line(standing: CensusAppAcquired { receipt: r }),
+        content: gunbc.github_app_acquisition.acquisition_standing_line(standing: gunbc.github_app_acquisition.CensusAppAcquired { receipt: r }),
       )
       if wrote.success {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join([
+        std.process.exit_failure(reason: join([
           "the census App is acquired and the receipt could not be written to ",
           acquisition_receipt_path(), ": ", wrote.error,
         ], ""))
       }
     }
-    AcquisitionIncomplete { missing: m } =>
-      exit_failure(reason: join([
-        acquisition_standing_line(standing: AcquisitionIncomplete { missing: m }),
+    gunbc.github_app_acquisition.AcquisitionIncomplete { missing: m } =>
+      std.process.exit_failure(reason: join([
+        gunbc.github_app_acquisition.acquisition_standing_line(standing: gunbc.github_app_acquisition.AcquisitionIncomplete { missing: m }),
         " || ",
         next_acquisition_step(record: record, missing: m),
       ], ""))
@@ -676,83 +563,83 @@ fn census_app_acquisition_receipt_for(record: GitHubAppAcquisitionRecord) -> Pro
 }
 
 fn acquisition_receipt_path() -> String {
-  join([census_app_custody_handoff_directory, "/github-app-acquisition-receipt"], "")
+  join([gunbc.github_app_acquisition.census_app_custody_handoff_directory, "/github-app-acquisition-receipt"], "")
 }
 
-fn next_acquisition_step(record: GitHubAppAcquisitionRecord, missing: AcquisitionFactMissing) -> String {
+fn next_acquisition_step(record: gunbc.github_app_acquisition.GitHubAppAcquisitionRecord, missing: gunbc.github_app_acquisition.AcquisitionFactMissing) -> String {
   match missing {
-    RegistrationMissing { reason: _ } =>
+    gunbc.github_app_acquisition.RegistrationMissing { reason: _ } =>
       "NEXT: run census_app_registration_instruction_receipt, which writes the submission document and names it."
-    InstallationConsentMissing { reason: _ } =>
-      match census_app_installation_instruction(record: record) {
-        InstallationInstructionUnavailable { reason: r } =>
+    gunbc.github_app_acquisition.InstallationConsentMissing { reason: _ } =>
+      match gunbc.github_app_acquisition.census_app_installation_instruction(record: record) {
+        gunbc.github_app_acquisition.InstallationInstructionUnavailable { reason: r } =>
           join(["NEXT: no installation step can be addressed: ", r as String], "")
-        InstallationInstructionReady { intervention: i, install_url: _ } =>
+        gunbc.github_app_acquisition.InstallationInstructionReady { intervention: i, install_url: _ } =>
           join(["NEXT: ", intervention_text(intervention: i)], "")
       }
-    InstallationConsentInsufficient { reason: r } =>
+    gunbc.github_app_acquisition.InstallationConsentInsufficient { reason: r } =>
       join(["NEXT: the installation exists and grants less than the census consent (", r as String, "). The account holder must open that installation's settings, select the repositories the census may read and approve every permission the App requests, then re-run this receipt. Do not install again: an App is installed once per account."], "")
-    InstallationReadingAmbiguous { reason: r } =>
+    gunbc.github_app_acquisition.InstallationReadingAmbiguous { reason: r } =>
       join(["NEXT: re-run this receipt; the installation reading contradicted itself (", r as String, ") and nothing was admitted. Do not install or re-consent on the strength of it."], "")
-    InstallationReadingUnavailable { reason: _ } =>
+    gunbc.github_app_acquisition.InstallationReadingUnavailable { reason: _ } =>
       "NEXT: if the read was refused, mint a fresh App JWT and export it as GITHUB_APP_JWT, then re-run this receipt; if the listing was not walked to exhaustion, no operator act repairs it until the transport carries the Link header (census_app_installation_population_frontier_rows). DO NOT go and install the App on the strength of this: the installation fact was NOT READ, so it may already be granted, and a consent flow is not what repairs an unreadable reading."
-    CustodyMissing { reason: _ } =>
-      join(["NEXT: ", intervention_text(intervention: app_key_supply_intervention(identity: census_app_identity))], "")
+    gunbc.github_app_acquisition.CustodyMissing { reason: _ } =>
+      join(["NEXT: ", intervention_text(intervention: gunbc.github_app_acquisition.app_key_supply_intervention(identity: gunbc.github_app_acquisition.census_app_identity))], "")
   }
 }
 
-data custody_probe_slug: NonEmptyStr = "probe-custody-receipt-not-a-real-app"
+data custody_probe_slug: std.types.NonEmptyStr = "probe-custody-receipt-not-a-real-app"
 
 data custody_probe_pem_bytes: String = "-----BEGIN RSA PRIVATE KEY-----probe-not-a-key-----END RSA PRIVATE KEY-----"
 
-data custody_probe_issuance: GitHubAppCredentialIssuance = CredentialIssuedOnce {
-  app_id: GitHubAppId { value: 0 },
+data custody_probe_issuance: extdeps.github.app.GitHubAppCredentialIssuance = extdeps.github.app.CredentialIssuedOnce {
+  app_id: extdeps.github.app.GitHubAppId { value: 0 },
   slug: custody_probe_slug,
   pem: custody_probe_pem_bytes as Secret,
   webhook_secret: Present { value: "probe-webhook-secret" as Secret },
-  client_id: "Iv1.probe" as NonEmptyStr,
+  client_id: "Iv1.probe" as std.types.NonEmptyStr,
   client_secret: "probe-client-secret" as Secret,
 }
 
-fn custody_probe_cleanup(paths: CustodyHandoffPaths) -> Bool {
-  let pem_removed = shell.Remove.RecursiveForce(path: paths.pem).success
-  let client_secret_removed = shell.Remove.RecursiveForce(path: paths.client_secret).success
-  let webhook_secret_removed = shell.Remove.RecursiveForce(path: paths.webhook_secret).success
-  let identity_removed = shell.Remove.RecursiveForce(path: paths.identity).success
+fn custody_probe_cleanup(paths: gunbc.github_app_acquisition.CustodyHandoffPaths) -> Bool {
+  let pem_removed = extdeps.shell.shell.Remove.RecursiveForce(path: paths.pem).success
+  let client_secret_removed = extdeps.shell.shell.Remove.RecursiveForce(path: paths.client_secret).success
+  let webhook_secret_removed = extdeps.shell.shell.Remove.RecursiveForce(path: paths.webhook_secret).success
+  let identity_removed = extdeps.shell.shell.Remove.RecursiveForce(path: paths.identity).success
   pem_removed && client_secret_removed && webhook_secret_removed && identity_removed
 }
 
-fn custody_write_receipt() -> ProcessExit uses fs: std.resources.Filesystem {
+fn custody_write_receipt() -> std.process.ProcessExit uses fs: std.resources.Filesystem {
   match persist_issued_credentials(custody_name: custody_probe_slug, issuance: custody_probe_issuance) {
     CredentialNameUnsafe { name: s } =>
-      exit_failure(reason: join(["the probe slug was refused as unsafe: ", s as String], ""))
+      std.process.exit_failure(reason: join(["the probe slug was refused as unsafe: ", s as String], ""))
     CredentialPersistRefused { path: p, cause: c } =>
-      exit_failure(reason: join(["the custody write refused at ", p, ": ", c], ""))
+      std.process.exit_failure(reason: join(["the custody write refused at ", p, ": ", c], ""))
     CredentialsHandedOff { paths: paths } => {
-      let pem_read = Filesystem.Read(path: paths.pem)
-      let identity_read = Filesystem.Read(path: paths.identity)
+      let pem_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: paths.pem)
+      let identity_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: paths.identity)
       let removed = custody_probe_cleanup(paths: paths)
       if !pem_read.success {
-        exit_failure(reason: join(["the pem was reported written and could not be read back at ", paths.pem], ""))
+        std.process.exit_failure(reason: join(["the pem was reported written and could not be read back at ", paths.pem], ""))
       } else if pem_read.content != custody_probe_pem_bytes {
-        exit_failure(reason: join(["the bytes read back from ", paths.pem, " are not the bytes handed to the write"], ""))
+        std.process.exit_failure(reason: join(["the bytes read back from ", paths.pem, " are not the bytes handed to the write"], ""))
       } else if !identity_read.success {
-        exit_failure(reason: join(["the identity document was not written at ", paths.identity], ""))
+        std.process.exit_failure(reason: join(["the identity document was not written at ", paths.identity], ""))
       } else if !string_contains(s: identity_read.content, pattern: "record=AppAcquired") {
-        exit_failure(reason: "the identity document does not carry the acquisition-record edit the operator must make")
+        std.process.exit_failure(reason: "the identity document does not carry the acquisition-record edit the operator must make")
       } else if !removed {
-        exit_failure(reason: join(["the probe credentials were written and could not be removed; plaintext remains under ", census_app_custody_handoff_directory], ""))
+        std.process.exit_failure(reason: join(["the probe credentials were written and could not be removed; plaintext remains under ", gunbc.github_app_acquisition.census_app_custody_handoff_directory], ""))
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
     }
   }
 }
 
 fn persist_then_read_back(
-  custody_name: NonEmptyStr,
-  issuance: GitHubAppCredentialIssuance,
-) -> ProcessExit
+  custody_name: std.types.NonEmptyStr,
+  issuance: extdeps.github.app.GitHubAppCredentialIssuance,
+) -> std.process.ProcessExit
 {
   match persist_issued_credentials(custody_name: custody_name, issuance: issuance) {
     CredentialNameUnsafe { name: s } =>
@@ -767,36 +654,36 @@ fn persist_then_read_back(
   }
 }
 
-fn custody_preflight_receipt() -> ProcessExit uses fs: std.resources.Filesystem {
-  match custody_handoff_addressing(name: custody_probe_slug) {
-    CustodyNameNotPathSafe { name: n } =>
-      exit_failure(reason: join(["the probe name was refused as unsafe: ", n as String], ""))
-    CustodyAddressed { paths: paths } => {
+fn custody_preflight_receipt() -> std.process.ProcessExit uses fs: std.resources.Filesystem {
+  match gunbc.github_app_acquisition.custody_handoff_addressing(name: custody_probe_slug) {
+    gunbc.github_app_acquisition.CustodyNameNotPathSafe { name: n } =>
+      std.process.exit_failure(reason: join(["the probe name was refused as unsafe: ", n as String], ""))
+    gunbc.github_app_acquisition.CustodyAddressed { paths: paths } => {
       let clear_before = match custody_preflight(name: custody_probe_slug) {
         CustodyPathsClear { paths: _ } => true
         CustodyPathOccupied { path: _ } => false
         CustodyPreflightNameUnsafe { name: _ } => false
       }
-      let planted = Filesystem.Write(path: paths.pem, content: "stale probe pem")
+      let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: paths.pem, content: "stale probe pem")
       let occupied_after = match custody_preflight(name: custody_probe_slug) {
         CustodyPathOccupied { path: p } => p == paths.pem
         CustodyPathsClear { paths: _ } => false
         CustodyPreflightNameUnsafe { name: _ } => false
       }
-      let removed = shell.Remove.RecursiveForce(path: paths.pem).success
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: paths.pem).success
       if !clear_before {
-        exit_failure(reason: join(["the probe handoff was not clear before planting; stale residue at ", paths.pem], ""))
+        std.process.exit_failure(reason: join(["the probe handoff was not clear before planting; stale residue at ", paths.pem], ""))
       } else if !planted.success {
-        exit_failure(reason: join(["could not plant the probe file at ", paths.pem, ": ", planted.error], ""))
+        std.process.exit_failure(reason: join(["could not plant the probe file at ", paths.pem, ": ", planted.error], ""))
       } else if !occupied_after {
-        exit_failure(reason: join([
+        std.process.exit_failure(reason: join([
           "the preflight reported a CLEAR path while a file existed at ", paths.pem,
           " -- it would sit before the exchange and prevent nothing",
         ], ""))
       } else if !removed {
-        exit_failure(reason: join(["the probe file could not be removed from ", paths.pem], ""))
+        std.process.exit_failure(reason: join(["the probe file could not be removed from ", paths.pem], ""))
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
     }
   }

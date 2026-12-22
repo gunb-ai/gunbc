@@ -1,22 +1,10 @@
 module gunbc.host_custody_export_receipt
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.content_hash { Sha256DigestHex, sha256_hex_digest }
-import product.host_identity { HostIdentity }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.cloud.gcp.secret_manager {
-  SmResolvedVersionIdentity,
-  decode_sm_resolved_version_identity_wire,
-  SmResolvedVersionIdentityDecoded,
-  SmResolvedVersionIdentityDecodeRefused,
-}
 
 data host_custody_export_receipt_suffix: String = ".gunbc-export-receipt"
 
-fn host_custody_export_receipt_path(placed_path: NonEmptyStr) -> NonEmptyStr {
-  concat(placed_path as String, host_custody_export_receipt_suffix) as NonEmptyStr
+fn host_custody_export_receipt_path(placed_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(placed_path as String, host_custody_export_receipt_suffix) as std.types.NonEmptyStr
 }
 
 data host_custody_export_generation_standing: String = "the exact generation deployed by managed custody"
@@ -24,12 +12,12 @@ data host_custody_export_generation_standing: String = "the exact generation dep
 data host_custody_export_receipt_header: String = "HostCustodyExportReceipt"
 
 type HostCustodyExportReceipt {
-  sm_version: SmResolvedVersionIdentity
-  host: HostIdentity
-  placement: NonEmptyStr
-  reader: NonEmptyStr
-  publisher: NonEmptyStr
-  content_sha256: Sha256DigestHex
+  sm_version: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity
+  host: product.host_identity.HostIdentity
+  placement: std.types.NonEmptyStr
+  reader: std.types.NonEmptyStr
+  publisher: std.types.NonEmptyStr
+  content_sha256: std.content_hash.Sha256DigestHex
 }
 
 fn host_custody_export_receipt_wire(receipt: HostCustodyExportReceipt) -> String {
@@ -49,9 +37,9 @@ type HostCustodyExportReceiptDecodeRefusal
   = ReceiptWireMissingHeader
   | ReceiptWireDuplicatedHeader
   | ReceiptWireWhitespace
-  | ReceiptWireMissingField { field: NonEmptyStr }
-  | ReceiptWireEmptyField { field: NonEmptyStr }
-  | ReceiptWireDuplicatedField { field: NonEmptyStr }
+  | ReceiptWireMissingField { field: std.types.NonEmptyStr }
+  | ReceiptWireEmptyField { field: std.types.NonEmptyStr }
+  | ReceiptWireDuplicatedField { field: std.types.NonEmptyStr }
   | ReceiptWireUnknownField { field: String }
   | ReceiptWireDigestNotSha256
   | ReceiptWireVersionNotIdentity
@@ -76,7 +64,7 @@ fn host_custody_export_receipt_decode_refusal_text(cause: HostCustodyExportRecei
   }
 }
 
-data receipt_wire_keys: List<String> = [
+data receipt_wire_keys: std.types.List<String> = [
   "sm_version",
   "host",
   "placement",
@@ -89,13 +77,13 @@ data receipt_wire_keys: List<String> = [
 type ReceiptWireSplit {
   count: Int
   at: Int
-  acc: List<String>
+  acc: std.types.List<String>
 }
 
-fn receipt_wire_drop_trailing_empty(parts: List<String>) -> List<String> {
+fn receipt_wire_drop_trailing_empty(parts: std.types.List<String>) -> std.types.List<String> {
   match last(parts) {
-    Absent => []
-    Present { value: t } =>
+    std.optional.Absent => []
+    std.optional.Present { value: t } =>
       if t == "" {
         fold(parts, init: ReceiptWireSplit { count: count(parts), at: 0, acc: [] }, f: (acc, seg) =>
           ReceiptWireSplit {
@@ -109,45 +97,45 @@ fn receipt_wire_drop_trailing_empty(parts: List<String>) -> List<String> {
   }
 }
 
-fn receipt_wire_lines(text: String) -> List<String> {
+fn receipt_wire_lines(text: String) -> std.types.List<String> {
   receipt_wire_drop_trailing_empty(parts: split(s: text, delimiter: "\n"))
 }
 
-fn receipt_wire_has_whitespace(lines: List<String>) -> Bool {
-  any(lines, l => l == "" || trim(s: l) != l)
+fn receipt_wire_has_whitespace(lines: std.types.List<String>) -> Bool {
+  any(lines, l => l == "" || std.algebra.trim(s: l) != l)
 }
 
 fn receipt_wire_line_key(line: String) -> String? {
   match split(s: line, delimiter: "=") |> first {
-    Absent => none
-    Present { value: k } =>
+    std.optional.Absent => none
+    std.optional.Present { value: k } =>
       if k == line {
         none
       } else {
-        Present { value: k }
+        std.optional.Present { value: k }
       }
   }
 }
 
 fn receipt_wire_line_value(line: String) -> String {
   match split(s: line, delimiter: "=") |> skip(n: 1) |> first {
-    Absent => ""
-    Present { value: rest } => join(split(s: line, delimiter: "=") |> skip(n: 1), "=")
+    std.optional.Absent => ""
+    std.optional.Present { value: rest } => join(split(s: line, delimiter: "=") |> skip(n: 1), "=")
   }
 }
 
-fn receipt_wire_key_count(lines: List<String>, key: String) -> Int {
+fn receipt_wire_key_count(lines: std.types.List<String>, key: String) -> Int {
   count(filter(lines, l => starts_with(s: l, prefix: concat(key, "="))))
 }
 
-fn receipt_wire_header_count(lines: List<String>) -> Int {
+fn receipt_wire_header_count(lines: std.types.List<String>) -> Int {
   count(filter(lines, l => l == host_custody_export_receipt_header))
 }
 
-fn receipt_wire_value(lines: List<String>, key: String) -> String {
+fn receipt_wire_value(lines: std.types.List<String>, key: String) -> String {
   match filter(lines, l => starts_with(s: l, prefix: concat(key, "="))) |> first {
-    Absent => ""
-    Present { value: line } => receipt_wire_line_value(line: line)
+    std.optional.Absent => ""
+    std.optional.Present { value: line } => receipt_wire_line_value(line: line)
   }
 }
 
@@ -155,21 +143,21 @@ fn receipt_wire_key_known(key: String) -> Bool {
   any(receipt_wire_keys, k => k == key)
 }
 
-fn receipt_wire_first_unknown(lines: List<String>) -> String? {
+fn receipt_wire_first_unknown(lines: std.types.List<String>) -> String? {
   fold(lines, init: none, f: (acc, line) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if line == host_custody_export_receipt_header {
           none
         } else {
           match receipt_wire_line_key(line: line) {
-            Absent => Present { value: line }
-            Present { value: k } =>
+            std.optional.Absent => std.optional.Present { value: line }
+            std.optional.Present { value: k } =>
               if receipt_wire_key_known(key: k) {
                 none
               } else {
-                Present { value: k }
+                std.optional.Present { value: k }
               }
           }
         }
@@ -177,13 +165,13 @@ fn receipt_wire_first_unknown(lines: List<String>) -> String? {
   )
 }
 
-fn receipt_wire_first_duplicate(lines: List<String>) -> String? {
+fn receipt_wire_first_duplicate(lines: std.types.List<String>) -> String? {
   fold(receipt_wire_keys, init: none, f: (acc, key) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if receipt_wire_key_count(lines: lines, key: key) > 1 {
-          Present { value: key }
+          std.optional.Present { value: key }
         } else {
           none
         }
@@ -191,13 +179,13 @@ fn receipt_wire_first_duplicate(lines: List<String>) -> String? {
   )
 }
 
-fn receipt_wire_first_missing(lines: List<String>) -> String? {
+fn receipt_wire_first_missing(lines: std.types.List<String>) -> String? {
   fold(receipt_wire_keys, init: none, f: (acc, key) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if receipt_wire_key_count(lines: lines, key: key) == 0 {
-          Present { value: key }
+          std.optional.Present { value: key }
         } else {
           none
         }
@@ -208,8 +196,8 @@ fn receipt_wire_first_missing(lines: List<String>) -> String? {
 fn host_custody_export_receipt_decode(text: String) -> HostCustodyExportReceiptDecode {
   let lines = receipt_wire_lines(text: text)
   match lines |> first {
-    Absent => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireMissingHeader }
-    Present { value: first_line } =>
+    std.optional.Absent => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireMissingHeader }
+    std.optional.Present { value: first_line } =>
       if first_line != host_custody_export_receipt_header {
         HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireMissingHeader }
       } else {
@@ -220,14 +208,14 @@ fn host_custody_export_receipt_decode(text: String) -> HostCustodyExportReceiptD
             HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireDuplicatedHeader }
           } else {
             match receipt_wire_first_unknown(lines: lines) {
-              Present { value: k } => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireUnknownField { field: k } }
-              Absent =>
+              std.optional.Present { value: k } => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireUnknownField { field: k } }
+              std.optional.Absent =>
                 match receipt_wire_first_duplicate(lines: lines) {
-                  Present { value: k } => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireDuplicatedField { field: k as NonEmptyStr } }
-                  Absent =>
+                  std.optional.Present { value: k } => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireDuplicatedField { field: k as std.types.NonEmptyStr } }
+                  std.optional.Absent =>
                     match receipt_wire_first_missing(lines: lines) {
-                      Present { value: k } => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireMissingField { field: k as NonEmptyStr } }
-                      Absent => host_custody_export_receipt_decode_fields(lines: lines)
+                      std.optional.Present { value: k } => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireMissingField { field: k as std.types.NonEmptyStr } }
+                      std.optional.Absent => host_custody_export_receipt_decode_fields(lines: lines)
                     }
                 }
             }
@@ -237,7 +225,7 @@ fn host_custody_export_receipt_decode(text: String) -> HostCustodyExportReceiptD
   }
 }
 
-fn host_custody_export_receipt_decode_fields(lines: List<String>) -> HostCustodyExportReceiptDecode {
+fn host_custody_export_receipt_decode_fields(lines: std.types.List<String>) -> HostCustodyExportReceiptDecode {
   let standing = receipt_wire_value(lines: lines, key: "generation_standing")
   if standing != host_custody_export_generation_standing {
     HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireGenerationStandingMismatch }
@@ -247,31 +235,31 @@ fn host_custody_export_receipt_decode_fields(lines: List<String>) -> HostCustody
     let reader_text = receipt_wire_value(lines: lines, key: "reader")
     let publisher_text = receipt_wire_value(lines: lines, key: "publisher")
     if host_text == "" {
-      HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "host" as NonEmptyStr } }
+      HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "host" as std.types.NonEmptyStr } }
     } else {
       if placement_text == "" {
-        HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "placement" as NonEmptyStr } }
+        HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "placement" as std.types.NonEmptyStr } }
       } else {
         if reader_text == "" {
-          HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "reader" as NonEmptyStr } }
+          HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "reader" as std.types.NonEmptyStr } }
         } else {
           if publisher_text == "" {
-            HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "publisher" as NonEmptyStr } }
+            HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireEmptyField { field: "publisher" as std.types.NonEmptyStr } }
           } else {
-            match decode_sm_resolved_version_identity_wire(name: receipt_wire_value(lines: lines, key: "sm_version")) {
-              SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
+            match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: receipt_wire_value(lines: lines, key: "sm_version")) {
+              extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
                 HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireVersionNotIdentity }
-              SmResolvedVersionIdentityDecoded { identity } =>
-                match sha256_hex_digest(hex: receipt_wire_value(lines: lines, key: "content_sha256")) {
-                  Absent => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireDigestNotSha256 }
-                  Present { value: d } =>
+              extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity } =>
+                match std.content_hash.sha256_hex_digest(hex: receipt_wire_value(lines: lines, key: "content_sha256")) {
+                  std.optional.Absent => HostCustodyExportReceiptDecodeRefused { cause: ReceiptWireDigestNotSha256 }
+                  std.optional.Present { value: d } =>
                     HostCustodyExportReceiptDecoded {
                       receipt: HostCustodyExportReceipt {
                         sm_version: identity,
-                        host: host_text as HostIdentity,
-                        placement: placement_text as NonEmptyStr,
-                        reader: reader_text as NonEmptyStr,
-                        publisher: publisher_text as NonEmptyStr,
+                        host: host_text as product.host_identity.HostIdentity,
+                        placement: placement_text as std.types.NonEmptyStr,
+                        reader: reader_text as std.types.NonEmptyStr,
+                        publisher: publisher_text as std.types.NonEmptyStr,
                         content_sha256: d.hex,
                       },
                     }
@@ -285,9 +273,9 @@ fn host_custody_export_receipt_decode_fields(lines: List<String>) -> HostCustody
 }
 
 type SnapshotCustodyDeclaration {
-  path: NonEmptyStr
-  secret: SecretRef
-  host: HostIdentity
-  reader: NonEmptyStr
-  publisher: NonEmptyStr
+  path: std.types.NonEmptyStr
+  secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  host: product.host_identity.HostIdentity
+  reader: std.types.NonEmptyStr
+  publisher: std.types.NonEmptyStr
 }

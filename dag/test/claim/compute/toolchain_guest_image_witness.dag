@@ -1,99 +1,82 @@
 module test.claim.compute.toolchain_guest_image_witness
 
-import std.types { String, Bool, List, EpochSecs }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import std.measure { byte_size, byte_size_count }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.virtualization.firecracker { FirecrackerAarch64, FirecrackerX86_64 }
-import gunbc.host.host_disk_observation { DiskObserved, DiskObservationRefused }
-import gunbc.compute.toolchain_guest_image {
-  toolchain_guest_recipe_for, toolchain_guest_recipe_digest, toolchain_guest_recipe_commands,
-  ToolchainGuestRecipeDeclared, ToolchainGuestRecipeUndeclared,
-  ToolchainGuestReceipt, ToolchainGuestReceiptReading, ToolchainGuestRetention, toolchain_guest_receipt_text, toolchain_guest_receipt_of_text, toolchain_guest_receipt_reading,
-  ToolchainGuestReceiptRead, ToolchainGuestReceiptAbsent, ToolchainGuestReceiptUnreadable,
-  toolchain_guest_retention, toolchain_guest_supersession_bound_seconds,
-  ToolchainGuestKeep, ToolchainGuestRemove, ToolchainGuestRetentionRefused,
-  toolchain_guest_build_peak, toolchain_guest_disk_admission,
-  ToolchainGuestDiskAdmitted, ToolchainGuestDiskShort, ToolchainGuestDiskUnread,
-}
 
-fn w_digest_of(commands: List<ArgvCommand>) -> String {
-  toolchain_guest_recipe_digest(base_sha256: "b", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String
+fn w_digest_of(commands: std.types.List<extdeps.exec.command.ArgvCommand>) -> String {
+  gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_digest(base_sha256: "b", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String
 }
 
 test fn the_recipe_changes_when_a_tree_command_changes() -> Bool {
-  let commands = toolchain_guest_recipe_commands()
-  let fewer = skip(commands, 1)
+  let commands = gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_commands()
+  let fewer = std.algebra.skip(commands, 1)
   length(fewer) == length(commands) - 1
     && w_digest_of(commands: commands) == w_digest_of(commands: commands)
     && w_digest_of(commands: commands) != w_digest_of(commands: fewer)
 }
 
 test fn the_recipe_changes_when_a_pin_changes() -> Bool {
-  let commands = toolchain_guest_recipe_commands()
-  (toolchain_guest_recipe_digest(base_sha256: "b", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String)
-    != (toolchain_guest_recipe_digest(base_sha256: "b2", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String)
+  let commands = gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_commands()
+  (gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_digest(base_sha256: "b", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String)
+    != (gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_digest(base_sha256: "b2", dist_sha256: "r", closure_rows: "c\n", commands: commands) as String)
 }
 
 test fn the_recipe_is_declared_for_aarch64_only() -> Bool {
-  let arm = match toolchain_guest_recipe_for(arch: FirecrackerAarch64) { ToolchainGuestRecipeDeclared { digest: _ } => true  ToolchainGuestRecipeUndeclared { reason: _ } => false }
-  let x86 = match toolchain_guest_recipe_for(arch: FirecrackerX86_64) { ToolchainGuestRecipeDeclared { digest: _ } => false  ToolchainGuestRecipeUndeclared { reason: _ } => true }
+  let arm = match gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_for(arch: extdeps.virtualization.firecracker.FirecrackerAarch64) { gunbc.compute.toolchain_guest_image.ToolchainGuestRecipeDeclared { digest: _ } => true  gunbc.compute.toolchain_guest_image.ToolchainGuestRecipeUndeclared { reason: _ } => false }
+  let x86 = match gunbc.compute.toolchain_guest_image.toolchain_guest_recipe_for(arch: extdeps.virtualization.firecracker.FirecrackerX86_64) { gunbc.compute.toolchain_guest_image.ToolchainGuestRecipeDeclared { digest: _ } => false  gunbc.compute.toolchain_guest_image.ToolchainGuestRecipeUndeclared { reason: _ } => true }
   arm && x86
 }
 
-data w_installed_at: EpochSecs = 1000
+data w_installed_at: std.types.EpochSecs = 1000
 
 test fn a_receipt_reads_back_what_was_written() -> Bool {
-  let installed = match toolchain_guest_receipt_of_text(text: toolchain_guest_receipt_text(recipe: "rec", sha256: "abc", installed_at: Present { value: w_installed_at })) {
-    ToolchainGuestReceiptRead { receipt } => receipt.recipe == "rec" && receipt.sha256 == "abc" && match receipt.installed_at { Present { value: t } => t == w_installed_at  Absent => false }
+  let installed = match gunbc.compute.toolchain_guest_image.toolchain_guest_receipt_of_text(text: gunbc.compute.toolchain_guest_image.toolchain_guest_receipt_text(recipe: "rec", sha256: "abc", installed_at: (std.optional.Present { value: w_installed_at }))) {
+    gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptRead { receipt } => receipt.recipe == "rec" && receipt.sha256 == "abc" && match receipt.installed_at { std.optional.Present { value: t } => t == w_installed_at  std.optional.Absent => false }
     _ => false
   }
-  let built = match toolchain_guest_receipt_of_text(text: toolchain_guest_receipt_text(recipe: "rec", sha256: "abc", installed_at: none)) {
-    ToolchainGuestReceiptRead { receipt } => match receipt.installed_at { Present { value: _ } => false  Absent => true }
+  let built = match gunbc.compute.toolchain_guest_image.toolchain_guest_receipt_of_text(text: gunbc.compute.toolchain_guest_image.toolchain_guest_receipt_text(recipe: "rec", sha256: "abc", installed_at: none)) {
+    gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptRead { receipt } => match receipt.installed_at { std.optional.Present { value: _ } => false  std.optional.Absent => true }
     _ => false
   }
-  let absent = match toolchain_guest_receipt_reading(text: none) { ToolchainGuestReceiptAbsent => true  _ => false }
-  let garbled = match toolchain_guest_receipt_of_text(text: "recipe=rec\nsha256=abc\ninstalled_at=soon\n") { ToolchainGuestReceiptUnreadable { reason: _ } => true  _ => false }
+  let absent = match gunbc.compute.toolchain_guest_image.toolchain_guest_receipt_reading(text: none) { gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptAbsent => true  _ => false }
+  let garbled = match gunbc.compute.toolchain_guest_image.toolchain_guest_receipt_of_text(text: "recipe=rec\nsha256=abc\ninstalled_at=soon\n") { gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptUnreadable { reason: _ } => true  _ => false }
   installed && built && absent && garbled
 }
 
-fn w_declared(installed_at: EpochSecs?) -> ToolchainGuestReceiptReading {
-  ToolchainGuestReceiptRead { receipt: ToolchainGuestReceipt { recipe: "new", sha256: "abc", installed_at: installed_at } }
+fn w_declared(installed_at: std.types.EpochSecs?) -> gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptReading {
+  gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptRead { receipt: gunbc.compute.toolchain_guest_image.ToolchainGuestReceipt { recipe: "new", sha256: "abc", installed_at: installed_at } }
 }
 
-fn w_is_keep(r: ToolchainGuestRetention) -> Bool { match r { ToolchainGuestKeep { recipe: _, reason: _ } => true  _ => false } }
-fn w_is_refused(r: ToolchainGuestRetention) -> Bool { match r { ToolchainGuestRetentionRefused { reason: _ } => true  _ => false } }
+fn w_is_keep(r: gunbc.compute.toolchain_guest_image.ToolchainGuestRetention) -> Bool { match r { gunbc.compute.toolchain_guest_image.ToolchainGuestKeep { recipe: _, reason: _ } => true  _ => false } }
+fn w_is_refused(r: gunbc.compute.toolchain_guest_image.ToolchainGuestRetention) -> Bool { match r { gunbc.compute.toolchain_guest_image.ToolchainGuestRetentionRefused { reason: _ } => true  _ => false } }
 
 test fn a_recipe_younger_than_the_lease_bound_is_kept() -> Bool {
-  w_is_keep(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: w_installed_at + toolchain_guest_supersession_bound_seconds() - 1))
+  w_is_keep(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: std.optional.Present { value: w_installed_at }), now: w_installed_at + gunbc.compute.toolchain_guest_image.toolchain_guest_supersession_bound_seconds() - 1))
 }
 
 test fn a_recipe_superseded_for_the_lease_bound_is_removed() -> Bool {
-  match toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: w_installed_at + toolchain_guest_supersession_bound_seconds()) {
-    ToolchainGuestRemove { recipe } => recipe == "old"
+  match gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: (std.optional.Present { value: w_installed_at })), now: w_installed_at + gunbc.compute.toolchain_guest_image.toolchain_guest_supersession_bound_seconds()) {
+    gunbc.compute.toolchain_guest_image.ToolchainGuestRemove { recipe } => recipe == "old"
     _ => false
   }
 }
 
 test fn an_uninstalled_declared_recipe_supersedes_nothing_and_the_declared_recipe_stays() -> Bool {
-  w_is_keep(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: ToolchainGuestReceiptAbsent, now: 999999999))
-    && w_is_keep(toolchain_guest_retention(installed: "new", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: 999999999))
+  w_is_keep(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptAbsent, now: 999999999))
+    && w_is_keep(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "new", declared_recipe: "new", declared: w_declared(installed_at: std.optional.Present { value: w_installed_at }), now: 999999999))
 }
 
 test fn retention_refuses_what_it_cannot_judge() -> Bool {
-  let late = w_installed_at + toolchain_guest_supersession_bound_seconds() + 1
-  w_is_refused(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: ToolchainGuestReceiptUnreadable { reason: "x" }, now: late))
-    && w_is_refused(toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: none), now: late))
-    && w_is_refused(toolchain_guest_retention(installed: "old", declared_recipe: "other", declared: w_declared(installed_at: Present { value: w_installed_at }), now: late))
-    && w_is_refused(toolchain_guest_retention(installed: "..", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: late))
-    && w_is_refused(toolchain_guest_retention(installed: "a/b", declared_recipe: "new", declared: w_declared(installed_at: Present { value: w_installed_at }), now: late))
+  let late = w_installed_at + gunbc.compute.toolchain_guest_image.toolchain_guest_supersession_bound_seconds() + 1
+  w_is_refused(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: gunbc.compute.toolchain_guest_image.ToolchainGuestReceiptUnreadable { reason: "x" }, now: late))
+    && w_is_refused(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "old", declared_recipe: "new", declared: w_declared(installed_at: none), now: late))
+    && w_is_refused(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "old", declared_recipe: "other", declared: w_declared(installed_at: std.optional.Present { value: w_installed_at }), now: late))
+    && w_is_refused(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "..", declared_recipe: "new", declared: w_declared(installed_at: std.optional.Present { value: w_installed_at }), now: late))
+    && w_is_refused(gunbc.compute.toolchain_guest_image.toolchain_guest_retention(installed: "a/b", declared_recipe: "new", declared: w_declared(installed_at: std.optional.Present { value: w_installed_at }), now: late))
 }
 
 test fn the_free_space_admission_is_the_declared_peak() -> Bool {
-  let peak = byte_size_count(b: toolchain_guest_build_peak())
-  let short = match toolchain_guest_disk_admission(path: "/x", observed: DiskObserved { free_bytes: byte_size(count: peak - 1), observed_on: "/x" }) { ToolchainGuestDiskShort { path: _, available: _, needed: _ } => true  _ => false }
-  let enough = match toolchain_guest_disk_admission(path: "/x", observed: DiskObserved { free_bytes: byte_size(count: peak), observed_on: "/x" }) { ToolchainGuestDiskAdmitted => true  _ => false }
-  let unread = match toolchain_guest_disk_admission(path: "/x", observed: DiskObservationRefused { detail: "df exited 1" }) { ToolchainGuestDiskUnread { path: _, detail: _ } => true  _ => false }
+  let peak = std.measure.byte_size_count(b: gunbc.compute.toolchain_guest_image.toolchain_guest_build_peak())
+  let short = match gunbc.compute.toolchain_guest_image.toolchain_guest_disk_admission(path: "/x", observed: (gunbc.host.host_disk_observation.DiskObserved { free_bytes: std.measure.byte_size(count: peak - 1), observed_on: "/x" })) { gunbc.compute.toolchain_guest_image.ToolchainGuestDiskShort { path: _, available: _, needed: _ } => true  _ => false }
+  let enough = match gunbc.compute.toolchain_guest_image.toolchain_guest_disk_admission(path: "/x", observed: (gunbc.host.host_disk_observation.DiskObserved { free_bytes: std.measure.byte_size(count: peak), observed_on: "/x" })) { gunbc.compute.toolchain_guest_image.ToolchainGuestDiskAdmitted => true  _ => false }
+  let unread = match gunbc.compute.toolchain_guest_image.toolchain_guest_disk_admission(path: "/x", observed: (gunbc.host.host_disk_observation.DiskObservationRefused { detail: "df exited 1" })) { gunbc.compute.toolchain_guest_image.ToolchainGuestDiskUnread { path: _, detail: _ } => true  _ => false }
   short && enough && unread
 }

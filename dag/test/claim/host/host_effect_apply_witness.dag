@@ -1,43 +1,16 @@
 module test.claim.host.host_effect_apply_witness
-import std.algebra { string_contains }
-import std.types { NonEmptyStr }
-import std.effects { AppendEffect, IdempotencyEvidence, LatticeEffect, NonIdempotent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.realization_reconcile { Converged, NotConverged, reconciliation_converged }
-import extdeps.access.posix_effective_principal { EffectivePosixPrincipalRead }
-import extdeps.bmc.types { GetSystem, RedfishSystemAction }
-import gunbc.host.host_effect {
-  BmcController, BootstrapFragment, ConvergeLoop, ConvergePlan, Drive, EmitArtifactThenThinRun,
-  HostEffectIntent, HostEffectTransport, HostOs, LiveDeployRetract, LocalShell,
-  NodeControlPlane, OneShot, ProbeToolchainHomeInterference, ReadEffectivePosixPrincipal,
-  RedfishAction, RunnerLocalHost, SshShell, ThinInvocation,
-  host_effect_converge_loop_evidence, host_effect_drive_from_evidence, host_effect_identity_evidence,
-}
-import gunbc.host.host_effect_realize {
-  ConvergeDirective, ShellExecObserved, host_effect_apply, host_effect_drive_directive,
-  reconcile_shell_exec_observed, ungated_live_deploy_emission_refusal,
-}
-import gunbc.host.host_converge {
-  BlindApply, ConvergeKnob, DeferToSubmodule, GunbcPinnedTree, GunbcSlice, HostConverge, NoMembershipProbe,
-  gunbc_ctrl_read_pin_script, gunbc_dag_root_submodule_path, gunbc_dashboard_live_apply_policy,
-  gunbc_green_place_marker_spec, gunbc_host_ctrl_checkout_path, gunbc_host_gunbc_root_path,
-  gunbc_pinned_binary_provenance_policy, gunbc_pinned_tree_desired_label, gunbc_root_env_key,
-}
-import gunbc.fleet.fleet_enrollment { FreshStandup }
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn host_os_target() -> NodeControlPlane {
-  HostOs { node: srv1_host }
+fn host_os_target() -> gunbc.host.host_effect.NodeControlPlane {
+  gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }
 }
 
-fn bmc_target() -> NodeControlPlane {
-  BmcController { node: srv1_host }
+fn bmc_target() -> gunbc.host.host_effect.NodeControlPlane {
+  gunbc.host.host_effect.BmcController { node: gunbc.fleet.fleet_intent.srv1_host }
 }
 
-fn directive_is_settled(d: ConvergeDirective) -> Bool {
+fn directive_is_settled(d: gunbc.host.host_effect_realize.ConvergeDirective) -> Bool {
   match d {
     Settled => true
     ReDrive => false
@@ -45,7 +18,7 @@ fn directive_is_settled(d: ConvergeDirective) -> Bool {
   }
 }
 
-fn directive_is_redrive(d: ConvergeDirective) -> Bool {
+fn directive_is_redrive(d: gunbc.host.host_effect_realize.ConvergeDirective) -> Bool {
   match d {
     Settled => false
     ReDrive => true
@@ -53,7 +26,7 @@ fn directive_is_redrive(d: ConvergeDirective) -> Bool {
   }
 }
 
-fn directive_is_refused(d: ConvergeDirective) -> Bool {
+fn directive_is_refused(d: gunbc.host.host_effect_realize.ConvergeDirective) -> Bool {
   match d {
     Settled => false
     ReDrive => false
@@ -62,230 +35,230 @@ fn directive_is_refused(d: ConvergeDirective) -> Bool {
 }
 
 test fn witness_typed_read_on_host_success_converges() -> Bool {
-  reconciliation_converged(r: host_effect_apply(
+  std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_converge_frontier_failure_fails_closed() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ConvergePlan { policy: fixture_srv1_host_converge() },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ConvergePlan { policy: fixture_srv1_host_converge() },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_redfish_on_bmc_unimplemented_fails_closed() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: bmc_target(),
-    effect: RedfishAction { action: GetSystem },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.RedfishAction { action: extdeps.bmc.types.GetSystem },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_redfish_on_hostos_typed_mismatch() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: RedfishAction { action: GetSystem },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.RedfishAction { action: extdeps.bmc.types.GetSystem },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_typed_read_on_bmc_typed_mismatch() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: bmc_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_runner_local_probe_remote_transport_refuses_before_execution() -> Bool {
-  match host_effect_apply(
-    target: RunnerLocalHost,
-    effect: ProbeToolchainHomeInterference {},
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "203.0.113.1" as NonEmptyStr }
+  match gunbc.host.host_effect_realize.host_effect_apply(
+    target: gunbc.host.host_effect.RunnerLocalHost,
+    effect: (gunbc.host.host_effect.ProbeToolchainHomeInterference {}),
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: (gunbc.host.host_effect.SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr })
   ) {
-    NotConverged { reason: why, applied: _ } =>
-      string_contains(s: why, pattern: "requires LocalShell on RunnerLocalHost")
-        && string_contains(s: why, pattern: "SshShell")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+      std.algebra.string_contains(s: why, pattern: "requires LocalShell on RunnerLocalHost")
+        && std.algebra.string_contains(s: why, pattern: "SshShell")
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_converge_policy_redrives_not_converged() -> Bool {
-  directive_is_redrive(d: host_effect_drive_directive(r: host_effect_apply(
+  directive_is_redrive(d: gunbc.host.host_effect_realize.host_effect_drive_directive(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_converge_loop_evidence,
-    transport: EmitArtifactThenThinRun {
-      bootstrap: BootstrapFragment { script: "" },
-      invocation: ThinInvocation { argv: [] },
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+      bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "" },
+      invocation: gunbc.host.host_effect.ThinInvocation { argv: [] },
     }
   )))
 }
 
 test fn witness_oneshot_policy_terminal_not_converged() -> Bool {
-  directive_is_settled(d: host_effect_drive_directive(r: host_effect_apply(
+  directive_is_settled(d: gunbc.host.host_effect_realize.host_effect_drive_directive(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_identity_evidence,
-    transport: EmitArtifactThenThinRun {
-      bootstrap: BootstrapFragment { script: "" },
-      invocation: ThinInvocation { argv: [] },
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+      bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "" },
+      invocation: gunbc.host.host_effect.ThinInvocation { argv: [] },
     }
   )))
 }
 
 test fn witness_incompatible_is_refused_terminal() -> Bool {
-  directive_is_refused(d: host_effect_drive_directive(r: host_effect_apply(
+  directive_is_refused(d: gunbc.host.host_effect_realize.host_effect_drive_directive(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: RedfishAction { action: GetSystem },
-    evidence: host_effect_converge_loop_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.RedfishAction { action: extdeps.bmc.types.GetSystem },
+    evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   )))
 }
 
 test fn witness_converged_is_settled() -> Bool {
-  directive_is_settled(d: host_effect_drive_directive(r: host_effect_apply(
+  directive_is_settled(d: gunbc.host.host_effect_realize.host_effect_drive_directive(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_converge_loop_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   )))
 }
 
 test fn witness_ssh_shell_unreachable_fails_closed() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_identity_evidence,
-    transport: SshShell { ssh_host: "203.0.113.1" as NonEmptyStr }
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.SshShell { ssh_host: "203.0.113.1" as std.types.NonEmptyStr }
   ))
 }
 
 test fn witness_typed_read_artifact_transport_fails_closed() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-    evidence: host_effect_identity_evidence,
-    transport: EmitArtifactThenThinRun {
-      bootstrap: BootstrapFragment { script: "" },
-      invocation: ThinInvocation { argv: [] },
+    effect: gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {} },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
+      bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "" },
+      invocation: gunbc.host.host_effect.ThinInvocation { argv: [] },
     }
   ))
 }
 
 test fn witness_process_failure_preserves_observed_stdout() -> Bool {
-  match reconcile_shell_exec_observed(
-    observed: ShellExecObserved {
+  match gunbc.host.host_effect_realize.reconcile_shell_exec_observed(
+    observed: (gunbc.host.host_effect_realize.ShellExecObserved {
       exit_code: 1, success: false,
       stdout: "host-effect-preflight-marker", stderr: "",
-    },
-    intent: HostEffectIntent {
+    }),
+    intent: (gunbc.host.host_effect.HostEffectIntent {
       target: host_os_target(),
-      effect: ReadEffectivePosixPrincipal { read: EffectivePosixPrincipalRead {} },
-      evidence: host_effect_identity_evidence,
-      transport: LocalShell,
+      effect: (gunbc.host.host_effect.ReadEffectivePosixPrincipal { read: (extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {}) }),
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+      transport: gunbc.host.host_effect.LocalShell,
       privilege_denial: none,
-    },
+    }),
   ) {
-    NotConverged { reason: why, applied: _ } =>
-      string_contains(s: why, pattern: "host-effect-preflight-marker")
-        && string_contains(s: why, pattern: "--- stdout ---")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+      std.algebra.string_contains(s: why, pattern: "host-effect-preflight-marker")
+        && std.algebra.string_contains(s: why, pattern: "--- stdout ---")
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_identity_evidence_derives_oneshot_drive() -> Bool {
-  host_effect_drive_from_evidence(evidence: host_effect_identity_evidence) == OneShot
+  gunbc.host.host_effect.host_effect_drive_from_evidence(evidence: gunbc.host.host_effect.host_effect_identity_evidence) == gunbc.host.host_effect.OneShot
 }
 
 test fn witness_converge_loop_evidence_derives_converge_drive() -> Bool {
-  host_effect_drive_from_evidence(evidence: host_effect_converge_loop_evidence) == ConvergeLoop
+  gunbc.host.host_effect.host_effect_drive_from_evidence(evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence) == gunbc.host.host_effect.ConvergeLoop
 }
 
-data witness_arbitrary_non_idempotent_evidence: IdempotencyEvidence = NonIdempotent {
-  shape: AppendEffect,
+data witness_arbitrary_non_idempotent_evidence: std.effects.IdempotencyEvidence = std.effects.NonIdempotent {
+  shape: std.effects.AppendEffect,
   reason: "breaking side effect — not a converge-loop authorization",
 }
 
 test fn witness_arbitrary_non_idempotent_derives_oneshot_not_redrive() -> Bool {
-  host_effect_drive_from_evidence(evidence: witness_arbitrary_non_idempotent_evidence) == OneShot
+  gunbc.host.host_effect.host_effect_drive_from_evidence(evidence: witness_arbitrary_non_idempotent_evidence) == gunbc.host.host_effect.OneShot
 }
 
 test fn witness_lattice_breaking_shape_derives_oneshot_not_redrive() -> Bool {
-  host_effect_drive_from_evidence(evidence: LatticeEffect { shape: AppendEffect }) == OneShot
+  gunbc.host.host_effect.host_effect_drive_from_evidence(evidence: std.effects.LatticeEffect { shape: std.effects.AppendEffect }) == gunbc.host.host_effect.OneShot
 }
 
-fn fixture_srv1_host_converge() -> HostConverge {
-  HostConverge {
-    identity: srv1_host.identity,
+fn fixture_srv1_host_converge() -> gunbc.host.host_converge.HostConverge {
+  gunbc.host.host_converge.HostConverge {
+    identity: gunbc.fleet.fleet_intent.srv1_host.identity,
     knobs: [
-      ConvergeKnob {
-        slice: GunbcSlice,
+      gunbc.host.host_converge.ConvergeKnob {
+        slice: gunbc.host.host_converge.GunbcSlice,
         name: "pinned_tree_sha",
-        desired: gunbc_pinned_tree_desired_label,
-        target: GunbcPinnedTree {
-          gunbc_root_env_key: gunbc_root_env_key,
-          gunbc_root_path: gunbc_host_gunbc_root_path,
-          dag_root: DeferToSubmodule { submodule_path: gunbc_dag_root_submodule_path },
-          ctrl_checkout_path: gunbc_host_ctrl_checkout_path,
-          binary: gunbc_pinned_binary_provenance_policy(),
-          pin_read_script: gunbc_ctrl_read_pin_script,
-          green_place_marker: gunbc_green_place_marker_spec(),
-          live_apply: gunbc_dashboard_live_apply_policy(),
+        desired: gunbc.host.host_converge.gunbc_pinned_tree_desired_label,
+        target: gunbc.host.host_converge.GunbcPinnedTree {
+          gunbc_root_env_key: gunbc.host.host_converge.gunbc_root_env_key,
+          gunbc_root_path: gunbc.host.host_converge.gunbc_host_gunbc_root_path,
+          dag_root: gunbc.host.host_converge.DeferToSubmodule { submodule_path: gunbc.host.host_converge.gunbc_dag_root_submodule_path },
+          ctrl_checkout_path: gunbc.host.host_converge.gunbc_host_ctrl_checkout_path,
+          binary: gunbc.host.host_converge.gunbc_pinned_binary_provenance_policy(),
+          pin_read_script: gunbc.host.host_converge.gunbc_ctrl_read_pin_script,
+          green_place_marker: gunbc.host.host_converge.gunbc_green_place_marker_spec(),
+          live_apply: gunbc.host.host_converge.gunbc_dashboard_live_apply_policy(),
         },
-        apply_mode: FreshStandup,
-        no_op: BlindApply,
+        apply_mode: gunbc.fleet.fleet_enrollment.FreshStandup,
+        no_op: gunbc.host.host_converge.BlindApply,
       }
     ],
-    membership: NoMembershipProbe,
+    membership: gunbc.host.host_converge.NoMembershipProbe,
   }
 }
 
 test fn witness_converge_plan_fail_closed_on_knob_frontier() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ConvergePlan { policy: fixture_srv1_host_converge() },
-    evidence: host_effect_converge_loop_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ConvergePlan { policy: fixture_srv1_host_converge() },
+    evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_converge_plan_on_bmc_typed_mismatch() -> Bool {
-  !reconciliation_converged(r: host_effect_apply(
+  !std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: bmc_target(),
-    effect: ConvergePlan { policy: fixture_srv1_host_converge() },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ConvergePlan { policy: fixture_srv1_host_converge() },
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   ))
 }
 
 test fn witness_converge_plan_redrives_on_frontier() -> Bool {
-  directive_is_redrive(d: host_effect_drive_directive(r: host_effect_apply(
+  directive_is_redrive(d: gunbc.host.host_effect_realize.host_effect_drive_directive(r: gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: ConvergePlan { policy: fixture_srv1_host_converge() },
-    evidence: host_effect_converge_loop_evidence,
-    transport: LocalShell
+    effect: gunbc.host.host_effect.ConvergePlan { policy: fixture_srv1_host_converge() },
+    evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    transport: gunbc.host.host_effect.LocalShell
   )))
 }
 
 test fn the_ungated_dispatcher_refuses_a_live_deploy_retract() -> Bool {
-  match host_effect_apply(
+  match gunbc.host.host_effect_realize.host_effect_apply(
     target: host_os_target(),
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    evidence: host_effect_identity_evidence,
-    transport: LocalShell,
+    effect: (gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }),
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    NotConverged { reason: r, applied: _ } => r == ungated_live_deploy_emission_refusal
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } => r == gunbc.host.host_effect_realize.ungated_live_deploy_emission_refusal
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }

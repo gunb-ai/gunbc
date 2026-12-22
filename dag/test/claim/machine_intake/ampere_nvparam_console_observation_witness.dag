@@ -1,19 +1,10 @@
 module test.claim.machine_intake.ampere_nvparam_console_observation_witness
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present }
-import extdeps.ampere.nvparam { NvParamKeyDefined, NvParamKeyUndefined, nvparam_key_in, nvparam_key_index, nvparam_keys }
-import gunbc.machine_intake.ampere_nvparam_console_observation {
-  NvParamConsoleObservation, NvParamSetting, ampere_nvparam_console_observation, ampere_nvparam_console_text,
-}
-import gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation { mtcollins1_run_a_sparse_reference_capture }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn key_named(key: Int, name: String) -> Bool {
-  match nvparam_key_in(index: nvparam_key_index(), key: key) { NvParamKeyDefined { key: k } => (k.name as String) == name NvParamKeyUndefined { key: _ } => false }
+  match extdeps.ampere.nvparam.nvparam_key_in(index: extdeps.ampere.nvparam.nvparam_key_index(), key: key) { extdeps.ampere.nvparam.NvParamKeyDefined { key: k } => (k.name as String) == name extdeps.ampere.nvparam.NvParamKeyUndefined { key: _ } => false }
 }
 
 test fn the_header_keys_resolve_by_region_base_plus_eight_per_parameter() -> Bool {
@@ -23,93 +14,93 @@ test fn the_header_keys_resolve_by_region_base_plus_eight_per_parameter() -> Boo
     && key_named(key: 49184, name: "NV_SI_RO_BOARD_S0_DIMM_AVAIL")
     && key_named(key: 49192, name: "NV_SI_RO_BOARD_S1_DIMM_AVAIL")
     && key_named(key: 50552, name: "NV_SI_RO_BOARD_2P_CE_MASK_THRESHOLD")
-    && count(nvparam_keys) == 513
+    && count(extdeps.ampere.nvparam.nvparam_keys) == 513
 }
 
 test fn red_a_key_the_header_does_not_define_is_its_number() -> Bool {
-  match nvparam_key_in(index: nvparam_key_index(), key: 32801) { NvParamKeyUndefined { key: n } => n == 32801 NvParamKeyDefined { key: _ } => false }
+  match extdeps.ampere.nvparam.nvparam_key_in(index: extdeps.ampere.nvparam.nvparam_key_index(), key: 32801) { extdeps.ampere.nvparam.NvParamKeyUndefined { key: n } => n == 32801 extdeps.ampere.nvparam.NvParamKeyDefined { key: _ } => false }
 }
 
-fn nvparam_setting_named(o: NvParamConsoleObservation, name: String) -> Int? {
-  match filter(o.settings, s => match s.key { NvParamKeyDefined { key: k } => (k.name as String) == name NvParamKeyUndefined { key: _ } => false }).first() {
-    Present { value: s } => Present { value: s.value }
+fn nvparam_setting_named(o: gunbc.machine_intake.ampere_nvparam_console_observation.NvParamConsoleObservation, name: String) -> Int? {
+  match filter(o.settings, s => match s.key { extdeps.ampere.nvparam.NvParamKeyDefined { key: k } => (k.name as String) == name extdeps.ampere.nvparam.NvParamKeyUndefined { key: _ } => false }).first() {
+    std.optional.Present { value: s } => std.optional.Present { value: s.value }
     Absent => none
   }
 }
 
-fn has_value(o: NvParamConsoleObservation, name: String, v: Int) -> Bool {
-  match nvparam_setting_named(o: o, name: name) { Present { value: x } => x == v Absent => false }
+fn has_value(o: gunbc.machine_intake.ampere_nvparam_console_observation.NvParamConsoleObservation, name: String, v: Int) -> Bool {
+  match nvparam_setting_named(o: o, name: name) { std.optional.Present { value: x } => x == v Absent => false }
 }
 
-fn carries(o: NvParamConsoleObservation, name: String) -> Bool {
-  match nvparam_setting_named(o: o, name: name) { Present { value: _ } => true Absent => false }
+fn carries(o: gunbc.machine_intake.ampere_nvparam_console_observation.NvParamConsoleObservation, name: String) -> Bool {
+  match nvparam_setting_named(o: o, name: name) { std.optional.Present { value: _ } => true Absent => false }
 }
 
 test fn rows_are_read_only_inside_a_section() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["    8020: 0x5 (5)\r", "User Configuration Setting:\r", "    8020: 0x5 (5)\r", "    8120: 0x12C (300)\r", "Board Configuration Setting:\r", "    C020: 0xFFFF (65535)\r", "next line\r", "    C028: 0xFFFF (65535)\r"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["    8020: 0x5 (5)\r", "User Configuration Setting:\r", "    8020: 0x5 (5)\r", "    8120: 0x12C (300)\r", "Board Configuration Setting:\r", "    C020: 0xFFFF (65535)\r", "next line\r", "    C028: 0xFFFF (65535)\r"])
   count(o.settings) == 3
     && has_value(o: o, name: "NV_SI_SEC_WDT_BIOS_EXP_MINS", v: 300)
     && !carries(o: o, name: "NV_SI_RO_BOARD_S1_DIMM_AVAIL")
 }
 
 test fn a_negative_decimal_rendering_of_a_large_value_agrees() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["Board Configuration Setting:", "    C080: 0xFFFFFF01 (-255)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["Board Configuration Setting:", "    C080: 0xFFFFFF01 (-255)"])
   count(o.settings) == 1 && count(o.malformed) == 0
 }
 
 test fn red_hex_and_decimal_that_disagree_are_malformed_not_a_setting() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    8020: 0x5 (6)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    8020: 0x5 (6)"])
   count(o.settings) == 0 && count(o.malformed) == 1
 }
 
 test fn red_a_key_outside_its_sections_region_is_malformed() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    C020: 0xFFFF (65535)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    C020: 0xFFFF (65535)"])
   count(o.settings) == 0 && count(o.malformed) == 1
 }
 
 test fn red_a_value_past_uint32_is_malformed() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    8020: 0x100000000 (0)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    8020: 0x100000000 (0)"])
   count(o.settings) == 0 && count(o.malformed) == 1
 }
 
 test fn red_an_unsigned_decimal_for_a_large_value_is_malformed() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["Board Configuration Setting:", "    C080: 0xFFFFFF01 (4294967041)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["Board Configuration Setting:", "    C080: 0xFFFFFF01 (4294967041)"])
   count(o.settings) == 0 && count(o.malformed) == 1
 }
 
 test fn red_an_off_stride_key_is_malformed() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    8021: 0x5 (5)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["User Configuration Setting:", "    8021: 0x5 (5)"])
   count(o.settings) == 0 && count(o.malformed) == 1
 }
 
 test fn an_on_stride_unlisted_key_is_an_explicit_unknown() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["Manufacturer Configuration Setting:", "    41A8: 0x1 (1)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["Manufacturer Configuration Setting:", "    41A8: 0x1 (1)"])
   count(o.settings) == 1 && count(o.malformed) == 0
-    && (match o.settings.first() { Present { value: st } => match st.key { NvParamKeyUndefined { key: n } => n == 16808 NvParamKeyDefined { key: _ } => false } Absent => false })
+    && (match o.settings.first() { std.optional.Present { value: st } => match st.key { extdeps.ampere.nvparam.NvParamKeyUndefined { key: n } => n == 16808 extdeps.ampere.nvparam.NvParamKeyDefined { key: _ } => false } Absent => false })
 }
 
 test fn red_a_key_past_the_regions_param_max_is_malformed() -> Bool {
-  let o = ampere_nvparam_console_observation(lines: ["Board Configuration Setting:", "    C800: 0x1 (1)"])
+  let o = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["Board Configuration Setting:", "    C800: 0x1 (1)"])
   count(o.settings) == 0 && count(o.malformed) == 1
 }
 
 test fn a_capture_without_a_dump_says_so() -> Bool {
-  ampere_nvparam_console_text(o: ampere_nvparam_console_observation(lines: ["UEFI firmware booting"])) == "NVPARAM: no Configuration Setting section in this capture"
+  gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_text(o: gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: ["UEFI firmware booting"])) == "NVPARAM: no Configuration Setting section in this capture"
 }
 
 fn without_rendered_cr(line: String) -> String {
   if line.ends_with("^M") { line.substring(start: 0, end: line.length() - 2) } else { line }
 }
 
-fn run_a_observation() -> NvParamConsoleObservation {
-  let content = Filesystem.Read(path: mtcollins1_run_a_sparse_reference_capture.artifact_path as String).content
+fn run_a_observation() -> gunbc.machine_intake.ampere_nvparam_console_observation.NvParamConsoleObservation {
+  let content = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_run_a_sparse_reference_capture.artifact_path as String).content
   let from_dump = concat("User Configuration Setting:", join(content.split(sep: "User Configuration Setting:").skip(n: 1), "User Configuration Setting:"))
-  ampere_nvparam_console_observation(lines: map(from_dump.split(sep: "\n").take(n: 50), l => without_rendered_cr(line: l)))
+  gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_observation(lines: map(from_dump.split(sep: "\n").take(n: 50), l => without_rendered_cr(line: l)))
 }
 
 test fn run_a_dump_reads_into_named_settings_and_renders_them() -> Bool {
   let o = run_a_observation()
-  let t = ampere_nvparam_console_text(o: o)
+  let t = gunbc.machine_intake.ampere_nvparam_console_observation.ampere_nvparam_console_text(o: o)
   count(o.settings) > 40 && count(o.malformed) == 0
     && has_value(o: o, name: "NV_SI_WDT_BIOS_EXP_MINS", v: 5)
     && has_value(o: o, name: "NV_SI_SEC_WDT_BIOS_EXP_MINS", v: 300)

@@ -1,30 +1,27 @@
 module gunbc.principal_mention
 
-import gunbc.principal_projection { PrincipalRef, principal_ref_label, principal_ref_parse_label }
-import extdeps.uri.percent_encoding { uri_percent_encode_component, UriPercentComponentEncoded, UriPercentComponentRefused }
-import extdeps.http.form_urlencoded { form_component }
 
 data principal_mention_scheme: String = "gunbc-principal:"
-fn principal_mention_uri(principal: PrincipalRef) -> String {
-  match uri_percent_encode_component(value: principal_ref_label(p: principal) as NonEmptyStr) {
-    UriPercentComponentEncoded(wire) => concat(principal_mention_scheme, wire as String)
-    UriPercentComponentRefused { cause: _ } => ""
+fn principal_mention_uri(principal: gunbc.principal_projection.PrincipalRef) -> String {
+  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: gunbc.principal_projection.principal_ref_label(p: principal) as NonEmptyStr) {
+    extdeps.uri.percent_encoding.UriPercentComponentEncoded(wire) => concat(principal_mention_scheme, wire as String)
+    extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => ""
   }
 }
-fn principal_mention_read(uri: String) -> PrincipalRef? {
+fn principal_mention_read(uri: String) -> gunbc.principal_projection.PrincipalRef? {
   let prefix_length = string_length(s: principal_mention_scheme)
   if substring(s: uri, start: 0, end: prefix_length) != principal_mention_scheme || string_contains(s: uri, pattern: "+") { none }
   else {
-    match form_component(wire: substring(s: uri, start: prefix_length, end: string_length(s: uri))) {
+    match extdeps.http.form_urlencoded.form_component(wire: substring(s: uri, start: prefix_length, end: string_length(s: uri))) {
       Absent => none
-      Present { value: label } => match principal_ref_parse_label(s: label) {
+      Present { value: label } => match gunbc.principal_projection.principal_ref_parse_label(s: label) {
         Absent => none
         Present { value: principal } => if principal_mention_uri(principal: principal) == uri { Present { value: principal } } else { none }
       }
     }
   }
 }
-fn principal_mention_markdown(principal: PrincipalRef, label: String) -> String {
+fn principal_mention_markdown(principal: gunbc.principal_projection.PrincipalRef, label: String) -> String {
   let snapshot = replace(replace(replace(label, "\\", "\\\\"), "[", "\\["), "]", "\\]")
   join(["[@", snapshot, "](", principal_mention_uri(principal: principal), ")"], "")
 }

@@ -1,93 +1,79 @@
 module test.claim.extdeps.apt_package_of_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
-import std.types { Bool, String }
-import extdeps.tools { CliTool, SourceApt, apt_package_of, apt_binary_path_of }
-import extdeps.tools.sshpass { sshpass_cli_tool }
-import extdeps.tools.websocat { websocat_cli_tool }
-import extdeps.tools.mosquitto_pub { mosquitto_pub_cli_tool }
-import extdeps.package_managers.apt { package_sshpass, package_nfct, apt_installed_bin_path, apt_bin_dir }
-import extdeps.netfilter.nfct { nfct_cli_tool }
-import gunbc.fleet.fleet_posix_accounts { fleet_nfct_binary_path, fleet_conntrack_binary_path, fleet_iptables_legacy_save_binary_path, fleet_nft_binary_path }
-import extdeps.tools.conntrack { conntrack_cli_tool }
-import extdeps.netfilter.iptables_legacy { iptables_legacy_save_cli_tool }
-import extdeps.nftables.ruleset { nft_cli_tool }
-import gunbc.host.host_cli_dependency { microvm_network_host_cli_requirements }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn apt_package_of_resolves_the_declared_package() -> Bool {
-  match apt_package_of(tool: sshpass_cli_tool) {
-    Present { value: p } => (p as String) == (package_sshpass as String)
-    Absent => false
+  match extdeps.tools.apt_package_of(tool: extdeps.tools.sshpass.sshpass_cli_tool) {
+    std.optional.Present { value: p } => (p as String) == (extdeps.package_managers.apt.package_sshpass as String)
+    std.optional.Absent => false
   }
 }
 
 test fn a_tool_with_no_apt_source_resolves_to_absent() -> Bool {
-  match apt_package_of(tool: websocat_cli_tool) {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.tools.apt_package_of(tool: extdeps.tools.websocat.websocat_cli_tool) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn the_resolved_package_is_not_the_binary_name() -> Bool {
-  match apt_package_of(tool: mosquitto_pub_cli_tool) {
-    Present { value: p } => (p as String) != (mosquitto_pub_cli_tool.program.invocation as String)
-    Absent => false
+  match extdeps.tools.apt_package_of(tool: extdeps.tools.mosquitto_pub.mosquitto_pub_cli_tool) {
+    std.optional.Present { value: p } => (p as String) != (extdeps.tools.mosquitto_pub.mosquitto_pub_cli_tool.program.invocation as String)
+    std.optional.Absent => false
   }
 }
 
 test fn apt_installed_bin_path_is_apt_bin_dir_plus_the_binary_name() -> Bool {
-  (apt_installed_bin_path(bin_dir: apt_bin_dir, binary: sshpass_cli_tool.program.invocation) as String)
-    == concat(apt_bin_dir as String, concat("/", sshpass_cli_tool.program.invocation as String))
+  (extdeps.package_managers.apt.apt_installed_bin_path(bin_dir: extdeps.package_managers.apt.apt_bin_dir, binary: extdeps.tools.sshpass.sshpass_cli_tool.program.invocation) as String)
+    == concat(extdeps.package_managers.apt.apt_bin_dir as String, concat("/", extdeps.tools.sshpass.sshpass_cli_tool.program.invocation as String))
 }
 
 test fn the_nfct_row_derives_the_path_the_helper_read_execs() -> Bool {
-  match apt_binary_path_of(tool: nfct_cli_tool) {
-    Present { value: p } => (p as String) == (fleet_nfct_binary_path as String)
-    Absent => false
+  match extdeps.tools.apt_binary_path_of(tool: extdeps.netfilter.nfct.nfct_cli_tool) {
+    std.optional.Present { value: p } => (p as String) == (gunbc.fleet.fleet_posix_accounts.fleet_nfct_binary_path as String)
+    std.optional.Absent => false
   }
 }
 
-data nfct_declared_in_the_wrong_dir: CliTool = CliTool {
-  program: nfct_cli_tool.program,
+data nfct_declared_in_the_wrong_dir: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.netfilter.nfct.nfct_cli_tool.program,
   min_version: none,
-  installable_via: [SourceApt { package: package_nfct, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_nfct, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
 test fn a_row_declaring_the_wrong_dir_derives_a_path_the_readback_refuses() -> Bool {
-  match apt_binary_path_of(tool: nfct_declared_in_the_wrong_dir) {
-    Present { value: p } => (p as String) != (fleet_nfct_binary_path as String)
-    Absent => false
+  match extdeps.tools.apt_binary_path_of(tool: nfct_declared_in_the_wrong_dir) {
+    std.optional.Present { value: p } => (p as String) != (gunbc.fleet.fleet_posix_accounts.fleet_nfct_binary_path as String)
+    std.optional.Absent => false
   }
 }
 
 test fn a_tool_with_no_apt_source_has_no_declared_path() -> Bool {
-  match apt_binary_path_of(tool: websocat_cli_tool) {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.tools.apt_binary_path_of(tool: extdeps.tools.websocat.websocat_cli_tool) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn row_derives(tool: CliTool, exec_path: String) -> Bool {
-  match apt_binary_path_of(tool: tool) {
-    Present { value: p } => (p as String) == exec_path
-    Absent => false
+fn row_derives(tool: extdeps.tools.CliTool, exec_path: String) -> Bool {
+  match extdeps.tools.apt_binary_path_of(tool: tool) {
+    std.optional.Present { value: p } => (p as String) == exec_path
+    std.optional.Absent => false
   }
 }
 
 test fn every_slot_network_reader_row_derives_its_exec_path() -> Bool {
-  row_derives(tool: conntrack_cli_tool, exec_path: fleet_conntrack_binary_path as String)
-    && row_derives(tool: iptables_legacy_save_cli_tool, exec_path: fleet_iptables_legacy_save_binary_path as String)
-    && row_derives(tool: nft_cli_tool, exec_path: fleet_nft_binary_path as String)
-    && row_derives(tool: nfct_cli_tool, exec_path: fleet_nfct_binary_path as String)
+  row_derives(tool: extdeps.tools.conntrack.conntrack_cli_tool, exec_path: gunbc.fleet.fleet_posix_accounts.fleet_conntrack_binary_path as String)
+    && row_derives(tool: extdeps.netfilter.iptables_legacy.iptables_legacy_save_cli_tool, exec_path: gunbc.fleet.fleet_posix_accounts.fleet_iptables_legacy_save_binary_path as String)
+    && row_derives(tool: extdeps.nftables.ruleset.nft_cli_tool, exec_path: gunbc.fleet.fleet_posix_accounts.fleet_nft_binary_path as String)
+    && row_derives(tool: extdeps.netfilter.nfct.nfct_cli_tool, exec_path: gunbc.fleet.fleet_posix_accounts.fleet_nfct_binary_path as String)
 }
 
 test fn the_slot_network_roster_is_four_acquirable_readers() -> Bool {
-  length(microvm_network_host_cli_requirements) == 4
-    && fold(microvm_network_host_cli_requirements, init: true, f: (acc, t) => acc && match apt_package_of(tool: t) {
-         Present { value: _ } => true
-         Absent => false
+  length(gunbc.host.host_cli_dependency.microvm_network_host_cli_requirements) == 4
+    && fold(gunbc.host.host_cli_dependency.microvm_network_host_cli_requirements, init: true, f: (acc, t) => acc && match extdeps.tools.apt_package_of(tool: t) {
+         std.optional.Present { value: _ } => true
+         std.optional.Absent => false
        })
 }

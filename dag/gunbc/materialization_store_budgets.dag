@@ -1,54 +1,45 @@
 module gunbc.materialization_store_budgets
 
-import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
 
-import std.types { List, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.measure { ByteSize, byte_size }
-import std.cache_identity { typed_module_artifact_kind, compute_work_artifact_kind, source_subject_artifact_kind, resolved_graph_artifact_kind }
-import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot }
-import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
-import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, local_store_budget_sum, materialization_store_local_facts_at }
-import extdeps.cache.types { CacheInterfaceCatalogFacts }
 
-data materialization_store_typed_module_budget_policy: ByteSize = byte_size(count: 4294967296)
+data materialization_store_typed_module_budget_policy: std.measure.ByteSize = std.measure.byte_size(count: 4294967296)
 
-data materialization_store_compute_work_budget_policy: ByteSize = byte_size(count: 1073741824)
+data materialization_store_compute_work_budget_policy: std.measure.ByteSize = std.measure.byte_size(count: 1073741824)
 
-data materialization_store_durable_family_budgets: List<LocalStoreFamilyBudget> = [
-  LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: typed_module_artifact_kind, budget: materialization_store_typed_module_budget_policy },
-  LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: materialization_store_compute_work_budget_policy },
+data materialization_store_durable_family_budgets: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget> = [
+  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.typed_module_artifact_kind, budget: materialization_store_typed_module_budget_policy },
+  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.compute_work_artifact_kind, budget: materialization_store_compute_work_budget_policy },
 ]
 
-data materialization_store_source_subject_budget_policy: ByteSize = byte_size(count: 268435456)
+data materialization_store_source_subject_budget_policy: std.measure.ByteSize = std.measure.byte_size(count: 268435456)
 
-data materialization_store_resolved_program_budget_policy: ByteSize = byte_size(count: 4294967296)
+data materialization_store_resolved_program_budget_policy: std.measure.ByteSize = std.measure.byte_size(count: 4294967296)
 
-data materialization_store_resolved_program_family_budget: LocalStoreFamilyBudget = LocalStoreFamilyBudget {
-  at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed },
-  family: resolved_graph_artifact_kind,
+data materialization_store_resolved_program_family_budget: extdeps.realization.materialization_store_local.LocalStoreFamilyBudget = extdeps.realization.materialization_store_local.LocalStoreFamilyBudget {
+  at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed },
+  family: std.cache_identity.resolved_graph_artifact_kind,
   budget: materialization_store_resolved_program_budget_policy,
 }
 
-fn materialization_store_family_budgets_for(root: MaterializationStoreRoot) -> List<LocalStoreFamilyBudget> {
+fn materialization_store_family_budgets_for(root: std.materialization_store_grant.MaterializationStoreRoot) -> std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget> {
   match root {
-    PersistentInstanceWorkspace { scope } =>
+    std.materialization_store_grant.PersistentInstanceWorkspace { scope } =>
       match scope {
-        RestrictedCompileServing => concat(materialization_store_durable_family_budgets, [
-          LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: source_subject_artifact_kind, budget: materialization_store_source_subject_budget_policy },
+        gunbc.persistent_instance_roots.RestrictedCompileServing => concat(materialization_store_durable_family_budgets, [
+          extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.source_subject_artifact_kind, budget: materialization_store_source_subject_budget_policy },
         ])
-        MacbookLocal => materialization_store_durable_family_budgets
+        gunbc.persistent_instance_roots.MacbookLocal => materialization_store_durable_family_budgets
         Srv1Lab => materialization_store_durable_family_budgets
-        Srv2Deploy => materialization_store_durable_family_budgets
+        gunbc.persistent_instance_roots.Srv2Deploy => materialization_store_durable_family_budgets
       }
-    DurableHostVolume => materialization_store_durable_family_budgets
-    FrameJobWorkspace { frame: _ } => materialization_store_durable_family_budgets
-    WitnessScratchRoot { root: _ } => materialization_store_durable_family_budgets
+    std.materialization_store_grant.DurableHostVolume => materialization_store_durable_family_budgets
+    std.materialization_store_grant.FrameJobWorkspace { frame: _ } => materialization_store_durable_family_budgets
+    std.materialization_store_grant.WitnessScratchRoot { root: _ } => materialization_store_durable_family_budgets
   }
 }
 
-data materialization_store_host_ceiling_bytes: ByteSize = local_store_budget_sum(budgets: materialization_store_durable_family_budgets)
+data materialization_store_host_ceiling_bytes: std.measure.ByteSize = extdeps.realization.materialization_store_local.local_store_budget_sum(budgets: materialization_store_durable_family_budgets)
 
-data materialization_store_local_facts: CacheInterfaceCatalogFacts = materialization_store_local_facts_at(ceiling: materialization_store_host_ceiling_bytes)
+data materialization_store_local_facts: extdeps.cache.types.CacheInterfaceCatalogFacts = extdeps.realization.materialization_store_local.materialization_store_local_facts_at(ceiling: materialization_store_host_ceiling_bytes)
 
-data materialization_store_durable_budgets_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: the TypecheckModuleRequest consumer (PR C2) opens the instance's DurableHostVolume through extdeps.realization.materialization_store_local passing materialization_store_durable_family_budgets. SUFFICIENT FOR: these rows bound a production store on every run that consumes it; until then they are read only by the host-ceiling control, and this row is retired by that landing and nothing else." as NonEmptyStr)
+data materialization_store_durable_budgets_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "TRIGGER: the TypecheckModuleRequest consumer (PR C2) opens the instance's DurableHostVolume through extdeps.realization.materialization_store_local passing materialization_store_durable_family_budgets. SUFFICIENT FOR: these rows bound a production store on every run that consumes it; until then they are read only by the host-ceiling control, and this row is retired by that landing and nothing else." as std.types.NonEmptyStr)

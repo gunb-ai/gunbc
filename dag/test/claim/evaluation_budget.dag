@@ -1,120 +1,88 @@
 module test.claim.evaluation_budget
 
-import std.types { NonEmptyStr, Bool, Int, String }
-import std.contract_identity { ContractIdentity, ContractNamingSurface, ContractName, ContractEpoch }
-import std.measure {
-  nanosecond,
-  nanosecond_count,
-  positive_millisecond,
-  positive_measure_count,
-}
-import std.evaluation_budget {
-  EvaluationClock,
-  ThreadCpu,
-  MonotonicWall,
-  evaluation_clock_key,
-  EvaluationEntryIdentity,
-  EvaluationLimit,
-  LimitUnset,
-  LimitSet,
-  EvaluationBudgetContract,
-  EvaluationBudgetPolicy,
-  EvaluationObservation,
-  EvaluationBudgetAxisAssessment,
-  NoFloorOnClock,
-  EvaluationWithinBudget,
-  EvaluationBudgetExceeded,
-  EvaluationBudgetRefusalConsequence,
-  evaluation_budget_assess,
-  evaluation_budget_entry,
-  evaluation_budget_refusal_consequence,
-  evaluation_budget_consequence_entry,
-  effective_nested_limit_nanos,
-  evaluation_budget_refusal_code,
+
+data witness_contract: std.contract_identity.ContractIdentity<std.evaluation_budget.EvaluationBudgetContract> = std.contract_identity.ContractIdentity {
+  surface: "gunbc.evaluation_budget" as std.contract_identity.ContractNamingSurface,
+  name: "roadmap_serve_handle" as std.contract_identity.ContractName,
+  epoch: "2026-09-01.1" as std.contract_identity.ContractEpoch,
 }
 
-data witness_contract: ContractIdentity<EvaluationBudgetContract> = ContractIdentity {
-  surface: "gunbc.evaluation_budget" as ContractNamingSurface,
-  name: "roadmap_serve_handle" as ContractName,
-  epoch: "2026-09-01.1" as ContractEpoch,
+data limit_10ms: std.evaluation_budget.EvaluationLimit = std.evaluation_budget.LimitSet {
+  limit: std.measure.positive_millisecond(count: std.measure.positive_measure_count(predecessor: 9)),
 }
 
-data limit_10ms: EvaluationLimit = LimitSet {
-  limit: positive_millisecond(count: positive_measure_count(predecessor: 9)),
-}
-
-data witness_policy: EvaluationBudgetPolicy = EvaluationBudgetPolicy {
+data witness_policy: std.evaluation_budget.EvaluationBudgetPolicy = std.evaluation_budget.EvaluationBudgetPolicy {
   contract: witness_contract,
   cpu_limit: limit_10ms,
-  wall_limit: LimitUnset,
+  wall_limit: std.evaluation_budget.LimitUnset,
 }
 
-fn observe(clock: EvaluationClock, nanos: Int) -> EvaluationObservation {
-  EvaluationObservation { clock: clock, elapsed: nanosecond(count: nanos) }
+fn observe(clock: std.evaluation_budget.EvaluationClock, nanos: Int) -> std.evaluation_budget.EvaluationObservation {
+  std.evaluation_budget.EvaluationObservation { clock: clock, elapsed: std.measure.nanosecond(count: nanos) }
 }
 
-fn assess(clock: EvaluationClock, nanos: Int) -> EvaluationBudgetAxisAssessment {
-  evaluation_budget_assess(policy: witness_policy, observation: observe(clock: clock, nanos: nanos))
+fn assess(clock: std.evaluation_budget.EvaluationClock, nanos: Int) -> std.evaluation_budget.EvaluationBudgetAxisAssessment {
+  std.evaluation_budget.evaluation_budget_assess(policy: witness_policy, observation: observe(clock: clock, nanos: nanos))
 }
 
 test fn witness_below_limit_meets_the_floor() -> Bool {
-  match assess(clock: ThreadCpu, nanos: 5000000) {
-    NoFloorOnClock { contract: _, clock: _ } => false
-    EvaluationWithinBudget { contract: c, clock: _, elapsed: _, limit: _ } =>
+  match assess(clock: std.evaluation_budget.ThreadCpu, nanos: 5000000) {
+    std.evaluation_budget.NoFloorOnClock { contract: _, clock: _ } => false
+    std.evaluation_budget.EvaluationWithinBudget { contract: c, clock: _, elapsed: _, limit: _ } =>
       (c.name as String) == "roadmap_serve_handle"
-    EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
+    std.evaluation_budget.EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
   }
 }
 
 test fn witness_equal_elapsed_meets_the_floor() -> Bool {
-  match assess(clock: ThreadCpu, nanos: 10000000) {
-    NoFloorOnClock { contract: _, clock: _ } => false
-    EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => true
-    EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
+  match assess(clock: std.evaluation_budget.ThreadCpu, nanos: 10000000) {
+    std.evaluation_budget.NoFloorOnClock { contract: _, clock: _ } => false
+    std.evaluation_budget.EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => true
+    std.evaluation_budget.EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
   }
 }
 
 test fn witness_above_limit_breaches_and_names_its_clock_and_contract() -> Bool {
-  match assess(clock: ThreadCpu, nanos: 11000000) {
-    NoFloorOnClock { contract: _, clock: _ } => false
-    EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
-    EvaluationBudgetExceeded { contract: c, clock: k, elapsed: _, limit: _, consequence: _ } =>
+  match assess(clock: std.evaluation_budget.ThreadCpu, nanos: 11000000) {
+    std.evaluation_budget.NoFloorOnClock { contract: _, clock: _ } => false
+    std.evaluation_budget.EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
+    std.evaluation_budget.EvaluationBudgetExceeded { contract: c, clock: k, elapsed: _, limit: _, consequence: _ } =>
       (c.name as String) == "roadmap_serve_handle"
-        && (evaluation_clock_key(c: k) as String) == "thread_cpu"
+        && (std.evaluation_budget.evaluation_clock_key(c: k) as String) == "thread_cpu"
   }
 }
 
 test fn witness_unset_limit_is_no_floor_not_a_met_floor() -> Bool {
-  match assess(clock: MonotonicWall, nanos: 999999999999) {
-    NoFloorOnClock { contract: c, clock: k } =>
+  match assess(clock: std.evaluation_budget.MonotonicWall, nanos: 999999999999) {
+    std.evaluation_budget.NoFloorOnClock { contract: c, clock: k } =>
       (c.name as String) == "roadmap_serve_handle"
-        && (evaluation_clock_key(c: k) as String) == "monotonic_wall"
-    EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
-    EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
+        && (std.evaluation_budget.evaluation_clock_key(c: k) as String) == "monotonic_wall"
+    std.evaluation_budget.EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
+    std.evaluation_budget.EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
   }
 }
 
 test fn witness_the_clock_selects_which_limit_applies() -> Bool {
-  match assess(clock: ThreadCpu, nanos: 999999999999) {
-    NoFloorOnClock { contract: _, clock: _ } => false
-    EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
-    EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } =>
-      match assess(clock: MonotonicWall, nanos: 999999999999) {
-        NoFloorOnClock { contract: _, clock: _ } => true
-        EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
-        EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
+  match assess(clock: std.evaluation_budget.ThreadCpu, nanos: 999999999999) {
+    std.evaluation_budget.NoFloorOnClock { contract: _, clock: _ } => false
+    std.evaluation_budget.EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
+    std.evaluation_budget.EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } =>
+      match assess(clock: std.evaluation_budget.MonotonicWall, nanos: 999999999999) {
+        std.evaluation_budget.NoFloorOnClock { contract: _, clock: _ } => true
+        std.evaluation_budget.EvaluationWithinBudget { contract: _, clock: _, elapsed: _, limit: _ } => false
+        std.evaluation_budget.EvaluationBudgetExceeded { contract: _, clock: _, elapsed: _, limit: _, consequence: _ } => false
       }
   }
 }
 
 test fn witness_only_a_breach_produces_a_consequence() -> Bool {
-  match evaluation_budget_refusal_consequence(assessment: assess(clock: ThreadCpu, nanos: 11000000)) {
+  match std.evaluation_budget.evaluation_budget_refusal_consequence(assessment: assess(clock: std.evaluation_budget.ThreadCpu, nanos: 11000000)) {
     Absent => false
     Present { value: c } =>
-      (evaluation_budget_consequence_entry(consequence: c).entry as String) == "roadmap_serve_handle"
-        && match evaluation_budget_refusal_consequence(assessment: assess(clock: ThreadCpu, nanos: 5000000)) {
+      (std.evaluation_budget.evaluation_budget_consequence_entry(consequence: c).entry as String) == "roadmap_serve_handle"
+        && match std.evaluation_budget.evaluation_budget_refusal_consequence(assessment: assess(clock: std.evaluation_budget.ThreadCpu, nanos: 5000000)) {
              Absent =>
-               match evaluation_budget_refusal_consequence(assessment: assess(clock: MonotonicWall, nanos: 999999999999)) {
+               match std.evaluation_budget.evaluation_budget_refusal_consequence(assessment: assess(clock: std.evaluation_budget.MonotonicWall, nanos: 999999999999)) {
                  Absent => true
                  Present { value: _ } => false
                }
@@ -124,14 +92,14 @@ test fn witness_only_a_breach_produces_a_consequence() -> Bool {
 }
 
 test fn witness_entry_is_projected_from_the_contract() -> Bool {
-  (evaluation_budget_entry(policy: witness_policy).entry as String) == "roadmap_serve_handle"
+  (std.evaluation_budget.evaluation_budget_entry(policy: witness_policy).entry as String) == "roadmap_serve_handle"
 }
 
 test fn witness_nested_limit_takes_the_smaller() -> Bool {
-  (nanosecond_count(n: effective_nested_limit_nanos(outer_remaining_nanos: nanosecond(count: 3000000), inner_limit_nanos: nanosecond(count: 9000000))) == 3000000)
-    && (nanosecond_count(n: effective_nested_limit_nanos(outer_remaining_nanos: nanosecond(count: 9000000), inner_limit_nanos: nanosecond(count: 3000000))) == 3000000)
+  (std.measure.nanosecond_count(n: std.evaluation_budget.effective_nested_limit_nanos(outer_remaining_nanos: std.measure.nanosecond(count: 3000000), inner_limit_nanos: std.measure.nanosecond(count: 9000000))) == 3000000)
+    && (std.measure.nanosecond_count(n: std.evaluation_budget.effective_nested_limit_nanos(outer_remaining_nanos: std.measure.nanosecond(count: 9000000), inner_limit_nanos: std.measure.nanosecond(count: 3000000))) == 3000000)
 }
 
 test fn witness_refusal_code_is_stable() -> Bool {
-  (evaluation_budget_refusal_code() as String) == "evaluation_budget_exceeded"
+  (std.evaluation_budget.evaluation_budget_refusal_code() as String) == "evaluation_budget_exceeded"
 }

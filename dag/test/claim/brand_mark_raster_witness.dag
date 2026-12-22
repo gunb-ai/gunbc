@@ -1,47 +1,37 @@
 module test.claim.brand_mark_raster_witness
 
-import std.types { Int, List }
-import std.optional { Absent, Present }
-import extdeps.color.srgb { Srgb8 }
-import extdeps.w3c.png { PngIndexedImage, PngRelativeColorimetric, PngEncoded, PngRefused, png_encode }
-import gunbc.design.brand_mark { FaceMark, RobotMark, brand_mark }
-import gunbc.design.brand_mark_raster {
-  BrandRasterSpec, BrandRasterPlacement, BrandClearGround, BrandBadgeGround, BrandRastered, BrandRasterRefused,
-  BrandRasterSizeOutOfRange, BrandRasterCanvasEmpty, BrandRasterMarkOutsideGround, brand_mark_raster, brand_raster_index,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data raster_witness_ink: Srgb8 = Srgb8 { r: 15, g: 15, b: 15 }
-data raster_witness_stone: Srgb8 = Srgb8 { r: 244, g: 241, b: 236 }
+data raster_witness_ink: extdeps.color.srgb.Srgb8 = extdeps.color.srgb.Srgb8 { r: 15, g: 15, b: 15 }
+data raster_witness_stone: extdeps.color.srgb.Srgb8 = extdeps.color.srgb.Srgb8 { r: 244, g: 241, b: 236 }
 
-fn raster_witness_clear(pixels: Int) -> BrandRasterSpec {
-  BrandRasterSpec { pixels: pixels, canvas: 120, ground: BrandClearGround, placement: BrandRasterPlacement { x: 0, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }
+fn raster_witness_clear(pixels: Int) -> gunbc.design.brand_mark_raster.BrandRasterSpec {
+  gunbc.design.brand_mark_raster.BrandRasterSpec { pixels: pixels, canvas: 120, ground: gunbc.design.brand_mark_raster.BrandClearGround, placement: gunbc.design.brand_mark_raster.BrandRasterPlacement { x: 0, y: 0, extent: 120 }, ink: raster_witness_ink, intent: extdeps.w3c.png.PngRelativeColorimetric }
 }
 
-fn raster_witness_favicon(pixels: Int) -> BrandRasterSpec {
-  BrandRasterSpec { pixels: pixels, canvas: 128, ground: BrandBadgeGround { paint: raster_witness_stone, corner: 28 }, placement: BrandRasterPlacement { x: 10, y: 12, extent: 108 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }
+fn raster_witness_favicon(pixels: Int) -> gunbc.design.brand_mark_raster.BrandRasterSpec {
+  gunbc.design.brand_mark_raster.BrandRasterSpec { pixels: pixels, canvas: 128, ground: gunbc.design.brand_mark_raster.BrandBadgeGround { paint: raster_witness_stone, corner: 28 }, placement: gunbc.design.brand_mark_raster.BrandRasterPlacement { x: 10, y: 12, extent: 108 }, ink: raster_witness_ink, intent: extdeps.w3c.png.PngRelativeColorimetric }
 }
 
-fn raster_witness_rows(spec: BrandRasterSpec, robot: Bool) -> List<List<Int>> {
-  match brand_mark_raster(mark: if robot { brand_mark(kind: RobotMark) } else { brand_mark(kind: FaceMark) }, spec: spec) {
-    BrandRastered { image } => image.rows
-    BrandRasterRefused { cause: _ } => []
+fn raster_witness_rows(spec: gunbc.design.brand_mark_raster.BrandRasterSpec, robot: Bool) -> std.types.List<std.types.List<Int>> {
+  match gunbc.design.brand_mark_raster.brand_mark_raster(mark: if robot { gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.RobotMark) } else { gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark) }, spec: spec) {
+    gunbc.design.brand_mark_raster.BrandRastered { image } => image.rows
+    gunbc.design.brand_mark_raster.BrandRasterRefused { cause: _ } => []
   }
 }
 
-fn raster_witness_at(rows: List<List<Int>>, x: Int, y: Int) -> Int {
+fn raster_witness_at(rows: std.types.List<std.types.List<Int>>, x: Int, y: Int) -> Int {
   match get(rows, y) {
-    Present { value } => match get(value, x) {
-      Present { value: v } => v
-      Absent => -1
+    std.optional.Present { value } => match get(value, x) {
+      std.optional.Present { value: v } => v
+      std.optional.Absent => -1
     }
-    Absent => -1
+    std.optional.Absent => -1
   }
 }
 
-fn raster_witness_mirrored(rows: List<List<Int>>) -> Bool {
+fn raster_witness_mirrored(rows: std.types.List<std.types.List<Int>>) -> Bool {
   count(rows) > 0 && count(filter(rows, r => r != reverse(r))) == 0
 }
 
@@ -53,64 +43,64 @@ test fn the_raster_is_left_right_symmetric() -> Bool {
 
 test fn shell_eye_and_outside_pixels_take_their_coverage() -> Bool {
   let rows = raster_witness_rows(spec: raster_witness_clear(pixels: 12), robot: false)
-  raster_witness_at(rows: rows, x: 1, y: 7) == brand_raster_index(a: 16, m: 16)
-    && raster_witness_at(rows: rows, x: 0, y: 0) == brand_raster_index(a: 0, m: 0)
-    && raster_witness_at(rows: rows, x: 3, y: 4) < brand_raster_index(a: 8, m: 8)
+  raster_witness_at(rows: rows, x: 1, y: 7) == gunbc.design.brand_mark_raster.brand_raster_index(a: 16, m: 16)
+    && raster_witness_at(rows: rows, x: 0, y: 0) == gunbc.design.brand_mark_raster.brand_raster_index(a: 0, m: 0)
+    && raster_witness_at(rows: rows, x: 3, y: 4) < gunbc.design.brand_mark_raster.brand_raster_index(a: 8, m: 8)
 }
 
 test fn the_badge_corner_is_antialiased_and_its_edge_opaque() -> Bool {
   let rows = raster_witness_rows(spec: raster_witness_favicon(pixels: 16), robot: false)
-  raster_witness_at(rows: rows, x: 0, y: 0) < brand_raster_index(a: 16, m: 0)
-    && raster_witness_at(rows: rows, x: 0, y: 8) == brand_raster_index(a: 16, m: 0)
+  raster_witness_at(rows: rows, x: 0, y: 0) < gunbc.design.brand_mark_raster.brand_raster_index(a: 16, m: 0)
+    && raster_witness_at(rows: rows, x: 0, y: 8) == gunbc.design.brand_mark_raster.brand_raster_index(a: 16, m: 0)
 }
 
 test fn the_raster_encodes_as_a_png() -> Bool {
-  match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: raster_witness_favicon(pixels: 16)) {
-    BrandRastered { image } => match png_encode(image: image) {
-      PngEncoded { octets } => count(octets) > 0
-      PngRefused { cause: _ } => false
+  match gunbc.design.brand_mark_raster.brand_mark_raster(mark: gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark), spec: raster_witness_favicon(pixels: 16)) {
+    gunbc.design.brand_mark_raster.BrandRastered { image } => match extdeps.w3c.png.png_encode(image: image) {
+      extdeps.w3c.png.PngEncoded { octets } => count(octets) > 0
+      extdeps.w3c.png.PngRefused { cause: _ } => false
     }
-    BrandRasterRefused { cause: _ } => false
+    gunbc.design.brand_mark_raster.BrandRasterRefused { cause: _ } => false
   }
 }
 
 fn raster_witness_refused_size() -> Bool {
-  match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: raster_witness_clear(pixels: 0)) {
-    BrandRasterRefused { cause } => match cause {
-      BrandRasterSizeOutOfRange { pixels } => pixels == 0
+  match gunbc.design.brand_mark_raster.brand_mark_raster(mark: gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark), spec: raster_witness_clear(pixels: 0)) {
+    gunbc.design.brand_mark_raster.BrandRasterRefused { cause } => match cause {
+      gunbc.design.brand_mark_raster.BrandRasterSizeOutOfRange { pixels } => pixels == 0
       _ => false
     }
-    BrandRastered { image: _ } => false
+    gunbc.design.brand_mark_raster.BrandRastered { image: _ } => false
   }
 }
 
 fn raster_witness_refused_extent() -> Bool {
-  match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: BrandRasterSpec { pixels: 8, canvas: 100, ground: BrandClearGround, placement: BrandRasterPlacement { x: 0, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }) {
-    BrandRasterRefused { cause } => match cause {
-      BrandRasterCanvasEmpty { canvas, extent } => canvas == 100 && extent == 120
+  match gunbc.design.brand_mark_raster.brand_mark_raster(mark: gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark), spec: (gunbc.design.brand_mark_raster.BrandRasterSpec { pixels: 8, canvas: 100, ground: gunbc.design.brand_mark_raster.BrandClearGround, placement: (gunbc.design.brand_mark_raster.BrandRasterPlacement { x: 0, y: 0, extent: 120 }), ink: raster_witness_ink, intent: extdeps.w3c.png.PngRelativeColorimetric })) {
+    gunbc.design.brand_mark_raster.BrandRasterRefused { cause } => match cause {
+      gunbc.design.brand_mark_raster.BrandRasterCanvasEmpty { canvas, extent } => canvas == 100 && extent == 120
       _ => false
     }
-    BrandRastered { image: _ } => false
+    gunbc.design.brand_mark_raster.BrandRastered { image: _ } => false
   }
 }
 
 fn raster_witness_refused_escape() -> Bool {
-  match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: BrandRasterSpec { pixels: 8, canvas: 120, ground: BrandBadgeGround { paint: raster_witness_stone, corner: 60 }, placement: BrandRasterPlacement { x: -20, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }) {
-    BrandRasterRefused { cause } => match cause {
-      BrandRasterMarkOutsideGround { row: _, column: _ } => true
+  match gunbc.design.brand_mark_raster.brand_mark_raster(mark: gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark), spec: (gunbc.design.brand_mark_raster.BrandRasterSpec { pixels: 8, canvas: 120, ground: (gunbc.design.brand_mark_raster.BrandBadgeGround { paint: raster_witness_stone, corner: 60 }), placement: (gunbc.design.brand_mark_raster.BrandRasterPlacement { x: -20, y: 0, extent: 120 }), ink: raster_witness_ink, intent: extdeps.w3c.png.PngRelativeColorimetric })) {
+    gunbc.design.brand_mark_raster.BrandRasterRefused { cause } => match cause {
+      gunbc.design.brand_mark_raster.BrandRasterMarkOutsideGround { row: _, column: _ } => true
       _ => false
     }
-    BrandRastered { image: _ } => false
+    gunbc.design.brand_mark_raster.BrandRastered { image: _ } => false
   }
 }
 
 fn raster_witness_refused_escape_beside_ground() -> Bool {
-  match brand_mark_raster(mark: brand_mark(kind: FaceMark), spec: BrandRasterSpec { pixels: 8, canvas: 128, ground: BrandBadgeGround { paint: raster_witness_stone, corner: 24 }, placement: BrandRasterPlacement { x: -30, y: 0, extent: 120 }, ink: raster_witness_ink, intent: PngRelativeColorimetric }) {
-    BrandRasterRefused { cause } => match cause {
-      BrandRasterMarkOutsideGround { row, column } => row == 0 && column == 0
+  match gunbc.design.brand_mark_raster.brand_mark_raster(mark: gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark), spec: (gunbc.design.brand_mark_raster.BrandRasterSpec { pixels: 8, canvas: 128, ground: (gunbc.design.brand_mark_raster.BrandBadgeGround { paint: raster_witness_stone, corner: 24 }), placement: (gunbc.design.brand_mark_raster.BrandRasterPlacement { x: -30, y: 0, extent: 120 }), ink: raster_witness_ink, intent: extdeps.w3c.png.PngRelativeColorimetric })) {
+    gunbc.design.brand_mark_raster.BrandRasterRefused { cause } => match cause {
+      gunbc.design.brand_mark_raster.BrandRasterMarkOutsideGround { row, column } => row == 0 && column == 0
       _ => false
     }
-    BrandRastered { image: _ } => false
+    gunbc.design.brand_mark_raster.BrandRastered { image: _ } => false
   }
 }
 
