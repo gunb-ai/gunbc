@@ -38,6 +38,13 @@ import test.claim.roadmap.roadmap_event_carrier_fixture {
   RoadmapEventCarrierReady, RoadmapEventCarrierRefused,
 }
 import extdeps.shell
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+  filesystem_listing_observation,
+  FilesystemDirectoryListed,
+  FilesystemDirectoryListingRefused,
+  FilesystemDirectorySubjectRefused,
+}
 
 import extdeps.http.form_urlencoded { form_decode, form_field, FormDecoded, FormRefused }
 
@@ -2029,12 +2036,22 @@ fn roadmap_serve_handle_staged(
     serve_wire_response(r: serve_text_response(status: 503, content_type: text_plain_utf8, body: "interpreted-serve-parity: this arm was booted without a staged instance root; it read nothing\n"))
   } else {
     let listed = Filesystem.List(path: probe_instance_root as FilePath)
-    if !listed.success {
-      serve_wire_response(r: serve_text_response(
+    let observed = filesystem_listing_observation(
+      directory: probe_instance_root,
+      success: listed.success,
+      entries: listed.entries,
+      error: listed.error,
+    )
+    match observed {
+      FilesystemDirectoryListingRefused { directory: d, error: e } => serve_wire_response(r: serve_text_response(
         status: 503, content_type: text_plain_utf8,
-        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", probe_instance_root, " is not there; it read nothing: ", listed.error, "\n"], ""),
+        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", d as String, " could not be listed; it read nothing: ", e, "\n"], ""),
       ))
-    } else {
+      FilesystemDirectorySubjectRefused { directory: d, cause: c } => serve_wire_response(r: serve_text_response(
+        status: 503, content_type: text_plain_utf8,
+        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", d, " was refused; it read nothing: ", c, "\n"], ""),
+      ))
+      FilesystemDirectoryListed(_) => {
       let instance = interpreted_serve_probe_staged_instance(instance_root: probe_instance_root)
       roadmap_serve_handle_over(
         instance: instance,
@@ -2048,6 +2065,7 @@ fn roadmap_serve_handle_staged(
         request_headers: request_headers,
         release_revision: release_revision,
       )
+      }
     }
   }
   }
