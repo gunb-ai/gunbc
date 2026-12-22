@@ -1,0 +1,63 @@
+module test.claim.seed_rust_frontier_live_witness
+
+import std.types { Bool, List, String }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.stage0.stage0_cargo_manifest { stage0_package_root }
+import gunbc.stage0.stage0_rust_host_observation {
+  EmitPopulationConfirmed,
+  RustManifestObserved,
+  current_stage0_rust_source_observation
+}
+import v2.compiler.self_host.stage0_crate_layout { emitter_produced_divergent_stage0_files }
+import v2.compiler.self_host.seed_retention_frontier {
+  SeedRetentionCensus,
+  SeedRetentionFrontierRow,
+  frontier_census_manifest_path,
+  seed_retention_census,
+  seed_retention_frontier_roster
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn crate_relative(paths: List<String>) -> List<String> {
+  filter(paths, p => starts_with(s: p, prefix: stage0_package_root))
+    |> map(p => substring(s: p, start: string_length(s: stage0_package_root), end: string_length(s: p)))
+}
+
+fn live_census(roster: List<SeedRetentionFrontierRow>) -> SeedRetentionCensus? {
+  match current_stage0_rust_source_observation() {
+    RustManifestObserved {
+      repository_revision: _,
+      manifest_content_identity: _,
+      tracked_rust_repo_paths: tracked,
+      prior_tracked_rust_repo_paths: _,
+      cargo_bin_repo_paths: _,
+      emit_population_evidence: EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted }
+    } => {
+      let divergent = map(emitter_produced_divergent_stage0_files(), b => concat("src/", b))
+      let compared = filter(crate_relative(paths: emitted), p => !any(divergent, d => d == p))
+      Present { value: seed_retention_census(
+        roster: roster,
+        observed_crate_rust_paths: filter(crate_relative(paths: tracked), p => !starts_with(s: p, prefix: "examples/")),
+        compared_crate_rust_paths: concat(compared, [frontier_census_manifest_path()])
+      ) }
+    }
+    _ => none
+  }
+}
+
+test fn every_live_seed_file_has_one_row_and_no_row_names_a_missing_file() -> Bool {
+  match live_census(roster: seed_retention_frontier_roster) {
+    Present { value: census } => count(census.rostered) > 0
+      && count(census.unrostered) == 0 && count(census.stale_rows) == 0 && count(census.compared_collisions) == 0
+    Absent => false
+  }
+}
+
+test fn a_live_file_whose_row_is_removed_is_unrostered() -> Bool {
+  let without = filter(seed_retention_frontier_roster, row => row.crate_relative_path != "src/cli_run.rs")
+  match live_census(roster: without) {
+    Present { value: census } => count(census.unrostered) == 1
+    Absent => false
+  }
+}

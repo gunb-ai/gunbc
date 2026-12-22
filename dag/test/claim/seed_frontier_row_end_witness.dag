@@ -1,0 +1,62 @@
+module test.claim.seed_frontier_row_end_witness
+
+import std.types { Bool, List, String }
+import std.algebra { map_lookup }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.planning.piece { Plan, pid, plan_index, reached_from }
+import gunbc.planning.piece.v1_deletion_program { v1_deletion_program }
+import gunbc.planning.plan { plan }
+import v2.compiler.self_host.seed_retention_frontier {
+  SeedRetentionFrontierRow,
+  SeedRetainedIntrinsicSource,
+  retained,
+  seed_retention_frontier_roster,
+  self_host_frontier_report_over
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn rows_not_ended_by_the_deletion(roster: List<SeedRetentionFrontierRow>, given: Plan) -> List<String> {
+  let reached = reached_from(index: plan_index(given: given), piece: v1_deletion_program.id)
+  let ends = fold(given.pieces, init: empty_set(), f: (acc, p) =>
+    if set_contains(reached, p.id) { set_insert(acc, replace(p.id as String, "-", "_")) } else { acc })
+  filter(roster, row => !set_contains(ends, row.ended_by.decl_name as String)
+    || (row.ended_by.module_path as String) != concat("gunbc.planning.piece.", row.ended_by.decl_name as String))
+    |> map(row => row.crate_relative_path)
+}
+
+test fn every_seed_file_is_ended_by_a_piece_the_deletion_program_reaches() -> Bool {
+  count(seed_retention_frontier_roster) > 0
+    && rows_not_ended_by_the_deletion(roster: seed_retention_frontier_roster, given: plan) == []
+}
+
+test fn a_row_whose_piece_is_absent_or_outside_the_deletion_program_is_named() -> Bool {
+  rows_not_ended_by_the_deletion(roster: [
+    retained(path: "src/absent_end.rs", cause: SeedRetainedIntrinsicSource, ended_by: "no_such_piece"),
+    retained(path: "src/outside_end.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_tlc_closure"),
+    retained(path: "src/planned_end.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_interpreter_delete")
+  ], given: plan) == ["src/absent_end.rs", "src/outside_end.rs"]
+}
+
+test fn the_frontier_report_names_the_piece_that_ends_each_retained_file() -> Bool {
+  let report = self_host_frontier_report_over(
+    roster: [retained(path: "src/alpha.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_interpreter_delete")],
+    declared_divergent_paths: [],
+    manifest_text: "// src/emitted.rs\n",
+    verdict_text: "controls-passed\nemitted\n",
+    observed_text: "src/alpha.rs\nsrc/emitted.rs\n"
+  )
+  report.exit == 0 && any(report.lines, line =>
+    line == "[self-host-frontier] file src/alpha.rs standing=seed-retained source_module=- cause=seed-retained-intrinsic ended_by=v1_interpreter_delete")
+}
+
+test fn the_frontier_report_refuses_a_file_with_no_row() -> Bool {
+  let report = self_host_frontier_report_over(
+    roster: [],
+    declared_divergent_paths: [],
+    manifest_text: "// src/emitted.rs\n",
+    verdict_text: "controls-passed\nemitted\n",
+    observed_text: "src/alpha.rs\nsrc/emitted.rs\n"
+  )
+  report.exit == 1 && any(report.lines, line => line == "[self-host-frontier] REFUSED unclassified: src/alpha.rs")
+}
