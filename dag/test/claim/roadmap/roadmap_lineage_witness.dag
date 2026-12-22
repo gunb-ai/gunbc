@@ -1,0 +1,58 @@
+module test.claim.roadmap.roadmap_lineage_witness
+
+import std.types { Bool, String, List, Map }
+import gunbc.roadmap.roadmap_model { RoadmapNode, NodeParent, Closes }
+import gunbc.roadmap.roadmap_authority { roadmap_node, ticket, fields, admitted_root }
+import gunbc.roadmap.roadmap_lineage { lineage_walk, lineage_walk_in, lineage_index, LineageRooted, LineageNoParent, LineageUndeclared, LineageCyclic }
+
+fn walks_to_root(id: String, index: Map<String, RoadmapNode>, fuel: Int) -> Bool {
+  match lineage_walk_in(node_id: id, index: index, fuel: fuel) {
+    LineageRooted { ids } => match ids.last() { Present { value: top } => top == "gunbc-project-root"  Absent => false }
+    LineageNoParent { walked: _, at: _ } => false
+    LineageUndeclared { walked: _, node_id: _ } => false
+    LineageCyclic { node_id: _ } => false
+  }
+}
+
+fn walk_is_cyclic(id: String, index: Map<String, RoadmapNode>, fuel: Int) -> Bool {
+  match lineage_walk_in(node_id: id, index: index, fuel: fuel) {
+    LineageCyclic { node_id: _ } => true
+    LineageRooted { ids: _ } => false
+    LineageNoParent { walked: _, at: _ } => false
+    LineageUndeclared { walked: _, node_id: _ } => false
+  }
+}
+
+fn walk_is_undeclared(id: String, nodes: List<RoadmapNode>) -> Bool {
+  match lineage_walk(node_id: id, nodes: nodes) {
+    LineageUndeclared { walked: _, node_id: _ } => true
+    LineageRooted { ids: _ } => false
+    LineageNoParent { walked: _, at: _ } => false
+    LineageCyclic { node_id: _ } => false
+  }
+}
+
+fn planted(id: String, parent: NodeParent?) -> RoadmapNode {
+  roadmap_node(identity: concat("rnfx_", id), id: id, owner: "fixture", carriers: [], line: ticket(t: fields(headline: id)), parent: parent)
+}
+
+fn closes(target: String) -> NodeParent? {
+  Present { value: Closes { target: target } }
+}
+
+test fn planted_lineage_controls_discriminate() -> Bool {
+  let root = planted(id: "gunbc-project-root", parent: admitted_root())
+  let mid = planted(id: "p-mid", parent: closes(target: "gunbc-project-root"))
+  let leaf = planted(id: "p-leaf", parent: closes(target: "p-mid"))
+  let cyc_a = planted(id: "p-cyc-a", parent: closes(target: "p-cyc-b"))
+  let cyc_b = planted(id: "p-cyc-b", parent: closes(target: "p-cyc-a"))
+  let dangling = planted(id: "p-dangling", parent: closes(target: "p-nowhere"))
+  let nodes = [root, mid, leaf, cyc_a, cyc_b, dangling]
+  let index = lineage_index(nodes: nodes)
+  let fuel = count(nodes) + 1
+  walks_to_root(id: "p-leaf", index: index, fuel: fuel)
+    && walk_is_cyclic(id: "p-cyc-a", index: index, fuel: fuel)
+    && walk_is_undeclared(id: "p-dangling", nodes: nodes)
+    && !walks_to_root(id: "p-cyc-a", index: index, fuel: fuel)
+    && !walks_to_root(id: "p-dangling", index: index, fuel: fuel)
+}

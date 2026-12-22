@@ -17,7 +17,7 @@ import gunbc.roadmap.roadmap_spawner { spawn_frontier, next_spawnable, SpawnFron
 import gunbc.roadmap.roadmap_page { workspace_markup, daily_row_activity, daily_row_rounds, page_launch_context }
 import gunbc.site.document { site_header }
 import gunbc.roadmap.roadmap_presentation {
-  DailyWorkspaceView, WorkBandEntry, BandRow, BandFamily, BandProject,
+  DailyWorkspaceView, WorkBandEntry, BandRow, BandFamily,
   work_row_view, daily_workspace_view, observation_impact_view }
 import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
 import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges }
@@ -169,7 +169,7 @@ fn fixture_workspace_view(
     rounds: daily_row_rounds(node_id: rn.node as String, attempts: [], attempts_refused: none),
     worker_alive: false, standing: none, launch: ctx, attempt_stale: false, profiles: [],
     accepted: accepted, withheld: withheld, receipt_mismatched: []))
-  daily_workspace_view(rows: rows, edges: edges, program: none, observation: observation_impact_view(workflow_refused: none), families: [], members: [], memberships: [])
+  daily_workspace_view(rows: rows, program: none, observation: observation_impact_view(workflow_refused: none), families: [], members: [])
 }
 
 fn workspace_band_html(
@@ -179,7 +179,7 @@ fn workspace_band_html(
   withheld: List<RoadmapNodeId>,
 ) -> String {
   match try_serialize_html_source(node: workspace_markup(ws: fixture_workspace_view(
-      doc: doc, merged: merged, accepted: accepted, withheld: withheld), edges: doc_all_edges(doc: doc), memberships: [])) {
+      doc: doc, merged: merged, accepted: accepted, withheld: withheld), edges: doc_all_edges(doc: doc))) {
     EmitOk { html: h } => h
     EmitRejected { reason: _ } => ""
   }
@@ -221,7 +221,6 @@ fn band_row_ids(e: WorkBandEntry) -> List<String> {
   match e {
     BandRow { row: r } => [r.node_id]
     BandFamily { family: f } => map(f.rows, r => r.node_id)
-    BandProject { project: p } => append([p.row.node_id], items: map(p.chain, r => r.node_id))
   }
 }
 

@@ -1,0 +1,24 @@
+module test.claim.guarantee_probe_corpus_witness_receipt_join_gap
+
+import std.process { ProcessExit }
+import gunbc.compile_census_probe { census_exit, CensusUnobserved }
+
+test fn migrated_receipt_joins_its_v1_compile_path() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the runner fixture route exposes only row checks, never List<CompileDiagnosticCensusRow>" })
+}
+
+test fn blocking_refusal_observation_is_a_verdict() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the blocking-refusal verdict must be observed, not synthesized from the expectation" })
+}
+
+test fn green_control_observation_is_accepted_clean() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the green control's clean observation must be observed, not synthesized" })
+}
+
+test fn wrong_expectation_does_not_fabricate_clean_receipt() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the wrong-expectation control must be judged against observed rows" })
+}
+
+test fn receipt_probe_set_digest_matches_executed_probe_set() -> ProcessExit {
+  census_exit(CensusUnobserved { cause: "the receipt must consume runner-observed census rows: the probe-set digest must cover the executed observed rows" })
+}
