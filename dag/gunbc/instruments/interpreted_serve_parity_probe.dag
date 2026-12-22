@@ -1798,3 +1798,111 @@ fn missing_position(at: Int) -> ProcessExit {
     ),
   }
 }
+
+type InterpretedServeSubjectBinding {
+  rows: List<String>
+  bound: List<String>
+}
+
+fn probe_answer_for_source(
+  requests: List<String>,
+  answers: List<String>,
+  source: String,
+  index: Int
+) -> Optional<String> {
+  match list_at_optional(xs: requests, index: index) {
+    Absent => optional_absent()
+    Present { value: request } =>
+      if request == source {
+        list_at_optional(xs: answers, index: index)
+      } else {
+        probe_answer_for_source(requests: requests, answers: answers, source: source, index: index + 1)
+      }
+  }
+}
+
+fn probe_bound_subject(
+  template: String,
+  requests: List<String>,
+  answers: List<String>
+) -> Optional<String> {
+  match subject_spec(template: template) {
+    Absent => optional_absent()
+    Present { value: spec } => match probe_answer_for_source(
+        requests: requests,
+        answers: answers,
+        source: spec.source_route,
+        index: 0
+      ) {
+      Absent => optional_absent()
+      Present { value: body } => interpreted_serve_probe_subject_of(template: template, body: body)
+    }
+  }
+}
+
+fn probe_bound_path_or_empty(
+  template: String,
+  requests: List<String>,
+  answers: List<String>
+) -> String {
+  match probe_bound_subject(template: template, requests: requests, answers: answers) {
+    Present { value: path } => path
+    Absent => ""
+  }
+}
+
+fn probe_binds_subject(
+  template: String,
+  requests: List<String>,
+  answers: List<String>
+) -> Bool {
+  match probe_bound_subject(template: template, requests: requests, answers: answers) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn probe_subject_row(
+  template: String,
+  requests: List<String>,
+  answers: List<String>
+) -> String {
+  concat(
+    [
+      template,
+      "|",
+      probe_bound_path_or_empty(template: template, requests: requests, answers: answers),
+    ],
+    ""
+  )
+}
+
+fn interpreted_serve_probe_subject_binding(
+  templates: List<String>,
+  requests: List<String>,
+  answers: List<String>
+) -> InterpretedServeSubjectBinding {
+  InterpretedServeSubjectBinding {
+    rows: templates
+      |> map(template => probe_subject_row(template: template, requests: requests, answers: answers)),
+    bound: templates
+      |> filter(template => probe_binds_subject(template: template, requests: requests, answers: answers))
+      |> map(template => probe_bound_path_or_empty(template: template, requests: requests, answers: answers))
+  }
+}
+
+fn interpreted_serve_probe_subject_binding_rows(
+  templates: List<String>,
+  requests: List<String>,
+  answers: List<String>
+) -> List<String> {
+  interpreted_serve_probe_subject_binding(templates: templates, requests: requests, answers: answers).rows
+}
+
+fn interpreted_serve_probe_bound_subject_paths(
+  templates: List<String>,
+  requests: List<String>,
+  answers: List<String>
+) -> List<String> {
+  interpreted_serve_probe_subject_binding(templates: templates, requests: requests, answers: answers).bound
+}
