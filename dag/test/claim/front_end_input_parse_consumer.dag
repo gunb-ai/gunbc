@@ -11,6 +11,7 @@ import v2.cli.shared_input_view {
   shared_input_census_phase_tag_count,
   shared_input_view_tags,
   shared_input_declare,
+  shared_input_retained_derived,
   shared_input_retained_files,
   shared_input_retained_lexes,
   shared_input_retained_sources,
@@ -30,13 +31,17 @@ data fixture_supplied_relative: String = "test/claim/fe_inputs_supplied_unparsea
 
 data fixture_supplied_content: String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> Int {\n"
 
-data fixture_roster_root: String = "dag"
+data fixture_roster_root: String = "test_fe_fixture"
 
-data fixture_roster_row: String = "gunbc.layout_namespace_row.gunbc_tree"
+data fixture_fe_row_alpha: String = "gunbc.rung_drop.fe_alpha_row"
 
-data fixture_roster_name: String = "gunbc.layout_namespace_row.roster"
+data fixture_fe_row_beta: String = "gunbc.rung_drop.fe_beta_row"
 
-data fixture_row_file_key: String = "dag:gunbc/layout_namespace_row/gunbc_tree.dag"
+data fixture_fe_roster_name: String = "gunbc.rung_drop.roster"
+
+data fixture_fe_alpha_relative: String = "gunbc/rung_drop/fe_alpha_row.dag"
+
+data fixture_fe_beta_relative: String = "gunbc/rung_drop/fe_beta_row.dag"
 
 fn bindings_at(root: String) -> List<SourceRootBinding> {
   [SourceRootBinding { tree: DagTree {}, host_directory: root }]
@@ -96,12 +101,24 @@ test fn parse_consumer_reparse_after_release_is_counted_and_equal_holds() -> Boo
   })
 }
 
-fn roster_walk(f: fn(PopulationParse) -> Bool) -> Bool {
+fn fe_names() -> List<String> {
+  [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
+}
+
+fn fe_alpha_key() -> String {
+  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_alpha_relative })
+}
+
+fn fe_beta_key() -> String {
+  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_beta_relative })
+}
+
+fn fe_walk(f: fn(PopulationParse, SharedInputView) -> Bool) -> Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
-      let names = [fixture_roster_row, fixture_roster_name]
+      let names = fe_names()
       let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
-      f(step.tally) && census_ok(view: step.view)
+      f(step.tally, step.view)
     })
   })
 }
@@ -111,30 +128,31 @@ fn key_phase_count(view: SharedInputView, name: String, phase: String) -> Int {
 }
 
 fn census_ok(view: SharedInputView) -> Bool {
-  shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 2
-    && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 2
-    && shared_input_census_phase_tag_count(view: view, allowed: ["derived_row_read"]) == 1
-    && key_phase_count(view: view, name: fixture_roster_row, phase: "read") == 1
-    && key_phase_count(view: view, name: fixture_roster_name, phase: "read") == 1
-    && key_phase_count(view: view, name: fixture_row_file_key, phase: "derived_row_read") == 1
-    && key_phase_count(view: view, name: fixture_row_file_key, phase: "read") == 0
+  shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 5
+    && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 3
+    && shared_input_census_phase_tag_count(view: view, allowed: ["derived_row_read"]) == 0
+    && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "read") == 1
+    && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "read") == 1
+    && key_phase_count(view: view, name: fixture_fe_roster_name, phase: "read") == 1
+    && key_phase_count(view: view, name: fe_alpha_key(), phase: "read") == 1
+    && key_phase_count(view: view, name: fe_beta_key(), phase: "read") == 1
+    && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "tokenize") == 1
+    && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "tokenize") == 1
+    && key_phase_count(view: view, name: fixture_fe_roster_name, phase: "tokenize") == 1
 }
 
-test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> Bool {
-  roster_walk(fn(tally) { tally.parsed == 2 })
+test fn the_parse_walk_derives_the_roster_once_and_serves_later_members_from_the_memo_holds() -> Bool {
+  fe_walk(fn(tally, view) { tally.parsed == 3 && census_ok(view: view) })
 }
 
 test fn nothing_resides_after_the_walk_releases_the_roster_and_its_inputs_holds() -> Bool {
-  with_env_at(root: fixture_roster_root, f: fn(env) {
-    begin_tally(fn(tally) {
-      let names = [fixture_roster_row, fixture_roster_name]
-      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
-      step.tally.parsed == 2
-        && shared_input_retained_sources(view: step.view) == 0
-        && shared_input_retained_files(view: step.view) == 0
-        && shared_input_retained_lexes(view: step.view) == 0
-        && census_ok(view: step.view)
-    })
+  fe_walk(fn(tally, view) {
+    tally.parsed == 3
+      && shared_input_retained_sources(view: view) == 0
+      && shared_input_retained_files(view: view) == 0
+      && shared_input_retained_lexes(view: view) == 0
+      && shared_input_retained_derived(view: view) == 0
+      && census_ok(view: view)
   })
 }
 
@@ -149,6 +167,7 @@ test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() 
       file_reads: map_insert(m: empty_map(), key: key, value: SharedInputFilePresent { file: refused_file, content: fixture_supplied_content }),
       lexes: empty_map(),
       tags: empty_map(),
+      derived: empty_map(),
     }
     let member = AcquiredModule { name: fixture_supplied_name, file: refused_file, host_directory: fixture_population_root, content: fixture_supplied_content, requests: [], test_markers: [], origin: AcquiredFromFile }
     match population_member_verdict(view: view, name: key, member: member) {

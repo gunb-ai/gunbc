@@ -334,15 +334,15 @@ type MemberParseStep {
 
 fn population_member_verdict(view: v2.cli.shared_input_view.SharedInputView, name: String, member: v2.compiler.module_acquisition.AcquiredModule) -> MemberParseStep {
   let lexed_view = v2.cli.shared_input_view.shared_input_lex(view: view, name: name)
-  match v2.cli.shared_input_view.v2.cli.shared_input_view.shared_input_lex_of(view: lexed_view, name: name) {
+  match v2.cli.shared_input_view.shared_input_lex_of(view: lexed_view, name: name) {
     std.optional.Present { value: v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } } =>
       match v2.compiler.parse.parse_module_prepared(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), prepared: view.env.grammar) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses {} }
+        v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParses {} }
       }
     std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: d } } =>
-      MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
-    std.optional.Absent => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: "the shared view holds no token for the module it read", at: std.optional.Absent } }
+      MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
+    std.optional.Absent => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: "the shared view holds no token for the module it read", at: std.optional.Absent } }
   }
 }
 
@@ -361,8 +361,8 @@ fn population_parse_owed_by_pending_roster(view: v2.cli.shared_input_view.Shared
 
 fn population_parse_member_release(view: v2.cli.shared_input_view.SharedInputView, name: String, member: v2.compiler.module_acquisition.AcquiredModule, rest: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
   match member.origin {
-    v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
-      std.algebra.fold_list(xs: siblings, empty: v2.cli.shared_input_view.shared_input_release(view: view, key: name), cons: fn(acc, sibling) {
+    v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: _, siblings: siblings, roster_key: roster_key } =>
+      std.algebra.fold_list(xs: siblings, empty: population_release_roster(view: view, name: name, roster_key: roster_key), cons: fn(acc, sibling) {
         v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: acc, key: sibling.module), key: v2.compiler.source_authority.module_file_key(file: sibling.read.file))
       })
     _ =>
@@ -374,9 +374,17 @@ fn population_parse_member_release(view: v2.cli.shared_input_view.SharedInputVie
   }
 }
 
+fn population_release_roster(view: v2.cli.shared_input_view.SharedInputView, name: String, roster_key: String) -> v2.cli.shared_input_view.SharedInputView {
+  if name == roster_key {
+    v2.cli.shared_input_view.shared_input_release_roster_memo(view: v2.cli.shared_input_view.shared_input_release(view: view, key: name), roster_key: roster_key)
+  } else {
+    v2.cli.shared_input_view.shared_input_release(view: view, key: name)
+  }
+}
+
 fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name: String, tally: PopulationParse, rest: std.types.List<String>) -> PopulationParseStep {
   let read_view = v2.cli.shared_input_view.shared_input_read(view: view, name: name)
-  match v2.cli.shared_input_view.v2.cli.shared_input_view.shared_input_read_of(view: read_view, name: name) {
+  match v2.cli.shared_input_view.shared_input_read_of(view: read_view, name: name) {
     v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
       PopulationParseStep {
         view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: name),
@@ -405,14 +413,14 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
           reuse: tally.reuse
         }
       }
-    v2.cli.shared_input_view.SharedInputstd.optional.Present { member: member } => {
+    v2.cli.shared_input_view.SharedInputPresent { member: member } => {
       let key = v2.compiler.source_authority.module_file_key(file: member.file)
       match population_parse_digest_demand(tally: tally, key: key) {
         NoDigestSettled { standing: standing } => {
           let counted = population_parse_counted(tally: tally, standing: standing)
           match population_member_verdict(view: read_view, name: name, member: member) {
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
         WalkNeedsComparison { sealed: sealed } => {
@@ -425,8 +433,8 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
             gunbc.parse_verdict_schema.Reused => PopulationParseStep { view: population_parse_member_release(view: read_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
             _ =>
               match population_member_verdict(view: read_view, name: name, member: member) {
-                MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
-                MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+                MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: source_digest }) }
+                MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
               }
           }
         }
@@ -434,8 +442,8 @@ fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name:
           let hashed = population_parse_hash(tally: tally, content: member.content)
           let counted = hashed.tally
           match population_member_verdict(view: read_view, name: name, member: member) {
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest }) }
-            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: std.optional.Present { value: hashed.digest }) }
+            MemberParseStep { view: stepped_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
       }
