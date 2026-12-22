@@ -1992,7 +1992,7 @@ fn body_lower_collect_typed_param_slots(sequence_capture: v2.std.node.Node) -> s
           match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: sequence_capture) {
             std.optional.Absent =>
               if v2.std.node.is_empty_conj_root(n: sequence_capture) {
-                std.algebra.Empty
+                []
               } else {
                 [body_lower_typed_param_slot(param_capture: sequence_capture)]
               }
@@ -7469,6 +7469,10 @@ fn body_lower_stmt_seq(shell: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.
   }
 }
 
+fn missing_loop_keyword() -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
+  v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent())
+}
+
 fn body_lower_try_loop_keyword_from_captured(captured: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.node.Node>> {
   let spine = v2.std.compilers.sugar.sugar_unwrap_surface_shell(node: captured)
   match body_lower_match_spine_left(spine: spine) {
@@ -7541,7 +7545,7 @@ fn body_lower_try_loop_keyword_from_captured(captured: v2.std.node.Node) -> v2.s
                   }
               }
             std.optional.Absent =>
-              fold(spine.children, init: v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent()), f: fn(acc, e) {
+              fold(spine.children, init: missing_loop_keyword(), f: fn(acc, e) {
                 match acc {
                   v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
                   v2.std.diagnostic.Accepted { value: found, diagnostics: _ } =>
@@ -7569,7 +7573,7 @@ fn body_lower_try_loop_keyword_from_captured(captured: v2.std.node.Node) -> v2.s
               }
           }
         std.optional.Absent =>
-          fold(spine.children, init: v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent()), f: fn(acc, e) {
+          fold(spine.children, init: missing_loop_keyword(), f: fn(acc, e) {
             match acc {
               v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
               v2.std.diagnostic.Accepted { value: found, diagnostics: _ } =>
