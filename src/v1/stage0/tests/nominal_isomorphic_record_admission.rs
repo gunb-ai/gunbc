@@ -477,32 +477,35 @@ impl std::fmt::Display for RouteStatus {
 }
 
 fn run_fixture(root: &Path, entry: &Path, function: &str) -> RouteObservation {
-    // THE ONE EXECUTION ROUTE, IN-PROCESS -- the same call `gunbc run` makes, with the three roots
-    // this batch reads said out loud: the fixture root (a directory this test creates after the
-    // checkout was pinned, so neither corpus root the CLI defaults to, `dag` and `src/v2`, contains
-    // it), plus those two. The entry is the arm's own file, relative to the roots, and `functions`
-    // is the designation the arm executes, so the resolve's `ReachableFrom` scope seeds on that
-    // declaration and nothing else -- refusal is per entry closure, which is why each arm is its own
-    // file. The mode is Hermetic spelled directly: it is what the measured matrix ran under (the
-    // unspelled claim default of the `gunbc run --claim-run` shape), it asks nothing of a host, and
-    // none of these verdicts can depend on it -- if one did, this line would be where it showed.
+    // THE ONE EXECUTION ROUTE, IN-PROCESS, exactly as `gunbc run` walks it:
+    // `cli_run::load_entry_for_functions` for the resolve, then `cli_run::run_named_function` for the
+    // evaluation, then `cli_run::classify_exit` with `cli_run::exit_status_for_class` for the verdict.
+    // Those are the three calls the `run` verb makes (`main.rs` `run_one_function`), and the status an
+    // assertion reads is the status that verb would have exited with -- the CLI's own map, not a copy
+    // of it here. So an accept arm is green only when the closure resolves AND the probe evaluates AND
+    // the value it evaluates to is `ExitSuccess`: the accept arms' fixtures end
+    // `if <check> { ExitSuccess } else { ExitFailure { code: 1, reason: "control shape broken" } }`,
+    // and a probe whose check stops holding lands on `exit_status_for_class`' failure arm and goes red.
+    //
+    // The roots are said out loud because this batch's subject lives OUTSIDE the default pair: the
+    // fixture root is a directory this test creates after the checkout was pinned, so neither corpus
+    // root the CLI defaults to (`dag`, `src/v2`) contains it.
     let rel = entry
         .strip_prefix(root)
         .expect("entry under fixture root")
         .to_string_lossy()
-        .trim_end_matches(".dag")
-        .to_string();
-    // STAND WHERE THE CLI STANDS. The route admits its paths against the checkout root it derives
-    // from the process working directory, which the `gunbc run` binary is launched at and a cargo
-    // test is not. Every arm writes the same value, so the shared process-global is written with one
-    // value -- the idiom `claim_route_unreadable_source.rs` uses for the same reason.
+        .into_owned();
+    // STAND WHERE THE CLI STANDS. The route admits its paths against the checkout root it derives from
+    // the process working directory, which the `gunbc run` binary is launched at and a cargo test is
+    // not. Every arm writes the same value, so the shared process-global is written with one value --
+    // the idiom `claim_route_unreadable_source.rs` uses for the same reason.
     std::env::set_current_dir(repo_root()).expect("stand at the checkout root");
     let roots = vec![
         root.to_string_lossy().into_owned(),
         "dag".to_string(),
         "src/v2".to_string(),
     ];
-    match v1_compiler::cli_run::load_entry_for_functions(
+    let (_graph, ctx, _subject) = match v1_compiler::cli_run::load_entry_for_functions(
         &v1_compiler::cli_run::EntrySession::per_entry(&roots),
         v1_compiler::cli_run::ProgramEntry::Path(&rel),
         &[function],
@@ -510,13 +513,69 @@ fn run_fixture(root: &Path, entry: &Path, function: &str) -> RouteObservation {
         None,
         None,
     ) {
-        Ok(_) => RouteObservation {
-            status: RouteStatus(0),
-            stderr: Vec::new(),
-        },
-        Err(refusal) => RouteObservation {
-            status: RouteStatus(refusal.exit_status()),
-            stderr: refusal.to_string().into_bytes(),
-        },
+        Ok(loaded) => loaded,
+        Err(refusal) => {
+            // The resolve refused: the same status and the same located cause the `run` verb reports
+            // (`Resolve` is 1, and its `Display` renders `cause.message()`).
+            return RouteObservation {
+                status: RouteStatus(refusal.exit_status()),
+                stderr: format!("error: resolve failed for {rel}\n  cause: {refusal}").into_bytes(),
+            };
+        }
+    };
+    // ONE LOAD, ONE FUNCTION, no text arguments: these probes declare no parameters, so the binder has
+    // nothing to refuse. The two arms of the verb above the verdict -- an ingress binding and a
+    // `CliWireResponse` -- are asserted away rather than copied: a fixture that started returning
+    // either would go red here instead of being silently classified as an ordinary value.
+    let value = match v1_compiler::cli_run::run_named_function(&ctx, function, &[]) {
+        Ok(value) => value,
+        Err(v1_compiler::cli_run::NamedFunctionRefusal::ArgumentRefused(message)) => {
+            return RouteObservation {
+                status: RouteStatus(2),
+                stderr: format!("error: {message}").into_bytes(),
+            }
+        }
+        Err(v1_compiler::cli_run::NamedFunctionRefusal::FunctionAbsent) => {
+            return RouteObservation {
+                status: RouteStatus(1),
+                stderr: format!(
+                    "error: evaluating {function} in {rel}\n  cause: no function `{function}` is \
+                     declared in the loaded closure"
+                )
+                .into_bytes(),
+            }
+        }
+        Err(v1_compiler::cli_run::NamedFunctionRefusal::EvaluationFailed(err)) => {
+            return RouteObservation {
+                status: RouteStatus(1),
+                stderr: format!("error: evaluating {function} in {rel}\n  cause: {err:?}")
+                    .into_bytes(),
+            }
+        }
+    };
+    assert!(
+        matches!(
+            v1_compiler::cli_run::http_ingress_host::ingress_answer(&value, &ctx),
+            v1_compiler::cli_run::http_ingress_host::IngressAnswer::NotABinding
+        ),
+        "a nominal-admission fixture answers no HttpIngressAdmission; if it did, the run verb would \
+         serve or refuse a listener here instead of deciding a verdict: {rel}"
+    );
+    assert!(
+        v1_compiler::cli_run::cli_wire_outcome(
+            v1_compiler::cli_run::classify_cli_wire(&value, &ctx),
+            function
+        )
+        .is_none(),
+        "a nominal-admission fixture returns no CliWireResponse; if it did, the run verb would write \
+         bytes for the operator instead of deciding a verdict: {rel}"
+    );
+    let (status, message) = v1_compiler::cli_run::exit_status_for_class(
+        v1_compiler::cli_run::classify_exit(&value, &ctx),
+        function,
+    );
+    RouteObservation {
+        status: RouteStatus(status),
+        stderr: message.unwrap_or_default().into_bytes(),
     }
 }
