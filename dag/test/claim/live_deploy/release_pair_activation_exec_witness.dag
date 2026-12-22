@@ -2268,7 +2268,7 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
     let ino_first = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
-    let std.measure.second = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_bind(
+    let second = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_bind(
       lock_path: lock,
       host_identity: "srv1" as std.types.NonEmptyStr,
       deployment_name: "dashboard" as std.types.NonEmptyStr,
@@ -2288,7 +2288,7 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
     let ln_row = concat(concat(concat("-n ln -T -- ", (lock as String)), ".stage.5001/row "), (lock as String))
     (match published { gunbc.live_deploy.deployment_execution_lease.LeaseBound {} => true gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: _ } => false }) &&
       (match first { gunbc.live_deploy.deployment_execution_lease.LeaseBound {} => true gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: _ } => false }) &&
-      (match std.measure.second { gunbc.live_deploy.deployment_execution_lease.LeaseBound {} => true gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: _ } => false }) &&
+      (match second { gunbc.live_deploy.deployment_execution_lease.LeaseBound {} => true gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: _ } => false }) &&
       held &&
       std.algebra.string_contains(s: recorded, pattern: ln_row) &&
       gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_inode_shape(s: ino_first) &&
