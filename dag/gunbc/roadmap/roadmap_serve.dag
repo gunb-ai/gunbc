@@ -152,7 +152,7 @@ import gunbc.roadmap.roadmap_launch_admission {
 }
 import gunbc.roadmap.roadmap_page { issue_detail_not_found_page,
   roadmap_fleet_page,
-  issue_detail_page_for, issue_detail_nodes,
+  issue_detail_page_for, issue_detail_nodes, issue_current_row_standing,
   issue_route_answer, RouteAnswered, RouteUnknown, RouteRefused,
   issue_frontier_state, issue_frontier_is_active, FrontierAccepted, FrontierWithheld, FrontierRefused,
   event_principal_display_with_profile, EventPrincipalNamed, EventPrincipalUndisplayable,
@@ -791,11 +791,14 @@ fn serve_issue_detail_response_over(
           WorkflowAttemptsObserved { attempts: _ } => none
           WorkflowAttemptsRefused { reason: r } => Present { value: r }
         }
+        let acceptance_receipts = roadmap_acceptance_receipts(history: roadmap_operator_acceptance_history_of_read(read: shared))
+        let retired_identities = roadmap_retired_identities_of_read(read: shared)
         let acceptance_standing = roadmap_issue_acceptance_standing(
           plan: plan, nodes: detail_nodes,
-          acceptance: fn() { roadmap_acceptance_receipts(history: roadmap_operator_acceptance_history_of_read(read: shared)) },
-          retired: fn() { roadmap_retired_identities_of_read(read: shared) },
+          acceptance: fn() { acceptance_receipts },
+          retired: fn() { retired_identities },
           node_id: node_id, identity: identity)
+        let admitted = issue_current_row_standing(standing: acceptance_standing, events: envelopes)
         let page = issue_detail_page_for(proj: plan, node_id: node_id, detail_nodes: detail_nodes, attempts: attempts,
           attempts_refused: attempts_refused,
           standings: StandingsObserved { rows: [NodeStandingRow { identity: identity, standing: standing, assignment: state.assignment }] },
@@ -805,7 +808,8 @@ fn serve_issue_detail_response_over(
             current_revision_hex: served_current_revision_hex(launch: launch)),
           events: envelopes,
           viewer: authenticated_viewer_label(evidence: request.security.authentication), recents: recents, command_context: context,
-          profiles: serve_profiles_for_instance(instance: instance), standing: acceptance_standing)
+          profiles: serve_profiles_for_instance(instance: instance), standing: acceptance_standing,
+          admitted: admitted)
         let response = serve_page_response_with_status(page: page, status: 200)
         response
       }

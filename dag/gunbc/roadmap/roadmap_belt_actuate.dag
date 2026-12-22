@@ -6450,7 +6450,7 @@ fn belt_attempt_verification_reads(
     provider_events: provider_event_projection_events(observation: stream.events),
     provider_events_error: provider_event_projection_error(observation: stream.events),
     session_recovery: stream.recovery,
-    validation_summary: belt_validation_summary_for_node(instance: instance, node_lookup: node_lookup, node_id: node_id as String),
+    validation_summary: belt_validation_summary_for_node(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id as String),
     verification_subject: subject,
     verification_selection: selection,
     verification_source: belt_verification_receipt_source(
@@ -6492,7 +6492,7 @@ fn belt_attempt_verification_evidence(
             reason: join(["attempt ", attempt_key, " is not the current attempt of node ", node_id as String, ", so its verification detail is not established"], ""),
           }
         } else {
-          let reads = belt_attempt_verification_reads(instance: instance, node_lookup: node_lookup, node_id: node_id, current_key: attempt_key)
+          let reads = belt_attempt_verification_reads(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id, current_key: attempt_key)
           let admission = attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptEnvironmentAdmission)
           let spawn_failure = attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptSpawnFailure)
           let evidence = WorkflowAttemptEvidence {
@@ -6591,7 +6591,7 @@ fn belt_workflow_attempt_evidence_for_ref(
           pointer_state: WorkflowModeledStatePointerAbsent,
         )
       } else {
-        belt_workflow_attempt_evidence_for_key(instance: instance, node_lookup: node_lookup, panes: panes, attempt: attempt, current_key: trim(content))
+        belt_workflow_attempt_evidence_for_key(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, panes: panes, attempt: attempt, current_key: trim(content))
       }
   }
 }
@@ -6607,7 +6607,7 @@ fn belt_workflow_attempt_evidence_for_key(
   let node_id = attempt.node_id as MintedIdentity
   let admission = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptEnvironmentAdmission)
   let spawn_failure = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptSpawnFailure)
-  let verification = belt_attempt_verification_reads(instance: instance, node_lookup: node_lookup, node_id: node_id, current_key: current_key)
+  let verification = belt_attempt_verification_reads(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id, current_key: current_key)
   let branch = verification.branch
   let worktree = verification.worktree
   let head = verification.head
@@ -6638,7 +6638,7 @@ fn belt_workflow_attempt_evidence_for_key(
   let review_evidence = match head {
     WorktreeHeadUnobserved { reason } => review_report_absent(reason: join(["the attempt head is unobserved: ", reason], ""))
     WorktreeHeadObserved { revision } =>
-      belt_review_report(instance: instance, node_lookup: node_lookup, node_id: node_id, attempt_key: current_key, head_sha: revision as String)
+      belt_review_report(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id, attempt_key: current_key, head_sha: revision as String)
   }
   let audit_evidence = match head {
     WorktreeHeadUnobserved { reason: _ } => []
@@ -6729,7 +6729,7 @@ fn belt_workflow_progress_for_attempt_ref(
   attempt: DispatchAttemptRef,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkflowAttemptProgress {
-  workflow_attempt_progress(evidence: belt_workflow_attempt_evidence_for_ref(instance: instance, node_lookup: node_lookup, panes: panes, attempt: attempt))
+  workflow_attempt_progress(evidence: belt_workflow_attempt_evidence_for_ref(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, panes: panes, attempt: attempt))
 }
 
 type BeltWorkflowAttemptEvidences
@@ -13582,7 +13582,7 @@ fn belt_review_report(
   head_sha: String,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> ReviewReport {
-  match belt_review_plan_for_head(instance: instance, node_lookup: node_lookup, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
+  match belt_review_plan_for_head(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
     BeltReviewPlanRefused { reason } => review_report_refused(reason: join(["the review plan could not be built: ", reason], ""))
     BeltReviewPlanned { plan } =>
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head_sha) {

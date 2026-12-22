@@ -3,7 +3,7 @@ module test.claim.roadmap.roadmap_serve_standing_route_wet_witness
 
 import std.types { Bool, String, NonEmptyStr, List }
 import std.optional { Present, Absent }
-import std.content_hash { Fnv1a64Structural }
+import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import gunbc.principal_projection { PrincipalRef }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv2_preview_dashboard_instance }
@@ -57,14 +57,55 @@ import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_authority { roadmap_node, carrier, ticket }
 import gunbc.roadmap.roadmap_status { TicketFields }
 import gunbc.planning.piece { creates, owed_tests, new_module }
+import gunbc.roadmap.roadmap_execution_contract { execution_contract_validation_summary }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
   WorkflowAttemptScope, WorkflowAttemptsOneNode, BeltNodeLookup,
   belt_workflow_attempts_observe_scoped, belt_find_node_in, belt_review_report,
+  BeltPassRecorded, AttemptsObserved, AttemptsRefused,
+  belt_attempts_observe_for_instance, belt_attempt_panes_observe_for_instance,
+  belt_workflow_progress_for_attempt_ref, belt_workflow_attempt_evidence_for_ref,
+  belt_lookup_node_in_projection, belt_workflow_plan_of,
+  ObserveServedWorkflow,
+}
+import gunbc.roadmap.roadmap_dispatch_actuator { DispatchAttemptRef }
+import gunbc.roadmap.roadmap_event_carrier { roadmap_projection_read_one_snapshot, CarrierProjectionRead }
+import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_of_read }
+import gunbc.roadmap.roadmap_served_observation {
+  served_observation_observe_and_write_over, served_observation_body_path_for_instance,
+  WorkflowJson,
+}
+import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
+import gunbc.live_deploy.release_locus { ReleaseRecordUnreadable }
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import gunbc.roadmap.roadmap_session_placement {
+  session_placement_stores, SessionStoresResolved, SessionStoresUnresolved, SessionPlacementStores,
+  session_attempt_record, session_unit_wire, session_placement_record_write, SessionPlacementGrant,
+  SessionPlacementWritten, SessionPlacementWriteFailed, SessionPlacementObserved,
+  session_slot_snapshot_for_instance,
+  session_snapshot_worker_ordinal, session_current_worker_ordinal,
+}
+import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
+import gunbc.compute.attempt_lifecycle {
+  AttemptRecord, attempt_record_reference, attempt_open, attempt_begin_launch,
+  AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
+}
+import gunbc.worker_lifecycle { WorkerProcessExited }
+import gunbc.roadmap.roadmap_workflow_progress { workflow_attempt_progress }
+import std.durable_compare_and_set { CasGeneration, cas_generation_first }
+import std.measure { kibibyte }
+import product.capacity.lease { LeaseGrant, capacity_fence_scope }
+import std.durable_fence { Fence, FenceResource }
+import gunbc.compute.work_class_grant { WorkClassAgentSession, GrantAtCeiling, ClassUnmeasured }
+import gunbc.roadmap.roadmap_attempt_exit_spool {
+  attempt_exit_spool_prepare, attempt_exit_record_put_mkdir_name,
+  AttemptExitRecordPutOk, AttemptExitRecordPutFailed,
+  attempt_unit_role_token, attempt_worker_role_of,
 }
 import gunbc.roadmap.roadmap_page { issue_detail_nodes_from }
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegment, WorkflowSegmentKind, VerificationWorkflowSegment, PublicationWorkflowSegment,
+  ReviewWorkflowSegment,
 }
 import gunbc.roadmap.roadmap_attempt_state_store {
   AttemptKeyRecord, AttemptVerificationSelection, AttemptDirectoryRoot, AttemptDirectoryVerification,
@@ -1099,5 +1140,368 @@ test fn the_served_issue_route_renders_a_live_dispatch_attempt_from_the_route_se
         ExitFailure { code: _, reason: reason } =>
           if torn_down { exit_failure(reason: reason) } else { exit_failure(reason: join([reason, "; the scratch was not torn down either"], "")) }
       }
+  }
+}
+
+test fn the_served_observation_producer_describes_the_snapshot_it_sealed() -> ProcessExit {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_serve_standing_producer_wet.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) {
+      let instance = fabric_fixture_instance(root: scratch.path)
+      match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+        RoadmapEventCarrierRefused { step: step, detail: detail } =>
+          exit_failure(reason: join(["the fixture refused to stand the carrier up at ", step, ": ", detail], ""))
+        RoadmapEventCarrierReady { instance: provisioned, layout: layout, scratch: _ } =>
+          producer_judgement(instance: provisioned, layout: layout)
+      }
+    }
+  ) {
+    RoadmapCarrierScopedMintRefused { detail: detail } =>
+      exit_failure(reason: join(["the scratch mint refused: ", detail], ""))
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      match judged {
+        ExitSuccess =>
+          if torn_down { ExitSuccess } else { exit_failure(reason: "the body held but the scratch was not torn down") }
+        ExitFailure { code: _, reason: reason } =>
+          if torn_down { exit_failure(reason: reason) } else { exit_failure(reason: join([reason, "; the scratch was not torn down either"], "")) }
+      }
+  }
+}
+
+fn producer_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> ProcessExit {
+  match wet_row_of(doc: wet_doc()) {
+    Absent => exit_failure(reason: join(["the subtree fixture does not carry the row this claim attempts (", wet_row_id(), ")"], ""))
+    Present { value: rn } =>
+      match wet_row_digest(rn: rn) {
+        Absent => exit_failure(reason: "the declared row carries no criteria digest")
+        Present { value: digest } =>
+          match attempt_fixture_stand(instance: instance, node_id: rn.identity as String) {
+            AttemptStandRefused { detail: detail } =>
+              exit_failure(reason: join(["the dispatch-attempt fixture refused: ", detail], ""))
+            AttemptStandOk { head: _ } => {
+              let sealed = roadmap_projection_read_one_snapshot(layout: layout)
+              match sealed.close {
+                SnapshotClosed => {
+                  let accepted_cmd = issue_command_apply(
+                    layout: layout,
+                    command: AcceptNode {
+                      subject: IssueCommandSubject {
+                        identity: rn.identity, author: wet_principal(),
+                        operation: "producer-wet-accept-1" as NonEmptyStr, expected: none },
+                      receipt: wet_receipt(rn: rn, digest: digest),
+                      evidence: AcceptedOnPullRequestHead {
+                        pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
+                    },
+                    recorded_at: wet_recorded_at)
+                  match accepted_cmd.result {
+                    EventAppended { id: accepted_id, published_as: _ } => {
+                      let retired_cmd = issue_command_apply(
+                        layout: layout,
+                        command: RetireNode {
+                          subject: IssueCommandSubject {
+                            identity: rn.identity, author: wet_principal(),
+                            operation: "producer-wet-retire-1" as NonEmptyStr,
+                            expected: Present { value: accepted_id } },
+                          reason: "producer-wet-divergence" as NonEmptyStr },
+                        recorded_at: wet_recorded_at)
+                      match retired_cmd.result {
+                        EventAppended { id: _, published_as: _ } =>
+                          producer_verdict(instance: instance, row_identity: rn.identity, sealed_read: sealed.result)
+                        EventAppendRefused { id: _, step: step, reason: reason } =>
+                          exit_failure(reason: join(["the retirement refused at ", step, ": ", reason], ""))
+                        EventAlreadyPresent { id: _ } =>
+                          exit_failure(reason: "a freshly provisioned carrier answered the retirement as already present")
+                      }
+                    }
+                    EventAppendRefused { id: _, step: step, reason: reason } =>
+                      exit_failure(reason: join(["the acceptance refused at ", step, ": ", reason], ""))
+                    EventAlreadyPresent { id: _ } =>
+                      exit_failure(reason: "a freshly provisioned carrier answered the acceptance as already present")
+                  }
+                }
+                SnapshotNotOpened => exit_failure(reason: "the sealed read never opened its snapshot")
+                SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } =>
+                  exit_failure(reason: "the sealed read could not close its snapshot cleanly")
+              }
+            }
+          }
+      }
+  }
+}
+
+fn producer_verdict(instance: HostDashboardInstance, row_identity: MintedIdentity, sealed_read: CarrierProjectionRead) -> ProcessExit {
+  match belt_attempts_observe_for_instance(instance: instance) {
+    AttemptsRefused { reason } => exit_failure(reason: join(["the attempt refs could not be read: ", reason], ""))
+    AttemptsObserved { attempts } => match filter(attempts, a => a.node_id == row_identity).first() {
+      Absent => exit_failure(reason: "the stood dispatch attempt is not in the refs the producer observes")
+      Present { value: ref } => match git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+        Absent => exit_failure(reason: "the fixture release revision is not a git object id")
+        Present { value: revision } => producer_answer(
+          instance: instance, sealed_read: sealed_read, attempt_key: ref.attempt_key, revision: revision)
+      }
+    }
+  }
+}
+
+fn producer_answer(instance: HostDashboardInstance, sealed_read: CarrierProjectionRead, attempt_key: String, revision: GitObjectId) -> ProcessExit {
+  let sealed_has = match roadmap_plan_projection_of_read(read: sealed_read.events) {
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      any(doc_all_nodes(doc: doc), n => (n.node as String) == wet_row_id())
+    RoadmapAuthorityProjectionRefused { detail: _ } => false
+  }
+  let fresh_has = match roadmap_plan_projection_for_instance(instance: instance) {
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      any(doc_all_nodes(doc: doc), n => (n.node as String) == wet_row_id())
+    RoadmapAuthorityProjectionRefused { detail: _ } => true
+  }
+  let sealed_summary = match wet_row_of(doc: wet_doc()) {
+    Absent => ""
+    Present { value: rn } => execution_contract_validation_summary(contract: rn.execution, environment: instance.execution_environment)
+  }
+  let pass = served_observation_observe_and_write_over(
+    instance: instance, read: sealed_read, observed_at: "2026-12-22T00:00:00Z",
+    identity: ServedReleaseIdentity {
+      revision: revision,
+      surface: Fnv1a64Structural { digest: "0123456789abcdef" as Fnv1a64StructuralDigestHex },
+    },
+    record: ReleaseRecordUnreadable { cause: "fixture: the scratch instance carries no release record" },
+  )
+  let body = Filesystem.Read(path: served_observation_body_path_for_instance(instance: instance, kind: WorkflowJson))
+  let judged =
+    claim("the sealed read still carries the row the producer describes", sealed_has)
+    && claim("the fresh carrier has since retired it, so sealed and fresh genuinely disagree", !fresh_has)
+    && claim("the producer pass recorded", match pass { BeltPassRecorded => true _ => false })
+    && claim("the workflow body was written", body.success)
+    && claim("the body renders the live dispatch attempt the producer read", body.success && string_contains(s: body.content, pattern: attempt_key))
+    && claim("the workflow body answers the row from the sealed plan: the validation summary the body renders is the sealed contract's summary", body.success && string_contains(s: body.content, pattern: sealed_summary))
+    && claim("that summary is a real answer, not an empty string", sealed_summary != "")
+  if judged {
+    ExitSuccess
+  } else {
+    exit_failure(reason: join([
+      "the producer judgement failed; sealed-has: ", yes_no(sealed_has),
+      "; fresh-has: ", yes_no(fresh_has),
+      "; pass recorded: ", yes_no(match pass { BeltPassRecorded => true _ => false }),
+      "; body written: ", yes_no(body.success),
+      "; body names the attempt key: ", yes_no(body.success && string_contains(s: body.content, pattern: attempt_key)),
+      "; body carries the sealed validation summary: ",
+      yes_no(body.success && string_contains(s: body.content, pattern: sealed_summary)),
+      "; summary is non-empty: ", yes_no(sealed_summary != "")], ""))
+  }
+}
+
+test fn the_served_workflow_chain_answers_worker_placement_from_the_captured_census() -> ProcessExit {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_serve_standing_census_wet.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) {
+      let instance = fabric_fixture_instance(root: scratch.path)
+      match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+        RoadmapEventCarrierRefused { step: step, detail: detail } =>
+          exit_failure(reason: join(["the fixture refused to stand the carrier up at ", step, ": ", detail], ""))
+        RoadmapEventCarrierReady { instance: provisioned, layout: layout, scratch: _ } =>
+          captured_census_judgement(instance: provisioned, layout: layout)
+      }
+    }
+  ) {
+    RoadmapCarrierScopedMintRefused { detail: detail } =>
+      exit_failure(reason: join(["the scratch mint refused: ", detail], ""))
+    RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } =>
+      match judged {
+        ExitSuccess =>
+          if torn_down { ExitSuccess } else { exit_failure(reason: "the body held but the scratch was not torn down") }
+        ExitFailure { code: _, reason: reason } =>
+          if torn_down { exit_failure(reason: reason) } else { exit_failure(reason: join([reason, "; the scratch was not torn down either"], "")) }
+      }
+  }
+}
+
+fn captured_census_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> ProcessExit {
+  match wet_row_of(doc: wet_doc()) {
+    Absent => exit_failure(reason: join(["the subtree fixture does not carry the row this claim attempts (", wet_row_id(), ")"], ""))
+    Present { value: rn } =>
+      match wet_row_digest(rn: rn) {
+        Absent => exit_failure(reason: "the declared row carries no criteria digest")
+        Present { value: digest } => {
+          let accepted_cmd = issue_command_apply(
+            layout: layout,
+            command: AcceptNode {
+              subject: IssueCommandSubject {
+                identity: rn.identity, author: wet_principal(),
+                operation: "census-wet-accept-1" as NonEmptyStr, expected: none },
+              receipt: wet_receipt(rn: rn, digest: digest),
+              evidence: AcceptedOnPullRequestHead {
+                pr_url: wet_pr_url as NonEmptyStr, head_sha: wet_pr_head as NonEmptyStr },
+            },
+            recorded_at: wet_recorded_at)
+          match accepted_cmd.result {
+            EventAppended { id: _, published_as: _ } => {
+              let stand = attempt_fixture_stand(instance: instance, node_id: rn.identity as String)
+              match stand {
+                AttemptStandRefused { detail: detail } =>
+                  exit_failure(reason: join(["the dispatch-attempt fixture refused: ", detail], ""))
+                AttemptStandOk { head: _ } => census_verdict(instance: instance, row_identity: rn.identity)
+              }
+            }
+            EventAppendRefused { id: _, step: step, reason: reason } =>
+              exit_failure(reason: join(["the acceptance command refused at ", step, ": ", reason], ""))
+            EventAlreadyPresent { id: _ } =>
+              exit_failure(reason: "a freshly provisioned carrier answered the acceptance as already present")
+          }
+        }
+      }
+  }
+}
+
+fn census_witness_grant(node_id: MintedIdentity, attempt_key: String, ordinal: Int, unit: NonEmptyStr, stores: SessionPlacementStores, slot: AttemptRecord, slot_generation: CasGeneration) -> SessionPlacementGrant {
+  SessionPlacementGrant {
+    node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: unit,
+    lease: LeaseGrant {
+      reference: unit,
+      fence: Fence { counter_scope: capacity_fence_scope(), resource: "evt-7" as FenceResource, generation: cas_generation_first() },
+      granted_at: 1000, maximum_duration_seconds: 14400, expires_at: 15400,
+    },
+    partition: stores.partition, amount: kibibyte(count: 1024),
+    class_grant: GrantAtCeiling { class: WorkClassAgentSession, amount: kibibyte(count: 1024), reason: ClassUnmeasured },
+    slot: slot, slot_generation: slot_generation,
+  }
+}
+
+fn census_verdict(instance: HostDashboardInstance, row_identity: MintedIdentity) -> ProcessExit {
+  let sealed_plan = roadmap_plan_projection_for_instance(instance: instance)
+  match sealed_plan {
+    RoadmapAuthorityProjectionRefused { detail: detail } =>
+      exit_failure(reason: join(["the plan projection refused while the node is accepted: ", detail], ""))
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => {
+      match belt_attempts_observe_for_instance(instance: instance) {
+        AttemptsRefused { reason } => exit_failure(reason: join(["the attempt refs could not be read: ", reason], ""))
+        AttemptsObserved { attempts } => match filter(attempts, a => a.node_id == row_identity).first() {
+        Absent => exit_failure(reason: "the stood dispatch attempt is not in the refs")
+        Present { value: ref } =>
+          if trim(s: ref.attempt_key) == "" {
+            exit_failure(reason: "the stood attempt is unkeyed, so the keyed evidence path is not forced")
+          } else {
+            let attempt_key = ref.attempt_key
+            match session_placement_stores(instance: instance) {
+              SessionStoresUnresolved { detail: detail } =>
+                exit_failure(reason: join(["the session placement stores are unresolved: ", detail], ""))
+              SessionStoresResolved { stores } => {
+                let host = instance.host_identity as String
+                match session_unit_wire(node_id: row_identity, attempt_key: attempt_key, ordinal: 1) {
+                  Absent => exit_failure(reason: "the ordinal-1 worker unit name is not admissible")
+                  Present { value: unit_one } =>
+                    match session_unit_wire(node_id: row_identity, attempt_key: attempt_key, ordinal: 2) {
+                      Absent => exit_failure(reason: "the ordinal-2 worker unit name is not admissible")
+                      Present { value: unit_two } => {
+                        let rec_one = session_attempt_record(node_id: row_identity, attempt_key: attempt_key, unit: unit_one, granted: kibibyte(count: 1024), now: 1000)
+                        match attempt_open(store: stores.slots.slots, record: rec_one) {
+                          AttemptAdvanced { state: _, generation: g_one } =>
+                            match attempt_begin_launch(store: stores.slots.slots, reference: attempt_record_reference(r: rec_one) as NonEmptyStr, expected: g_one) {
+                              AttemptAdvanced { state: _, generation: _ } =>
+                                match session_placement_record_write(stores: stores, host: host, grant: census_witness_grant(node_id: row_identity, attempt_key: attempt_key, ordinal: 1, unit: unit_one, stores: stores, slot: rec_one, slot_generation: g_one), launch_manager: UnitRunOnSystemManager, unit_properties: []) {
+                                  SessionPlacementWritten { path: _ } => {
+                                    let captured = session_slot_snapshot_for_instance(instance: instance)
+                                    let rec_two = session_attempt_record(node_id: row_identity, attempt_key: attempt_key, unit: unit_two, granted: kibibyte(count: 1024), now: 1001)
+                                    match attempt_open(store: stores.slots.slots, record: rec_two) {
+                                      AttemptAdvanced { state: _, generation: g_two } =>
+                                        match attempt_begin_launch(store: stores.slots.slots, reference: attempt_record_reference(r: rec_two) as NonEmptyStr, expected: g_two) {
+                                          AttemptAdvanced { state: _, generation: _ } =>
+                                            match session_placement_record_write(stores: stores, host: host, grant: census_witness_grant(node_id: row_identity, attempt_key: attempt_key, ordinal: 2, unit: unit_two, stores: stores, slot: rec_two, slot_generation: g_two), launch_manager: UnitRunOnSystemManager, unit_properties: []) {
+                                              SessionPlacementWritten { path: _ } => {
+                                                match attempt_worker_role_of(invocation: 1) {
+                                                  Absent => exit_failure(reason: "ordinal 1 has no worker role spelling")
+                                                  Present { value: role_one } => {
+                                                    let entry_one = join([row_identity as String, "+", attempt_key, "+", attempt_unit_role_token(role: role_one), "+", "producerinvocation1", "+", "success", "+", "0", "+", "0"], "")
+                                                    match attempt_exit_record_put_mkdir_name(instance_root: instance.instance_root as String, entry_name: entry_one) {
+                                                      AttemptExitRecordPutFailed { reason } =>
+                                                        exit_failure(reason: join(["the ordinal-1 exit record could not be staged: ", reason], ""))
+                                                      AttemptExitRecordPutOk => {
+                                                        let panes = belt_attempt_panes_observe_for_instance(instance: instance)
+                                                        let captured_observation = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: sealed_plan), slots: captured }
+                                                        let node_lookup = fn(nid) { belt_lookup_node_in_projection(proj: sealed_plan, node_id: nid) }
+                                                        let progress = belt_workflow_progress_for_attempt_ref(instance: instance, node_lookup: node_lookup, panes: panes, attempt: ref, workflow_observation: captured_observation)
+                                                        let chain_evidence = belt_workflow_attempt_evidence_for_ref(instance: instance, node_lookup: node_lookup, panes: panes, attempt: ref, workflow_observation: captured_observation)
+                                                        let expected = workflow_attempt_progress(evidence: chain_evidence)
+                                                        let chain_review = filter(progress.segments, s => s.kind == ReviewWorkflowSegment).first()
+                                                        let held_review = filter(expected.segments, s => s.kind == ReviewWorkflowSegment).first()
+                                                        let judged =
+                                                          claim("the captured census answers the worker the attempt held, ordinal 1",
+                                                            match session_snapshot_worker_ordinal(snapshot: captured, host: host, node_id: row_identity, attempt_key: attempt_key) {
+                                                              Present { value: o } => o == 1 Absent => false })
+                                                          && claim("the live census now answers ordinal 2, so captured and current disagree",
+                                                            match session_current_worker_ordinal(instance: instance, node_id: row_identity, attempt_key: attempt_key) {
+                                                              Present { value: o } => o == 2 Absent => false })
+                                                          && claim("the keyed path was forced: the chain answered the attempt's current key", progress.attempt_key == attempt_key)
+                                                          && claim("the worker process is the one the captured census held: unit 1 exited 0",
+                                                            match progress.process {
+                                                              WorkerProcessExited { exit_code: c, last_command: lc } =>
+                                                                c == 0 && lc == (unit_one as String)
+                                                              _ => false })
+                                                          && claim("the placement evidence names the captured ordinal-1 unit, not the later one",
+                                                            match chain_evidence.session_placement {
+                                                              SessionPlacementObserved { slot: slot, grant: _, returned: _ } => slot.unit == unit_one
+                                                              _ => false })
+                                                          && claim("the review segment answers the captured worker, not the later one",
+                                                            match chain_review {
+                                                              Absent => false
+                                                              Present { value: a } => match held_review {
+                                                                Absent => false
+                                                                Present { value: b } => a.detail == b.detail
+                                                              }
+                                                            })
+                                                        if judged {
+                                                          ExitSuccess
+                                                        } else {
+                                                          exit_failure(reason: join([
+                                                            "the captured-census judgement failed; captured ordinals 1: ",
+                                                            yes_no(match session_snapshot_worker_ordinal(snapshot: captured, host: host, node_id: row_identity, attempt_key: attempt_key) { Present { value: o } => o == 1 Absent => false }),
+                                                            "; current ordinals 2: ",
+                                                            yes_no(match session_current_worker_ordinal(instance: instance, node_id: row_identity, attempt_key: attempt_key) { Present { value: o } => o == 2 Absent => false }),
+                                                            "; keyed key matches: ", yes_no(progress.attempt_key == attempt_key),
+                                                            "; process is unit-1 exited 0: ",
+                                                            yes_no(match progress.process { WorkerProcessExited { exit_code: c, last_command: lc } => c == 0 && lc == (unit_one as String) _ => false }),
+                                                            "; placement names unit 1: ",
+                                                            yes_no(match chain_evidence.session_placement { SessionPlacementObserved { slot: slot, grant: _, returned: _ } => slot.unit == unit_one _ => false }),
+                                                            "; review segment matches the captured worker: ",
+                                                            yes_no(match chain_review {
+                                                              Absent => false
+                                                              Present { value: a } => match held_review {
+                                                                Absent => false
+                                                                Present { value: b } => a.detail == b.detail
+                                                              }
+                                                            })], ""))
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                              SessionPlacementWriteFailed { path: path, error: error } =>
+                                                exit_failure(reason: join(["the ordinal-2 placement record write failed at ", path, ": ", error], ""))
+                                            }
+                                          AttemptLostRace { expected: _, observed: _ } => exit_failure(reason: "ordinal 2 lost its launch race")
+                                          AttemptTransitionRefused { detail: detail } => exit_failure(reason: join(["ordinal 2 launch refused: ", detail], ""))
+                                        }
+                                      AttemptLostRace { expected: _, observed: _ } => exit_failure(reason: "ordinal 2 lost its open race")
+                                      AttemptTransitionRefused { detail: detail } => exit_failure(reason: join(["ordinal 2 open refused: ", detail], ""))
+                                    }
+                                  }
+                                  SessionPlacementWriteFailed { path: path, error: error } =>
+                                    exit_failure(reason: join(["the ordinal-1 placement record write failed at ", path, ": ", error], ""))
+                                }
+                              AttemptLostRace { expected: _, observed: _ } => exit_failure(reason: "ordinal 1 lost its launch race")
+                              AttemptTransitionRefused { detail: detail } => exit_failure(reason: join(["ordinal 1 launch refused: ", detail], ""))
+                            }
+                          AttemptLostRace { expected: _, observed: _ } => exit_failure(reason: "ordinal 1 lost its open race")
+                          AttemptTransitionRefused { detail: detail } => exit_failure(reason: join(["ordinal 1 open refused: ", detail], ""))
+                        }
+                      }
+                    }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }

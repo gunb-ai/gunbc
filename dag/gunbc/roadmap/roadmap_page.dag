@@ -2297,7 +2297,8 @@ fn issue_detail_page_for(
   command_context: IssueFormContext = IssueFormContext { operation: "", csrf: "" },
   profiles: List<PrincipalProfile>,
  memberships: List<RoadmapMembership> = roadmap_memberships(),
- standing: RoadmapIssueAcceptanceStanding) -> Fragment {
+ standing: RoadmapIssueAcceptanceStanding,
+ admitted: RoadmapNodeStanding?) -> Fragment {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       roadmap_daily_workspace_page_for_projection_observed_stale(
@@ -2323,7 +2324,7 @@ fn issue_detail_page_for(
           issue_detail_not_found_page(node_id: node_id, viewer: viewer)
         Present { value: rn } =>
           issue_detail_page_launch(
-            view: observed_row_view(rn: rn, obs: obs, admitted: issue_current_row_standing(standing: standing, events: events)),
+            view: observed_row_view(rn: rn, obs: obs, admitted: admitted),
             hierarchy: issue_detail_hierarchy_for(rn: rn, plan: nodes, declared: declared_roadmap_nodes(), edges: edges, obs: obs, accepted: accepted, withheld: withheld),
             observation: observation,
             attempts: attempts,
@@ -2332,7 +2333,7 @@ fn issue_detail_page_for(
             recents: recents,
             expected_revision: issue_chain_head_id(envs: events), command_context: command_context,
             profiles: profiles, standing: standing,
-            admitted: issue_current_row_standing(standing: standing, events: events))
+            admitted: admitted)
       }
   }
 }
