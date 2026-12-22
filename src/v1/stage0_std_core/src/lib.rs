@@ -197,6 +197,3 @@ pub mod gunbc_rust_emitted_edge;
 #[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_rust_emitted_crate.rs"]
 pub mod gunbc_rust_emitted_crate;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_compute_user_work_standing.rs"]
-pub mod gunbc_compute_user_work_standing;

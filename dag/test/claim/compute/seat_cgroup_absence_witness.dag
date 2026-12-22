@@ -1,11 +1,14 @@
 module test.claim.compute.seat_cgroup_absence_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
+import std.types { Bool, String, NonEmptyStr }
 import std.nat { Nat }
 import std.algebra { string_contains }
 import std.list { first_where }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
+import extdeps.filesystem.filesystem_io {
+  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
+  FilesystemListingObservation, filesystem_listing_observation,
+}
 import gunbc.compute.user_work_standing {
   user_work_scope_service_unit_suffix,
   user_work_scope_scope_unit_suffix,
@@ -16,6 +19,7 @@ import gunbc.compute.seat_cgroup_absence {
   SeatCgroupEnded, SeatCgroupPreserve, SeatCgroupUnobservable,
   seat_cgroup_end_proof_from_parents, observe_seat_cgroup, seat_unit_cgroup_prefix, seat_unit_cgroup_dir,
   seat_user_service_dir, seat_cgroup_candidate_parents, seat_unit_kinds, seat_unit_dir_name,
+  SeatCgroupParentObservation, ParentObserved, seat_cgroup_end_proof_from_observations, seat_cgroup_candidate_dir,
 }
 import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
 import gunbc.compute.attempt_lifecycle {
@@ -28,9 +32,7 @@ import gunbc.compute.work_provider_local {
 }
 
 
-fn witness_root(kind: String) -> String {
-  shell.Mktemp.DirWithTemplate(template: concat("/tmp/gunbc-seat-cgroup-", concat(kind, ".XXXXXX"))).path
-}
+fn mount_of() -> String { "/x" }
 
 fn uid_of() -> Nat { 1005 }
 
@@ -38,22 +40,48 @@ fn usrd(root: String) -> String {
   seat_user_service_dir(mount: root as NonEmptyStr, uid: uid_of()) as String
 }
 
-fn plant_usrd(root: String) -> Bool {
-  shell.Mkdir.Parents(path: usrd(root) as FilePath).success
+fn parent_dir_of(parent_relative: String) -> String {
+  seat_cgroup_candidate_dir(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), parent_relative: parent_relative) as String
 }
 
-fn plant_unit_kind(root: String, parent: String, unit: String, kind: String, body: String) -> Bool {
-  let dir = join([usrd(root), "/", parent, "/", unit, kind], "")
-  let made = shell.Mkdir.Parents(path: dir as FilePath).success
-  let wrote = Filesystem.Write(path: join([dir, "/cgroup.events"], ""), content: body)
-  made && wrote.success
+fn listed(directory: String, entries: String) -> FilesystemListingObservation {
+  filesystem_listing_observation(directory: directory, success: true, entries: entries, error: "")
 }
 
-fn plant_unit(root: String, parent: String, unit: String, body: String) -> Bool {
-  plant_unit_kind(
-    root: root, parent: parent, unit: unit,
-    kind: user_work_scope_service_unit_suffix as String, body: body)
+fn root_listing() -> FilesystemListingObservation {
+  listed(usrd(mount_of()), join([user_work_slice_unit_name as String, "\n", "app.slice", "\n"], ""))
 }
+
+fn events_not_read() -> FilesystemExactRead {
+  FilesystemExactPathAbsent { path: "not read: the parent listing did not name the unit directory" }
+}
+
+fn parent_observed_plain(parent_relative: String, entries: String) -> SeatCgroupParentObservation {
+  ParentObserved {
+    parent_relative: parent_relative,
+    listing: listed(parent_dir_of(parent_relative), entries),
+    events: events_not_read()
+  }
+}
+
+fn parent_observed_holding(parent_relative: String, unit: String, kind: String, body: String) -> SeatCgroupParentObservation {
+  let dir = parent_dir_of(parent_relative)
+  ParentObserved {
+    parent_relative: parent_relative,
+    listing: listed(dir, join([unit, kind, "\n"], "")),
+    events: FilesystemExactPathRead {
+      path: join([dir, "/", unit, kind, "/cgroup.events"], ""),
+      content: body
+    }
+  }
+}
+
+fn slice_parent() -> String { user_work_slice_unit_name as String }
+
+fn service_kind() -> String { user_work_scope_service_unit_suffix as String }
+
+fn scope_kind() -> String { user_work_scope_scope_unit_suffix as String }
 
 test fn an_absent_seat_cgroup_proves_the_end() -> Bool {
   match seat_cgroup_end_proof_from_parents(root: "/x/user@1005.service", standings: [
@@ -110,96 +138,124 @@ test fn an_unobservable_standing_never_ends_the_seat() -> Bool {
 }
 
 test fn the_observer_reports_an_absent_unit_absent() -> Bool {
-  let root = witness_root(kind: "absent")
-  plant_usrd(root: root)
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-deadbeef" as NonEmptyStr) {
-        SeatCgroupEnded { detail: d } => string_contains(s: d, pattern: "nothing the unit launched can still run")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-deadbeef" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_plain(slice_parent(), "session-2.scope
+"),
+      parent_observed_plain("app.slice", "other.service
+"),
+    ]) {
+    SeatCgroupEnded { detail: d } => string_contains(s: d, pattern: "nothing the unit launched can still run")
+    _ => false
+  }
 }
 
 test fn the_observer_reports_a_populated_unit_populated() -> Bool {
-  let root = witness_root(kind: "populated")
-  plant_usrd(root: root)
-    && plant_unit(root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-live", body: "populated 1\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-live" as NonEmptyStr) {
-        SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "still running")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-live" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_holding(slice_parent(), "gunbc-compute-live", service_kind(), "populated 1
+"),
+      parent_observed_plain("app.slice", ""),
+    ]) {
+    SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "still running")
+    _ => false
+  }
 }
 
 test fn the_observer_reports_a_drained_unit_empty() -> Bool {
-  let root = witness_root(kind: "empty")
-  plant_usrd(root: root)
-    && plant_unit(root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-drained", body: "populated 0\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-drained" as NonEmptyStr) {
-        SeatCgroupEnded { detail: d } => string_contains(s: d, pattern: "populated 0")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-drained" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_holding(slice_parent(), "gunbc-compute-drained", service_kind(), "populated 0
+"),
+      parent_observed_plain("app.slice", ""),
+    ]) {
+    SeatCgroupEnded { detail: d } => string_contains(s: d, pattern: "populated 0")
+    _ => false
+  }
 }
 
 test fn a_seat_in_the_historical_app_slice_is_still_seen() -> Bool {
-  let root = witness_root(kind: "historical")
-  plant_usrd(root: root)
-    && plant_unit(root: root, parent: "app.slice", unit: "gunbc-compute-legacy", body: "populated 1\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-legacy" as NonEmptyStr) {
-        SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "app.slice")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-legacy" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_plain(slice_parent(), ""),
+      parent_observed_holding("app.slice", "gunbc-compute-legacy", service_kind(), "populated 1
+"),
+    ]) {
+    SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "app.slice")
+    _ => false
+  }
 }
 
 test fn a_live_scope_seat_in_the_slice_is_still_running() -> Bool {
-  let root = witness_root(kind: "scope-live")
-  plant_usrd(root: root)
-    && plant_unit_kind(
-        root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-scope-live",
-        kind: user_work_scope_scope_unit_suffix as String, body: "populated 1\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-scope-live" as NonEmptyStr) {
-        SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "still running")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-scope-live" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_holding(slice_parent(), "gunbc-compute-scope-live", scope_kind(), "populated 1
+"),
+      parent_observed_plain("app.slice", ""),
+    ]) {
+    SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "still running")
+    _ => false
+  }
 }
 
 test fn a_live_scope_seat_in_the_default_app_slice_is_still_running() -> Bool {
-  let root = witness_root(kind: "scope-app")
-  plant_usrd(root: root)
-    && plant_unit_kind(
-        root: root, parent: "app.slice", unit: "gunbc-compute-scope-legacy",
-        kind: user_work_scope_scope_unit_suffix as String, body: "populated 1\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-scope-legacy" as NonEmptyStr) {
-        SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "app.slice")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-scope-legacy" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_plain(slice_parent(), ""),
+      parent_observed_holding("app.slice", "gunbc-compute-scope-legacy", scope_kind(), "populated 1
+"),
+    ]) {
+    SeatCgroupPreserve { detail: d } => string_contains(s: d, pattern: "app.slice")
+    _ => false
+  }
 }
 
 test fn a_drained_scope_seat_is_seen_ended() -> Bool {
-  let root = witness_root(kind: "scope-drained")
-  plant_usrd(root: root)
-    && plant_unit_kind(
-        root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-scope-drained",
-        kind: user_work_scope_scope_unit_suffix as String, body: "populated 0\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-scope-drained" as NonEmptyStr) {
-        SeatCgroupEnded { detail: d } => string_contains(s: d, pattern: "populated 0")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-scope-drained" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_holding(slice_parent(), "gunbc-compute-scope-drained", scope_kind(), "populated 0
+"),
+      parent_observed_plain("app.slice", ""),
+    ]) {
+    SeatCgroupEnded { detail: d } => string_contains(s: d, pattern: "populated 0")
+    _ => false
+  }
 }
 
 test fn a_missing_manager_directory_is_unobservable_not_absent() -> Bool {
-  let root = witness_root(kind: "no-root")
-  match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-any" as NonEmptyStr) {
+  match observe_seat_cgroup(
+    mount: cgroup_v2_mount_point, uid: 65534, unit: "gunbc-compute-absent-claim" as NonEmptyStr) {
     SeatCgroupUnobservable { detail: d } => string_contains(s: d, pattern: "could not be listed")
     _ => false
   }
 }
 
 test fn garbage_events_are_unreadable_not_ended() -> Bool {
-  let root = witness_root(kind: "garbage")
-  plant_usrd(root: root)
-    && plant_unit(root: root, parent: user_work_slice_unit_name as String, unit: "gunbc-compute-junk", body: "populated maybe\n")
-    && match observe_seat_cgroup(mount: root as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-junk" as NonEmptyStr) {
-        SeatCgroupUnobservable { detail: d } => string_contains(s: d, pattern: "cgroup.events")
-        _ => false
-      }
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-junk" as NonEmptyStr,
+    root: usrd(mount_of()), root_listing: root_listing(),
+    observations: [
+      parent_observed_holding(slice_parent(), "gunbc-compute-junk", service_kind(), "populated maybe
+"),
+      parent_observed_plain("app.slice", ""),
+    ]) {
+    SeatCgroupUnobservable { detail: d } => string_contains(s: d, pattern: "cgroup.events")
+    _ => false
+  }
 }
 
 test fn the_placement_set_names_the_documented_parents() -> Bool {

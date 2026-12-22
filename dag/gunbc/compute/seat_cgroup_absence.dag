@@ -18,6 +18,9 @@ import extdeps.filesystem.filesystem_io {
   FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
   FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
   filesystem_exact_read, filesystem_listing_names_entry,
+  FilesystemListingObservation, FilesystemDirectoryListed,
+  FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
+  filesystem_listing_observation,
 }
 
 data seat_user_slice_head: String = "user-"
@@ -111,39 +114,93 @@ fn seat_cgroup_end_proof_from_parents(root: String, standings: List<SeatCgroupPa
   }
 }
 
-fn parent_standing_for(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr, root_entries: String, parent_relative: String) -> SeatCgroupParentStanding {
+type SeatCgroupParentObservation
+  = ParentObserved {
+      parent_relative: String,
+      listing: FilesystemListingObservation,
+      events: FilesystemExactRead
+    }
+
+fn parent_standing_from_observation(
+  mount: NonEmptyStr,
+  uid: Nat,
+  unit: NonEmptyStr,
+  root_entries: String,
+  observation: SeatCgroupParentObservation
+) -> SeatCgroupParentStanding {
+  let parent_dir = seat_cgroup_candidate_dir(mount: mount, uid: uid, parent_relative: observation.parent_relative)
+  let parent_stands = observation.parent_relative == "."
+    || filesystem_listing_names_entry(listing: root_entries, name: observation.parent_relative)
+  match observation.listing {
+    FilesystemDirectoryListingRefused { directory: _, error: e } =>
+      if parent_stands {
+        ParentUnobservable { parent: parent_dir as String, detail: e }
+      } else {
+        ParentNotContainingUnit { parent: parent_dir as String }
+      }
+    FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
+      if parent_stands {
+        ParentUnobservable { parent: parent_dir as String, detail: c }
+      } else {
+        ParentNotContainingUnit { parent: parent_dir as String }
+      }
+    FilesystemDirectoryListed(listing) =>
+      match first_where(seat_unit_kinds(), keep: k =>
+        filesystem_listing_names_entry(listing: listing.entries, name: seat_unit_dir_name(unit: unit, kind: k))) {
+        Absent => ParentNotContainingUnit { parent: parent_dir as String }
+        Present { value: _ } =>
+          parent_standing_from_exact_read(parent: parent_dir as String, read: observation.events)
+      }
+  }
+}
+
+fn seat_cgroup_end_proof_from_observations(
+  mount: NonEmptyStr,
+  uid: Nat,
+  unit: NonEmptyStr,
+  root: String,
+  root_listing: FilesystemListingObservation,
+  observations: List<SeatCgroupParentObservation>
+) -> SeatCgroupEndProof {
+  match root_listing {
+    FilesystemDirectoryListingRefused { directory: _, error: e } =>
+      SeatCgroupUnobservable { detail: join(["the seat's user manager directory ", root, " could not be listed: ", e], "") }
+    FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
+      SeatCgroupUnobservable { detail: join(["the seat's user manager directory ", root, " could not be listed: ", c], "") }
+    FilesystemDirectoryListed(listing) =>
+      seat_cgroup_end_proof_from_parents(
+        root: root,
+        standings: map(observations, o => parent_standing_from_observation(
+          mount: mount, uid: uid, unit: unit, root_entries: listing.entries, observation: o)))
+  }
+}
+
+fn seat_unit_events_read(parent_dir: NonEmptyStr, unit: NonEmptyStr, kind: String) -> FilesystemExactRead {
+  let unit_dir = cgroup_v2_child_path(parent: parent_dir, child: seat_unit_dir_name(unit: unit, kind: kind) as NonEmptyStr)
+  let events_path = cgroup_v2_events_path(cgroup_path: unit_dir)
+  let raw = Filesystem.Read(path: events_path as String)
+  filesystem_exact_read(
+    path: events_path as String,
+    content: raw.content,
+    success: raw.success,
+    error: raw.error,
+    error_kind: raw.error_kind)
+}
+
+fn seat_cgroup_parent_observation(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr, parent_relative: String) -> SeatCgroupParentObservation {
   let parent_dir = seat_cgroup_candidate_dir(mount: mount, uid: uid, parent_relative: parent_relative)
-  let parent_stands = parent_relative == "." || filesystem_listing_names_entry(listing: root_entries, name: parent_relative)
   let listing = Filesystem.List(path: parent_dir as String)
   let named = first_where(seat_unit_kinds(), keep: k =>
     filesystem_listing_names_entry(listing: listing.entries, name: seat_unit_dir_name(unit: unit, kind: k)))
-  if !listing.success {
-    if parent_stands {
-      ParentUnobservable { parent: parent_dir as String, detail: listing.error }
-    } else {
-      ParentNotContainingUnit { parent: parent_dir as String }
-    }
-  } else if match named {
-    Present { value: _ } => false
-    Absent => true
-  } {
-    ParentNotContainingUnit { parent: parent_dir as String }
-  } else {
-    let kind = match named {
-      Present { value: k } => k
-      Absent => user_work_scope_service_unit_suffix as String
-    }
-    let unit_dir = cgroup_v2_child_path(parent: parent_dir, child: seat_unit_dir_name(unit: unit, kind: kind) as NonEmptyStr)
-    let events_path = cgroup_v2_events_path(cgroup_path: unit_dir)
-    let raw = Filesystem.Read(path: events_path as String)
-    parent_standing_from_exact_read(
-      parent: parent_dir as String,
-      read: filesystem_exact_read(
-        path: events_path as String,
-        content: raw.content,
-        success: raw.success,
-        error: raw.error,
-        error_kind: raw.error_kind))
+  let events = match named {
+    Present { value: k } => seat_unit_events_read(parent_dir: parent_dir, unit: unit, kind: k)
+    Absent => FilesystemExactPathAbsent { path: parent_dir as String }
+  }
+  ParentObserved {
+    parent_relative: parent_relative,
+    listing: filesystem_listing_observation(
+      directory: parent_dir as String, success: listing.success, entries: listing.entries, error: listing.error),
+    events: events
   }
 }
 
@@ -164,13 +221,15 @@ fn parent_standing_from_exact_read(parent: String, read: FilesystemExactRead) ->
 fn observe_seat_cgroup(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr) -> SeatCgroupEndProof {
   let root = seat_user_service_dir(mount: mount, uid: uid)
   let root_listing = Filesystem.List(path: root as String)
-  if !root_listing.success {
-    SeatCgroupUnobservable { detail: join(["the seat's user manager directory ", root as String, " could not be listed: ", root_listing.error], "") }
-  } else {
-    seat_cgroup_end_proof_from_parents(
-      root: root as String,
-      standings: map(seat_cgroup_candidate_parents(), p => parent_standing_for(mount: mount, uid: uid, unit: unit, root_entries: root_listing.entries, parent_relative: p)))
-  }
+  seat_cgroup_end_proof_from_observations(
+    mount: mount,
+    uid: uid,
+    unit: unit,
+    root: root as String,
+    root_listing: filesystem_listing_observation(
+      directory: root as String, success: root_listing.success, entries: root_listing.entries, error: root_listing.error),
+    observations: map(seat_cgroup_candidate_parents(),
+      p => seat_cgroup_parent_observation(mount: mount, uid: uid, unit: unit, parent_relative: p)))
 }
 
 fn observe_seat_cgroup_end_proof(unit: NonEmptyStr) -> SeatCgroupEndProof {
