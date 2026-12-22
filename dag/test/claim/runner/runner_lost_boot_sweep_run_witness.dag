@@ -325,7 +325,7 @@ test fn a_selection_above_the_step_ceiling_refuses_before_any_deletion() -> Bool
     && std.algebra.string_contains(s: gunbc.runner.runner_lost_boot_sweep_plan.sweep_ceiling_refusal_text(selected: 41), pattern: "nothing was deregistered")
 }
 
-fn mtcollins1_host() -> gunbc.host.managed_host.ManagedHost? { first(filter(gunbc.host.managed_host.managed_hosts(), h => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as String))) }
+fn mtcollins1_host() -> gunbc.host.managed_host.ManagedHost? { first(filter(gunbc.host.managed_host.managed_hosts(), h => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String))) }
 
 type SuppliedPlan
   = SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlan }
@@ -509,7 +509,7 @@ fn mtcollins1_bound_transport() -> gunbc.host.host_bound_transport.HostBoundTran
   match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
     std.optional.Absent => none
     std.optional.Present { value: ctx } =>
-      match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
           match gunbc.host.host_bound_transport.host_bound_transport_of(transport: (gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: t, context: ctx })) {
@@ -530,7 +530,7 @@ test fn the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion()
           match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
             report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] }))) {
             SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection: sel } } => {
-              let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_report_lines(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, current: b, selection: sel)
+              let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_report_lines(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, current: b, selection: sel)
               lines == [
                 join(["lost-boot-sweep-dry-run current-boot host=mtcollins1 boot=", capture_boot_id, " observed=boot-id-over-anchored-transport"], ""),
                 join(["lost-boot-sweep-dry-run runner=", unit(m: m, id: old_boot_id, index: 0), " would-deregister"], ""),
@@ -548,7 +548,7 @@ test fn a_refused_dry_run_plan_still_records_the_admitted_boot() -> Bool {
   match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: capture_boot_id)) {
     std.optional.Absent => false
     std.optional.Present { value: b } => {
-      let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_refused_lines(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, current: b, cause: "lost-boot sweep: organization runner roster was unavailable: r")
+      let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_refused_lines(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, current: b, cause: "lost-boot sweep: organization runner roster was unavailable: r")
       count(lines) == 3
         && (match lines.first() { std.optional.Present { value: l } => std.algebra.string_contains(s: l, pattern: capture_boot_id) std.optional.Absent => false })
         && (lines |> any(l => std.algebra.string_contains(s: l, pattern: "plan-refused: lost-boot sweep: organization runner roster was unavailable")))

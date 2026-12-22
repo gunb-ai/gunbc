@@ -398,13 +398,13 @@ fn export_host_reader_converge_wet() -> std.process.ProcessExit {
   let run = match gunbc.host.boot_medium_reader_key.boot_medium_reader_authorized_entry() {
     std.optional.Absent => refused_at(stages: [], stage: "reader key", cause: "the boot medium reader key is not minted and pinned (gunbc.host.boot_medium_reader_key), so there is no entry to converge")
     std.optional.Present { value: entry } =>
-      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => refused_at(stages: [], stage: "target", cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why))
         gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
           match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: export_host_reader_attempt_raw) {
             gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => refused_at(stages: [], stage: "fleet ssh", cause: c)
             gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
-              export_host_reader_apply_with(legs: export_host_reader_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, target: t }, context: context, key_line: extdeps.ssh.keys.authorized_key_entry_line(e: entry)))
+              export_host_reader_apply_with(legs: export_host_reader_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, target: t }, context: context, key_line: extdeps.ssh.keys.authorized_key_entry_line(e: entry)))
           }
       }
   }

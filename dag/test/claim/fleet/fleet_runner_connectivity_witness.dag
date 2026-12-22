@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 test fn srv1_01_is_healthy_while_busy() -> Bool {
   match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
-    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 1 })
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 })
   ) {
     gunbc.fleet.fleet_runner_connectivity.SlotConnectivityHealthy { slot: _, registration_id: id } => id == 1
     _ => false
@@ -15,7 +15,7 @@ test fn srv1_01_is_healthy_while_busy() -> Bool {
 
 test fn active_offline_registration_is_detached_not_healthy() -> Bool {
   match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
-    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 2 })
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 2 })
   ) {
     gunbc.fleet.fleet_runner_connectivity.SlotConnectivityDetached { slot: _, registration_id: _ } => true
     _ => false
@@ -24,13 +24,13 @@ test fn active_offline_registration_is_detached_not_healthy() -> Bool {
 
 test fn active_without_registration_is_orphaned() -> Bool {
   match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
-    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv2, slot_index: 3 })
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: 3 })
   ) {
     gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: _ } => true
     _ => false
   }
     && match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
-      slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, slot_index: 3 })
+      slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 3 })
     ) {
       gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: _ } => true
       _ => false
@@ -109,7 +109,7 @@ test fn local_incarnation_observation_covers_twenty_active_units() -> Bool {
 
 test fn fleet_runner_connectivity_RED_orphaned_slot_must_not_read_detached() -> Bool {
   match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict(receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
-    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 3 })
+    slot: (gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 3 })
   ) {
     gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: _ } => true
     gunbc.fleet.fleet_runner_connectivity.SlotConnectivityDetached { slot: _, registration_id: _ } => false
@@ -181,7 +181,7 @@ test fn truncated_roster_still_answers_slots_inside_the_prefix() -> Bool {
 }
 
 fn online_srv4_01_under(labels: std.types.List<std.types.NonEmptyStr>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict {
-  online_01_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, name: "srv4-01", labels: labels, receipt: receipt)
+  online_01_under(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4-01", labels: labels, receipt: receipt)
 }
 
 fn online_01_under(host: product.host_identity.HostIdentity, name: String, labels: std.types.List<std.types.NonEmptyStr>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict {
@@ -220,7 +220,7 @@ test fn the_user_session_label_is_healthy_only_under_a_receipt_that_grants_it() 
       v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent),
     )
     && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_labels_diverge(
-      v: online_01_under(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, name: "srv3-01", labels: ["srv3" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: srv4_holding_input()),
+      v: online_01_under(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, name: "srv3-01", labels: ["srv3" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: srv4_holding_input()),
     )
     && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(
       v: online_srv4_01_under(labels: ["srv4" as std.types.NonEmptyStr, "arm64" as std.types.NonEmptyStr, "gunbc-heavy" as std.types.NonEmptyStr, "linux" as std.types.NonEmptyStr, "self-hosted" as std.types.NonEmptyStr, "gunbc-user-session" as std.types.NonEmptyStr], receipt: gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: "converge receipt read, run listing: absence not established" }),
@@ -303,7 +303,7 @@ fn jit_complete_roster(rows: std.types.List<extdeps.github.ci_runner.GitHubSelfH
 
 fn srv4_01_verdict(main: gunbc.runner.runner_local_state.RunnerUnitMainProcess, roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict {
   gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict_for_incarnation(
-    incarnation: gunbc.runner.runner_incarnation.runner_slot_incarnation(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 1, unit_active: true),
+    incarnation: gunbc.runner.runner_incarnation.runner_slot_incarnation(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 1, unit_active: true),
     main: main,
     roster: roster,
     receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent,
@@ -356,7 +356,7 @@ test fn a_jit_registration_decodes_to_its_slot_live_or_dead_and_a_stranger_stays
     && decodes_as_foreign(reg: jit_row(id: 4, name: "elsewhere-01-1793701320-333", online: false))
 }
 
-data srv4_01_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 1 }
+data srv4_01_slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 1 }
 
 fn srv4_01_registrations_are(roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence, live: Int, dead: Int) -> Bool {
   match gunbc.fleet.fleet_runner_connectivity.observe_slot_registrations(slot: srv4_01_slot, roster: roster) {

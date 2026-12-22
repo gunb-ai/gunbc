@@ -4,7 +4,7 @@ module test.claim.runner.runner_capacity_operator_access_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_srv3_admission_binds_local_shell_not_ssh() -> Bool {
-  let req = gunbc.runner.runner_capacity_operator_access.runner_capacity_host_in_band_admission_requirement(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let req = gunbc.runner.runner_capacity_operator_access.runner_capacity_host_in_band_admission_requirement(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   req.transport_binding.transport == gunbc.host.host_effect.LocalShell
     && req.transport_binding.github_actions_host_label == ("srv3" as std.types.NonEmptyStr)
     && match req.executing_principal {
@@ -27,7 +27,7 @@ test fn witness_srv3_admission_binds_local_shell_not_ssh() -> Bool {
 test fn witness_srv1_privilege_observed_from_parent_probe() -> Bool {
   match gunbc.runner.runner_capacity_operator_access.srv1_in_band_privilege_observation {
     gunbc.runner.runner_capacity_operator_access.PrivilegeObserved { observed_on: o, host: h, principal: p, sudo_grant_summary: s } =>
-      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
         && p == ("briansrls" as std.types.NonEmptyStr)
         && string_contains(s: s as String, pattern: "NOPASSWD")
         && (o as String) == "2026-08-07"
@@ -36,9 +36,9 @@ test fn witness_srv1_privilege_observed_from_parent_probe() -> Bool {
 }
 
 test fn witness_srv3_admission_verdict_is_privilege_unobserved_today() -> Bool {
-  match gunbc.runner.runner_capacity_operator_access.runner_capacity_host_admission_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_capacity_operator_access.runner_capacity_host_admission_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_capacity_operator_access.InBandPrivilegeUnobserved { host: h, reason: r } =>
-      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
         && string_contains(s: r, pattern: "LocalShell")
     gunbc.runner.runner_capacity_operator_access.InBandAdmissionRequirementDocumented { requirement: _ } => false
     _ => false
@@ -46,9 +46,9 @@ test fn witness_srv3_admission_verdict_is_privilege_unobserved_today() -> Bool {
 }
 
 test fn witness_srv4_admission_verdict_is_privilege_unobserved_today() -> Bool {
-  match gunbc.runner.runner_capacity_operator_access.runner_capacity_host_admission_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  match gunbc.runner.runner_capacity_operator_access.runner_capacity_host_admission_verdict(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.runner.runner_capacity_operator_access.InBandPrivilegeUnobserved { host: h, reason: _ } =>
-      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
     gunbc.runner.runner_capacity_operator_access.InBandAdmissionRequirementDocumented { requirement: _ } => false
     _ => false
   }
@@ -59,7 +59,7 @@ test fn witness_managed_hosts_have_independent_admission_verdicts() -> Bool {
 }
 
 test fn witness_srv3_privilege_not_inferred_from_srv1() -> Bool {
-  match gunbc.runner.runner_capacity_operator_access.in_band_privilege_observation_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_capacity_operator_access.in_band_privilege_observation_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_capacity_operator_access.PrivilegeUnobserved { reason: _ } => true
     gunbc.runner.runner_capacity_operator_access.PrivilegeObserved { observed_on: _, host: _, principal: _, sudo_grant_summary: _ } => false
   }
@@ -67,7 +67,7 @@ test fn witness_srv3_privilege_not_inferred_from_srv1() -> Bool {
 
 test fn witness_add_slots_execution_target_is_in_band_local_shell() -> Bool {
   match gunbc.runner.runner_capacity_operator_access.runner_capacity_execution_target_for_action(
-    action: (gunbc.runner.runner_capacity_operator_access.RunnerCapacityAddSlots { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 }),
+    action: (gunbc.runner.runner_capacity_operator_access.RunnerCapacityAddSlots { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }),
   ) {
     gunbc.runner.runner_capacity_operator_access.RunnerCapacityExecuteInBand { host_label: l, transport: t } =>
       (l as String) == "srv3" && t == gunbc.host.host_effect.LocalShell
@@ -77,10 +77,10 @@ test fn witness_add_slots_execution_target_is_in_band_local_shell() -> Bool {
 
 test fn witness_recover_host_execution_target_is_hosted_ssh() -> Bool {
   match gunbc.runner.runner_capacity_operator_access.runner_capacity_execution_target_for_action(
-    action: (gunbc.runner.runner_capacity_operator_access.RunnerCapacityRecoverHost { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 }),
+    action: (gunbc.runner.runner_capacity_operator_access.RunnerCapacityRecoverHost { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }),
   ) {
     gunbc.runner.runner_capacity_operator_access.RunnerCapacityExecuteHostedRemote { host: h, transport: t, reason: r } =>
-      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
         && match t {
           gunbc.host.host_effect.SshShell { ssh_host: _ } => true
           _ => false

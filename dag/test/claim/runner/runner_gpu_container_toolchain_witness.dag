@@ -222,8 +222,8 @@ test fn the_plan_refuses_when_the_displaceable_account_has_a_store() -> Bool {
 }
 
 test fn a_desired_host_gets_repo_actions_including_the_keyring_check() -> Bool {
-  let a1 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-  let a3 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let a1 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let a3 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   if length(a1) == 0 || length(a3) == 0 {
     false
   } else {
@@ -245,7 +245,7 @@ test fn a_desired_host_gets_repo_actions_including_the_keyring_check() -> Bool {
 }
 
 test fn an_uncertified_host_is_refused_by_every_non_desired_arm() -> Bool {
-  match refusal_cause_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  match refusal_cause_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     Absent => false
     Present { value: c2 } =>
       if !std.algebra.string_contains(s: c2, pattern: "srv2") || !std.algebra.string_contains(s: c2, pattern: "UNMEASURED") {
@@ -469,7 +469,7 @@ fn browser_unreadable() -> gunbc.runner.runner_registration_labels.HostCapabilit
 }
 
 test fn an_unearned_browser_label_is_never_restated_by_the_gpu_set() -> Bool {
-  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_absent()])
+  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: [browser_absent()])
   length(ls) > 0
     && ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
     && !ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
@@ -477,16 +477,16 @@ test fn an_unearned_browser_label_is_never_restated_by_the_gpu_set() -> Bool {
 }
 
 test fn an_observed_browser_label_is_restated_so_it_is_not_silently_revoked() -> Bool {
-  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_held()])
+  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: [browser_held()])
   ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
     && ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
 }
 
 test fn an_unreadable_sibling_row_refuses_the_whole_set_rather_than_dropping_a_label() -> Bool {
-  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_unreadable()])
+  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: [browser_unreadable()])
   length(ls) == 0
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_absent()])) > 0
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_held(), browser_unreadable()])) == 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: [browser_absent()])) > 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: [browser_held(), browser_unreadable()])) == 0
 }
 
 test fn the_capability_table_is_the_only_authority_on_what_can_be_advertised() -> Bool {
@@ -494,13 +494,13 @@ test fn the_capability_table_is_the_only_authority_on_what_can_be_advertised() -
   rows.any(r => {
     let lab = gunbc.runner.runner_capability_labels.host_capability_row_label(row: r)
     lab != gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label
-      && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [gunbc.runner.runner_registration_labels.CapabilityHeld { label: lab }]).any(l => l == lab)
+      && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [gunbc.runner.runner_registration_labels.CapabilityHeld { label: lab }]).any(l => l == lab)
   })
-    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [gunbc.runner.runner_registration_labels.CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [gunbc.runner.runner_registration_labels.CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
     && !gunbc.runner.runner_capability_labels.host_capability_label_is_declared(label: "gunbc-invented-capability")
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [browser_held(), gunbc.runner.runner_registration_labels.CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [browser_held()])) > 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [browser_held(), gunbc.runner.runner_registration_labels.CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [browser_held()])) > 0
 }
 
 test fn the_gpu_converge_observes_every_row_except_its_own() -> Bool {
@@ -515,10 +515,10 @@ fn rows_declared_excluding_gpu() -> std.types.List<gunbc.runner.runner_registrat
 }
 
 test fn the_gpu_label_set_always_carries_the_gpu_capability() -> Bool {
-  gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_held()]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
-    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
-    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [browser_held()]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
-    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+  gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: [browser_held()]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [browser_held()]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
 }
 
 fn word_at(words: std.types.List<String>, n: Int) -> String {
@@ -998,16 +998,16 @@ test fn a_missing_label_dropin_is_absent_and_an_unreadable_one_still_refuses() -
   let denied = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.host_capability_dropin_presence(exit_code: 1, stdout: "", unreadable_cause: "permission denied"), read_exit_code: 0, read_stdout: "", read_cause: "r")
   let held = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.host_capability_dropin_presence(exit_code: 0, stdout: "/etc/x.conf\n", unreadable_cause: "x"), read_exit_code: 0, read_stdout: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, read_cause: "r")
   let read_failed = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.DropinPresent, read_exit_code: 1, read_stdout: "", read_cause: "read failed")
-  let srv3 = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [absent])
+  let srv3 = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [absent])
   length(srv3) > 0
     && !srv3.any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [denied])) == 0
-    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [read_failed])) == 0
-    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [held]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [denied])) == 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [read_failed])) == 0
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, witnesses: [held]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
 }
 
 test fn every_rootless_prerequisite_is_in_the_docker_package_set_and_srv3s_resolved_ensure_set() -> Bool {
-  let srv3_packages = match gunbc.runner.runner_host_deploy.runner_host_gpu_container_toolchain_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  let srv3_packages = match gunbc.runner.runner_host_deploy.runner_host_gpu_container_toolchain_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainDesired { repo: _, docker_repo: _, packages: ps } } => ps
     gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainNotWanted { reason: _ } } => []
     gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainUnmeasured { } } => []
