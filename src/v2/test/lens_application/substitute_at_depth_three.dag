@@ -1,99 +1,95 @@
 module v2.test.lens_application.substitute_at_depth_three
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.application { substitute_at }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { node_same_occurrence, Atom, Conj, Edge, Authored, Node, Path, Symbol, TypeNode, NotADeclaration }
 
-data depth_three_original_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^depth_three_original_leaf_symbol } },
+data depth_three_original_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^depth_three_original_leaf_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data depth_three_replacement_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^depth_three_replacement_leaf_symbol } },
+data depth_three_replacement_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^depth_three_replacement_leaf_symbol } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data depth_three_inner: Node = Node {
-  kind: TypeNode { connective: Conj },
+data depth_three_inner: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^depth_three_step_c },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^depth_three_step_c },
       target: depth_three_original_leaf,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data depth_three_middle: Node = Node {
-  kind: TypeNode { connective: Conj },
+data depth_three_middle: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^depth_three_step_b },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^depth_three_step_b },
       target: depth_three_inner,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data depth_three_root: Node = Node {
-  kind: TypeNode { connective: Conj },
+data depth_three_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^depth_three_step_a },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^depth_three_step_a },
       target: depth_three_middle,
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data depth_three_expected_root: Node = Node {
-  kind: TypeNode { connective: Conj },
+data depth_three_expected_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [
-    Edge {
-      label: Authored { name: ^depth_three_step_a },
-      target: Node {
-        kind: TypeNode { connective: Conj },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^depth_three_step_a },
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
         children: [
-          Edge {
-            label: Authored { name: ^depth_three_step_b },
-            target: Node {
-              kind: TypeNode { connective: Conj },
+          v2.std.node.Edge {
+            label: v2.std.node.Authored { name: ^depth_three_step_b },
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
               children: [
-                Edge {
-                  label: Authored { name: ^depth_three_step_c },
+                v2.std.node.Edge {
+                  label: v2.std.node.Authored { name: ^depth_three_step_c },
                   target: depth_three_replacement_leaf,
-                  declaration: NotADeclaration
+                  declaration: v2.std.node.NotADeclaration
                 }
               ],
-              occurrence_id: OccurrenceSynthetic
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
             },
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       },
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn substitute_at_depth_three_claim_holds() -> Bool {
-  match substitute_at(
+  match v2.lens.application.substitute_at(
     root: depth_three_root,
-    path: Path {
-      steps: [Authored { name: ^depth_three_step_a }, Authored { name: ^depth_three_step_b }, Authored { name: ^depth_three_step_c }]
-    },
+    path: (v2.std.node.Path {
+      steps: [(v2.std.node.Authored { name: ^depth_three_step_a }), (v2.std.node.Authored { name: ^depth_three_step_b }), (v2.std.node.Authored { name: ^depth_three_step_c })]
+    }),
     replacement: depth_three_replacement_leaf
   ) {
-    Accepted { value: n, diagnostics: _ } => node_same_occurrence(a: n, b: depth_three_expected_root)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => v2.std.node.node_same_occurrence(a: n, b: depth_three_expected_root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

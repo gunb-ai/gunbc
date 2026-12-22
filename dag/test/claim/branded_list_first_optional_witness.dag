@@ -1,36 +1,29 @@
 module test.claim.branded_list_first_optional_witness
 
-import std.types { List, String, NonEmptyStr }
-import std.content_hash {
-  ContentHash,
-  content_hash_of_value,
-  content_hash_eq_structural,
-}
-import std.optional { Present, Absent }
 
-fn hash_list() -> List<ContentHash> {
-  [content_hash_of_value(value: "a" as NonEmptyStr)]
+fn hash_list() -> std.types.List<std.content_hash.ContentHash> {
+  [std.content_hash.content_hash_of_value(value: "a" as std.types.NonEmptyStr)]
 }
 
-fn empty_hash_list() -> List<ContentHash> {
+fn empty_hash_list() -> std.types.List<std.content_hash.ContentHash> {
   []
 }
 
-fn string_list() -> List<String> {
+fn string_list() -> std.types.List<String> {
   ["hello"]
 }
 
-fn empty_string_list() -> List<String> {
+fn empty_string_list() -> std.types.List<String> {
   []
 }
 
 test fn branded_list_first_content_hash_method_nonempty() -> Bool {
   match hash_list().first() {
-    Present { value: h } =>
+    std.optional.Present { value: h } =>
       match h {
         Fnv1a64(left) =>
-          match content_hash_of_value(value: "a" as NonEmptyStr) {
-            Fnv1a64(right) => content_hash_eq_structural(left: left, right: right)
+          match std.content_hash.content_hash_of_value(value: "a" as std.types.NonEmptyStr) {
+            Fnv1a64(right) => std.content_hash.content_hash_eq_structural(left: left, right: right)
             Sha256Hash(_) => false
             Sha1Hash(_) => false
             Sha512Hash(_) => false
@@ -39,38 +32,38 @@ test fn branded_list_first_content_hash_method_nonempty() -> Bool {
         Sha1Hash(_) => false
         Sha512Hash(_) => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn branded_list_first_content_hash_method_empty() -> Bool {
   match empty_hash_list().first() {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn branded_list_first_string_method_nonempty() -> Bool {
   match string_list().first() {
-    Present { value: s } => s == "hello"
-    Absent => false
+    std.optional.Present { value: s } => s == "hello"
+    std.optional.Absent => false
   }
 }
 
 test fn branded_list_first_string_method_empty() -> Bool {
   match empty_string_list().first() {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn branded_list_first_content_hash_pipe_nonempty() -> Bool {
   match hash_list() |> first {
-    Present { value: h } =>
+    std.optional.Present { value: h } =>
       match h {
         Fnv1a64(left) =>
-          match content_hash_of_value(value: "a" as NonEmptyStr) {
-            Fnv1a64(right) => content_hash_eq_structural(left: left, right: right)
+          match std.content_hash.content_hash_of_value(value: "a" as std.types.NonEmptyStr) {
+            Fnv1a64(right) => std.content_hash.content_hash_eq_structural(left: left, right: right)
             Sha256Hash(_) => false
             Sha1Hash(_) => false
             Sha512Hash(_) => false
@@ -79,27 +72,27 @@ test fn branded_list_first_content_hash_pipe_nonempty() -> Bool {
         Sha1Hash(_) => false
         Sha512Hash(_) => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn branded_list_first_content_hash_pipe_empty() -> Bool {
   match empty_hash_list() |> first {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn branded_list_first_string_pipe_nonempty() -> Bool {
   match string_list() |> first {
-    Present { value: s } => s == "hello"
-    Absent => false
+    std.optional.Present { value: s } => s == "hello"
+    std.optional.Absent => false
   }
 }
 
 test fn branded_list_first_string_pipe_empty() -> Bool {
   match empty_string_list() |> first {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }

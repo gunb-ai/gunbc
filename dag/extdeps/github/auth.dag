@@ -1,29 +1,20 @@
 module extdeps.github.auth
 
-import extdeps.github.github { GitHubAuthToken, GitHubScope, ScopeGist, ScopeRepo }
-import std.credentials { CredentialSource, EnvVar }
-import extdeps.shell.credentials { env_credential }
-import std.types { NonEmptyStr, Timestamp, Secret }
-import extdeps.transports.rest { RestResult, RestRefused, RestRefusal, rest_credential_absent }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/authentication"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.auth",
       decl_name: "GitHubTokenMetadataAuthority",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,22 +22,22 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GitHubTokenMetadataAuthority
-  = DeclaredGitHubTokenMetadata { scopes: List<GitHubScope>, expires_at: Timestamp? }
+  = DeclaredGitHubTokenMetadata { scopes: List<extdeps.github.github.GitHubScope>, expires_at: std.types.Timestamp? }
 
 type GitHubAuthSource {
-  credential_source: CredentialSource
+  credential_source: std.credentials.CredentialSource
   token_metadata: GitHubTokenMetadataAuthority
 }
 
 data default_github_auth_source: GitHubAuthSource = {
-  credential_source: EnvVar { name: "GITHUB_TOKEN" },
+  credential_source: std.credentials.EnvVar { name: "GITHUB_TOKEN" },
   token_metadata: DeclaredGitHubTokenMetadata {
-    scopes: [ScopeRepo, ScopeGist],
+    scopes: [extdeps.github.github.ScopeRepo, extdeps.github.github.ScopeGist],
     expires_at: none
   }
 }
 
-data structural_coverage_gap_github_token_metadata_verification: List<CoverageClosureEntry> = [
+data structural_coverage_gap_github_token_metadata_verification: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "GitHubAuthToken" },
@@ -58,25 +49,25 @@ data structural_coverage_gap_github_token_metadata_verification: List<CoverageCl
 ]
 
 type GitHubAuthTokenRead
-  = GitHubAuthTokenObserved { token: GitHubAuthToken }
-  | GitHubAuthTokenUnavailable { variable: NonEmptyStr }
+  = GitHubAuthTokenObserved { token: extdeps.github.github.GitHubAuthToken }
+  | GitHubAuthTokenUnavailable { variable: std.types.NonEmptyStr }
 
-fn github_token_env_name() -> NonEmptyStr {
+fn github_token_env_name() -> std.types.NonEmptyStr {
   match default_github_auth_source.credential_source {
-    EnvVar { name } => name as NonEmptyStr
+    std.credentials.EnvVar { name } => name as std.types.NonEmptyStr
   }
 }
 
 fn github_token() -> GitHubAuthTokenRead
 {
   cred = match default_github_auth_source.credential_source {
-    EnvVar { name } => env_credential(env_var: name as NonEmptyStr)
+    std.credentials.EnvVar { name } => extdeps.shell.credentials.env_credential(env_var: name as std.types.NonEmptyStr)
   }
   return match cred.token {
     Absent =>
       GitHubAuthTokenUnavailable {
         variable: match default_github_auth_source.credential_source {
-          EnvVar { name } => name as NonEmptyStr
+          std.credentials.EnvVar { name } => name as std.types.NonEmptyStr
         }
       }
     Present { value: secret } =>
@@ -94,13 +85,13 @@ fn github_token() -> GitHubAuthTokenRead
   }
 }
 
-fn github_token_absent_refusal(variable: NonEmptyStr) -> RestRefusal {
-  rest_credential_absent(evidence: variable, profile: "extdeps.github.auth", action: "present a GitHub token")
+fn github_token_absent_refusal(variable: std.types.NonEmptyStr) -> extdeps.transports.rest.RestRefusal {
+  extdeps.transports.rest.rest_credential_absent(evidence: variable, profile: "extdeps.github.auth", action: "present a GitHub token")
 }
 
-fn github_rest<T>(call: fn(Secret) -> RestResult<T>) -> RestResult<T> {
+fn github_rest<T>(call: fn(Secret) -> extdeps.transports.rest.RestResult<T>) -> extdeps.transports.rest.RestResult<T> {
   match github_token() {
     GitHubAuthTokenObserved { token } => call(token.token)
-    GitHubAuthTokenUnavailable { variable } => RestRefused { refusal: github_token_absent_refusal(variable: variable) }
+    GitHubAuthTokenUnavailable { variable } => extdeps.transports.rest.RestRefused { refusal: github_token_absent_refusal(variable: variable) }
   }
 }

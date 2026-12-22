@@ -1,29 +1,11 @@
 module gunbc.v1.v1_interpreter_dispatch_emit
 
-import std.unicode.scalar { ascii_uppercase_first }
-import std.types { List }
-import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body }
 
-import gunbc.v1.v1_interpreter_primitive_surface {
-  AuthoredInRoster,
-  EvalBuiltinInnerSite,
-  FreeCall,
-  InterpreterDispatchEmitSite,
-  InterpreterPrimitiveArmId,
-  InterpreterPrimitiveDispatchArm,
-  v1_interpreter_authored_roster_arms,
-}
-import std.algebra { fold_list }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
-import v2.std.text { String }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_generation_produced }
-import gunbc.generated_artifact { V1InterpreterDispatchGeneratedRsArtifact }
 
 fn to_pascal_segment(segment: String) -> String {
   segment
     |> split(delimiter: "_")
-    |> map(part => ascii_uppercase_first(s: part))
+    |> map(part => std.unicode.scalar.ascii_uppercase_first(s: part))
     |> join(separator: "")
 }
 
@@ -38,25 +20,25 @@ fn expected_bridge_family_domain_segment() -> String {
   "v2"
 }
 
-fn drop_first_segment(segments: List<String>) -> List<String> {
+fn drop_first_segment(segments: std.types.List<String>) -> std.types.List<String> {
   segments
     |> enumerate
     |> filter(pair => pair.first != 0)
     |> map(pair => pair.second)
 }
 
-fn module_domain_segments(module: QualifiedName) -> List<String> {
-  qualified_name_to_dotted_string(qn: module) |> split(delimiter: ".")
+fn module_domain_segments(module: v2.std.qualified_name.QualifiedName) -> std.types.List<String> {
+  v2.std.qualified_name.qualified_name_to_dotted_string(qn: module) |> split(delimiter: ".")
 }
 
-fn module_domain_prefix_ok(module: QualifiedName) -> Bool {
+fn module_domain_prefix_ok(module: v2.std.qualified_name.QualifiedName) -> Bool {
   match module_domain_segments(module: module) |> first {
-    Present { value: head } => head == expected_bridge_family_domain_segment()
-    Absent => false
+    std.optional.Present { value: head } => head == expected_bridge_family_domain_segment()
+    std.optional.Absent => false
   }
 }
 
-fn module_naming_segments(module: QualifiedName) -> List<String> {
+fn module_naming_segments(module: v2.std.qualified_name.QualifiedName) -> std.types.List<String> {
   if module_domain_prefix_ok(module: module) {
     drop_first_segment(segments: module_domain_segments(module: module))
   } else {
@@ -64,22 +46,22 @@ fn module_naming_segments(module: QualifiedName) -> List<String> {
   }
 }
 
-fn module_pascal_after_domain_prefix(module: QualifiedName) -> String {
+fn module_pascal_after_domain_prefix(module: v2.std.qualified_name.QualifiedName) -> String {
   module_naming_segments(module: module)
     |> map(segment => to_pascal_segment(segment: segment))
     |> join(separator: "")
 }
 
-fn module_slug_after_domain_prefix(module: QualifiedName) -> String {
+fn module_slug_after_domain_prefix(module: v2.std.qualified_name.QualifiedName) -> String {
   module_naming_segments(module: module)
     |> join(separator: "_")
 }
 
-fn dispatch_emit_site_key(site: InterpreterDispatchEmitSite) -> String {
+fn dispatch_emit_site_key(site: gunbc.v1.v1_interpreter_primitive_surface.InterpreterDispatchEmitSite) -> String {
   match site {
-    EvalBuiltinInnerSite => "eval_builtin_inner"
+    gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite => "eval_builtin_inner"
     EvalAlgebraMethodInnerSite => "eval_algebra_method_inner"
-    EvalCallBridgeFamilySite { module } => concat("eval_call_bridge::", qualified_name_to_dotted_string(qn: module))
+    EvalCallBridgeFamilySite { module } => concat("eval_call_bridge::", v2.std.qualified_name.qualified_name_to_dotted_string(qn: module))
     EvalCallNativeInterceptSite => "eval_call_native_intercept"
     TryV2StdCollectionMapPrimitiveGroundingSite => "try_v2_std_collection_map_primitive_grounding"
     EvalMethodCallShortCircuitSite => "eval_method_call_short_circuit"
@@ -87,55 +69,55 @@ fn dispatch_emit_site_key(site: InterpreterDispatchEmitSite) -> String {
   }
 }
 
-fn roster_site_key(row: InterpreterPrimitiveDispatchArm) -> String {
+fn roster_site_key(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm) -> String {
   dispatch_emit_site_key(site: row.dispatch_emit_site)
 }
 
-fn emittable_dispatch_emit_sites(rows: List<InterpreterPrimitiveDispatchArm>) -> List<InterpreterDispatchEmitSite> {
+fn emittable_dispatch_emit_sites(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterDispatchEmitSite> {
   rows |> map(r => r.dispatch_emit_site)
 }
 
-fn distinct_strings(xs: List<String>) -> List<String> {
+fn distinct_strings(xs: std.types.List<String>) -> std.types.List<String> {
   xs |> fold(init: [], f: (acc, x) => if acc |> any(y => y == x) { acc } else { acc |> concat([x]) })
 }
 
-fn distinct_identities(rows: List<InterpreterPrimitiveDispatchArm>) -> List<String> {
+fn distinct_identities(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> std.types.List<String> {
   distinct_strings(xs: rows |> map(r => concat(r.arm.identity, "")))
 }
 
-fn distinct_spellings(rows: List<InterpreterPrimitiveDispatchArm>) -> List<String> {
+fn distinct_spellings(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> std.types.List<String> {
   distinct_strings(xs: rows |> map(r => concat(r.authored_spelling, "")))
 }
 
-fn rust_variant_for_row(row: InterpreterPrimitiveDispatchArm) -> String {
+fn rust_variant_for_row(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm) -> String {
   arm_identity_to_rust_variant(identity: concat(row.arm.identity, ""))
 }
 
-fn distinct_rust_variants(rows: List<InterpreterPrimitiveDispatchArm>) -> List<String> {
+fn distinct_rust_variants(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> std.types.List<String> {
   distinct_strings(xs: rows |> map(r => rust_variant_for_row(row: r)))
 }
 
-fn known_dispatch_emit_site_keys(rows: List<InterpreterPrimitiveDispatchArm>) -> List<String> {
+fn known_dispatch_emit_site_keys(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> std.types.List<String> {
   distinct_strings(xs: rows |> map(r => roster_site_key(row: r)))
 }
 
-fn dispatch_emit_site_key_is_emittable(rows: List<InterpreterPrimitiveDispatchArm>, site_key: String) -> Bool {
+fn dispatch_emit_site_key_is_emittable(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>, site_key: String) -> Bool {
   known_dispatch_emit_site_keys(rows: rows) |> any(k => k == site_key)
 }
 
-fn filter_roster_site(rows: List<InterpreterPrimitiveDispatchArm>, site_key: String) -> List<InterpreterPrimitiveDispatchArm> {
+fn filter_roster_site(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>, site_key: String) -> std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm> {
   rows |> filter(r => roster_site_key(row: r) == site_key)
 }
 
-fn site_has_rust_variant_collision(site_rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn site_has_rust_variant_collision(site_rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   count(distinct_identities(rows: site_rows)) != count(distinct_rust_variants(rows: site_rows))
 }
 
-fn roster_site_has_rust_variant_collision(site_key: String, rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn roster_site_has_rust_variant_collision(site_key: String, rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   site_has_rust_variant_collision(site_rows: filter_roster_site(rows: rows, site_key: site_key))
 }
 
-fn any_roster_site_has_rust_variant_collision(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn any_roster_site_has_rust_variant_collision(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   known_dispatch_emit_site_keys(rows: rows)
     |> any(site_key => roster_site_has_rust_variant_collision(site_key: site_key, rows: rows))
 }
@@ -145,51 +127,51 @@ fn rust_variant_collision_synthetic_red_control() -> Bool {
     && !("synthetic.one_two" == "synthetic.one.two")
 }
 
-fn rows_with_spelling(site_rows: List<InterpreterPrimitiveDispatchArm>, spelling: String) -> List<InterpreterPrimitiveDispatchArm> {
+fn rows_with_spelling(site_rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>, spelling: String) -> std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm> {
   site_rows |> filter(r => r.authored_spelling == spelling)
 }
 
-fn site_has_spelling_collision(site_rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn site_has_spelling_collision(site_rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   distinct_spellings(rows: site_rows)
     |> any(spelling => count(distinct_identities(rows: rows_with_spelling(site_rows: site_rows, spelling: spelling))) > 1)
 }
 
-fn roster_site_has_spelling_collision(site_key: String, rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn roster_site_has_spelling_collision(site_key: String, rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   site_has_spelling_collision(site_rows: filter_roster_site(rows: rows, site_key: site_key))
 }
 
-fn any_roster_site_has_spelling_collision(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn any_roster_site_has_spelling_collision(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   known_dispatch_emit_site_keys(rows: rows)
     |> any(site_key => roster_site_has_spelling_collision(site_key: site_key, rows: rows))
 }
 
 fn spelling_collision_synthetic_red_control() -> Bool {
   let rows = [
-    InterpreterPrimitiveDispatchArm {
-      arm: InterpreterPrimitiveArmId { identity: "synthetic.arm_one" },
-      form: FreeCall,
+    gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm {
+      arm: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveArmId { identity: "synthetic.arm_one" },
+      form: gunbc.v1.v1_interpreter_primitive_surface.FreeCall,
       authored_spelling: "shared_spelling",
       realization_module: "v1_interpreter",
       dispatch_symbol: "eval_builtin_inner",
-      dispatch_emit_site: EvalBuiltinInnerSite,
-      enumeration: AuthoredInRoster,
+      dispatch_emit_site: gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite,
+      enumeration: gunbc.v1.v1_interpreter_primitive_surface.AuthoredInRoster,
     },
-    InterpreterPrimitiveDispatchArm {
-      arm: InterpreterPrimitiveArmId { identity: "synthetic.arm_two" },
-      form: FreeCall,
+    gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm {
+      arm: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveArmId { identity: "synthetic.arm_two" },
+      form: gunbc.v1.v1_interpreter_primitive_surface.FreeCall,
       authored_spelling: "shared_spelling",
       realization_module: "v1_interpreter",
       dispatch_symbol: "eval_builtin_inner",
-      dispatch_emit_site: EvalBuiltinInnerSite,
-      enumeration: AuthoredInRoster,
+      dispatch_emit_site: gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite,
+      enumeration: gunbc.v1.v1_interpreter_primitive_surface.AuthoredInRoster,
     },
   ]
   any_roster_site_has_spelling_collision(rows: rows)
 }
 
-fn site_enum_name(site: InterpreterDispatchEmitSite) -> String {
+fn site_enum_name(site: gunbc.v1.v1_interpreter_primitive_surface.InterpreterDispatchEmitSite) -> String {
   match site {
-    EvalBuiltinInnerSite => "EvalBuiltinArm"
+    gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite => "EvalBuiltinArm"
     EvalAlgebraMethodInnerSite => "EvalAlgebraMethodArm"
     EvalCallBridgeFamilySite { module } => concat("EvalCallBridge", concat(module_pascal_after_domain_prefix(module: module), "Arm"))
     EvalCallNativeInterceptSite => "EvalCallNativeInterceptArm"
@@ -199,9 +181,9 @@ fn site_enum_name(site: InterpreterDispatchEmitSite) -> String {
   }
 }
 
-fn site_lookup_name(site: InterpreterDispatchEmitSite) -> String {
+fn site_lookup_name(site: gunbc.v1.v1_interpreter_primitive_surface.InterpreterDispatchEmitSite) -> String {
   match site {
-    EvalBuiltinInnerSite => "lookup_eval_builtin_inner"
+    gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite => "lookup_eval_builtin_inner"
     EvalAlgebraMethodInnerSite => "lookup_eval_algebra_method_inner"
     EvalCallBridgeFamilySite { module } => concat("lookup_eval_call_bridge_", module_slug_after_domain_prefix(module: module))
     EvalCallNativeInterceptSite => "lookup_eval_call_native_intercept"
@@ -211,9 +193,9 @@ fn site_lookup_name(site: InterpreterDispatchEmitSite) -> String {
   }
 }
 
-fn render_lookup_match_rows(rows: List<InterpreterPrimitiveDispatchArm>, enum_name: String) -> String {
-  fold_list(rows, empty: "", cons: fn(acc, row) {
-    let escaped = escape_rust_cooked_string_literal_body(s: concat(row.authored_spelling, ""))
+fn render_lookup_match_rows(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>, enum_name: String) -> String {
+  std.algebra.fold_list(rows, empty: "", cons: fn(acc, row) {
+    let escaped = extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body(s: concat(row.authored_spelling, ""))
     let variant = rust_variant_for_row(row: row)
     let line = concat(
       "        \"",
@@ -241,13 +223,13 @@ fn qualified_enum_variant(enum_name: String, variant: String) -> String {
   )
 }
 
-fn render_identity_arm_rows(rows: List<InterpreterPrimitiveDispatchArm>, enum_name: String) -> String {
+fn render_identity_arm_rows(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>, enum_name: String) -> String {
   let identities = distinct_identities(rows: rows)
-  fold_list(identities, empty: "", cons: fn(acc, identity) {
+  std.algebra.fold_list(identities, empty: "", cons: fn(acc, identity) {
     let variant = arm_identity_to_rust_variant(identity: identity)
     let line = concat(
       "    (\"",
-      escape_rust_cooked_string_literal_body(s: identity),
+      extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body(s: identity),
       "\") => { ",
       qualified_enum_variant(enum_name: enum_name, variant: variant),
       " };"
@@ -260,8 +242,8 @@ fn render_identity_arm_rows(rows: List<InterpreterPrimitiveDispatchArm>, enum_na
   })
 }
 
-fn render_enum_variants(variants: List<String>) -> String {
-  fold_list(variants, empty: "", cons: fn(acc, variant) {
+fn render_enum_variants(variants: std.types.List<String>) -> String {
+  std.algebra.fold_list(variants, empty: "", cons: fn(acc, variant) {
     let line = concat("    ", variant, ",")
     if acc == "" {
       line
@@ -271,7 +253,7 @@ fn render_enum_variants(variants: List<String>) -> String {
   })
 }
 
-fn render_site_block(site: InterpreterDispatchEmitSite, rows: List<InterpreterPrimitiveDispatchArm>) -> String {
+fn render_site_block(site: gunbc.v1.v1_interpreter_primitive_surface.InterpreterDispatchEmitSite, rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> String {
   let enum_name = site_enum_name(site: site)
   let lookup_name = site_lookup_name(site: site)
   let site_key = dispatch_emit_site_key(site: site)
@@ -306,7 +288,7 @@ fn render_site_block(site: InterpreterDispatchEmitSite, rows: List<InterpreterPr
   )
 }
 
-fn distinct_dispatch_sites(rows: List<InterpreterPrimitiveDispatchArm>) -> List<InterpreterDispatchEmitSite> {
+fn distinct_dispatch_sites(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterDispatchEmitSite> {
   rows
     |> fold(init: [], f: (acc, row) =>
       if acc |> any(s => dispatch_emit_site_key(site: s) == roster_site_key(row: row)) {
@@ -320,12 +302,12 @@ type V1InterpreterDispatchEmitOutcome
   = V1InterpreterDispatchGenerated { content: String }
   | V1InterpreterDispatchGenerationRefused { reason: String }
 
-fn render_dispatch_generated_rs(rows: List<InterpreterPrimitiveDispatchArm>) -> String {
+fn render_dispatch_generated_rs(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> String {
   let sites = distinct_dispatch_sites(rows: rows)
   concat(
     "// Generated by gunbc v1_interpreter_dispatch_emit — do not hand-edit.\n",
     "// Authority: gunbc.v1.v1_interpreter_primitive_surface v1_interpreter_authored_roster_arms(); rust_variant derived from arm identity.\n\n",
-    fold_list(sites, empty: "", cons: fn(acc, site) {
+    std.algebra.fold_list(sites, empty: "", cons: fn(acc, site) {
       let block = render_site_block(site: site, rows: rows)
       if acc == "" {
         block
@@ -336,32 +318,32 @@ fn render_dispatch_generated_rs(rows: List<InterpreterPrimitiveDispatchArm>) -> 
   )
 }
 
-fn bridge_family_module_of(row: InterpreterPrimitiveDispatchArm) -> Optional<QualifiedName> {
+fn bridge_family_module_of(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match row.dispatch_emit_site {
-    EvalCallBridgeFamilySite { module: bridge_module } => optional_present(value: bridge_module)
-    EvalBuiltinInnerSite => optional_absent()
-    EvalAlgebraMethodInnerSite => optional_absent()
-    EvalCallNativeInterceptSite => optional_absent()
-    TryV2StdCollectionMapPrimitiveGroundingSite => optional_absent()
-    EvalMethodCallShortCircuitSite => optional_absent()
-    EvalServiceCallCarveOutSite => optional_absent()
+    EvalCallBridgeFamilySite { module: bridge_module } => std.optional.optional_present(value: bridge_module)
+    gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite => std.optional.optional_absent()
+    EvalAlgebraMethodInnerSite => std.optional.optional_absent()
+    EvalCallNativeInterceptSite => std.optional.optional_absent()
+    TryV2StdCollectionMapPrimitiveGroundingSite => std.optional.optional_absent()
+    EvalMethodCallShortCircuitSite => std.optional.optional_absent()
+    EvalServiceCallCarveOutSite => std.optional.optional_absent()
   }
 }
 
-fn any_bridge_family_naming_collision(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
+fn any_bridge_family_naming_collision(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   let modules = rows |> flat_map(r => match bridge_family_module_of(row: r) {
-    Present { value: m } => [m]
-    Absent => []
+    std.optional.Present { value: m } => [m]
+    std.optional.Absent => []
   })
   modules |> any(a => modules |> any(b =>
-    !(qualified_name_to_dotted_string(qn: a) == qualified_name_to_dotted_string(qn: b))
+    !(v2.std.qualified_name.qualified_name_to_dotted_string(qn: a) == v2.std.qualified_name.qualified_name_to_dotted_string(qn: b))
       && ((module_slug_after_domain_prefix(module: a) == module_slug_after_domain_prefix(module: b))
         || (module_pascal_after_domain_prefix(module: a) == module_pascal_after_domain_prefix(module: b)))
   ))
 }
 
 fn expected_v1_interpreter_dispatch_generated_rs() -> V1InterpreterDispatchEmitOutcome {
-  let rows = v1_interpreter_authored_roster_arms()
+  let rows = gunbc.v1.v1_interpreter_primitive_surface.v1_interpreter_authored_roster_arms()
   if any_bridge_family_naming_collision(rows: rows) {
     V1InterpreterDispatchGenerationRefused {
       reason: "two distinct EvalCallBridgeFamilySite modules derive the same generated family name -- module_pascal_after_domain_prefix/module_slug_after_domain_prefix must be injective over the families, or one family's lookup answers for another"
@@ -379,16 +361,16 @@ fn expected_v1_interpreter_dispatch_generated_rs() -> V1InterpreterDispatchEmitO
   }
 }
 
-fn v1_interpreter_dispatch_generated_rs_artifact_generated() -> ArtifactGenerationOutcome {
+fn v1_interpreter_dispatch_generated_rs_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_v1_interpreter_dispatch_generated_rs() {
-      V1InterpreterDispatchGenerated { content } => ArtifactGenerated { content: content }
-      V1InterpreterDispatchGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      V1InterpreterDispatchGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      V1InterpreterDispatchGenerationRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-data v1_interpreter_dispatch_generated_rs_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: V1InterpreterDispatchGeneratedRsArtifact,
+data v1_interpreter_dispatch_generated_rs_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.V1InterpreterDispatchGeneratedRsArtifact,
   generate: v1_interpreter_dispatch_generated_rs_artifact_generated,
-  extra_valid: artifact_generation_produced,
+  extra_valid: gunbc.generated_artifact_production.artifact_generation_produced,
   provenance: none,
 }

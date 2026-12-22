@@ -1,16 +1,7 @@
 module gunbc.instruments.roster_import_sweep_native
 
-import std.types { Int, List, String, Bool }
-import std.algebra { list_append }
-import std.optional { Absent, Optional, Present }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld, NativeClaimNoObservation }
-import std.measure { Nanosecond, nanosecond, nanosecond_count }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import std.process { ProcessExit, ExitSuccess }
-import v2.workflow.roster_import_sweep { roster_import_sweep_for_paths }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 fn manifest_path() -> String {
   "docs/measurements/roster_import_sweep_native/manifest.txt"
@@ -32,7 +23,7 @@ type SweepCase {
 }
 
 fn manifest_text() -> String {
-  let read = Filesystem.Read(path: manifest_path())
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: manifest_path())
   if read.success {
     read.content
   } else {
@@ -40,32 +31,32 @@ fn manifest_text() -> String {
   }
 }
 
-fn roster_sweep_oracle_wire(paths_csv: String) -> CliWireResponse {
-  CliWirePrintable { bytes: roster_import_sweep_for_paths(paths_csv: paths_csv), exit: ExitSuccess }
+fn roster_sweep_oracle_wire(paths_csv: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: v2.workflow.roster_import_sweep.roster_import_sweep_for_paths(paths_csv: paths_csv), exit: std.process.ExitSuccess }
 }
 
-fn manifest_rows(paths: String) -> List<ManifestRow> {
+fn manifest_rows(paths: String) -> std.types.List<ManifestRow> {
   manifest_rows_step(lines: split(s: paths, delimiter: "\n"), acc: [])
 }
 
-fn manifest_rows_step(lines: List<String>, acc: List<ManifestRow>) -> List<ManifestRow> {
+fn manifest_rows_step(lines: std.types.List<String>, acc: std.types.List<ManifestRow>) -> std.types.List<ManifestRow> {
   match lines {
     Empty => acc
     Cons { head: line, tail: rest } => match manifest_row_of(line: line) {
-      Absent => manifest_rows_step(lines: rest, acc: acc)
-      Present { value: row } =>
-        manifest_rows_step(lines: rest, acc: list_append(left: acc, right: [row]))
+      std.optional.Absent => manifest_rows_step(lines: rest, acc: acc)
+      std.optional.Present { value: row } =>
+        manifest_rows_step(lines: rest, acc: std.algebra.list_append(left: acc, right: [row]))
     }
   }
 }
 
-fn manifest_row_of(line: String) -> Optional<ManifestRow> {
+fn manifest_row_of(line: String) -> std.optional.Optional<ManifestRow> {
   if string_length(s: line) == 0 || substring(s: line, start: 0, end: 1) == "#" {
-    Absent
+    std.optional.Absent
   } else {
     match split_pipe_pair(line: line) {
-      Absent => Absent
-      Present { value: pair } => Present { value: ManifestRow { identity: pair.first, paths: pair.second } }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: pair } => std.optional.Present { value: ManifestRow { identity: pair.first, paths: pair.second } }
     }
   }
 }
@@ -75,20 +66,20 @@ type PipePair {
   second: String
 }
 
-fn split_pipe_pair(line: String) -> Optional<PipePair> {
+fn split_pipe_pair(line: String) -> std.optional.Optional<PipePair> {
   let head = split(s: line, delimiter: "|")
   match head {
     Cons { head: first, tail: tail_one } => {
       if string_length(s: first) == 0 {
-        Absent
+        std.optional.Absent
       } else {
         match tail_one {
-          Cons { head: second, tail: Empty } => Present { value: PipePair { first: first, second: second } }
-          _ => Absent
+          Cons { head: second, tail: Empty } => std.optional.Present { value: PipePair { first: first, second: second } }
+          _ => std.optional.Absent
         }
       }
     }
-    Empty => Absent
+    Empty => std.optional.Absent
   }
 }
 
@@ -97,7 +88,7 @@ fn expected_path(identity: String) -> String {
 }
 
 fn read_expected(identity: String) -> String {
-  let read = Filesystem.Read(path: expected_path(identity: identity))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: expected_path(identity: identity))
   if read.success {
     read.content
   } else {
@@ -105,7 +96,7 @@ fn read_expected(identity: String) -> String {
   }
 }
 
-fn observed_text(live: String, expected: String, elapsed: Nanosecond) -> String {
+fn observed_text(live: String, expected: String, elapsed: std.measure.Nanosecond) -> String {
   concat(
     "live_lines=",
     concat(
@@ -122,7 +113,7 @@ fn observed_text(live: String, expected: String, elapsed: Nanosecond) -> String 
                 ",expected_bytes=",
                 concat(
                   to_string(value: string_length(s: expected)),
-                  concat(",child_wall_ms=", to_string(value: nanosecond_count(n: elapsed) / 1000000))
+                  concat(",child_wall_ms=", to_string(value: std.measure.nanosecond_count(n: elapsed) / 1000000))
                 )
               )
             )
@@ -139,10 +130,10 @@ fn count_nonempty(text: String) -> Int {
 
 fn sweep_case(row: ManifestRow) -> SweepCase {
   let t0 = observed_monotonic_nanos(concat("roster-sweep-native-", row.identity))
-  let live = roster_import_sweep_for_paths(paths_csv: row.paths)
+  let live = v2.workflow.roster_import_sweep.roster_import_sweep_for_paths(paths_csv: row.paths)
   let t1 = observed_monotonic_nanos(concat("roster-sweep-native-finish-", row.identity))
   let expected = read_expected(identity: row.identity)
-  let observed = observed_text(live: live, expected: expected, elapsed: nanosecond(count: t1 - t0))
+  let observed = observed_text(live: live, expected: expected, elapsed: std.measure.nanosecond(count: t1 - t0))
   if live == expected {
     SweepCase { identity: row.identity, held: true, observed: observed }
   } else {
@@ -182,27 +173,27 @@ fn case_row(c: SweepCase) -> String {
 }
 
 
-fn roster_line(cases: List<SweepCase>) -> String {
+fn roster_line(cases: std.types.List<SweepCase>) -> String {
   concat("roster ", concat(cases |> map(c => c.identity) |> join(separator: ","), "\n"))
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let rows = manifest_rows(paths: manifest_text())
   if (rows |> count) == 0 {
-    NativeClaimReport {
+    std.compiler_entry.NativeClaimReport {
       stdout: "",
-      terminal: NativeClaimNoObservation { reason: concat("the manifest names no case: ", manifest_path()) }
+      terminal: std.compiler_entry.NativeClaimNoObservation { reason: concat("the manifest names no case: ", manifest_path()) }
     }
   } else {
     let cases = map(rows, r => sweep_case(row: r))
     let failed = filter(cases, c => !c.held)
     let stdout = concat(roster_line(cases: cases), cases |> map(c => case_row(c: c)) |> join(separator: ""))
     if (failed |> count) == 0 {
-      NativeClaimReport { stdout: stdout, terminal: NativeClaimHeld }
+      std.compiler_entry.NativeClaimReport { stdout: stdout, terminal: std.compiler_entry.NativeClaimHeld }
     } else {
-      NativeClaimReport {
+      std.compiler_entry.NativeClaimReport {
         stdout: stdout,
-        terminal: NativeClaimNotHeld { reason: concat("not held: ", failed |> map(c => c.identity) |> join(separator: ",")) }
+        terminal: std.compiler_entry.NativeClaimNotHeld { reason: concat("not held: ", failed |> map(c => c.identity) |> join(separator: ",")) }
       }
     }
   }

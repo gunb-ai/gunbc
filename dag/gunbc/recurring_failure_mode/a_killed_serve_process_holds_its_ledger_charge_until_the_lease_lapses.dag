@@ -1,19 +1,15 @@
 module gunbc.recurring_failure_mode.a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses" as NonEmptyStr,
+data a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_killed_serve_process_holds_its_ledger_charge_until_the_lease_lapses" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: StructurallyImpossible,
-      blocker: AwaitsOneGrounding { grounding: GroundingUndeclared },
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyImpossible,
+      blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingUndeclared },
       trigger_capability: "the remote-build serving path settles the attempt when its holder dies -- the serve writing its own ending on exit, and the host's supervisor settling a unit that died by signal -- so the charge's lifetime is carried by the same object that carries the bound it reserves, and the belt's ensure pass becomes a backstop for a host that was unreachable while the work ran rather than the only route back"
     }
   },

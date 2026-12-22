@@ -1,50 +1,41 @@
 module v2.std.node_query
 
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, Outcome, Rejected, Unavailable, node_locus, outcome_accepted, outcome_rejected, bind_outcome, outcome_with_diagnostics }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, is_empty, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape, collection_count_shape, list_head }
-import std.optional { Absent, Present, Optional, optional_absent, optional_present }
-import std.types { Map, List }
-import v2.std.node { Instantiation, BinderTypeEdge, ConstantMemberEdge, BinderDefaultEdge, core_edge, Ambiguous, NotFound, Atom, ArmPayload, Arrow, Behavior, ComputationNode, Conj, CoproductArm, CoproductArmPayloadPair, Disj, Edge, Found, Authored, Node, Nullary, Positional, Symbol, Transform, TypeNode, Typed, arrow_body_target_lookup, coproduct_nullary_payload_type_name, named_edge_sort_key, node_lowered_from, node_with_occurrence_id, symbol_eq, node_synthetic, symbol_intern_lexeme, StructuralLabel, CoreEdgeLabel, FieldProjectionBaseEdge, FieldProjectionFieldEdge, core_edge_label, edge_is_core, EdgeLabel, is_positional, positional_child_target_nodes, ConstructTagEdge, ConstructTagElidedEdge, NotADeclaration, edge_declared, NodeOccurrenceIdentity }
-import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_from_node, qualified_name_spine_shape_present }
-import std.constructors { Cardinality, Required }
-import v2.std.optional_layers { type_node_occupancy_child }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-fn coproduct_arm_key_list_from_node(node: Node) -> List<Symbol> {
+fn coproduct_arm_key_list_from_node(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   fold(
     xs: node_labeled_child_edges(node: node),
-    init: Empty,
-    f: fn(acc, e) { list_snoc_item(xs: acc, item: named_edge_sort_key(e: e)) }
+    init: std.algebra.Empty,
+    f: fn(acc, e) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.named_edge_sort_key(e: e)) }
   )
 }
 
-fn node_is_coproduct(node: Node) -> Bool {
+fn node_is_coproduct(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    TypeNode { connective: Disj } => true
-    TypeNode { connective: Atom { identity: _ } } => false
-    TypeNode { connective: Conj } => false
-    TypeNode { connective: Arrow } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn edge_field_type_name(target: Node) -> Symbol {
+fn edge_field_type_name(target: v2.std.node.Node) -> v2.std.node.Symbol {
   match target.kind {
-    TypeNode { connective: Atom { identity: sym } } => sym
-    TypeNode { connective: Conj } => ^coproduct_unresolved_payload
-    TypeNode { connective: Disj } => ^coproduct_unresolved_payload
-    TypeNode { connective: Arrow } => ^coproduct_unresolved_payload
-    TypeNode { connective: Instantiation } => ^coproduct_unresolved_payload
-    ComputationNode { behavior: _ } => ^coproduct_unresolved_payload
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => sym
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => ^coproduct_unresolved_payload
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => ^coproduct_unresolved_payload
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => ^coproduct_unresolved_payload
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => ^coproduct_unresolved_payload
+    v2.std.node.ComputationNode { behavior: _ } => ^coproduct_unresolved_payload
   }
 }
 
-fn conj_payload_type_name_go(xs: FreeMonoid<Edge>, acc: String) -> String {
+fn conj_payload_type_name_go(xs: std.algebra.FreeMonoid<v2.std.node.Edge>, acc: String) -> String {
   match xs {
-    Empty => acc
-    Cons { head: h, tail: t } =>
-      let field_name = named_edge_sort_key(e: h)
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: h, tail: t } =>
+      let field_name = v2.std.node.named_edge_sort_key(e: h)
       let type_name = member_edge_type_name(e: h)
       let piece = concat(field_name, concat(": ", type_name))
       conj_payload_type_name_go(
@@ -54,225 +45,225 @@ fn conj_payload_type_name_go(xs: FreeMonoid<Edge>, acc: String) -> String {
   }
 }
 
-fn conj_authored_payload_type_name(n: Node) -> Symbol {
+fn conj_authored_payload_type_name(n: v2.std.node.Node) -> v2.std.node.Symbol {
   concat(concat(conj_payload_type_name_go(xs: n.children, acc: "{"), " "), "}")
 }
 
-fn arm_payload_from_target(target: Node) -> ArmPayload {
+fn arm_payload_from_target(target: v2.std.node.Node) -> v2.std.node.ArmPayload {
   match target.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(target.children) == 0 {
-        Nullary
+        v2.std.node.Nullary
       } else {
-        Typed { target_ref: conj_authored_payload_type_name(n: target) }
+        v2.std.node.Typed { target_ref: conj_authored_payload_type_name(n: target) }
       }
-    TypeNode { connective: Atom { identity: sym } } =>
-      Typed { target_ref: sym }
-    TypeNode { connective: Disj } => Typed { target_ref: ^coproduct_unresolved_payload }
-    TypeNode { connective: Arrow } => Typed { target_ref: ^coproduct_unresolved_payload }
-    TypeNode { connective: Instantiation } => Typed { target_ref: ^coproduct_unresolved_payload }
-    ComputationNode { behavior: _ } => Typed { target_ref: ^coproduct_unresolved_payload }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } =>
+      v2.std.node.Typed { target_ref: sym }
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.node.Typed { target_ref: ^coproduct_unresolved_payload }
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.node.Typed { target_ref: ^coproduct_unresolved_payload }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.node.Typed { target_ref: ^coproduct_unresolved_payload }
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.node.Typed { target_ref: ^coproduct_unresolved_payload }
   }
 }
 
-fn arm_payload_type_name(payload: ArmPayload) -> Symbol {
+fn arm_payload_type_name(payload: v2.std.node.ArmPayload) -> v2.std.node.Symbol {
   match payload {
-    Nullary => coproduct_nullary_payload_type_name
-    Typed { target_ref: sym } => sym
+    v2.std.node.Nullary => v2.std.node.coproduct_nullary_payload_type_name
+    v2.std.node.Typed { target_ref: sym } => sym
   }
 }
 
-fn coproduct_arm_from_edge(e: Edge) -> CoproductArm {
-  CoproductArm {
-    label: named_edge_sort_key(e: e),
+fn coproduct_arm_from_edge(e: v2.std.node.Edge) -> v2.std.node.CoproductArm {
+  v2.std.node.CoproductArm {
+    label: v2.std.node.named_edge_sort_key(e: e),
     payload: arm_payload_from_target(target: e.target)
   }
 }
 
-fn coproduct_arm_list_from_node(node: Node) -> List<CoproductArm> {
+fn coproduct_arm_list_from_node(node: v2.std.node.Node) -> std.types.List<v2.std.node.CoproductArm> {
   fold(
     xs: node_labeled_child_edges(node: node),
-    init: Empty,
-    f: fn(acc, e) { list_snoc_item(xs: acc, item: coproduct_arm_from_edge(e: e)) }
+    init: std.algebra.Empty,
+    f: fn(acc, e) { std.algebra.list_snoc_item(xs: acc, item: coproduct_arm_from_edge(e: e)) }
   )
 }
 
-fn coproduct_arm_payload_pair_from_arm(arm: CoproductArm) -> CoproductArmPayloadPair {
-  CoproductArmPayloadPair {
+fn coproduct_arm_payload_pair_from_arm(arm: v2.std.node.CoproductArm) -> v2.std.node.CoproductArmPayloadPair {
+  v2.std.node.CoproductArmPayloadPair {
     label: arm.label,
     payload_type_name: arm_payload_type_name(payload: arm.payload)
   }
 }
 
 type DeclaredField {
-  name: Symbol
-  type_node: Node
-  cardinality: Cardinality
-  default: Optional<Node>
+  name: v2.std.node.Symbol
+  type_node: v2.std.node.Node
+  cardinality: std.constructors.Cardinality
+  default: std.optional.Optional<v2.std.node.Node>
 }
 
 type FieldDefault
-  = LiteralDefault { lexeme: Symbol }
-  | MalformedDefault { reason: Symbol }
+  = LiteralDefault { lexeme: v2.std.node.Symbol }
+  | MalformedDefault { reason: v2.std.node.Symbol }
 
-fn field_default_reading(d: Node) -> FieldDefault {
+fn field_default_reading(d: v2.std.node.Node) -> FieldDefault {
   match d.kind {
-    ComputationNode { behavior: v2.std.node.Value } => literal_default_of_children(xs: d.children)
-    _ => MalformedDefault { reason: symbol_intern_lexeme(lexeme: "a default node is not a literal Value computation") }
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => literal_default_of_children(xs: d.children)
+    _ => MalformedDefault { reason: v2.std.node.symbol_intern_lexeme(lexeme: "a default node is not a literal Value computation") }
   }
 }
 
-fn literal_default_of_children(xs: FreeMonoid<Edge>) -> FieldDefault {
+fn literal_default_of_children(xs: std.algebra.FreeMonoid<v2.std.node.Edge>) -> FieldDefault {
   match xs {
-    Cons { head: h, tail: rest } => match rest {
-      Empty => match h.target.kind {
-        TypeNode { connective: Atom { identity: sym } } => LiteralDefault { lexeme: sym }
-        _ => MalformedDefault { reason: symbol_intern_lexeme(lexeme: "a literal default's child is not the atom of its spelling") }
+    std.algebra.Cons { head: h, tail: rest } => match rest {
+      std.algebra.Empty => match h.target.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => LiteralDefault { lexeme: sym }
+        _ => MalformedDefault { reason: v2.std.node.symbol_intern_lexeme(lexeme: "a literal default's child is not the atom of its spelling") }
       }
-      Cons { head: _, tail: _ } => MalformedDefault { reason: symbol_intern_lexeme(lexeme: "a literal default has more than one child") }
+      std.algebra.Cons { head: _, tail: _ } => MalformedDefault { reason: v2.std.node.symbol_intern_lexeme(lexeme: "a literal default has more than one child") }
     }
-    Empty => MalformedDefault { reason: symbol_intern_lexeme(lexeme: "a literal default has no child carrying its spelling") }
+    std.algebra.Empty => MalformedDefault { reason: v2.std.node.symbol_intern_lexeme(lexeme: "a literal default has no child carrying its spelling") }
   }
 }
 
-fn positional_payload_field_name() -> Symbol {
-  symbol_intern_lexeme(lexeme: "0")
+fn positional_payload_field_name() -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: "0")
 }
 
-fn pattern_wildcard_name() -> Symbol {
-  symbol_intern_lexeme(lexeme: "_")
+fn pattern_wildcard_name() -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: "_")
 }
 
-fn wildcard_pattern_identity() -> Symbol {
-  symbol_intern_lexeme(lexeme: "<wildcard-pattern>")
+fn wildcard_pattern_identity() -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: "<wildcard-pattern>")
 }
 
-fn is_wildcard_pattern_identity(sym: Symbol) -> Bool {
+fn is_wildcard_pattern_identity(sym: v2.std.node.Symbol) -> Bool {
   sym == wildcard_pattern_identity()
 }
 
-fn is_wildcard_pattern(pattern: Node) -> Bool {
+fn is_wildcard_pattern(pattern: v2.std.node.Node) -> Bool {
   match pattern.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       is_wildcard_pattern_identity(sym: id) && (count(pattern.children) == 0)
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: _ } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn declared_field_cardinality_of_target(target: Node) -> Cardinality {
+fn declared_field_cardinality_of_target(target: v2.std.node.Node) -> std.constructors.Cardinality {
   match target.kind {
-    TypeNode { connective: Atom { identity: _ } } => Required
-    TypeNode { connective: Conj } => Required
-    TypeNode { connective: Disj } => Required
-    TypeNode { connective: Arrow } => Required
-    TypeNode { connective: Instantiation } =>
-      match type_node_occupancy_child(n: target) {
-        Present { value: _ } => std.constructors.Cardinality.Optional
-        Absent => Required
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.constructors.Required
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.constructors.Required
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.constructors.Required
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.constructors.Required
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      match v2.std.optional_layers.type_node_occupancy_child(n: target) {
+        std.optional.Present { value: _ } => std.constructors.Cardinality.Optional
+        std.optional.Absent => std.constructors.Required
       }
-    ComputationNode { behavior: _ } => Required
+    v2.std.node.ComputationNode { behavior: _ } => std.constructors.Required
   }
 }
 
-fn binder_node_edge(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: BinderTypeEdge) || edge_is_core(e: e, marker: BinderDefaultEdge)
+fn binder_node_edge(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderTypeEdge) || v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderDefaultEdge)
 }
 
 type BinderParts {
-  type_node: Node
-  default: Optional<Node>
+  type_node: v2.std.node.Node
+  default: std.optional.Optional<v2.std.node.Node>
 }
 
-fn binder_node(type_node: Node, default: Optional<Node>) -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: binder_node_children(type_node: type_node, default: default))
+fn binder_node(type_node: v2.std.node.Node, default: std.optional.Optional<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: binder_node_children(type_node: type_node, default: default))
 }
 
-fn binder_node_children(type_node: Node, default: Optional<Node>) -> List<Edge> {
+fn binder_node_children(type_node: v2.std.node.Node, default: std.optional.Optional<v2.std.node.Node>) -> std.types.List<v2.std.node.Edge> {
   match default {
-    Present { value: v } => [
-      core_edge(marker: BinderTypeEdge, target: type_node),
-      core_edge(marker: BinderDefaultEdge, target: v)
+    std.optional.Present { value: v } => [
+      v2.std.node.core_edge(marker: v2.std.node.BinderTypeEdge, target: type_node),
+      v2.std.node.core_edge(marker: v2.std.node.BinderDefaultEdge, target: v)
     ]
-    Absent => [core_edge(marker: BinderTypeEdge, target: type_node)]
+    std.optional.Absent => [v2.std.node.core_edge(marker: v2.std.node.BinderTypeEdge, target: type_node)]
   }
 }
 
-fn node_arrow_declared_type_node_optional(arrow: Node) -> Optional<Node> {
-  list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1)
+fn node_arrow_declared_type_node_optional(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1)
 }
 
-fn binder_node_parts(n: Node) -> Optional<BinderParts> {
+fn binder_node_parts(n: v2.std.node.Node) -> std.optional.Optional<BinderParts> {
   match n.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       binder_node_parts_of_edges(edges: n.children)
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
 type BinderPartsRead {
-  type_node: Optional<Node>
-  default: Optional<Node>
+  type_node: std.optional.Optional<v2.std.node.Node>
+  default: std.optional.Optional<v2.std.node.Node>
   foreign: Bool
 }
 
-fn binder_node_parts_of_edges(edges: List<Edge>) -> Optional<BinderParts> {
-  let read = fold(edges, init: BinderPartsRead { type_node: optional_absent(), default: optional_absent(), foreign: false }, f: fn(acc, e) {
+fn binder_node_parts_of_edges(edges: std.types.List<v2.std.node.Edge>) -> std.optional.Optional<BinderParts> {
+  let read = fold(edges, init: BinderPartsRead { type_node: std.optional.optional_absent(), default: std.optional.optional_absent(), foreign: false }, f: fn(acc, e) {
     binder_parts_read_step(acc: acc, e: e)
   })
   if read.foreign {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
     match read.type_node {
-      Present { value: t } => optional_present(value: BinderParts { type_node: t, default: read.default })
-      Absent => optional_absent()
+      std.optional.Present { value: t } => std.optional.optional_present(value: BinderParts { type_node: t, default: read.default })
+      std.optional.Absent => std.optional.optional_absent()
     }
   }
 }
 
-fn binder_parts_read_step(acc: BinderPartsRead, e: Edge) -> BinderPartsRead {
-  if edge_is_core(e: e, marker: BinderTypeEdge) {
+fn binder_parts_read_step(acc: BinderPartsRead, e: v2.std.node.Edge) -> BinderPartsRead {
+  if v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderTypeEdge) {
     match acc.type_node {
-      Present { value: _ } => BinderPartsRead { type_node: acc.type_node, default: acc.default, foreign: true }
-      Absent => BinderPartsRead { type_node: optional_present(value: e.target), default: acc.default, foreign: acc.foreign }
+      std.optional.Present { value: _ } => BinderPartsRead { type_node: acc.type_node, default: acc.default, foreign: true }
+      std.optional.Absent => BinderPartsRead { type_node: std.optional.optional_present(value: e.target), default: acc.default, foreign: acc.foreign }
     }
-  } else if edge_is_core(e: e, marker: BinderDefaultEdge) {
+  } else if v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderDefaultEdge) {
     match acc.default {
-      Present { value: _ } => BinderPartsRead { type_node: acc.type_node, default: acc.default, foreign: true }
-      Absent => BinderPartsRead { type_node: acc.type_node, default: optional_present(value: e.target), foreign: acc.foreign }
+      std.optional.Present { value: _ } => BinderPartsRead { type_node: acc.type_node, default: acc.default, foreign: true }
+      std.optional.Absent => BinderPartsRead { type_node: acc.type_node, default: std.optional.optional_present(value: e.target), foreign: acc.foreign }
     }
   } else {
     BinderPartsRead { type_node: acc.type_node, default: acc.default, foreign: true }
   }
 }
 
-fn binder_edge(name: Symbol, type_node: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: binder_node(type_node: type_node, default: Absent), declaration: NotADeclaration }
+fn binder_edge(name: v2.std.node.Symbol, type_node: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: binder_node(type_node: type_node, default: std.optional.Absent), declaration: v2.std.node.NotADeclaration }
 }
 
-fn binder_edge_with_default(name: Symbol, type_node: Node, default: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: binder_node(type_node: type_node, default: Present { value: default }), declaration: NotADeclaration }
+fn binder_edge_with_default(name: v2.std.node.Symbol, type_node: v2.std.node.Node, default: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: binder_node(type_node: type_node, default: std.optional.Present { value: default }), declaration: v2.std.node.NotADeclaration }
 }
 
-fn binder_edge_declared(name: Symbol, type_node: Node, occurrence: NodeOccurrenceIdentity) -> Edge {
-  edge_declared(name: name, target: binder_node(type_node: type_node, default: Absent), occurrence: occurrence)
+fn binder_edge_declared(name: v2.std.node.Symbol, type_node: v2.std.node.Node, occurrence: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Edge {
+  v2.std.node.edge_declared(name: name, target: binder_node(type_node: type_node, default: std.optional.Absent), occurrence: occurrence)
 }
 
-fn binder_edge_with_default_declared(name: Symbol, type_node: Node, default: Node, occurrence: NodeOccurrenceIdentity) -> Edge {
-  edge_declared(name: name, target: binder_node(type_node: type_node, default: Present { value: default }), occurrence: occurrence)
+fn binder_edge_with_default_declared(name: v2.std.node.Symbol, type_node: v2.std.node.Node, default: v2.std.node.Node, occurrence: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Edge {
+  v2.std.node.edge_declared(name: name, target: binder_node(type_node: type_node, default: std.optional.Present { value: default }), occurrence: occurrence)
 }
 
-fn binder_relabelled(binder: Edge, name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: binder.target, declaration: binder.declaration }
+fn binder_relabelled(binder: v2.std.node.Edge, name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: binder.target, declaration: binder.declaration }
 }
 
-fn declared_field_from_edge(e: Edge) -> Optional<DeclaredField> {
+fn declared_field_from_edge(e: v2.std.node.Edge) -> std.optional.Optional<DeclaredField> {
   match e.label {
-    Authored { name: field_name } =>
+    v2.std.node.Authored { name: field_name } =>
       match binder_node_parts(n: e.target) {
-        Present { value: parts } =>
-          Present {
+        std.optional.Present { value: parts } =>
+          std.optional.Present {
             value: DeclaredField {
               name: field_name,
               type_node: parts.type_node,
@@ -280,78 +271,78 @@ fn declared_field_from_edge(e: Edge) -> Optional<DeclaredField> {
               default: parts.default
             }
           }
-        Absent => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
       }
-    StructuralLabel { label: _ } => optional_absent()
-    Positional => optional_absent()
+    v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+    v2.std.node.Positional => std.optional.optional_absent()
   }
 }
 
-fn member_edge_type_node(e: Edge) -> Optional<Node> {
+fn member_edge_type_node(e: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Node> {
   match e.label {
-    Positional => optional_present(value: e.target)
-    StructuralLabel { label: _ } => optional_absent()
-    Authored { name: _ } =>
+    v2.std.node.Positional => std.optional.optional_present(value: e.target)
+    v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+    v2.std.node.Authored { name: _ } =>
       match declared_field_from_edge(e: e) {
-        Present { value: binder } => optional_present(value: binder.type_node)
-        Absent => optional_absent()
+        std.optional.Present { value: binder } => std.optional.optional_present(value: binder.type_node)
+        std.optional.Absent => std.optional.optional_absent()
       }
   }
 }
 
-fn member_not_a_binder_diagnostic(e: Edge) -> Diagnostic {
-  Diagnostic {
+fn member_not_a_binder_diagnostic(e: v2.std.node.Edge) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^member_not_a_binder,
-    at: node_locus(node: e.target),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: e.target),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn member_edge_type_name(e: Edge) -> Symbol {
+fn member_edge_type_name(e: v2.std.node.Edge) -> v2.std.node.Symbol {
   match member_edge_type_node(e: e) {
-    Present { value: t } => edge_field_type_name(target: t)
-    Absent => ^coproduct_unresolved_payload
+    std.optional.Present { value: t } => edge_field_type_name(target: t)
+    std.optional.Absent => ^coproduct_unresolved_payload
   }
 }
 
-fn declared_field_list(payload: Node) -> List<DeclaredField> {
+fn declared_field_list(payload: v2.std.node.Node) -> std.types.List<DeclaredField> {
   match payload.kind {
-    TypeNode { connective: Conj } =>
-      fold(payload.children, init: Empty, f: fn(acc, e) {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      fold(payload.children, init: std.algebra.Empty, f: fn(acc, e) {
         match declared_field_from_edge(e: e) {
-          Present { value: f } => list_snoc_item(xs: acc, item: f)
-          Absent => acc
+          std.optional.Present { value: f } => std.algebra.list_snoc_item(xs: acc, item: f)
+          std.optional.Absent => acc
         }
       })
-    TypeNode { connective: Atom { identity: _ } } => Empty
-    TypeNode { connective: Disj } => Empty
-    TypeNode { connective: Arrow } => Empty
-    TypeNode { connective: Instantiation } => Empty
-    ComputationNode { behavior: _ } => Empty
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.algebra.Empty
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.algebra.Empty
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.algebra.Empty
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.algebra.Empty
+    v2.std.node.ComputationNode { behavior: _ } => std.algebra.Empty
   }
 }
 
-fn declared_field_named(payload: Node, name: Symbol) -> Optional<DeclaredField> {
-  fold(declared_field_list(payload: payload), init: Absent, f: fn(acc, f) {
+fn declared_field_named(payload: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<DeclaredField> {
+  fold(declared_field_list(payload: payload), init: std.optional.Absent, f: fn(acc, f) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match f.name == name {
-          true => Present { value: f }
-          false => Absent
+          true => std.optional.Present { value: f }
+          false => std.optional.Absent
         }
     }
   })
 }
 
-fn construct_tag_edge(reference: Node) -> Edge {
-  Edge { label: core_edge_label(marker: ConstructTagEdge), target: reference, declaration: NotADeclaration }
+fn construct_tag_edge(reference: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.ConstructTagEdge), target: reference, declaration: v2.std.node.NotADeclaration }
 }
 
-fn construct_node(reference: Node, field_edges: List<Edge>, source: Node) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
-    children: list_append(
+fn construct_node(reference: v2.std.node.Node, field_edges: std.types.List<v2.std.node.Edge>, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: std.algebra.list_append(
       left: [construct_tag_edge(reference: reference)],
       right: field_edges
     ),
@@ -359,200 +350,200 @@ fn construct_node(reference: Node, field_edges: List<Edge>, source: Node) -> Nod
   )
 }
 
-fn construct_tag_elided_reference(source: Node) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn construct_tag_elided_reference(source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: core_edge_label(marker: ConstructTagElidedEdge),
-        target: node_with_occurrence_id(kind: TypeNode { connective: Conj }, children: [], occurrence_id: source.occurrence_id),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.ConstructTagElidedEdge),
+        target: v2.std.node.node_with_occurrence_id(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: source.occurrence_id),
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     occurrence_id: source.occurrence_id
   )
 }
 
-fn construct_node_elided(field_edges: List<Edge>, source: Node) -> Node {
+fn construct_node_elided(field_edges: std.types.List<v2.std.node.Edge>, source: v2.std.node.Node) -> v2.std.node.Node {
   construct_node(reference: construct_tag_elided_reference(source: source), field_edges: field_edges, source: source)
 }
 
 type ConstructTagReading
-  = ConstructTagAuthored { reference: Node }
+  = ConstructTagAuthored { reference: v2.std.node.Node }
   | ConstructTagElided
   | NotAConstruct
 
-fn construct_tag_reading(n: Node) -> ConstructTagReading {
+fn construct_tag_reading(n: v2.std.node.Node) -> ConstructTagReading {
   match n.kind {
-    TypeNode { connective: Conj } =>
-      match list_head(xs: n.children) {
-        Present { value: e } =>
-          if edge_is_core(e: e, marker: ConstructTagEdge) { construct_tag_reading_of_target(target: e.target) } else { NotAConstruct }
-        Absent => NotAConstruct
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match std.algebra.list_head(xs: n.children) {
+        std.optional.Present { value: e } =>
+          if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstructTagEdge) { construct_tag_reading_of_target(target: e.target) } else { NotAConstruct }
+        std.optional.Absent => NotAConstruct
       }
-    TypeNode { connective: Atom { identity: _ } } => NotAConstruct
-    TypeNode { connective: Disj } => NotAConstruct
-    TypeNode { connective: Arrow } => NotAConstruct
-    TypeNode { connective: Instantiation } => NotAConstruct
-    ComputationNode { behavior: _ } => NotAConstruct
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => NotAConstruct
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => NotAConstruct
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => NotAConstruct
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => NotAConstruct
+    v2.std.node.ComputationNode { behavior: _ } => NotAConstruct
   }
 }
 
-fn construct_tag_reading_of_target(target: Node) -> ConstructTagReading {
+fn construct_tag_reading_of_target(target: v2.std.node.Node) -> ConstructTagReading {
   match target.kind {
-    TypeNode { connective: Conj } =>
-      match list_head(xs: target.children) {
-        Present { value: e } =>
-          if edge_is_core(e: e, marker: ConstructTagElidedEdge) { ConstructTagElided } else { ConstructTagAuthored { reference: target } }
-        Absent => ConstructTagAuthored { reference: target }
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match std.algebra.list_head(xs: target.children) {
+        std.optional.Present { value: e } =>
+          if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstructTagElidedEdge) { ConstructTagElided } else { ConstructTagAuthored { reference: target } }
+        std.optional.Absent => ConstructTagAuthored { reference: target }
       }
-    TypeNode { connective: Atom { identity: _ } } => ConstructTagAuthored { reference: target }
-    TypeNode { connective: Disj } => ConstructTagAuthored { reference: target }
-    TypeNode { connective: Arrow } => ConstructTagAuthored { reference: target }
-    TypeNode { connective: Instantiation } => ConstructTagAuthored { reference: target }
-    ComputationNode { behavior: _ } => ConstructTagAuthored { reference: target }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => ConstructTagAuthored { reference: target }
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => ConstructTagAuthored { reference: target }
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => ConstructTagAuthored { reference: target }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => ConstructTagAuthored { reference: target }
+    v2.std.node.ComputationNode { behavior: _ } => ConstructTagAuthored { reference: target }
   }
 }
 
-fn construct_tag_optional(n: Node) -> Optional<Node> {
+fn construct_tag_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match construct_tag_reading(n: n) {
-    ConstructTagAuthored { reference: reference } => optional_present(value: reference)
-    ConstructTagElided => optional_absent()
-    NotAConstruct => optional_absent()
+    ConstructTagAuthored { reference: reference } => std.optional.optional_present(value: reference)
+    ConstructTagElided => std.optional.optional_absent()
+    NotAConstruct => std.optional.optional_absent()
   }
 }
 
-fn construct_tag_path_optional(n: Node) -> Optional<QualifiedName> {
+fn construct_tag_path_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match construct_tag_optional(n: n) {
-    Absent => optional_absent()
-    Present { value: reference } =>
-      match declaration_reference_path_optional(node: reference) {
-        Present { value: path } => optional_present(value: path)
-        Absent =>
-          if qualified_name_spine_shape_present(root: reference) {
-            match qualified_name_from_node(root: reference) {
-              Accepted { value: path, diagnostics: _ } => optional_present(value: path)
-              Rejected { diagnostics: _ } => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: reference } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: reference) {
+        std.optional.Present { value: path } => std.optional.optional_present(value: path)
+        std.optional.Absent =>
+          if v2.std.qualified_name.qualified_name_spine_shape_present(root: reference) {
+            match v2.std.qualified_name.qualified_name_from_node(root: reference) {
+              v2.std.diagnostic.Accepted { value: path, diagnostics: _ } => std.optional.optional_present(value: path)
+              v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
             }
           } else {
-            optional_absent()
+            std.optional.optional_absent()
           }
       }
   }
 }
 
-fn construct_field_edges(n: Node) -> List<Edge> {
+fn construct_field_edges(n: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
   match construct_tag_optional(n: n) {
-    Absent => Empty
-    Present { value: _ } =>
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: _ } =>
       match n.children {
-        Cons { head: _, tail: rest } => rest
-        Empty => Empty
+        std.algebra.Cons { head: _, tail: rest } => rest
+        std.algebra.Empty => std.algebra.Empty
       }
   }
 }
 
-fn field_projection_node(base: Node, field: Node, source: Node) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn field_projection_node(base: v2.std.node.Node, field: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: core_edge_label(marker: FieldProjectionBaseEdge), target: base, declaration: NotADeclaration },
-      Edge { label: core_edge_label(marker: FieldProjectionFieldEdge), target: field, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.FieldProjectionBaseEdge), target: base, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.FieldProjectionFieldEdge), target: field, declaration: v2.std.node.NotADeclaration }
     ],
     occurrence_id: source.occurrence_id
   )
 }
 
 type FieldProjection {
-  base: Node
-  field: Symbol
+  base: v2.std.node.Node
+  field: v2.std.node.Symbol
 }
 
-fn field_projection_edge_base_optional(e: Edge) -> Optional<Node> {
-  if edge_is_core(e: e, marker: FieldProjectionBaseEdge) { optional_present(value: e.target) } else { optional_absent() }
+fn field_projection_edge_base_optional(e: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Node> {
+  if v2.std.node.edge_is_core(e: e, marker: v2.std.node.FieldProjectionBaseEdge) { std.optional.optional_present(value: e.target) } else { std.optional.optional_absent() }
 }
 
-fn field_projection_edge_field_optional(e: Edge) -> Optional<Symbol> {
-  if edge_is_core(e: e, marker: FieldProjectionFieldEdge) {
+fn field_projection_edge_field_optional(e: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Symbol> {
+  if v2.std.node.edge_is_core(e: e, marker: v2.std.node.FieldProjectionFieldEdge) {
     match e.target.kind {
-      TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-      TypeNode { connective: _ } => optional_absent()
-      ComputationNode { behavior: _ } => optional_absent()
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+      v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+      v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
     }
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn field_projection_optional(n: Node) -> Optional<FieldProjection> {
+fn field_projection_optional(n: v2.std.node.Node) -> std.optional.Optional<FieldProjection> {
   match n.kind {
-    TypeNode { connective: Conj } =>
-      match list_at_optional(xs: n.children, index: 0) {
-        Absent => optional_absent()
-        Present { value: base_edge } =>
-          match list_at_optional(xs: n.children, index: 1) {
-            Absent => optional_absent()
-            Present { value: field_edge } =>
-              match list_at_optional(xs: n.children, index: 2) {
-                Present { value: _ } => optional_absent()
-                Absent =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match std.algebra.list_at_optional(xs: n.children, index: 0) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: base_edge } =>
+          match std.algebra.list_at_optional(xs: n.children, index: 1) {
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: field_edge } =>
+              match std.algebra.list_at_optional(xs: n.children, index: 2) {
+                std.optional.Present { value: _ } => std.optional.optional_absent()
+                std.optional.Absent =>
                   match field_projection_edge_base_optional(e: base_edge) {
-                    Absent => optional_absent()
-                    Present { value: base } =>
+                    std.optional.Absent => std.optional.optional_absent()
+                    std.optional.Present { value: base } =>
                       match field_projection_edge_field_optional(e: field_edge) {
-                        Absent => optional_absent()
-                        Present { value: field } =>
-                          optional_present(value: FieldProjection { base: base, field: field })
+                        std.optional.Absent => std.optional.optional_absent()
+                        std.optional.Present { value: field } =>
+                          std.optional.optional_present(value: FieldProjection { base: base, field: field })
                       }
                   }
               }
           }
       }
-    TypeNode { connective: Atom { identity: _ } } => optional_absent()
-    TypeNode { connective: Disj } => optional_absent()
-    TypeNode { connective: Arrow } => optional_absent()
-    TypeNode { connective: Instantiation } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn variant_declaration_node(label: Symbol, payload: Node, source: Node) -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: label }, target: payload, declaration: NotADeclaration }],
+fn variant_declaration_node(label: v2.std.node.Symbol, payload: v2.std.node.Node, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: label }, target: payload, declaration: v2.std.node.NotADeclaration }],
     occurrence_id: source.occurrence_id
   )
 }
 
-fn variant_declaration_edge_optional(n: Node) -> Optional<Edge> {
+fn variant_declaration_edge_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Edge> {
   match n.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match count(n.children) == 1 {
-        false => optional_absent()
+        false => std.optional.optional_absent()
         true =>
-          match list_head(xs: n.children) {
-            Present { value: e } =>
+          match std.algebra.list_head(xs: n.children) {
+            std.optional.Present { value: e } =>
               match e.label {
-                Authored { name: _ } =>
+                v2.std.node.Authored { name: _ } =>
                   match e.target.kind {
-                    TypeNode { connective: Conj } => optional_present(value: e)
-                    TypeNode { connective: Atom { identity: _ } } => optional_absent()
-                    TypeNode { connective: Disj } => optional_absent()
-                    TypeNode { connective: Arrow } => optional_absent()
-                    TypeNode { connective: Instantiation } => optional_absent()
-                    ComputationNode { behavior: _ } => optional_absent()
+                    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.optional_present(value: e)
+                    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.optional_absent()
+                    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.optional_absent()
+                    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_absent()
+                    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.optional_absent()
+                    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
                   }
-                StructuralLabel { label: _ } => optional_absent()
-                Positional => optional_absent()
+                v2.std.node.StructuralLabel { label: _ } => std.optional.optional_absent()
+                v2.std.node.Positional => std.optional.optional_absent()
               }
-            Absent => optional_absent()
+            std.optional.Absent => std.optional.optional_absent()
           }
       }
-    TypeNode { connective: Atom { identity: _ } } => optional_absent()
-    TypeNode { connective: Disj } => optional_absent()
-    TypeNode { connective: Arrow } => optional_absent()
-    TypeNode { connective: Instantiation } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
@@ -562,8 +553,8 @@ type CoproductNullaryInhabitantLookup<T>
   | CoproductNullaryInhabitantDuplicate
 
 fn coproduct_nullary_inhabitant_lookup_step<T>(
-  wanted: Symbol,
-  discriminant_of: fn(T) -> Symbol,
+  wanted: v2.std.node.Symbol,
+  discriminant_of: fn(T) -> v2.std.node.Symbol,
   acc: CoproductNullaryInhabitantLookup<T>,
   inhabitant: T
 ) -> CoproductNullaryInhabitantLookup<T> {
@@ -582,12 +573,12 @@ fn coproduct_nullary_inhabitant_lookup_step<T>(
 }
 
 fn coproduct_nullary_inhabitant_lookup_all<T>(
-  wanted: Symbol,
-  discriminant_of: fn(T) -> Symbol,
-  inhabitants: List<T>,
+  wanted: v2.std.node.Symbol,
+  discriminant_of: fn(T) -> v2.std.node.Symbol,
+  inhabitants: std.types.List<T>,
   acc: CoproductNullaryInhabitantLookup<T>
 ) -> CoproductNullaryInhabitantLookup<T> {
-  fold_list(
+  std.algebra.fold_list(
     xs: inhabitants,
     empty: acc,
     cons: fn(current, inhabitant) {
@@ -601,20 +592,20 @@ fn coproduct_nullary_inhabitant_lookup_all<T>(
   )
 }
 
-fn nullary_inhabitant_lookup_diagnostic(at: Node, reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn nullary_inhabitant_lookup_diagnostic(at: v2.std.node.Node, reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: at),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: at),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn nullary_inhabitant_by_discriminant<T>(
-  inhabitants: List<T>,
-  discriminant_of: fn(T) -> Symbol,
-  wanted: Symbol,
-  at: Node
-) -> Outcome<T> {
+  inhabitants: std.types.List<T>,
+  discriminant_of: fn(T) -> v2.std.node.Symbol,
+  wanted: v2.std.node.Symbol,
+  at: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<T> {
   match coproduct_nullary_inhabitant_lookup_all(
     wanted: wanted,
     discriminant_of: discriminant_of,
@@ -622,87 +613,87 @@ fn nullary_inhabitant_by_discriminant<T>(
     acc: CoproductNullaryInhabitantMissing
   ) {
     CoproductNullaryInhabitantMissing =>
-      outcome_rejected(nullary_inhabitant_lookup_diagnostic(
+      v2.std.diagnostic.outcome_rejected(nullary_inhabitant_lookup_diagnostic(
         at: at,
         reason: ^coproduct_nullary_inhabitant_missing
       ))
     CoproductNullaryInhabitantUnique { value: inhabitant } =>
-      outcome_accepted(inhabitant)
+      v2.std.diagnostic.outcome_accepted(inhabitant)
     CoproductNullaryInhabitantDuplicate =>
-      outcome_rejected(nullary_inhabitant_lookup_diagnostic(
+      v2.std.diagnostic.outcome_rejected(nullary_inhabitant_lookup_diagnostic(
         at: at,
         reason: ^coproduct_nullary_inhabitant_duplicate
       ))
   }
 }
 
-fn arrow_constant_member_codomain(arrow: Node) -> Optional<Node> {
+fn arrow_constant_member_codomain(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match arrow.kind {
-    TypeNode { connective: Arrow } =>
-      if fold(arrow.children, init: false, f: fn(acc, e) { acc || edge_is_core(e: e, marker: ConstantMemberEdge) }) {
-        list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      if fold(arrow.children, init: false, f: fn(acc, e) { acc || v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstantMemberEdge) }) {
+        std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 1)
       } else {
-        Absent
+        std.optional.Absent
       }
-    TypeNode { connective: Atom { identity: _ } } => Absent
-    TypeNode { connective: Conj } => Absent
-    TypeNode { connective: Disj } => Absent
-    TypeNode { connective: Instantiation } => Absent
-    ComputationNode { behavior: _ } => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.Absent
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.Absent
   }
 }
 
-fn node_labeled_child_edges(node: Node) -> List<Edge> {
-  fold(node.children, init: Empty, f: fn(acc, e) {
+fn node_labeled_child_edges(node: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
+  fold(node.children, init: std.algebra.Empty, f: fn(acc, e) {
     match e.label {
-      Authored { name: _ } => list_snoc_item(xs: acc, item: e)
-      StructuralLabel { label: _ } => list_snoc_item(xs: acc, item: e)
-      Positional => acc
+      v2.std.node.Authored { name: _ } => std.algebra.list_snoc_item(xs: acc, item: e)
+      v2.std.node.StructuralLabel { label: _ } => std.algebra.list_snoc_item(xs: acc, item: e)
+      v2.std.node.Positional => acc
     }
   })
 }
 
 fn node_envelope_without_named_coordinate_go(
-  root: Node,
-  xs: FreeMonoid<Edge>,
-  coordinate: Symbol,
-  acc: FreeMonoid<Edge>,
+  root: v2.std.node.Node,
+  xs: std.algebra.FreeMonoid<v2.std.node.Edge>,
+  coordinate: v2.std.node.Symbol,
+  acc: std.algebra.FreeMonoid<v2.std.node.Edge>,
   saw_coordinate: Bool
-) -> Outcome<FreeMonoid<Edge>> {
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Edge>> {
   match xs {
-    Empty => outcome_accepted(value: acc)
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: acc)
+    std.algebra.Cons { head: h, tail: t } =>
       match h.label {
-        Authored { name: n } =>
+        v2.std.node.Authored { name: n } =>
           if (n == coordinate) && saw_coordinate {
-            outcome_rejected(d: Diagnostic {
+            v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
               reason: ^named_child_ambiguous,
-              at: node_locus(node: root),
-              correction: Unavailable { reason: ExternalContractUnknown }
+              at: v2.std.diagnostic.node_locus(node: root),
+              correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
             })
           } else {
             node_envelope_without_named_coordinate_go(
               root: root,
               xs: t,
               coordinate: coordinate,
-              acc: if n == coordinate { acc } else { list_snoc_item(xs: acc, item: h) },
+              acc: if n == coordinate { acc } else { std.algebra.list_snoc_item(xs: acc, item: h) },
               saw_coordinate: saw_coordinate || (n == coordinate)
             )
           }
-        StructuralLabel { label: _ } =>
+        v2.std.node.StructuralLabel { label: _ } =>
           node_envelope_without_named_coordinate_go(
             root: root,
             xs: t,
             coordinate: coordinate,
-            acc: list_snoc_item(xs: acc, item: h),
+            acc: std.algebra.list_snoc_item(xs: acc, item: h),
             saw_coordinate: saw_coordinate
           )
-        Positional =>
+        v2.std.node.Positional =>
           node_envelope_without_named_coordinate_go(
             root: root,
             xs: t,
             coordinate: coordinate,
-            acc: list_snoc_item(xs: acc, item: h),
+            acc: std.algebra.list_snoc_item(xs: acc, item: h),
             saw_coordinate: saw_coordinate
           )
       }
@@ -710,11 +701,11 @@ fn node_envelope_without_named_coordinate_go(
 }
 
 type NamedChildLookup
-  = NamedChildFound { target: Node }
+  = NamedChildFound { target: v2.std.node.Node }
   | NamedChildMissing
   | NamedChildAmbiguous
 
-fn child_lookup_step(acc: NamedChildLookup, hit: Bool, target: Node) -> NamedChildLookup {
+fn child_lookup_step(acc: NamedChildLookup, hit: Bool, target: v2.std.node.Node) -> NamedChildLookup {
   if hit {
     match acc {
       NamedChildMissing => NamedChildFound { target: target }
@@ -726,230 +717,230 @@ fn child_lookup_step(acc: NamedChildLookup, hit: Bool, target: Node) -> NamedChi
   }
 }
 
-fn named_child_lookup(root: Node, name: Symbol) -> NamedChildLookup {
+fn named_child_lookup(root: v2.std.node.Node, name: v2.std.node.Symbol) -> NamedChildLookup {
   fold(root.children, init: NamedChildMissing, f: fn(acc, e) {
     match e.label {
-      Positional => acc
-      StructuralLabel { label: _ } => acc
-      Authored { name: edge_name } => child_lookup_step(acc: acc, hit: edge_name == name, target: e.target)
+      v2.std.node.Positional => acc
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Authored { name: edge_name } => child_lookup_step(acc: acc, hit: edge_name == name, target: e.target)
     }
   })
 }
 
-fn core_child_lookup(root: Node, marker: CoreEdgeLabel) -> NamedChildLookup {
+fn core_child_lookup(root: v2.std.node.Node, marker: v2.std.node.CoreEdgeLabel) -> NamedChildLookup {
   fold(root.children, init: NamedChildMissing, f: fn(acc, e) {
-    child_lookup_step(acc: acc, hit: edge_is_core(e: e, marker: marker), target: e.target)
+    child_lookup_step(acc: acc, hit: v2.std.node.edge_is_core(e: e, marker: marker), target: e.target)
   })
 }
 
-fn labeled_child_lookup(root: Node, label: EdgeLabel) -> NamedChildLookup {
+fn labeled_child_lookup(root: v2.std.node.Node, label: v2.std.node.EdgeLabel) -> NamedChildLookup {
   fold(root.children, init: NamedChildMissing, f: fn(acc, e) {
-    child_lookup_step(acc: acc, hit: (e.label == label) && !is_positional(e: e), target: e.target)
+    child_lookup_step(acc: acc, hit: (e.label == label) && !v2.std.node.is_positional(e: e), target: e.target)
   })
 }
 
-fn find_labeled_child(root: Node, label: EdgeLabel) -> Outcome<Node> {
+fn find_labeled_child(root: v2.std.node.Node, label: v2.std.node.EdgeLabel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   child_lookup_outcome(root: root, lookup: labeled_child_lookup(root: root, label: label))
 }
 
-fn find_core_child(root: Node, marker: CoreEdgeLabel) -> Outcome<Node> {
+fn find_core_child(root: v2.std.node.Node, marker: v2.std.node.CoreEdgeLabel) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   child_lookup_outcome(root: root, lookup: core_child_lookup(root: root, marker: marker))
 }
 
-fn find_named_child(root: Node, name: Symbol) -> Outcome<Node> {
+fn find_named_child(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   child_lookup_outcome(root: root, lookup: named_child_lookup(root: root, name: name))
 }
 
-fn child_lookup_outcome(root: Node, lookup: NamedChildLookup) -> Outcome<Node> {
+fn child_lookup_outcome(root: v2.std.node.Node, lookup: NamedChildLookup) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match lookup {
-    NamedChildFound { target: target } => outcome_accepted(value: target)
+    NamedChildFound { target: target } => v2.std.diagnostic.outcome_accepted(value: target)
     NamedChildMissing =>
-      outcome_rejected(d: Diagnostic {
+      v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
         reason: ^named_child_missing,
-        at: node_locus(node: root),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: root),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       })
     NamedChildAmbiguous =>
-      outcome_rejected(d: Diagnostic {
+      v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
         reason: ^named_child_ambiguous,
-        at: node_locus(node: root),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: root),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       })
   }
 }
 
-fn find_binder_type(root: Node, name: Symbol) -> Outcome<Node> {
-  bind_outcome(o: find_named_child(root: root, name: name), f: fn(target) {
+fn find_binder_type(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(o: find_named_child(root: root, name: name), f: fn(target) {
     match binder_node_parts(n: target) {
-      Present { value: parts } => outcome_accepted(value: parts.type_node)
-      Absent =>
-        outcome_rejected(d: Diagnostic {
+      std.optional.Present { value: parts } => v2.std.diagnostic.outcome_accepted(value: parts.type_node)
+      std.optional.Absent =>
+        v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
           reason: ^named_child_not_a_binder,
-          at: node_locus(node: target),
-          correction: Unavailable { reason: ExternalContractUnknown }
+          at: v2.std.diagnostic.node_locus(node: target),
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         })
     }
   })
 }
 
-fn find_arrow_body_child(root: Node) -> Outcome<Node> {
+fn find_arrow_body_child(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match root.kind {
-    TypeNode { connective: Arrow } =>
-      match arrow_body_target_lookup(children: root.children) {
-        Found { target: body } => outcome_accepted(value: body)
-        Ambiguous =>
-          outcome_rejected(d: Diagnostic {
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match v2.std.node.arrow_body_target_lookup(children: root.children) {
+        v2.std.node.Found { target: body } => v2.std.diagnostic.outcome_accepted(value: body)
+        v2.std.node.Ambiguous =>
+          v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
             reason: ^arrow_body_child_ambiguous,
-            at: node_locus(node: root),
-            correction: Unavailable { reason: ExternalContractUnknown }
+            at: v2.std.diagnostic.node_locus(node: root),
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
           })
-        NotFound =>
-          outcome_rejected(d: Diagnostic {
+        v2.std.node.NotFound =>
+          v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
             reason: ^arrow_body_child_missing,
-            at: node_locus(node: root),
-            correction: Unavailable { reason: ExternalContractUnknown }
+            at: v2.std.diagnostic.node_locus(node: root),
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
           })
       }
-    TypeNode { connective: Atom { identity: _ } } => find_arrow_body_child_otherwise(root: root)
-    TypeNode { connective: Conj } => find_arrow_body_child_otherwise(root: root)
-    TypeNode { connective: Disj } => find_arrow_body_child_otherwise(root: root)
-    TypeNode { connective: Instantiation } => find_arrow_body_child_otherwise(root: root)
-    ComputationNode { behavior: _ } => find_arrow_body_child_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => find_arrow_body_child_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => find_arrow_body_child_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => find_arrow_body_child_otherwise(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => find_arrow_body_child_otherwise(root: root)
+    v2.std.node.ComputationNode { behavior: _ } => find_arrow_body_child_otherwise(root: root)
   }
 }
 
-fn find_arrow_body_child_otherwise(root: Node) -> Outcome<Node> {
-  outcome_rejected(d: Diagnostic {
+fn find_arrow_body_child_otherwise(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
     reason: ^arrow_body_child_not_arrow,
-    at: node_locus(node: root),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: root),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   })
 }
 
-fn node_query_domain_malformed_diagnostic(domain: Node) -> Diagnostic {
-  Diagnostic {
+fn node_query_domain_malformed_diagnostic(domain: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^arrow_domain_named_param_bindings_malformed,
-    at: node_locus(node: domain),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: domain),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn conj_ordered_named_param_binding_ids(domain: Node) -> Outcome<List<Symbol>> {
+fn conj_ordered_named_param_binding_ids(domain: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
   match domain.kind {
-    TypeNode { connective: Conj } =>
-      match fold(domain.children, init: outcome_accepted(value: Empty), f: fn(acc, edge) {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match fold(domain.children, init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty), f: fn(acc, edge) {
         match acc {
-          Accepted { value: bindings, diagnostics: d } =>
+          v2.std.diagnostic.Accepted { value: bindings, diagnostics: d } =>
             match edge.label {
-              Authored { name: sym } =>
-                outcome_with_diagnostics(
-                  value: list_snoc_item(xs: bindings, item: sym),
+              v2.std.node.Authored { name: sym } =>
+                v2.std.diagnostic.outcome_with_diagnostics(
+                  value: std.algebra.list_snoc_item(xs: bindings, item: sym),
                   diagnostics: d
                 )
-              StructuralLabel { label: _ } =>
-                outcome_rejected(
+              v2.std.node.StructuralLabel { label: _ } =>
+                v2.std.diagnostic.outcome_rejected(
                   d: node_query_domain_malformed_diagnostic(domain: domain)
                 )
-              Positional =>
-                outcome_rejected(
+              v2.std.node.Positional =>
+                v2.std.diagnostic.outcome_rejected(
                   d: node_query_domain_malformed_diagnostic(domain: domain)
                 )
             }
-          Rejected { diagnostics: _ } => acc
+          v2.std.diagnostic.Rejected { diagnostics: _ } => acc
         }
       }) {
-        Accepted { value: bindings, diagnostics: d } =>
-          if is_empty(xs: bindings) && (count(domain.children) > 0) {
-            outcome_rejected(
+        v2.std.diagnostic.Accepted { value: bindings, diagnostics: d } =>
+          if std.algebra.is_empty(xs: bindings) && (count(domain.children) > 0) {
+            v2.std.diagnostic.outcome_rejected(
               d: node_query_domain_malformed_diagnostic(domain: domain)
             )
           } else {
-            outcome_with_diagnostics(value: bindings, diagnostics: d)
+            v2.std.diagnostic.outcome_with_diagnostics(value: bindings, diagnostics: d)
           }
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
       }
-    TypeNode { connective: Atom { identity: _ } } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
-    TypeNode { connective: Disj } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
-    TypeNode { connective: Arrow } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
-    TypeNode { connective: Instantiation } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
-    ComputationNode { behavior: _ } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
+    v2.std.node.ComputationNode { behavior: _ } => conj_ordered_named_param_binding_ids_otherwise(domain: domain)
   }
 }
 
-fn conj_ordered_named_param_binding_ids_otherwise(domain: Node) -> Outcome<List<Symbol>> {
-  outcome_rejected(
+fn conj_ordered_named_param_binding_ids_otherwise(domain: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
+  v2.std.diagnostic.outcome_rejected(
     d: node_query_domain_malformed_diagnostic(domain: domain)
   )
 }
 
-fn arrow_domain_named_param_bindings(arrow: Node) -> Outcome<List<Symbol>> {
+fn arrow_domain_named_param_bindings(arrow: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
   match arrow.kind {
-    TypeNode { connective: Arrow } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
-        Present { value: domain } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 0) {
+        std.optional.Present { value: domain } =>
           conj_ordered_named_param_binding_ids(domain: domain)
-        Absent =>
-          outcome_rejected(d: Diagnostic {
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
             reason: ^arrow_domain_named_param_bindings_missing,
-            at: node_locus(node: arrow),
-            correction: Unavailable { reason: ExternalContractUnknown }
+            at: v2.std.diagnostic.node_locus(node: arrow),
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
           })
       }
-    TypeNode { connective: Atom { identity: _ } } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
-    TypeNode { connective: Conj } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
-    TypeNode { connective: Disj } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
-    TypeNode { connective: Instantiation } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
-    ComputationNode { behavior: _ } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
+    v2.std.node.ComputationNode { behavior: _ } => arrow_domain_named_param_bindings_otherwise(arrow: arrow)
   }
 }
 
-fn arrow_domain_named_param_bindings_otherwise(arrow: Node) -> Outcome<List<Symbol>> {
-  outcome_rejected(d: Diagnostic {
+fn arrow_domain_named_param_bindings_otherwise(arrow: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
+  v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.Diagnostic {
     reason: ^arrow_domain_named_param_bindings_not_arrow,
-    at: node_locus(node: arrow),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: arrow),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   })
 }
 
 type RepeatedNameScan {
-  seen: Map<Symbol, Bool>
-  repeated: List<Edge>
+  seen: std.types.Map<v2.std.node.Symbol, Bool>
+  repeated: std.types.List<v2.std.node.Edge>
 }
 
-fn repeated_name_edges(children: List<Edge>) -> List<Edge> {
-  let scanned = fold(children, init: RepeatedNameScan { seen: empty_map(), repeated: [] }, f: fn(acc, e) {
+fn repeated_name_edges(children: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Edge> {
+  let scanned = fold(children, init: RepeatedNameScan { seen: std.algebra.empty_map(), repeated: [] }, f: fn(acc, e) {
     match e.label {
-      StructuralLabel { label: _ } => acc
-      Positional => acc
-      Authored { name: n } =>
-        match map_lookup(m: acc.seen, key: n) {
-          Present { value: _ } => RepeatedNameScan { seen: acc.seen, repeated: list_snoc_item(xs: acc.repeated, item: e) }
-          Absent => RepeatedNameScan { seen: map_insert(m: acc.seen, key: n, value: true), repeated: acc.repeated }
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Positional => acc
+      v2.std.node.Authored { name: n } =>
+        match std.algebra.map_lookup(m: acc.seen, key: n) {
+          std.optional.Present { value: _ } => RepeatedNameScan { seen: acc.seen, repeated: std.algebra.list_snoc_item(xs: acc.repeated, item: e) }
+          std.optional.Absent => RepeatedNameScan { seen: std.algebra.map_insert(m: acc.seen, key: n, value: true), repeated: acc.repeated }
         }
     }
   })
   scanned.repeated
 }
 
-fn repeated_authored_name_optional(children: List<Edge>) -> Symbol? {
-  match list_head(xs: repeated_name_edges(children: children)) {
-    Present { value: e } =>
+fn repeated_authored_name_optional(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Symbol? {
+  match std.algebra.list_head(xs: repeated_name_edges(children: children)) {
+    std.optional.Present { value: e } =>
       match e.label {
-        Authored { name: n } => Present { value: n }
-        Positional => Absent
-        StructuralLabel { label: _ } => Absent
+        v2.std.node.Authored { name: n } => std.optional.Present { value: n }
+        v2.std.node.Positional => std.optional.Absent
+        v2.std.node.StructuralLabel { label: _ } => std.optional.Absent
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn conj_children_optional(n: Node) -> Optional<List<Edge>> {
+fn conj_children_optional(n: v2.std.node.Node) -> std.optional.Optional<std.types.List<v2.std.node.Edge>> {
   match n.kind {
-    TypeNode { connective: Conj } => Present { value: n.children }
-    TypeNode { connective: Atom { identity: _ } } => Absent
-    TypeNode { connective: Disj } => Absent
-    TypeNode { connective: Arrow } => Absent
-    TypeNode { connective: Instantiation } => Absent
-    ComputationNode { behavior: _ } => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.Present { value: n.children }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.Absent
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.Absent
   }
 }

@@ -1,29 +1,21 @@
 module gunbc.live_deploy.service_ready
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.measure { Second, second, second_count, measure_fit_count_floor }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.live_deploy.spec { gunbc_roadmap_unit_name }
-import v2.std.dependency { ready_set }
-import v2.std.node { Node }
-import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_health_path }
 
-data live_deploy_service_ready_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_deploy_service_ready_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.service_ready",
     decl_name: "live_deploy_service_ready_scaffold_dissolution_trigger",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data live_deploy_service_ready_scaffold_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_deploy_service_ready_scaffold_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.readiness",
     decl_name: "live_deploy_poll_until_service_ready",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
@@ -32,21 +24,21 @@ type UnitDiagnosis =
   | UnitDiagnosisCaptured { text: String }
 
 type ServiceNotReady {
-  unit: NonEmptyStr
-  endpoint: NonEmptyStr
-  waited: Second
+  unit: std.types.NonEmptyStr
+  endpoint: std.types.NonEmptyStr
+  waited: std.measure.Second
   last_probe: String
   unit_diagnosis: UnitDiagnosis
 }
 
-data live_deploy_roadmap_unit_expected_startup: Second = second(count: 1200)
+data live_deploy_roadmap_unit_expected_startup: std.measure.Second = std.measure.second(count: 1200)
 
-data approval_broker_expected_startup: Second = second(count: 200)
+data approval_broker_expected_startup: std.measure.Second = std.measure.second(count: 200)
 
 data live_deploy_service_ready_poll_bound_margin_factor: Int = 3
 
-data approval_broker_readback_poll_bound: Second = second(
-  count: second_count(s: approval_broker_expected_startup) * live_deploy_service_ready_poll_bound_margin_factor
+data approval_broker_readback_poll_bound: std.measure.Second = std.measure.second(
+  count: std.measure.second_count(s: approval_broker_expected_startup) * live_deploy_service_ready_poll_bound_margin_factor
 )
 
 data live_deploy_service_ready_poll_bound_reason: String = "Cold-start bound for gunbc-roadmap.service after systemctl restart, and the SECOND correction of this rationale -- the previous one was measured against the wrong phase and is the reason the srv1 deploy refused on every run for a day. Recorded plainly, because the failure mode is more instructive than the number.
@@ -65,24 +57,24 @@ data live_deploy_dashboard_apply_legs_before_readiness: std.measure.Second = std
 
 data live_deploy_dashboard_cold_compile_before_healthz: std.measure.Second = std.measure.second(count: 900)
 
-data live_deploy_service_ready_poll_bound: Second = second(
-  count: second_count(s: live_deploy_roadmap_unit_expected_startup) * live_deploy_service_ready_poll_bound_margin_factor
+data live_deploy_service_ready_poll_bound: std.measure.Second = std.measure.second(
+  count: std.measure.second_count(s: live_deploy_roadmap_unit_expected_startup) * live_deploy_service_ready_poll_bound_margin_factor
 )
 
-data live_deploy_service_ready_poll_cadence: Second = second(count: 1)
+data live_deploy_service_ready_poll_cadence: std.measure.Second = std.measure.second(count: 1)
 
-data live_deploy_host_sleep_generalization_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data live_deploy_host_sleep_generalization_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "BootOnceReadBackSleep",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data live_deploy_service_ready_unit_authority: NonEmptyStr = gunbc_roadmap_unit_name
+data live_deploy_service_ready_unit_authority: std.types.NonEmptyStr = gunbc.live_deploy.spec.gunbc_roadmap_unit_name
 
-data live_deploy_service_ready_endpoint_authority: NonEmptyStr = roadmap_site_health_path
+data live_deploy_service_ready_endpoint_authority: std.types.NonEmptyStr = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path
 
 fn service_not_ready_reason(refusal: ServiceNotReady) -> String {
   let base = concat(
@@ -91,7 +83,7 @@ fn service_not_ready_reason(refusal: ServiceNotReady) -> String {
         concat("ServiceNotReady unit=", refusal.unit as String),
         concat(" endpoint=", refusal.endpoint as String)
       ),
-      concat(" waited_s=", to_string(second_count(s: refusal.waited)))
+      concat(" waited_s=", to_string(std.measure.second_count(s: refusal.waited)))
     ),
     concat(" last_probe=", refusal.last_probe)
   )
@@ -111,23 +103,23 @@ fn service_not_ready_with_captured_diagnosis(refusal: ServiceNotReady, text: Str
   }
 }
 
-fn live_deploy_readback_ready_set(graph_node: Node) -> List<Node> {
-  ready_set(graph_node: graph_node)
+fn live_deploy_readback_ready_set(graph_node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  v2.std.dependency.ready_set(graph_node: graph_node)
 }
 
-fn live_deploy_readiness_poll_bound_seconds() -> Second {
+fn live_deploy_readiness_poll_bound_seconds() -> std.measure.Second {
   live_deploy_service_ready_poll_bound
 }
 
 fn live_deploy_readiness_poll_bound_is_positive() -> Bool {
-  second_count(s: live_deploy_service_ready_poll_bound) > 0
+  std.measure.second_count(s: live_deploy_service_ready_poll_bound) > 0
 }
 
 fn live_deploy_service_ready_poll_max_attempts() -> Int {
-  measure_fit_count_floor(capacity: live_deploy_service_ready_poll_bound, each: live_deploy_service_ready_poll_cadence)
+  std.measure.measure_fit_count_floor(capacity: live_deploy_service_ready_poll_bound, each: live_deploy_service_ready_poll_cadence)
 }
 
-fn live_deploy_service_ready_poll_cadence_seconds() -> Second {
+fn live_deploy_service_ready_poll_cadence_seconds() -> std.measure.Second {
   live_deploy_service_ready_poll_cadence
 }
 

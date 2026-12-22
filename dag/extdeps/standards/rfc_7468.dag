@@ -1,20 +1,14 @@
 module extdeps.standards.rfc_7468
 
-import std.types { Int, String, List }
-import std.encoding { base64_decode, Standard }
-import std.algebra { trim, collection_count_shape, collection_map_shape, collection_join_shape, list_push }
-import std.optional { Absent, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data rfc_7468_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc_7468_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc7468#section-2"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = rfc_7468_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = rfc_7468_external_authority_anchor
 
 data pem_certificate_label: String = "CERTIFICATE"
 
@@ -27,7 +21,7 @@ type PemRefusal
   | PemBodyNotBase64
 
 type PemDecode
-  = PemDecoded { der: List<Int> }
+  = PemDecoded { der: std.types.List<Int> }
   | PemRefused { cause: PemRefusal }
 
 fn pem_begin_line(label: String) -> String {
@@ -43,23 +37,23 @@ data pem_private_key_label_suffix: String = "PRIVATE KEY"
 fn pem_text_carries_private_key_block(text: String) -> Bool {
   text.split(delimiter: "-----BEGIN ").skip(n: 1) |> any(segment =>
     match segment.split(delimiter: "-----").first() {
-      Present { value: label } => label.ends_with(suffix: pem_private_key_label_suffix)
-      Absent => false
+      std.optional.Present { value: label } => label.ends_with(suffix: pem_private_key_label_suffix)
+      std.optional.Absent => false
     })
 }
 
 type PemLineScan {
   index: Int
-  hits: List<Int>
+  hits: std.types.List<Int>
 }
 
-fn pem_line_indices(lines: List<String>, needle: String) -> List<Int> {
+fn pem_line_indices(lines: std.types.List<String>, needle: String) -> std.types.List<Int> {
   fold(lines, init: PemLineScan { index: 0, hits: [] }, f: (acc, l) =>
     PemLineScan { index: acc.index + 1, hits: if l == needle { acc.hits |> list_push(acc.index) } else { acc.hits } }
   ).hits
 }
 
-fn pem_first_line_outside(lines: List<String>, begin: Int, end: Int) -> Int? {
+fn pem_first_line_outside(lines: std.types.List<String>, begin: Int, end: Int) -> Int? {
   pem_first_index(hits: fold(lines, init: PemLineScan { index: 0, hits: [] }, f: (acc, l) =>
     PemLineScan {
       index: acc.index + 1,
@@ -68,15 +62,15 @@ fn pem_first_line_outside(lines: List<String>, begin: Int, end: Int) -> Int? {
   ).hits)
 }
 
-fn pem_first_index(hits: List<Int>) -> Int? {
+fn pem_first_index(hits: std.types.List<Int>) -> Int? {
   match hits |> get(0) {
     null => none
-    i => Present { value: i }
+    i => std.optional.Present { value: i }
   }
 }
 
 fn pem_decode(text: String, label: String) -> PemDecode {
-  let lines = text.split(delimiter: "\n") |> map(l => trim(s: l))
+  let lines = text.split(delimiter: "\n") |> map(l => std.algebra.trim(s: l))
   let begins = pem_line_indices(lines: lines, needle: pem_begin_line(label: label))
   let ends = pem_line_indices(lines: lines, needle: pem_end_line(label: label))
   if count(begins) == 0 { PemRefused { cause: PemBeginLineAbsent { expected_label: label } } }
@@ -94,12 +88,12 @@ fn pem_decode(text: String, label: String) -> PemDecode {
     if end <= begin { PemRefused { cause: PemEndBeforeBegin } }
     else {
       match pem_first_line_outside(lines: lines, begin: begin, end: end) {
-        Present { value: i } => PemRefused { cause: PemTextOutsideTheBlock { line: i } }
-        Absent => {
+        std.optional.Present { value: i } => PemRefused { cause: PemTextOutsideTheBlock { line: i } }
+        std.optional.Absent => {
           let body = join(lines |> skip(begin + 1) |> take(end - begin - 1), "")
-          match base64_decode(s: body, variant: Standard) {
-            Absent => PemRefused { cause: PemBodyNotBase64 }
-            Present { value: der } => PemDecoded { der: der }
+          match std.encoding.base64_decode(s: body, variant: std.encoding.Standard) {
+            std.optional.Absent => PemRefused { cause: PemBodyNotBase64 }
+            std.optional.Present { value: der } => PemDecoded { der: der }
           }
         }
       }

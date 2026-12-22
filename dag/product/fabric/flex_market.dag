@@ -1,75 +1,28 @@
 module product.fabric.flex_market
 
-import std.types { NonEmptyStr, Bool, Int, List, String, brand }
-import std.nat { Nat, Zero, Succ }
-import std.optional { Absent, Present }
-import std.rational { NonzeroNatFraction, nonzero_nat_fraction_field }
-import std.measure {
-  MoneyAmountMicro, MoneyPerHour, MoneyRate, Second, ByteSize,
-  money_amount_micro, money_amount_micro_count, money_per_hour_micros,
-  measure_add, measure_le, measure_scale_fraction_ceil, measure_sub,
-  MeasureDifference, MeasureSubtrahendExceedsMinuend,
-  second, second_count, byte_size_count, gibibyte, gibibyte_count, gibibyte_ceiling, gibibyte_to_byte_size,
-}
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import extdeps.currency.currency { CurrencyCode }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, CitedToAuthority, ExternalAuthority }
-import extdeps.uri { Uri, File }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import product.fabric.demand {
-  term_money, term_delay, term_interruption, term_accepted_work, debt_payoff_objective,
-  fabric_demand_required_term_ids, fabric_demand_objective_terms,
-}
-import product.fabric.supply { seconds_per_hour }
-import std.pareto { SelectionAxis, AxisReading, AxisGap, ParetoEntry, HigherIsBetter, LowerIsBetter }
-import std.interval { degenerate_interval }
-import std.decision {
-  TermValuation,
-  ValuedObjective, CostPerAcceptedUnit, NetValue, SelectionPolicy,
-  select_realization, RealizationSelectionResult, SelectedWithin, SelectionNeedsEvidence,
-  SelectionNeedsPolicy, CandidateFieldUnestablished, NoFeasibleRealization, RealizationSelectionRefused,
-  DecisionVariable, ContextParameter, DecisionConstraint, ObjectiveTerm, ObjectiveMeasure, ChoiceDomain,
-  DecisionSubject, DecisionRegion, VariesAlong, MonotoneDecreasing, ConstraintSatisfied,
-  ParameterBound, DecisionAssessment, PhysicalModelEstablished, CausalModelEstablished,
-  FleetObservedCoupling,
-}
-import gunbc.harness.harness_reasoning_wire {
-  HarnessServingUnit, Qwen3_8_27bOnNinfer, DeepseekV4FlashOnVllm, Glm53FlashOnVllm,
-  NemotronUltraFreeOnOpenRouter,
-  harness_unit_placement, harness_serving_unit_compatibility, HarnessUnitsIdentical,
-  HarnessUnitsCatalogFungible, HarnessUnitsIncompatible,
-  PlacedOnFleetSeat, RunOnOperatorEndpoint, LeasedFromHostedQuota,
-}
-import product.fabric.serving_recipe {
-  serving_recipe_qwen3_8_27b_nvfp4_ninfer, PerGibibyteHour, MoneyPerGibibyteHour,
-}
-import extdeps.cloud.vast_ai {
-  VastAiOffer, VastAiDriverVersionRead, VastAiDriverVersionUnread, VastAiDriverVersionMalformed,
-  vast_ai_ingest_search_offer_driver,
-}
 
-data flex_wet_consumes_market_policy: DissolutionCondition = unbound_dissolution(description: "Wet create/destroy loop executes flex_quoted_bid, flex_choose_bid_level (via flex_select_scored_level / select_realization), flex_select_owned_cards, flex_cleanup_dead, flex_release_pass, and flex_ours_only over gunbc-flex. TRIGGER: that loop remains if test.claim.fabric.flex_market_witness is deleted. SUFFICIENT FOR deleting this row.")
+data flex_wet_consumes_market_policy: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Wet create/destroy loop executes flex_quoted_bid, flex_choose_bid_level (via flex_select_scored_level / select_realization), flex_select_owned_cards, flex_cleanup_dead, flex_release_pass, and flex_ours_only over gunbc-flex. TRIGGER: that loop remains if test.claim.fabric.flex_market_witness is deleted. SUFFICIENT FOR deleting this row.")
 
-data flex_owner_label_on_create: DissolutionCondition = unbound_dissolution(description: "Wet create PUT sets label from flex_owner_label_gunbc_flex. TRIGGER: create request carries that required owner. SUFFICIENT FOR deleting this row.")
+data flex_owner_label_on_create: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Wet create PUT sets label from flex_owner_label_gunbc_flex. TRIGGER: create request carries that required owner. SUFFICIENT FOR deleting this row.")
 
-data flex_qwen_placement_consumes_rank: DissolutionCondition = unbound_dissolution(description: "Harness placement consumes flex_rented_card_fungible over a HarnessServingUnit probe (catalog authority gunbc.harness.harness_reasoning_wire), not vLLM parser spellings. TRIGGER: gunbc.harness.harness_requirement_placement refuses a rented card whose probe is not FlexCardUnitEstablished with a placeable catalog unit. SUFFICIENT FOR deleting this row.")
+data flex_qwen_placement_consumes_rank: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Harness placement consumes flex_rented_card_fungible over a HarnessServingUnit probe (catalog authority gunbc.harness.harness_reasoning_wire), not vLLM parser spellings. TRIGGER: gunbc.harness.harness_requirement_placement refuses a rented card whose probe is not FlexCardUnitEstablished with a placeable catalog unit. SUFFICIENT FOR deleting this row.")
 
-data flex_wet_consumes_vast_write_shapes: DissolutionCondition = unbound_dissolution(description: "Wet loop binds transport and executes vast_ai.Asks Create (label required), vast_ai.InstanceLifecycle Destroy, and ChangeBid. TRIGGER: that loop remains if test.claim.fabric.flex_market_witness is deleted. SUFFICIENT FOR deleting this row.")
+data flex_wet_consumes_vast_write_shapes: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Wet loop binds transport and executes vast_ai.Asks Create (label required), vast_ai.InstanceLifecycle Destroy, and ChangeBid. TRIGGER: that loop remains if test.claim.fabric.flex_market_witness is deleted. SUFFICIENT FOR deleting this row.")
 
 type FlexBidLevel
   = FlexBidLevelThreeFifths
   | FlexBidLevelFourFifths
   | FlexBidLevelMarket
 
-fn flex_bid_level_fraction(level: FlexBidLevel) -> NonzeroNatFraction {
+fn flex_bid_level_fraction(level: FlexBidLevel) -> std.rational.NonzeroNatFraction {
   match level {
-    FlexBidLevelThreeFifths => NonzeroNatFraction { num: 3, denom_predecessor: 4 }
-    FlexBidLevelFourFifths => NonzeroNatFraction { num: 4, denom_predecessor: 4 }
-    FlexBidLevelMarket => NonzeroNatFraction { num: 1, denom_predecessor: 0 }
+    FlexBidLevelThreeFifths => std.rational.NonzeroNatFraction { num: 3, denom_predecessor: 4 }
+    FlexBidLevelFourFifths => std.rational.NonzeroNatFraction { num: 4, denom_predecessor: 4 }
+    FlexBidLevelMarket => std.rational.NonzeroNatFraction { num: 1, denom_predecessor: 0 }
   }
 }
 
-fn flex_bid_levels() -> List<FlexBidLevel> {
+fn flex_bid_levels() -> std.types.List<FlexBidLevel> {
   [FlexBidLevelThreeFifths, FlexBidLevelFourFifths, FlexBidLevelMarket]
 }
 
@@ -81,22 +34,22 @@ fn flex_bid_level_eq(left: FlexBidLevel, right: FlexBidLevel) -> Bool {
   }
 }
 
-data flex_reconstruction: Second = second(count: 300)
+data flex_reconstruction: std.measure.Second = std.measure.second(count: 300)
 
-data flex_stale_loading: Second = second(count: 7200)
-data flex_level_min_samples: Nat = 3
-data flex_explore_every: Nat = 5
-data flex_switch_premium: NonzeroNatFraction = NonzeroNatFraction { num: 5, denom_predecessor: 3 }
+data flex_stale_loading: std.measure.Second = std.measure.second(count: 7200)
+data flex_level_min_samples: std.nat.Nat = 3
+data flex_explore_every: std.nat.Nat = 5
+data flex_switch_premium: std.rational.NonzeroNatFraction = std.rational.NonzeroNatFraction { num: 5, denom_predecessor: 3 }
 
 type FlexVramClass
   = FlexVramClass96
   | FlexVramClass48
-  | FlexVramClassOther { vram: ByteSize }
+  | FlexVramClassOther { vram: std.measure.ByteSize }
 
-fn flex_vram_class(vram: ByteSize) -> FlexVramClass {
-  let n = byte_size_count(b: vram)
-  let class96 = byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 80)))
-  let class48 = byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 40)))
+fn flex_vram_class(vram: std.measure.ByteSize) -> FlexVramClass {
+  let n = std.measure.byte_size_count(b: vram)
+  let class96 = std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 80)))
+  let class48 = std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 40)))
   if n >= class96 {
     FlexVramClass96
   } else {
@@ -111,12 +64,12 @@ fn flex_vram_class_eq(left: FlexVramClass, right: FlexVramClass) -> Bool {
     FlexVramClassOther { vram: a } => match right {
       FlexVramClass96 => false
       FlexVramClass48 => false
-      FlexVramClassOther { vram: b } => byte_size_count(b: a) == byte_size_count(b: b)
+      FlexVramClassOther { vram: b } => std.measure.byte_size_count(b: a) == std.measure.byte_size_count(b: b)
     }
   }
 }
 
-type FlexOwnerLabel = NonEmptyStr where brand("FlexOwnerLabel")
+type FlexOwnerLabel = std.types.NonEmptyStr where brand("FlexOwnerLabel")
 
 data flex_owner_label_gunbc_flex: FlexOwnerLabel = "gunbc-flex"
 
@@ -147,57 +100,57 @@ fn flex_ours_only(owner: FlexOwnership) -> Bool {
 
 type FlexOwnedCard {
   owner: FlexOwnerLabel
-  id: NonEmptyStr
-  vram: ByteSize
-  rate: MoneyPerHour
+  id: std.types.NonEmptyStr
+  vram: std.measure.ByteSize
+  rate: std.measure.MoneyPerHour
   held: Bool
   running: Bool
   loading: Bool
   outbid: Bool
-  loading_age: Second
+  loading_age: std.measure.Second
 }
 
 type FlexMarketQuote
-  = FlexMarketQuoted { median: MoneyPerHour, level: FlexBidLevel }
+  = FlexMarketQuoted { median: std.measure.MoneyPerHour, level: FlexBidLevel }
   | FlexMarketUnobserved
 
 type FlexQuotedBid
-  = FlexBidPriced { rate: MoneyPerHour }
+  = FlexBidPriced { rate: std.measure.MoneyPerHour }
   | FlexBidMarketUnobserved
-  | FlexBidQuoteCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  | FlexBidQuoteCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
 
 type FlexMedianScan {
-  index: Nat
-  picked: MoneyPerHour?
+  index: std.nat.Nat
+  picked: std.measure.MoneyPerHour?
 }
 
 type FlexMarketMedian
-  = FlexMedianFound { rate: MoneyPerHour }
+  = FlexMedianFound { rate: std.measure.MoneyPerHour }
   | FlexMedianEmpty
-  | FlexMedianCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  | FlexMedianCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
 
-fn flex_nat_multiple_of(n: Nat, d: Nat) -> Bool {
+fn flex_nat_multiple_of(n: std.nat.Nat, d: std.nat.Nat) -> Bool {
   (d != 0) && (((n / d) * d) == n)
 }
 
-fn flex_class_market_median(floors: List<MoneyPerHour>) -> FlexMarketMedian {
+fn flex_class_market_median(floors: std.types.List<std.measure.MoneyPerHour>) -> FlexMarketMedian {
   let n = floors |> length
   if n == 0 {
     FlexMedianEmpty
   } else {
-    let currency_scan: CurrencyCode? = fold(floors, init: none, f: (acc, row) =>
+    let currency_scan: extdeps.currency.currency.CurrencyCode? = fold(floors, init: none, f: (acc, row) =>
       match acc {
-        Absent => Present { value: row.currency }
-        Present { value: c } =>
-          if (c != row.currency) { acc } else { Present { value: c } }
+        std.optional.Absent => std.optional.Present { value: row.currency }
+        std.optional.Present { value: c } =>
+          if (c != row.currency) { acc } else { std.optional.Present { value: c } }
       })
     match currency_scan {
-      Absent => FlexMedianEmpty
-      Present { value: c0 } =>
+      std.optional.Absent => FlexMedianEmpty
+      std.optional.Present { value: c0 } =>
         if any(floors, r => r.currency != c0) {
           match floors.first() {
-            Absent => FlexMedianEmpty
-            Present { value: first } =>
+            std.optional.Absent => FlexMedianEmpty
+            std.optional.Present { value: first } =>
               fold(
                 floors,
                 init: FlexMedianFound { rate: first },
@@ -216,47 +169,47 @@ fn flex_class_market_median(floors: List<MoneyPerHour>) -> FlexMarketMedian {
               )
           }
         } else {
-          let sorted = floors |> sort_by(f => money_per_hour_micros(q: f))
+          let sorted = floors |> sort_by(f => std.measure.money_per_hour_micros(q: f))
           let target = n / 2
           let scan = fold(
             sorted,
             init: FlexMedianScan { index: 0, picked: none },
             f: (acc, d) =>
               if (acc.index == target) {
-                FlexMedianScan { index: acc.index + 1, picked: Present { value: d } }
+                FlexMedianScan { index: acc.index + 1, picked: std.optional.Present { value: d } }
               } else {
                 FlexMedianScan { index: acc.index + 1, picked: acc.picked }
               },
           )
           match scan.picked {
-            Absent => FlexMedianEmpty
-            Present { value: m } => FlexMedianFound { rate: m }
+            std.optional.Absent => FlexMedianEmpty
+            std.optional.Present { value: m } => FlexMedianFound { rate: m }
           }
         }
     }
   }
 }
 
-fn flex_max_rate(a: MoneyPerHour, b: MoneyPerHour) -> FlexQuotedBid {
+fn flex_max_rate(a: std.measure.MoneyPerHour, b: std.measure.MoneyPerHour) -> FlexQuotedBid {
   if a.currency != b.currency {
     FlexBidQuoteCurrencyMismatch { left: a.currency, right: b.currency }
   } else {
     FlexBidPriced {
-      rate: if measure_le(a: a.amount, b: b.amount) { b } else { a },
+      rate: if std.measure.measure_le(a: a.amount, b: b.amount) { b } else { a },
     }
   }
 }
 
-fn flex_quoted_bid(quote: FlexMarketQuote, floor: MoneyPerHour) -> FlexQuotedBid {
+fn flex_quoted_bid(quote: FlexMarketQuote, floor: std.measure.MoneyPerHour) -> FlexQuotedBid {
   match quote {
     FlexMarketUnobserved => FlexBidMarketUnobserved
     FlexMarketQuoted { median: median, level: level } =>
       if median.currency != floor.currency {
         FlexBidQuoteCurrencyMismatch { left: median.currency, right: floor.currency }
       } else {
-        let frac = nonzero_nat_fraction_field(r: flex_bid_level_fraction(level: level))
-        let scaled = MoneyPerHour {
-          amount: measure_scale_fraction_ceil(m: median.amount, num: frac.num, den: frac.denom),
+        let frac = std.rational.nonzero_nat_fraction_field(r: flex_bid_level_fraction(level: level))
+        let scaled = std.measure.MoneyPerHour {
+          amount: std.measure.measure_scale_fraction_ceil(m: median.amount, num: frac.num, den: frac.denom),
           currency: median.currency,
         }
         flex_max_rate(a: floor, b: scaled)
@@ -267,30 +220,30 @@ fn flex_quoted_bid(quote: FlexMarketQuote, floor: MoneyPerHour) -> FlexQuotedBid
 type FlexRentalSample {
   class: FlexVramClass
   level: FlexBidLevel
-  bid: MoneyPerHour
-  serving: Second
+  bid: std.measure.MoneyPerHour
+  serving: std.measure.Second
   ended: Bool
 }
 
 type FlexLevelTally {
   level: FlexBidLevel
-  samples: Nat
-  cost: MoneyAmountMicro
-  productive: Second
+  samples: std.nat.Nat
+  cost: std.measure.MoneyAmountMicro
+  productive: std.measure.Second
 }
 
-fn flex_productive_serving(serving: Second) -> Second {
-  match measure_sub(a: serving, b: flex_reconstruction) {
-    MeasureSubtrahendExceedsMinuend => second(count: 0)
-    MeasureDifference { value: v } => v
+fn flex_productive_serving(serving: std.measure.Second) -> std.measure.Second {
+  match std.measure.measure_sub(a: serving, b: flex_reconstruction) {
+    std.measure.MeasureSubtrahendExceedsMinuend => std.measure.second(count: 0)
+    std.measure.MeasureDifference { value: v } => v
   }
 }
 
-fn flex_rental_cost(bid: MoneyPerHour, serving: Second) -> MoneyAmountMicro {
-  measure_scale_fraction_ceil(
+fn flex_rental_cost(bid: std.measure.MoneyPerHour, serving: std.measure.Second) -> std.measure.MoneyAmountMicro {
+  std.measure.measure_scale_fraction_ceil(
     m: bid.amount,
-    num: second_count(s: serving),
-    den: seconds_per_hour(),
+    num: std.measure.second_count(s: serving),
+    den: product.fabric.supply.seconds_per_hour(),
   )
 }
 
@@ -298,8 +251,8 @@ fn flex_empty_tally(level: FlexBidLevel) -> FlexLevelTally {
   FlexLevelTally {
     level: level,
     samples: 0,
-    cost: money_amount_micro(count: 0),
-    productive: second(count: 0),
+    cost: std.measure.money_amount_micro(count: 0),
+    productive: std.measure.second(count: 0),
   }
 }
 
@@ -310,13 +263,13 @@ fn flex_add_sample(tally: FlexLevelTally, row: FlexRentalSample) -> FlexLevelTal
     FlexLevelTally {
       level: tally.level,
       samples: tally.samples + 1,
-      cost: measure_add(a: tally.cost, b: flex_rental_cost(bid: row.bid, serving: row.serving)),
-      productive: second(count: second_count(s: tally.productive) + second_count(s: flex_productive_serving(serving: row.serving))),
+      cost: std.measure.measure_add(a: tally.cost, b: flex_rental_cost(bid: row.bid, serving: row.serving)),
+      productive: std.measure.second(count: std.measure.second_count(s: tally.productive) + std.measure.second_count(s: flex_productive_serving(serving: row.serving))),
     }
   }
 }
 
-fn flex_tally_level(rows: List<FlexRentalSample>, class: FlexVramClass, level: FlexBidLevel) -> FlexLevelTally {
+fn flex_tally_level(rows: std.types.List<FlexRentalSample>, class: FlexVramClass, level: FlexBidLevel) -> FlexLevelTally {
   fold(
     rows,
     init: flex_empty_tally(level: level),
@@ -330,61 +283,61 @@ fn flex_tally_level(rows: List<FlexRentalSample>, class: FlexVramClass, level: F
 }
 
 type FlexLevelChoice
-  = FlexLevelChosen { level: FlexBidLevel, samples: Nat }
+  = FlexLevelChosen { level: FlexBidLevel, samples: std.nat.Nat }
   | FlexLevelExplore { level: FlexBidLevel, best: FlexBidLevel }
   | FlexLevelNeedsEvidence
   | FlexLevelSelectionRefused
 
-fn flex_young_levels(tallies: List<FlexLevelTally>) -> List<FlexBidLevel> {
+fn flex_young_levels(tallies: std.types.List<FlexLevelTally>) -> std.types.List<FlexBidLevel> {
   map(
     filter(tallies, t => t.samples < flex_level_min_samples),
     t => t.level,
   )
 }
 
-fn flex_scored_levels(tallies: List<FlexLevelTally>) -> List<FlexLevelTally> {
-  filter(tallies, t => t.samples >= flex_level_min_samples && second_count(s: t.productive) > 0)
+fn flex_scored_levels(tallies: std.types.List<FlexLevelTally>) -> std.types.List<FlexLevelTally> {
+  filter(tallies, t => t.samples >= flex_level_min_samples && std.measure.second_count(s: t.productive) > 0)
 }
 
-data flex_level_id_three_fifths: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_id_three_fifths")
-data flex_level_id_four_fifths: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_id_four_fifths")
-data flex_level_id_market: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_id_market")
-data flex_level_field: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_field")
-data flex_level_constraints: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_constraints")
-data flex_level_evidence: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_evidence")
-data flex_card_field: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_card_field")
-data flex_market_subject: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_subject")
-data flex_market_var: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_var")
-data flex_market_param: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_param")
-data flex_market_constraint: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_constraint")
-data flex_market_region: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_region")
-data flex_market_domain: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_domain")
-data flex_market_coupling: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_coupling")
-data flex_rank_subject: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_subject")
-data flex_rank_objective: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_objective")
-data flex_rank_var: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_var")
-data flex_rank_param: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_param")
-data flex_rank_constraint: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_constraint")
-data flex_rank_region: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_region")
-data flex_rank_domain: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_domain")
-data flex_rank_coupling: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_coupling")
-data flex_rank_evidence: DeclarationRef = decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_evidence")
+data flex_level_id_three_fifths: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_id_three_fifths")
+data flex_level_id_four_fifths: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_id_four_fifths")
+data flex_level_id_market: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_id_market")
+data flex_level_field: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_field")
+data flex_level_constraints: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_constraints")
+data flex_level_evidence: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_level_evidence")
+data flex_card_field: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_card_field")
+data flex_market_subject: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_subject")
+data flex_market_var: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_var")
+data flex_market_param: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_param")
+data flex_market_constraint: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_constraint")
+data flex_market_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_region")
+data flex_market_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_domain")
+data flex_market_coupling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_market_coupling")
+data flex_rank_subject: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_subject")
+data flex_rank_objective: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_objective")
+data flex_rank_var: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_var")
+data flex_rank_param: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_param")
+data flex_rank_constraint: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_constraint")
+data flex_rank_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_region")
+data flex_rank_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_domain")
+data flex_rank_coupling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_coupling")
+data flex_rank_evidence: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_rank_evidence")
 
-data flex_policy_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: File
+data flex_policy_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
     locator: "dag/gunbc/design_ruling.dag#flex_market_policy_is_operator_decided"
   }
 }
 
-data flex_policy_standing: CitedFigureStanding = CitedToAuthority { authority: flex_policy_authority }
+data flex_policy_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: flex_policy_authority }
 
-data flex_term_vram_hour: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_term_vram_hour"),
+data flex_term_vram_hour: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_term_vram_hour"),
   ground: flex_policy_standing,
 }
 
-fn flex_level_identity(level: FlexBidLevel) -> DeclarationRef {
+fn flex_level_identity(level: FlexBidLevel) -> std.decl_ref.DeclarationRef {
   match level {
     FlexBidLevelThreeFifths => flex_level_id_three_fifths
     FlexBidLevelFourFifths => flex_level_id_four_fifths
@@ -392,15 +345,15 @@ fn flex_level_identity(level: FlexBidLevel) -> DeclarationRef {
   }
 }
 
-fn flex_level_from_identity(id: DeclarationRef) -> FlexBidLevel? {
-  if declaration_ref_eq(a: id, b: flex_level_id_three_fifths) {
-    Present { value: FlexBidLevelThreeFifths }
+fn flex_level_from_identity(id: std.decl_ref.DeclarationRef) -> FlexBidLevel? {
+  if std.decl_ref.declaration_ref_eq(a: id, b: flex_level_id_three_fifths) {
+    std.optional.Present { value: FlexBidLevelThreeFifths }
   } else {
-    if declaration_ref_eq(a: id, b: flex_level_id_four_fifths) {
-      Present { value: FlexBidLevelFourFifths }
+    if std.decl_ref.declaration_ref_eq(a: id, b: flex_level_id_four_fifths) {
+      std.optional.Present { value: FlexBidLevelFourFifths }
     } else {
-      if declaration_ref_eq(a: id, b: flex_level_id_market) {
-        Present { value: FlexBidLevelMarket }
+      if std.decl_ref.declaration_ref_eq(a: id, b: flex_level_id_market) {
+        std.optional.Present { value: FlexBidLevelMarket }
       } else {
         none
       }
@@ -410,69 +363,69 @@ fn flex_level_from_identity(id: DeclarationRef) -> FlexBidLevel? {
 
 fn flex_fewer_samples(acc: FlexLevelTally?, t: FlexLevelTally) -> FlexLevelTally? {
   match acc {
-    Absent => Present { value: t }
-    Present { value: cur } =>
-      if (t.samples < cur.samples) { Present { value: t } } else { Present { value: cur } }
+    std.optional.Absent => std.optional.Present { value: t }
+    std.optional.Present { value: cur } =>
+      if (t.samples < cur.samples) { std.optional.Present { value: t } } else { std.optional.Present { value: cur } }
   }
 }
 
-fn flex_least_sampled_other(tallies: List<FlexLevelTally>, best: FlexBidLevel) -> FlexBidLevel? {
+fn flex_least_sampled_other(tallies: std.types.List<FlexLevelTally>, best: FlexBidLevel) -> FlexBidLevel? {
   let other: FlexLevelTally? = fold(
     filter(tallies, t => !flex_bid_level_eq(left: t.level, right: best)),
     init: none,
     f: (acc, t) => flex_fewer_samples(acc: acc, t: t),
   )
   match other {
-    Absent => none
-    Present { value: t } => Present { value: t.level }
+    std.optional.Absent => none
+    std.optional.Present { value: t } => std.optional.Present { value: t.level }
   }
 }
 
-data flex_level_coupling_bet: CitedFigureStanding = TranscribedUncited { read_obligation: "interruptible bid-level term-variable coupling is an empirical bet (sample count makes a productive-hour reading reliable); Vast search-offers documents the offer wire, not this monotone" as NonEmptyStr }
+data flex_level_coupling_bet: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "interruptible bid-level term-variable coupling is an empirical bet (sample count makes a productive-hour reading reliable); Vast search-offers documents the offer wire, not this monotone" as std.types.NonEmptyStr }
 
-fn flex_policy_terms() -> List<ObjectiveTerm> {
-  map(fabric_demand_objective_terms(), t => ObjectiveTerm { identity: t.identity, ground: flex_policy_standing })
+fn flex_policy_terms() -> std.types.List<std.decision.ObjectiveTerm> {
+  map(product.fabric.demand.fabric_demand_objective_terms(), t => std.decision.ObjectiveTerm { identity: t.identity, ground: flex_policy_standing })
 }
 
-fn flex_market_assessment(coupling: CitedFigureStanding) -> DecisionAssessment {
-  let term_ids = fabric_demand_required_term_ids()
-  DecisionAssessment {
-    subject: DecisionSubject {
+fn flex_market_assessment(coupling: extdeps.external_authority.CitedFigureStanding) -> std.decision.DecisionAssessment {
+  let term_ids = product.fabric.demand.fabric_demand_required_term_ids()
+  std.decision.DecisionAssessment {
+    subject: std.decision.DecisionSubject {
       identity: flex_market_subject,
-      question: "which interruptible bid level realizes cost per productive serving second" as NonEmptyStr,
-      parameters: [ContextParameter { identity: flex_market_param }],
-      constraints: [DecisionConstraint { identity: flex_market_constraint }],
-      objective: ObjectiveMeasure {
-        identity: debt_payoff_objective.profile,
-        goal: LowerIsBetter,
+      question: "which interruptible bid level realizes cost per productive serving second" as std.types.NonEmptyStr,
+      parameters: [std.decision.ContextParameter { identity: flex_market_param }],
+      constraints: [std.decision.DecisionConstraint { identity: flex_market_constraint }],
+      objective: std.decision.ObjectiveMeasure {
+        identity: product.fabric.demand.debt_payoff_objective.profile,
+        goal: std.pareto.LowerIsBetter,
         terms: flex_policy_terms(),
       },
-      choice_domain: ChoiceDomain {
+      choice_domain: std.decision.ChoiceDomain {
         identity: flex_market_domain,
-        variables: [DecisionVariable { identity: flex_market_var }],
+        variables: [std.decision.DecisionVariable { identity: flex_market_var }],
       },
     },
     sensitivities: map(term_ids, id =>
-      VariesAlong {
+      std.decision.VariesAlong {
         term: id,
         variable: flex_market_var,
-        region: DecisionRegion { identity: flex_market_region },
-        relation: MonotoneDecreasing,
+        region: std.decision.DecisionRegion { identity: flex_market_region },
+        relation: std.decision.MonotoneDecreasing,
         coupling: coupling,
       }
     ),
     constraints: [
-      ConstraintSatisfied { constraint: flex_market_constraint, evidence: "flex market hard constraints are empty" as NonEmptyStr },
+      std.decision.ConstraintSatisfied { constraint: flex_market_constraint, evidence: "flex market hard constraints are empty" as std.types.NonEmptyStr },
     ],
     parameters: [
-      ParameterBound { parameter: flex_market_param, evidence: "flex interruptible market" as NonEmptyStr },
+      std.decision.ParameterBound { parameter: flex_market_param, evidence: "flex interruptible market" as std.types.NonEmptyStr },
     ],
-    selected_candidate: Absent,
+    selected_candidate: std.optional.Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: term_ids },
-    causal_model: CausalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished { terms: term_ids },
+    causal_model: std.decision.CausalModelEstablished {
       couplings: map(term_ids, id =>
-        FleetObservedCoupling {
+        std.decision.FleetObservedCoupling {
           receipt: flex_market_coupling,
           term: id,
           variable: flex_market_var,
@@ -483,12 +436,12 @@ fn flex_market_assessment(coupling: CitedFigureStanding) -> DecisionAssessment {
   }
 }
 
-fn flex_select_scored_level(tallies: List<FlexLevelTally>, currency: CurrencyCode, coupling: CitedFigureStanding) -> RealizationSelectionResult<ParetoEntry> {
-  select_realization(
+fn flex_select_scored_level(tallies: std.types.List<FlexLevelTally>, currency: extdeps.currency.currency.CurrencyCode, coupling: extdeps.external_authority.CitedFigureStanding) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  std.decision.select_realization(
     assessment: flex_market_assessment(coupling: coupling),
     candidate_field_identity: flex_level_field,
     field: map(flex_scored_levels(tallies: tallies), t =>
-      flex_level_entry(id: flex_level_identity(level: t.level), label: "bid-level" as NonEmptyStr, tally: t)
+      flex_level_entry(id: flex_level_identity(level: t.level), label: "bid-level" as std.types.NonEmptyStr, tally: t)
     ),
     axes: flex_level_axes(),
     constraints: [],
@@ -498,45 +451,45 @@ fn flex_select_scored_level(tallies: List<FlexLevelTally>, currency: CurrencyCod
   )
 }
 
-fn flex_rank_assessment() -> DecisionAssessment {
+fn flex_rank_assessment() -> std.decision.DecisionAssessment {
   let term_ids = [flex_term_vram_hour.identity]
-  DecisionAssessment {
-    subject: DecisionSubject {
+  std.decision.DecisionAssessment {
+    subject: std.decision.DecisionSubject {
       identity: flex_rank_subject,
-      question: "which owned interruptible card has the lowest money per VRAM-GiB-hour" as NonEmptyStr,
-      parameters: [ContextParameter { identity: flex_rank_param }],
-      constraints: [DecisionConstraint { identity: flex_rank_constraint }],
-      objective: ObjectiveMeasure {
+      question: "which owned interruptible card has the lowest money per VRAM-GiB-hour" as std.types.NonEmptyStr,
+      parameters: [std.decision.ContextParameter { identity: flex_rank_param }],
+      constraints: [std.decision.DecisionConstraint { identity: flex_rank_constraint }],
+      objective: std.decision.ObjectiveMeasure {
         identity: flex_rank_objective,
-        goal: LowerIsBetter,
+        goal: std.pareto.LowerIsBetter,
         terms: [flex_term_vram_hour],
       },
-      choice_domain: ChoiceDomain {
+      choice_domain: std.decision.ChoiceDomain {
         identity: flex_rank_domain,
-        variables: [DecisionVariable { identity: flex_rank_var }],
+        variables: [std.decision.DecisionVariable { identity: flex_rank_var }],
       },
     },
     sensitivities: [
-      VariesAlong {
+      std.decision.VariesAlong {
         term: flex_term_vram_hour.identity,
         variable: flex_rank_var,
-        region: DecisionRegion { identity: flex_rank_region },
-        relation: MonotoneDecreasing,
+        region: std.decision.DecisionRegion { identity: flex_rank_region },
+        relation: std.decision.MonotoneDecreasing,
         coupling: flex_policy_standing,
       }
     ],
     constraints: [
-      ConstraintSatisfied { constraint: flex_rank_constraint, evidence: "flex card rank hard constraints are empty" as NonEmptyStr },
+      std.decision.ConstraintSatisfied { constraint: flex_rank_constraint, evidence: "flex card rank hard constraints are empty" as std.types.NonEmptyStr },
     ],
     parameters: [
-      ParameterBound { parameter: flex_rank_param, evidence: "flex interruptible card rank" as NonEmptyStr },
+      std.decision.ParameterBound { parameter: flex_rank_param, evidence: "flex interruptible card rank" as std.types.NonEmptyStr },
     ],
-    selected_candidate: Absent,
+    selected_candidate: std.optional.Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: term_ids },
-    causal_model: CausalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished { terms: term_ids },
+    causal_model: std.decision.CausalModelEstablished {
       couplings: [
-        FleetObservedCoupling {
+        std.decision.FleetObservedCoupling {
           receipt: flex_rank_coupling,
           term: flex_term_vram_hour.identity,
           variable: flex_rank_var,
@@ -547,8 +500,8 @@ fn flex_rank_assessment() -> DecisionAssessment {
   }
 }
 
-fn flex_select_owned_cards(entries: List<ParetoEntry>, currency: CurrencyCode) -> RealizationSelectionResult<ParetoEntry> {
-  select_realization(
+fn flex_select_owned_cards(entries: std.types.List<std.pareto.ParetoEntry>, currency: extdeps.currency.currency.CurrencyCode) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  std.decision.select_realization(
     assessment: flex_rank_assessment(),
     candidate_field_identity: flex_card_field,
     field: entries,
@@ -561,49 +514,49 @@ fn flex_select_owned_cards(entries: List<ParetoEntry>, currency: CurrencyCode) -
 }
 
 fn flex_choose_bid_level(
-  rows: List<FlexRentalSample>,
+  rows: std.types.List<FlexRentalSample>,
   class: FlexVramClass,
-  rentals_so_far: Nat,
-  quote_currency: CurrencyCode,
+  rentals_so_far: std.nat.Nat,
+  quote_currency: extdeps.currency.currency.CurrencyCode,
 ) -> FlexLevelChoice {
   flex_choose_bid_level_under(rows: rows, class: class, rentals_so_far: rentals_so_far, quote_currency: quote_currency, coupling: flex_level_coupling_bet)
 }
 
 fn flex_choose_bid_level_under(
-  rows: List<FlexRentalSample>,
+  rows: std.types.List<FlexRentalSample>,
   class: FlexVramClass,
-  rentals_so_far: Nat,
-  quote_currency: CurrencyCode,
-  coupling: CitedFigureStanding,
+  rentals_so_far: std.nat.Nat,
+  quote_currency: extdeps.currency.currency.CurrencyCode,
+  coupling: extdeps.external_authority.CitedFigureStanding,
 ) -> FlexLevelChoice {
   let tallies = map(flex_bid_levels(), l => flex_tally_level(rows: rows, class: class, level: l))
   match flex_young_levels(tallies: tallies).first() {
-    Present { value: young } =>
+    std.optional.Present { value: young } =>
       FlexLevelChosen {
         level: young,
-        samples: fold(tallies, init: Zero, f: (n, t) =>
+        samples: fold(tallies, init: std.nat.Zero, f: (n, t) =>
           if flex_bid_level_eq(left: t.level, right: young) { t.samples } else { n }),
       }
-    Absent =>
+    std.optional.Absent =>
       match flex_select_scored_level(tallies: tallies, currency: quote_currency, coupling: coupling) {
-        SelectionNeedsEvidence { needs: _ } => FlexLevelNeedsEvidence
-        SelectionNeedsPolicy { survivors: _ } => FlexLevelNeedsEvidence
-        CandidateFieldUnestablished { causes: _ } => FlexLevelNeedsEvidence
-        NoFeasibleRealization { causes: _, scope: _ } => FlexLevelNeedsEvidence
-        RealizationSelectionRefused { defects: _ } => FlexLevelSelectionRefused
-        SelectedWithin { candidate: c, receipt: _ } =>
+        std.decision.SelectionNeedsEvidence { needs: _ } => FlexLevelNeedsEvidence
+        std.decision.SelectionNeedsPolicy { survivors: _ } => FlexLevelNeedsEvidence
+        std.decision.CandidateFieldUnestablished { causes: _ } => FlexLevelNeedsEvidence
+        std.decision.NoFeasibleRealization { causes: _, scope: _ } => FlexLevelNeedsEvidence
+        std.decision.RealizationSelectionRefused { defects: _ } => FlexLevelSelectionRefused
+        std.decision.SelectedWithin { candidate: c, receipt: _ } =>
           match flex_level_from_identity(id: c.identity) {
-            Absent => FlexLevelSelectionRefused
-            Present { value: best } =>
+            std.optional.Absent => FlexLevelSelectionRefused
+            std.optional.Present { value: best } =>
               if (rentals_so_far > 0) && flex_nat_multiple_of(n: rentals_so_far, d: flex_explore_every) {
                 match flex_least_sampled_other(tallies: tallies, best: best) {
-                  Absent => FlexLevelNeedsEvidence
-                  Present { value: other } => FlexLevelExplore { level: other, best: best }
+                  std.optional.Absent => FlexLevelNeedsEvidence
+                  std.optional.Present { value: other } => FlexLevelExplore { level: other, best: best }
                 }
               } else {
                 FlexLevelChosen {
                   level: best,
-                  samples: fold(tallies, init: Zero, f: (n, t) =>
+                  samples: fold(tallies, init: std.nat.Zero, f: (n, t) =>
                     if flex_bid_level_eq(left: t.level, right: best) { t.samples } else { n }),
                 }
               }
@@ -612,125 +565,125 @@ fn flex_choose_bid_level_under(
   }
 }
 
-fn flex_level_valued_policy(currency: CurrencyCode) -> SelectionPolicy {
-  ValuedObjective {
-    identity: debt_payoff_objective.profile,
+fn flex_level_valued_policy(currency: extdeps.currency.currency.CurrencyCode) -> std.decision.SelectionPolicy {
+  std.decision.ValuedObjective {
+    identity: product.fabric.demand.debt_payoff_objective.profile,
     valuations: [
-      TermValuation { term: term_money.identity, scale_micro: money_amount_micro(count: 1), goal: LowerIsBetter },
-      TermValuation { term: term_delay.identity, scale_micro: money_amount_micro(count: 0), goal: LowerIsBetter },
-      TermValuation { term: term_interruption.identity, scale_micro: money_amount_micro(count: 0), goal: LowerIsBetter },
-      TermValuation { term: term_accepted_work.identity, scale_micro: money_amount_micro(count: 1), goal: HigherIsBetter },
+      std.decision.TermValuation { term: product.fabric.demand.term_money.identity, scale_micro: std.measure.money_amount_micro(count: 1), goal: std.pareto.LowerIsBetter },
+      std.decision.TermValuation { term: product.fabric.demand.term_delay.identity, scale_micro: std.measure.money_amount_micro(count: 0), goal: std.pareto.LowerIsBetter },
+      std.decision.TermValuation { term: product.fabric.demand.term_interruption.identity, scale_micro: std.measure.money_amount_micro(count: 0), goal: std.pareto.LowerIsBetter },
+      std.decision.TermValuation { term: product.fabric.demand.term_accepted_work.identity, scale_micro: std.measure.money_amount_micro(count: 1), goal: std.pareto.HigherIsBetter },
     ],
-    measure: CostPerAcceptedUnit { unit: term_accepted_work.identity },
+    measure: std.decision.CostPerAcceptedUnit { unit: product.fabric.demand.term_accepted_work.identity },
     currency: currency,
   }
 }
 
-fn flex_level_entry(id: DeclarationRef, label: NonEmptyStr, tally: FlexLevelTally) -> ParetoEntry {
-  ParetoEntry {
+fn flex_level_entry(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, tally: FlexLevelTally) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: id,
     display_label: label,
     readings: [
-      AxisReading { axis: term_money.identity, interval_micro: degenerate_interval(point: money_amount_micro_count(m: tally.cost) as Int) },
-      AxisReading { axis: term_delay.identity, interval_micro: degenerate_interval(point: 0) },
-      AxisReading { axis: term_interruption.identity, interval_micro: degenerate_interval(point: 0) },
-      AxisReading { axis: term_accepted_work.identity, interval_micro: degenerate_interval(point: second_count(s: tally.productive) as Int) },
+      std.pareto.AxisReading { axis: product.fabric.demand.term_money.identity, interval_micro: std.interval.degenerate_interval(point: std.measure.money_amount_micro_count(m: tally.cost) as Int) },
+      std.pareto.AxisReading { axis: product.fabric.demand.term_delay.identity, interval_micro: std.interval.degenerate_interval(point: 0) },
+      std.pareto.AxisReading { axis: product.fabric.demand.term_interruption.identity, interval_micro: std.interval.degenerate_interval(point: 0) },
+      std.pareto.AxisReading { axis: product.fabric.demand.term_accepted_work.identity, interval_micro: std.interval.degenerate_interval(point: std.measure.second_count(s: tally.productive) as Int) },
     ],
     missing_inputs: [],
   }
 }
 
-fn flex_held_effective_rate(rate: MoneyPerHour, held: Bool) -> MoneyPerHour {
+fn flex_held_effective_rate(rate: std.measure.MoneyPerHour, held: Bool) -> std.measure.MoneyPerHour {
   if (!held) {
     rate
   } else {
-    let frac = nonzero_nat_fraction_field(r: flex_switch_premium)
-    MoneyPerHour {
-      amount: measure_scale_fraction_ceil(m: rate.amount, num: frac.denom, den: frac.num),
+    let frac = std.rational.nonzero_nat_fraction_field(r: flex_switch_premium)
+    std.measure.MoneyPerHour {
+      amount: std.measure.measure_scale_fraction_ceil(m: rate.amount, num: frac.denom, den: frac.num),
       currency: rate.currency,
     }
   }
 }
 
 type FlexVramHourly
-  = FlexVramHourlyQuoted { rate: MoneyPerGibibyteHour }
+  = FlexVramHourlyQuoted { rate: product.fabric.serving_recipe.MoneyPerGibibyteHour }
   | FlexVramHourlyZeroCapacity
 
-fn flex_dollars_per_vram(rate: MoneyPerHour, vram: ByteSize) -> FlexVramHourly {
-  let n = gibibyte_count(g: gibibyte_ceiling(b: vram))
+fn flex_dollars_per_vram(rate: std.measure.MoneyPerHour, vram: std.measure.ByteSize) -> FlexVramHourly {
+  let n = std.measure.gibibyte_count(g: std.measure.gibibyte_ceiling(b: vram))
   if n == 0 {
     FlexVramHourlyZeroCapacity
   } else {
     FlexVramHourlyQuoted {
-      rate: MoneyRate {
-        amount: money_amount_micro(count: money_per_hour_micros(q: rate) / n),
+      rate: std.measure.MoneyRate {
+        amount: std.measure.money_amount_micro(count: std.measure.money_per_hour_micros(q: rate) / n),
         currency: rate.currency,
       },
     }
   }
 }
 
-fn flex_rank_entry(id: DeclarationRef, label: NonEmptyStr, card: FlexOwnedCard) -> ParetoEntry {
+fn flex_rank_entry(id: std.decl_ref.DeclarationRef, label: std.types.NonEmptyStr, card: FlexOwnedCard) -> std.pareto.ParetoEntry {
   let effective = flex_held_effective_rate(rate: card.rate, held: card.held && (card.running || card.loading))
   match flex_dollars_per_vram(rate: effective, vram: card.vram) {
     FlexVramHourlyZeroCapacity =>
-      ParetoEntry {
+      std.pareto.ParetoEntry {
         identity: id,
         display_label: label,
         readings: [],
         missing_inputs: [
-          AxisGap { axis: flex_term_vram_hour.identity, cause: "VRAM capacity is zero so money per GiB-hour is unwritable" as NonEmptyStr },
+          std.pareto.AxisGap { axis: flex_term_vram_hour.identity, cause: "VRAM capacity is zero so money per GiB-hour is unwritable" as std.types.NonEmptyStr },
         ],
       }
     FlexVramHourlyQuoted { rate: ev } =>
-      ParetoEntry {
+      std.pareto.ParetoEntry {
         identity: id,
         display_label: label,
         readings: [
-          AxisReading { axis: flex_term_vram_hour.identity, interval_micro: degenerate_interval(point: money_amount_micro_count(m: ev.amount) as Int) },
+          std.pareto.AxisReading { axis: flex_term_vram_hour.identity, interval_micro: std.interval.degenerate_interval(point: std.measure.money_amount_micro_count(m: ev.amount) as Int) },
         ],
         missing_inputs: [],
       }
   }
 }
 
-fn flex_level_axes() -> List<SelectionAxis> {
+fn flex_level_axes() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: term_money.identity, goal: LowerIsBetter },
-    SelectionAxis { identity: term_delay.identity, goal: LowerIsBetter },
-    SelectionAxis { identity: term_interruption.identity, goal: LowerIsBetter },
-    SelectionAxis { identity: term_accepted_work.identity, goal: HigherIsBetter },
+    std.pareto.SelectionAxis { identity: product.fabric.demand.term_money.identity, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: product.fabric.demand.term_delay.identity, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: product.fabric.demand.term_interruption.identity, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: product.fabric.demand.term_accepted_work.identity, goal: std.pareto.HigherIsBetter },
   ]
 }
 
-fn flex_rank_axes() -> List<SelectionAxis> {
-  [SelectionAxis { identity: flex_term_vram_hour.identity, goal: LowerIsBetter }]
+fn flex_rank_axes() -> std.types.List<std.pareto.SelectionAxis> {
+  [std.pareto.SelectionAxis { identity: flex_term_vram_hour.identity, goal: std.pareto.LowerIsBetter }]
 }
 
-fn flex_rank_policy(currency: CurrencyCode) -> SelectionPolicy {
-  ValuedObjective {
+fn flex_rank_policy(currency: extdeps.currency.currency.CurrencyCode) -> std.decision.SelectionPolicy {
+  std.decision.ValuedObjective {
     identity: flex_rank_objective,
     valuations: [
-      TermValuation { term: flex_term_vram_hour.identity, scale_micro: money_amount_micro(count: 1), goal: LowerIsBetter },
+      std.decision.TermValuation { term: flex_term_vram_hour.identity, scale_micro: std.measure.money_amount_micro(count: 1), goal: std.pareto.LowerIsBetter },
     ],
-    measure: NetValue,
+    measure: std.decision.NetValue,
     currency: currency,
   }
 }
 
 fn flex_card_dead(card: FlexOwnedCard) -> Bool {
-  card.outbid || (card.loading && second_count(s: card.loading_age) >= second_count(s: flex_stale_loading))
+  card.outbid || (card.loading && std.measure.second_count(s: card.loading_age) >= std.measure.second_count(s: flex_stale_loading))
 }
 
 type FlexCapAssessment
-  = FlexCapUnder { occupied: MoneyPerHour, cap: MoneyPerHour }
-  | FlexCapAtLimit { occupied: MoneyPerHour, cap: MoneyPerHour }
-  | FlexCapOver { occupied: MoneyPerHour, cap: MoneyPerHour }
+  = FlexCapUnder { occupied: std.measure.MoneyPerHour, cap: std.measure.MoneyPerHour }
+  | FlexCapAtLimit { occupied: std.measure.MoneyPerHour, cap: std.measure.MoneyPerHour }
+  | FlexCapOver { occupied: std.measure.MoneyPerHour, cap: std.measure.MoneyPerHour }
   | FlexCapNeedsExhaustedRoster
   | FlexCapUnreadable
   | FlexCapUnobserved
   | FlexCapRateUnconverted
-  | FlexCapCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  | FlexCapCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
 
 type FlexCleanupWhy
   = FlexCleanupOutbid
@@ -739,8 +692,8 @@ type FlexCleanupWhy
   | FlexCleanupReleasedForValue
 
 type FlexCleanupAction
-  = FlexDestroy { id: NonEmptyStr, why: FlexCleanupWhy }
-  | FlexKeep { id: NonEmptyStr }
+  = FlexDestroy { id: std.types.NonEmptyStr, why: FlexCleanupWhy }
+  | FlexKeep { id: std.types.NonEmptyStr }
 
 type FlexReleaseAdmit
   = FlexReleaseNow { because_over_cap: Bool, because_no_room: Bool, replacement_serving: Bool }
@@ -750,26 +703,26 @@ type FlexReleaseAdmit
   | FlexReleaseHoldCapUnobserved
   | FlexReleaseHoldCapPartial
   | FlexReleaseHoldRateUnconverted
-  | FlexReleaseHoldCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  | FlexReleaseHoldCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
 
 type FlexReleaseWindow {
-  running_count: Nat
-  remaining: Nat
+  running_count: std.nat.Nat
+  remaining: std.nat.Nat
 }
 
-fn flex_release_window_start(running_count: Nat) -> FlexReleaseWindow
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_release_pass")]
+fn flex_release_window_start(running_count: std.nat.Nat) -> FlexReleaseWindow
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_release_pass")]
 {
-  FlexReleaseWindow { running_count: running_count, remaining: Succ { prev: Zero } }
+  FlexReleaseWindow { running_count: running_count, remaining: std.nat.Succ { prev: std.nat.Zero } }
 }
 
 fn flex_release_admit(
-  running_count: Nat,
+  running_count: std.nat.Nat,
   cap: FlexCapAssessment,
   no_room: Bool,
   replacement_serving: Bool,
 ) -> FlexReleaseAdmit
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_release_consider")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_release_consider")]
 {
   match cap {
     FlexCapUnreadable => FlexReleaseHoldCapUnreadable
@@ -816,7 +769,7 @@ fn flex_release_consider(
   no_room: Bool,
   replacement_serving: Bool,
 ) -> FlexReleaseStep
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_release_pass")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_market", decl_name: "flex_release_pass")]
 {
   let admit = flex_release_admit(
     running_count: window.running_count,
@@ -827,16 +780,16 @@ fn flex_release_consider(
   match admit {
     FlexReleaseNow { because_over_cap: _, because_no_room: _, replacement_serving: _ } =>
       match window.remaining {
-        Zero => FlexReleaseDenied { admit: admit, window: window }
-        Succ { prev: _ } =>
+        std.nat.Zero => FlexReleaseDenied { admit: admit, window: window }
+        std.nat.Succ { prev: _ } =>
           FlexReleaseAuthorized {
             admit: admit,
             next: FlexReleaseWindow {
               running_count: match window.running_count {
-                Zero => Zero
-                Succ { prev: p } => p
+                std.nat.Zero => std.nat.Zero
+                std.nat.Succ { prev: p } => p
               },
-              remaining: Zero,
+              remaining: std.nat.Zero,
             },
           }
       }
@@ -844,12 +797,12 @@ fn flex_release_consider(
   }
 }
 
-fn flex_ours_running(cards: List<FlexOwnedCard>, ours: FlexOwnerLabel) -> List<FlexOwnedCard> {
+fn flex_ours_running(cards: std.types.List<FlexOwnedCard>, ours: FlexOwnerLabel) -> std.types.List<FlexOwnedCard> {
   filter(cards, c => (c.owner == ours) && c.running && !flex_card_dead(card: c))
 }
 
-fn flex_running_count(cards: List<FlexOwnedCard>) -> Nat {
-  fold(cards, init: Zero, f: (n, _) => Succ { prev: n })
+fn flex_running_count(cards: std.types.List<FlexOwnedCard>) -> std.nat.Nat {
+  fold(cards, init: std.nat.Zero, f: (n, _) => std.nat.Succ { prev: n })
 }
 
 fn flex_vram_hour_worse(left: FlexOwnedCard, right: FlexOwnedCard) -> Bool {
@@ -865,35 +818,35 @@ fn flex_vram_hour_worse(left: FlexOwnedCard, right: FlexOwnedCard) -> Bool {
       match flex_dollars_per_vram(rate: right_rate, vram: right.vram) {
         FlexVramHourlyZeroCapacity => false
         FlexVramHourlyQuoted { rate: rv } =>
-          money_amount_micro_count(m: lv.amount) > money_amount_micro_count(m: rv.amount)
+          std.measure.money_amount_micro_count(m: lv.amount) > std.measure.money_amount_micro_count(m: rv.amount)
       }
   }
 }
 
-fn flex_pick_release_card(cards: List<FlexOwnedCard>) -> FlexOwnedCard? {
+fn flex_pick_release_card(cards: std.types.List<FlexOwnedCard>) -> FlexOwnedCard? {
   fold(
     cards,
     init: none,
     f: (acc, card) =>
       match acc {
-        Absent => Present { value: card }
-        Present { value: best } =>
+        std.optional.Absent => std.optional.Present { value: card }
+        std.optional.Present { value: best } =>
           if flex_vram_hour_worse(left: card, right: best) {
-            Present { value: card }
+            std.optional.Present { value: card }
           } else {
-            Present { value: best }
+            std.optional.Present { value: best }
           }
       },
   )
 }
 
 type FlexReleasePlan {
-  actions: List<FlexCleanupAction>
+  actions: std.types.List<FlexCleanupAction>
   admit: FlexReleaseAdmit
 }
 
 fn flex_release_pass(
-  cards: List<FlexOwnedCard>,
+  cards: std.types.List<FlexOwnedCard>,
   ours: FlexOwnerLabel,
   cap: FlexCapAssessment,
   no_room: Bool,
@@ -911,8 +864,8 @@ fn flex_release_pass(
       FlexReleasePlan { actions: [], admit: admit }
     FlexReleaseAuthorized { admit: admit, next: _ } =>
       match flex_pick_release_card(cards: running) {
-        Absent => FlexReleasePlan { actions: [], admit: admit }
-        Present { value: card } =>
+        std.optional.Absent => FlexReleasePlan { actions: [], admit: admit }
+        std.optional.Present { value: card } =>
           FlexReleasePlan {
             actions: [FlexDestroy { id: card.id, why: FlexCleanupReleasedForValue }],
             admit: admit,
@@ -921,7 +874,7 @@ fn flex_release_pass(
   }
 }
 
-fn flex_cleanup_dead(cards: List<FlexOwnedCard>, ours: FlexOwnerLabel) -> List<FlexCleanupAction> {
+fn flex_cleanup_dead(cards: std.types.List<FlexOwnedCard>, ours: FlexOwnerLabel) -> std.types.List<FlexCleanupAction> {
   map(
     filter(cards, c => c.owner == ours && flex_card_dead(card: c)),
     c => FlexDestroy {
@@ -932,38 +885,38 @@ fn flex_cleanup_dead(cards: List<FlexOwnedCard>, ours: FlexOwnerLabel) -> List<F
 }
 
 type FlexCardProbe
-  = FlexCardUnitEstablished { unit: HarnessServingUnit }
+  = FlexCardUnitEstablished { unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit }
   | FlexCardUnitUnconfirmed
 
-fn flex_catalog_unit_eq(left: HarnessServingUnit, right: HarnessServingUnit) -> Bool {
-  match harness_serving_unit_compatibility(required: left, observed: right) {
-    HarnessUnitsIdentical => true
-    HarnessUnitsCatalogFungible => true
-    HarnessUnitsIncompatible { required: _, observed: _ } => false
+fn flex_catalog_unit_eq(left: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, right: gunbc.harness.harness_reasoning_wire.HarnessServingUnit) -> Bool {
+  match gunbc.harness.harness_reasoning_wire.harness_serving_unit_compatibility(required: left, observed: right) {
+    gunbc.harness.harness_reasoning_wire.HarnessUnitsIdentical => true
+    gunbc.harness.harness_reasoning_wire.HarnessUnitsCatalogFungible => true
+    gunbc.harness.harness_reasoning_wire.HarnessUnitsIncompatible { required: _, observed: _ } => false
   }
 }
 
-fn flex_rented_card_fungible(required: HarnessServingUnit, observed: FlexCardProbe) -> Bool {
+fn flex_rented_card_fungible(required: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, observed: FlexCardProbe) -> Bool {
   match observed {
     FlexCardUnitUnconfirmed => false
     FlexCardUnitEstablished { unit: u } =>
       flex_catalog_unit_eq(left: required, right: u)
-        && match harness_unit_placement(unit: u) {
-          PlacedOnFleetSeat => true
-          RunOnOperatorEndpoint => false
-          LeasedFromHostedQuota => false
+        && match gunbc.harness.harness_reasoning_wire.harness_unit_placement(unit: u) {
+          gunbc.harness.harness_reasoning_wire.PlacedOnFleetSeat => true
+          gunbc.harness.harness_reasoning_wire.RunOnOperatorEndpoint => false
+          gunbc.harness.harness_reasoning_wire.LeasedFromHostedQuota => false
         }
   }
 }
 
 fn flex_ninfer_qwen_probe() -> FlexCardProbe {
-  FlexCardUnitEstablished { unit: Qwen3_8_27bOnNinfer }
+  FlexCardUnitEstablished { unit: gunbc.harness.harness_reasoning_wire.Qwen3_8_27bOnNinfer }
 }
 
-fn flex_offer_driver_major(offer: VastAiOffer) -> Nat? {
-  match vast_ai_ingest_search_offer_driver(offer: offer) {
-    VastAiDriverVersionUnread => none
-    VastAiDriverVersionMalformed { raw: _ } => none
-    VastAiDriverVersionRead { version: v } => Present { value: v.major }
+fn flex_offer_driver_major(offer: extdeps.cloud.vast_ai.VastAiOffer) -> std.nat.Nat? {
+  match extdeps.cloud.vast_ai.vast_ai_ingest_search_offer_driver(offer: offer) {
+    extdeps.cloud.vast_ai.VastAiDriverVersionUnread => none
+    extdeps.cloud.vast_ai.VastAiDriverVersionMalformed { raw: _ } => none
+    extdeps.cloud.vast_ai.VastAiDriverVersionRead { version: v } => std.optional.Present { value: v.major }
   }
 }

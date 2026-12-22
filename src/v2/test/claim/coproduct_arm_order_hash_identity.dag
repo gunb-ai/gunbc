@@ -1,22 +1,18 @@
 module v2.test.claim.coproduct_arm_order_hash_identity
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { Authored, Conj, Disj, Edge, Node, Symbol, TypeNode, content_hash }
-import v2.test.claim.coproduct_fixture { cpf_arm }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn caoh_coproduct(arms: List<Edge>) -> Node {
-  Node { kind: TypeNode { connective: Disj }, children: arms, occurrence_id: OccurrenceSynthetic }
+fn caoh_coproduct(arms: List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Disj }, children: arms, occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
 test fn coproduct_content_hash_is_independent_of_arm_order_holds() -> Bool {
-  content_hash(n: caoh_coproduct(arms: [ cpf_arm(name: ^Active), cpf_arm(name: ^Pending), cpf_arm(name: ^Revoked) ]))
-    == content_hash(n: caoh_coproduct(arms: [ cpf_arm(name: ^Revoked), cpf_arm(name: ^Active), cpf_arm(name: ^Pending) ]))
+  v2.std.node.content_hash(n: caoh_coproduct(arms: [ v2.test.claim.coproduct_fixture.cpf_arm(name: ^Active), v2.test.claim.coproduct_fixture.cpf_arm(name: ^Pending), v2.test.claim.coproduct_fixture.cpf_arm(name: ^Revoked) ]))
+    == v2.std.node.content_hash(n: caoh_coproduct(arms: [ v2.test.claim.coproduct_fixture.cpf_arm(name: ^Revoked), v2.test.claim.coproduct_fixture.cpf_arm(name: ^Active), v2.test.claim.coproduct_fixture.cpf_arm(name: ^Pending) ]))
 }
 
 test fn coproduct_content_hash_separates_a_different_arm_set_holds() -> Bool {
-  content_hash(n: caoh_coproduct(arms: [ cpf_arm(name: ^Active), cpf_arm(name: ^Pending) ]))
-    != content_hash(n: caoh_coproduct(arms: [ cpf_arm(name: ^Active), cpf_arm(name: ^Revoked) ]))
+  v2.std.node.content_hash(n: caoh_coproduct(arms: [ v2.test.claim.coproduct_fixture.cpf_arm(name: ^Active), v2.test.claim.coproduct_fixture.cpf_arm(name: ^Pending) ]))
+    != v2.std.node.content_hash(n: caoh_coproduct(arms: [ v2.test.claim.coproduct_fixture.cpf_arm(name: ^Active), v2.test.claim.coproduct_fixture.cpf_arm(name: ^Revoked) ]))
 }

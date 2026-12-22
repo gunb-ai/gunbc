@@ -1,64 +1,30 @@
 module test.claim.roadmap.roadmap_projection_reuse_witness
 
-import std.types { String, Int, Bool, List }
-import std.optional { Present }
-import std.host_text { replace }
-import gunbc.roadmap.roadmap_event_carrier { AllEventsRead, AllEventsReadRefused, RoadmapAllEventsRead }
-import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, Released }
-import gunbc.roadmap.roadmap_served_observation {
-  ServedObservationAccount, ServedObservationSource, ServedObservationSnapshot, ServedObservationSurface,
-  ServedProjectionInputs, ProjectionJson, served_projection_inputs, served_projection_previous_entry,
-  served_observation_index_wire, served_observation_index_of_snapshot, served_observation_body_digest,
-  served_observation_decode, ServedObservationPresent, served_observation_daily_surface_over,
-}
-import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_workflow_plan_of, belt_workflow_plan_lookup, ObserveServedWorkflow, NodeFound, NodeMissing, AuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_session_placement { SessionSlotsAbsent, SessionSlotsRefused, session_snapshot_worker_ordinal }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_page { daily_workspace_projection, issue_query_snapshot_for_workspace, DailyWorkspaceProjection, DailyGoals, daily_workspace_main_prefix, roadmap_render_source_unrecorded }
-import gunbc.site.document { site_styles }
-import gunbc.site.markup { el }
-import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
-import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of }
-import test.claim.roadmap.roadmap_standings_document_test {
-  forked_row, retired_row, plan_refused, witness_instance,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
-import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows }
-import test.claim.roadmap.roadmap_node_fixture { fx_authored }
-import test.claim.roadmap.roadmap_work_item_projection_witness { envelope }
-import gunbc.planning.piece { MintedIdentity, Plan, Piece, PlanningOwner, pid, rid, minted, owed_tests, new_module }
-import gunbc.planning.result { Result }
-import std.algebra { string_contains }
 
 data read_at: String = "2026-12-20T01:00:00Z"
 
 fn inputs_for(
   observed_at: String = read_at, workers: Int = 6, findings: Int = 4,
-  source: ServedObservationSource = fixture_source(),
-  standings: RoadmapStandings = StandingsObserved { rows: [] },
-  events: RoadmapAllEventsRead = AllEventsRead { envelopes: [] },
-) -> ServedProjectionInputs? {
-  served_projection_inputs(
-    account: ServedObservationAccount { source: source, standings: standings, events: events },
+  source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source(),
+  standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings = gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] },
+  events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead = gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [] },
+) -> gunbc.roadmap.roadmap_served_observation.ServedProjectionInputs? {
+  gunbc.roadmap.roadmap_served_observation.served_projection_inputs(
+    account: gunbc.roadmap.roadmap_served_observation.ServedObservationAccount { source: source, standings: standings, events: events },
     observed_at: observed_at, worker_count: workers, findings_count: findings,
   )
 }
 
-fn projection_snapshot(status: Int = 200) -> ServedObservationSnapshot {
-  ServedObservationSnapshot {
-    observed_at: read_at, source: fixture_source(),
-    surfaces: [ServedObservationSurface { kind: ProjectionJson, status: status, body: "prior projection" }],
+fn projection_snapshot(status: Int = 200) -> gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+    observed_at: read_at, source: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source(),
+    surfaces: [gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.ProjectionJson, status: status, body: "prior projection" }],
   }
 }
 
 fn wire(status: Int = 200) -> String {
-  served_observation_index_wire(
-    index: served_observation_index_of_snapshot(snapshot: projection_snapshot(status: status)),
+  gunbc.roadmap.roadmap_served_observation.served_observation_index_wire(
+    index: gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: projection_snapshot(status: status)),
     projection_inputs: inputs_for(),
   )
 }
@@ -66,12 +32,12 @@ fn wire(status: Int = 200) -> String {
 test fn a_later_tick_on_the_same_day_can_reuse_the_indexed_projection() -> Bool {
   match inputs_for(observed_at: "2026-12-20T23:59:59Z") {
     Absent => false
-    Present { value: inputs } => match served_projection_previous_entry(raw: wire(), inputs: inputs) {
+    std.optional.Present { value: inputs } => match gunbc.roadmap.roadmap_served_observation.served_projection_previous_entry(raw: wire(), inputs: inputs) {
       Absent => false
-      Present { value: entry } => entry.kind == ProjectionJson && entry.status == 200
-        && entry.digest == served_observation_body_digest(body: "prior projection")
-        && (match served_observation_decode(raw: wire()) {
-          ServedObservationPresent { index } => index.observed_at == read_at
+      std.optional.Present { value: entry } => entry.kind == gunbc.roadmap.roadmap_served_observation.ProjectionJson && entry.status == 200
+        && entry.digest == gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: "prior projection")
+        && (match gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: wire()) {
+          gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index } => index.observed_at == read_at
           _ => false
         })
     }
@@ -83,13 +49,13 @@ test fn a_different_calendar_day_capacity_or_findings_count_misses() -> Bool {
   all([inputs_for(observed_at: "2026-12-21T00:00:00Z"), inputs_for(workers: 7), inputs_for(findings: 5)], next =>
     match next {
       Absent => false
-      Present { value: inputs } => served_projection_previous_entry(raw: previous, inputs: inputs) == none
+      std.optional.Present { value: inputs } => gunbc.roadmap.roadmap_served_observation.served_projection_previous_entry(raw: previous, inputs: inputs) == none
     })
 }
 
-fn changed_source(head: String, artifact: String) -> ServedObservationSource {
-  let s = fixture_source()
-  ServedObservationSource {
+fn changed_source(head: String, artifact: String) -> gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+  let s = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source()
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
     source_head: s.source_head, release_identity: s.release_identity,
     acceptance_log_head: head, acceptance_log_refusal: "",
     release_record_standing: s.release_record_standing,
@@ -99,111 +65,111 @@ fn changed_source(head: String, artifact: String) -> ServedObservationSource {
 }
 
 test fn moving_the_event_head_artifact_rows_or_envelopes_changes_the_inputs() -> Bool {
-  let s = fixture_source()
+  let s = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source()
   let prior = inputs_for()
   let changes = [
     inputs_for(source: changed_source(head: "2222222222222222222222222222222222222222", artifact: s.release_record_artifact)),
     inputs_for(source: changed_source(head: s.acceptance_log_head, artifact: "3333333333333333333333333333333333333333333333333333333333333333")),
-    inputs_for(standings: StandingsObserved { rows: [retired_row(identity: "rn_a" as MintedIdentity)] }),
-    inputs_for(events: AllEventsRead { envelopes: [envelope(identity: "rn_a" as MintedIdentity, kind: Released, at: read_at)] }),
+    inputs_for(standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [test.claim.roadmap.roadmap_standings_document_test.retired_row(identity: "rn_a" as gunbc.planning.piece.MintedIdentity)] }),
+    inputs_for(events: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [test.claim.roadmap.roadmap_work_item_projection_witness.envelope(identity: "rn_a" as gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.Released, at: read_at)] }),
   ]
   prior != none && all(changes, next => next != none && next != prior)
-    && inputs_for(standings: StandingsObserved { rows: [retired_row(identity: "rn_a" as MintedIdentity)] })
-       != inputs_for(standings: StandingsObserved { rows: [forked_row(identity: "rn_a" as MintedIdentity)] })
+    && inputs_for(standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [test.claim.roadmap.roadmap_standings_document_test.retired_row(identity: "rn_a" as gunbc.planning.piece.MintedIdentity)] })
+       != inputs_for(standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [test.claim.roadmap.roadmap_standings_document_test.forked_row(identity: "rn_a" as gunbc.planning.piece.MintedIdentity)] })
 }
 
 test fn a_refused_read_or_unbound_source_never_admits_reuse() -> Bool {
-  inputs_for(events: AllEventsReadRefused { step: "snapshot-close", reason: "close refused" }) == none
-    && inputs_for(standings: StandingsUnobserved { reason: "fold refused" }) == none
-    && inputs_for(source: changed_source(head: "", artifact: fixture_source().release_record_artifact)) == none
-    && inputs_for(source: changed_source(head: fixture_source().acceptance_log_head, artifact: "")) == none
+  inputs_for(events: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "snapshot-close", reason: "close refused" }) == none
+    && inputs_for(standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "fold refused" }) == none
+    && inputs_for(source: changed_source(head: "", artifact: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source().release_record_artifact)) == none
+    && inputs_for(source: changed_source(head: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source().acceptance_log_head, artifact: "")) == none
     && inputs_for(observed_at: "invalid") == none
 }
 
 test fn a_non_success_old_index_or_damaged_receipt_falls_back() -> Bool {
   match inputs_for() {
     Absent => false
-    Present { value: inputs } => {
-      let old = served_observation_index_wire(index: served_observation_index_of_snapshot(snapshot: projection_snapshot()))
+    std.optional.Present { value: inputs } => {
+      let old = gunbc.roadmap.roadmap_served_observation.served_observation_index_wire(index: gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: projection_snapshot()))
       let raw = wire()
-      let damaged = replace(s: raw, from: "projection_receipt", to: "unrecognized_receipt")
-      let changed = replace(s: raw, from: read_at, to: "2026-12-20T02:00:00Z")
+      let damaged = std.host_text.replace(s: raw, from: "projection_receipt", to: "unrecognized_receipt")
+      let changed = std.host_text.replace(s: raw, from: read_at, to: "2026-12-20T02:00:00Z")
       all([old, damaged, changed, wire(status: 503), "unreadable"], text =>
-        served_projection_previous_entry(raw: text, inputs: inputs) == none)
+        gunbc.roadmap.roadmap_served_observation.served_projection_previous_entry(raw: text, inputs: inputs) == none)
     }
   }
 }
 
-fn projection_identity(name: String) -> MintedIdentity {
-  join(["rn_", name], "") as MintedIdentity
+fn projection_identity(name: String) -> gunbc.planning.piece.MintedIdentity {
+  join(["rn_", name], "") as gunbc.planning.piece.MintedIdentity
 }
 
-fn projection_node(name: String) -> RoadmapNode {
-  fx_authored(identity: projection_identity(name: name) as String, id: name, content: name)
+fn projection_node(name: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: projection_identity(name: name) as String, id: name, content: name)
 }
 
-fn projection_plan() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected {
-    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
+fn projection_plan() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "projection",
-      elements: [section_group(label: "", nodes: [projection_node(name: "first"), projection_node(name: "second")], edges: [])],
+      elements: [gunbc.roadmap.roadmap_model.section_group(label: "", nodes: [projection_node(name: "first"), projection_node(name: "second")], edges: [])],
     }] },
     accepted: [], withheld: [], receipt_mismatched: [],
   }
 }
 
 test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Bool {
-  let instance = witness_instance()
-  let held = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: projection_plan()), slots: SessionSlotsAbsent }
-  let refused = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan_refused()), slots: SessionSlotsAbsent }
+  let instance = test.claim.roadmap.roadmap_standings_document_test.witness_instance()
+  let held = gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow { plan: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_of(plan: projection_plan()), slots: gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent }
+  let refused = gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow { plan: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_of(plan: test.claim.roadmap.roadmap_standings_document_test.plan_refused()), slots: gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent }
   let name = "first"
-  (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: name)) {
-    NodeFound { node } => (node.node as String) == name
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: name)) {
+    gunbc.roadmap.roadmap_belt_actuate.NodeFound { node } => (node.node as String) == name
     _ => false
   })
-  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: "omitted")) {
-    NodeMissing => true
+  && (match gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: "omitted")) {
+    gunbc.roadmap.roadmap_belt_actuate.NodeMissing => true
     _ => false
   })
-  && (match belt_workflow_plan_lookup(workflow_observation: refused, instance: instance, node_id: projection_identity(name: name)) {
-    AuthorityProjectionRefused { detail } => detail == "plan refused in the witness"
+  && (match gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_lookup(workflow_observation: refused, instance: instance, node_id: projection_identity(name: name)) {
+    gunbc.roadmap.roadmap_belt_actuate.AuthorityProjectionRefused { detail } => detail == "plan refused in the witness"
     _ => false
   })
 }
 
 test fn issue_search_uses_the_same_rows_as_the_daily_workspace() -> Bool {
-  let projection = daily_workspace_projection(
-    proj: projection_plan(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
-    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
+  let projection = gunbc.roadmap.roadmap_page.daily_workspace_projection(
+    proj: projection_plan(), attempts: [], attempts_refused: none, standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] },
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
   )
-  match issue_query_snapshot_for_workspace(projection: projection) {
+  match gunbc.roadmap.roadmap_page.issue_query_snapshot_for_workspace(projection: projection) {
     Absent => false
-    Present { value: body } => match issue_query_rows_of(body: body) {
+    std.optional.Present { value: body } => match gunbc.roadmap.roadmap_issue_query.issue_query_rows_of(body: body) {
       Absent => false
-      Present { value: rows } =>
+      std.optional.Present { value: rows } =>
         count(rows) == 2 && map(rows, r => r.node_id) == map(projection.workspace.table, r => r.view.node_id)
     }
   }
 }
 
 test fn an_unavailable_plan_yields_no_issue_search_snapshot() -> Bool {
-  issue_query_snapshot_for_workspace(projection: daily_workspace_projection(
-    proj: plan_refused(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
-    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
+  gunbc.roadmap.roadmap_page.issue_query_snapshot_for_workspace(projection: gunbc.roadmap.roadmap_page.daily_workspace_projection(
+    proj: test.claim.roadmap.roadmap_standings_document_test.plan_refused(), attempts: [], attempts_refused: none, standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] },
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
   )) == none
 }
 
 test fn a_refused_slot_listing_cannot_default_a_worker_to_ordinal_zero() -> Bool {
-  session_snapshot_worker_ordinal(snapshot: SessionSlotsRefused { detail: "unreadable" }, host: "h", node_id: "rn_n" as MintedIdentity, attempt_key: "a") == none
-    && session_snapshot_worker_ordinal(snapshot: SessionSlotsAbsent, host: "h", node_id: "rn_n" as MintedIdentity, attempt_key: "a") == Present { value: 0 }
+  gunbc.roadmap.roadmap_session_placement.session_snapshot_worker_ordinal(snapshot: gunbc.roadmap.roadmap_session_placement.SessionSlotsRefused { detail: "unreadable" }, host: "h", node_id: "rn_n" as gunbc.planning.piece.MintedIdentity, attempt_key: "a") == none
+    && gunbc.roadmap.roadmap_session_placement.session_snapshot_worker_ordinal(snapshot: gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent, host: "h", node_id: "rn_n" as gunbc.planning.piece.MintedIdentity, attempt_key: "a") == std.optional.Present { value: 0 }
 }
 
 test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -> Bool {
   let node = "first"
   let other = "second"
-  let rows = roadmap_standings_document_rows(
+  let rows = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_rows(
     declared: [projection_node(name: node)],
-    rows: [forked_row(identity: projection_identity(name: node)), retired_row(identity: projection_identity(name: other)), retired_row(identity: projection_identity(name: node)), forked_row(identity: projection_identity(name: other))],
+    rows: [test.claim.roadmap.roadmap_standings_document_test.forked_row(identity: projection_identity(name: node)), test.claim.roadmap.roadmap_standings_document_test.retired_row(identity: projection_identity(name: other)), test.claim.roadmap.roadmap_standings_document_test.retired_row(identity: projection_identity(name: node)), test.claim.roadmap.roadmap_standings_document_test.forked_row(identity: projection_identity(name: other))],
     plan: projection_plan(),
   )
   map(rows, r => r.node) == [node, other, other]
@@ -211,26 +177,26 @@ test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -
     && all(rows, r => r.issue_page)
 }
 
-fn goals_fixture() -> DailyGoals {
-  let check = owed_tests(module_path: new_module(path: "t.made"))
-  DailyGoals {
-    given: Plan { pieces: [
-      Piece { id: pid(s: "top"), identity: minted(s: "rnfx_top"), owner: PlanningOwner, name: "Top", produces: [], delivers: [rid(s: "held")], needs: [pid(s: "base")], checks: [owed_tests(module_path: new_module(path: "t.top"))] },
-      Piece { id: pid(s: "base"), identity: minted(s: "rnfx_base"), owner: PlanningOwner, name: "Base", produces: [], delivers: [], needs: [], checks: [check] },
+fn goals_fixture() -> gunbc.roadmap.roadmap_page.DailyGoals {
+  let check = gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.made"))
+  gunbc.roadmap.roadmap_page.DailyGoals {
+    given: gunbc.planning.piece.Plan { pieces: [
+      gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "top"), identity: gunbc.planning.piece.minted(s: "rnfx_top"), owner: gunbc.planning.piece.PlanningOwner, name: "Top", produces: [], delivers: [gunbc.planning.piece.rid(s: "held")], needs: [gunbc.planning.piece.pid(s: "base")], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "t.top"))] },
+      gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "base"), identity: gunbc.planning.piece.minted(s: "rnfx_base"), owner: gunbc.planning.piece.PlanningOwner, name: "Base", produces: [], delivers: [], needs: [], checks: [check] },
     ] },
-    results: [Result { id: rid(s: "held"), identity: minted(s: "rnfx_result_held"), name: "Outcome", checks: [check] }],
+    results: [gunbc.planning.result.Result { id: gunbc.planning.piece.rid(s: "held"), identity: gunbc.planning.piece.minted(s: "rnfx_result_held"), name: "Outcome", checks: [check] }],
     accepted: ["base"], withheld: [], receipt_mismatched: [],
   }
 }
 
 test fn the_daily_projection_carries_the_plans_acceptance_to_the_goals() -> Bool {
-  let accepted = RoadmapAuthorityProjected {
-    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
+  let accepted = gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
     accepted: ["first"], withheld: ["second"], receipt_mismatched: ["third"],
   }
-  let projection = daily_workspace_projection(
-    proj: accepted, attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
-    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
+  let projection = gunbc.roadmap.roadmap_page.daily_workspace_projection(
+    proj: accepted, attempts: [], attempts_refused: none, standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] },
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
   )
   projection.refusal == none
     && map(projection.goals.accepted, id => id as String) == ["first"]
@@ -238,25 +204,25 @@ test fn the_daily_projection_carries_the_plans_acceptance_to_the_goals() -> Bool
     && map(projection.goals.receipt_mismatched, id => id as String) == ["third"]
 }
 
-fn goals_page_base() -> DailyWorkspaceProjection {
-  daily_workspace_projection(
-    proj: RoadmapAuthorityProjected { doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] }, accepted: [], withheld: [], receipt_mismatched: [] },
-    attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
-    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
+fn goals_page_base() -> gunbc.roadmap.roadmap_page.DailyWorkspaceProjection {
+  gunbc.roadmap.roadmap_page.daily_workspace_projection(
+    proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [] }, accepted: [], withheld: [], receipt_mismatched: [] },
+    attempts: [], attempts_refused: none, standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] },
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
   )
 }
 
-fn main_prefix_holds(projection: DailyWorkspaceProjection, present: List<String>, absent: List<String>) -> Bool {
-  match try_serialize_html_source(node: el("div", daily_workspace_main_prefix(projection: projection))) {
-    EmitRejected { reason: _ } => false
-    EmitOk { html } => all(present, p => string_contains(s: html, pattern: p)) && all(absent, p => !string_contains(s: html, pattern: p))
+fn main_prefix_holds(projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection, present: std.types.List<String>, absent: std.types.List<String>) -> Bool {
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.site.markup.el("div", gunbc.roadmap.roadmap_page.daily_workspace_main_prefix(projection: projection))) {
+    extdeps.languages.html.EmitRejected { reason: _ } => false
+    extdeps.languages.html.EmitOk { html } => all(present, p => std.algebra.string_contains(s: html, pattern: p)) && all(absent, p => !std.algebra.string_contains(s: html, pattern: p))
   }
 }
 
 test fn the_daily_page_heads_its_main_region_with_the_goals_its_projection_carries() -> Bool {
   let base = goals_page_base()
   main_prefix_holds(
-    projection: DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
+    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
     present: ["class=\"goals-ledger\"", "1 of 2 accepted", "1 unblocked", "1 awaiting tests"],
     absent: ["roadmap-authority-refused"],
   )
@@ -265,7 +231,7 @@ test fn the_daily_page_heads_its_main_region_with_the_goals_its_projection_carri
 test fn a_refused_plan_heads_the_main_region_with_its_refusal_in_place_of_the_goals() -> Bool {
   let base = goals_page_base()
   main_prefix_holds(
-    projection: DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: Present { value: "plan refused in the witness" } },
+    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: std.optional.Present { value: "plan refused in the witness" } },
     present: ["plan refused in the witness"],
     absent: ["class=\"goals-ledger\""],
   )
@@ -273,13 +239,13 @@ test fn a_refused_plan_heads_the_main_region_with_its_refusal_in_place_of_the_go
 
 test fn the_served_daily_route_renders_the_goals_its_projection_carries() -> Bool {
   let base = goals_page_base()
-  let served = served_observation_daily_surface_over(
-    projection: DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
-    source: roadmap_render_source_unrecorded(),
-    stylesheet: site_styles(rules: []),
+  let served = gunbc.roadmap.roadmap_served_observation.served_observation_daily_surface_over(
+    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
+    source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded(),
+    stylesheet: gunbc.site.document.site_styles(rules: []),
   )
   served.status == 200
-    && string_contains(s: served.body, pattern: "<main class=\"daily-workspace\"")
-    && string_contains(s: served.body, pattern: "class=\"goals-ledger\"")
-    && string_contains(s: served.body, pattern: "1 of 2 accepted")
+    && std.algebra.string_contains(s: served.body, pattern: "<main class=\"daily-workspace\"")
+    && std.algebra.string_contains(s: served.body, pattern: "class=\"goals-ledger\"")
+    && std.algebra.string_contains(s: served.body, pattern: "1 of 2 accepted")
 }

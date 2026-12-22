@@ -1,57 +1,50 @@
 module gunbc.fleet.printer_federation
 
-import std.types { String, NonEmptyStr, List, Map }
-import std.optional { Present, Absent }
-import std.measure { second, Second }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, WifProvider, wif_provider_resource, wif_pool_resource }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number, github_wif_issuer_uri, federated_service_account_member }
-import gunbc.auth.oidc_claim_pins { OidcClaimPin, OidcPresentedClaim, oidc_presented, claim_pins_attribute_condition, claim_pins_admit, claim_satisfies_pin, fleet_converge_job_claim_pins }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-data printer_environment: NonEmptyStr = "printer-lan"
-data printer_wif_pool_id: NonEmptyStr = "github-printer-lan"
-data printer_wif_provider_id: NonEmptyStr = "github-printer-lan-oidc"
-data printer_service_account: ServiceAccountEmail = "printer-lan@gunbai-secrets.iam.gserviceaccount.com"
-data printer_attribute_mapping: Map<String, String> = {
+data printer_environment: std.types.NonEmptyStr = "printer-lan"
+data printer_wif_pool_id: std.types.NonEmptyStr = "github-printer-lan"
+data printer_wif_provider_id: std.types.NonEmptyStr = "github-printer-lan-oidc"
+data printer_service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "printer-lan@gunbai-secrets.iam.gserviceaccount.com"
+data printer_attribute_mapping: std.types.Map<String, String> = {
   "google.subject": "assertion.sub",
   "attribute.repository_id": "assertion.repository_id",
   "attribute.workflow_ref": "assertion.workflow_ref"
 }
 
-fn printer_claim_pins() -> List<OidcClaimPin> {
-  fleet_converge_job_claim_pins(environment: printer_environment)
+fn printer_claim_pins() -> std.types.List<gunbc.auth.oidc_claim_pins.OidcClaimPin> {
+  gunbc.auth.oidc_claim_pins.fleet_converge_job_claim_pins(environment: printer_environment)
 }
 fn printer_attribute_condition() -> String {
-  claim_pins_attribute_condition(pins: printer_claim_pins())
+  gunbc.auth.oidc_claim_pins.claim_pins_attribute_condition(pins: printer_claim_pins())
 }
 fn printer_principal_set() -> String {
-  join(["principalSet://iam.googleapis.com/", wif_pool_resource(project_number: fleet_secrets_project_number, pool_id: printer_wif_pool_id as String), "/*"], "")
+  join(["principalSet://iam.googleapis.com/", extdeps.cloud.gcp.gcp.wif_pool_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, pool_id: printer_wif_pool_id as String), "/*"], "")
 }
 
-data mint_pre_send_checked_claims: List<String> = ["ref", "workflow_ref", "event_name"]
+data mint_pre_send_checked_claims: std.types.List<String> = ["ref", "workflow_ref", "event_name"]
 
 fn mint_pre_send_refusal(ref_value: String, workflow_ref_value: String, event_name_value: String) -> String? {
   let presented = [
-    oidc_presented(claim: "ref", value: ref_value),
-    oidc_presented(claim: "workflow_ref", value: workflow_ref_value),
-    oidc_presented(claim: "event_name", value: event_name_value),
+    gunbc.auth.oidc_claim_pins.oidc_presented(claim: "ref", value: ref_value),
+    gunbc.auth.oidc_claim_pins.oidc_presented(claim: "workflow_ref", value: workflow_ref_value),
+    gunbc.auth.oidc_claim_pins.oidc_presented(claim: "event_name", value: event_name_value),
   ]
   let checkable = filter(printer_claim_pins(), p => mint_pre_send_checked_claims.any(c => (p.claim as String) == c))
-  match filter(checkable, p => !claim_satisfies_pin(claims: presented, pin: p)).first() {
-    Present { value: p } => Present { value: join(["mint refused before any send: this run does not satisfy the printer claim pin ", (p.claim as String), " (the provider condition expects ", p.value, ") — off reviewed main the job holds no printer token (operator ruling 2026-10-25, design A); Google STS would refuse the exchange"], "") }
-    Absent => none
+  match filter(checkable, p => !gunbc.auth.oidc_claim_pins.claim_satisfies_pin(claims: presented, pin: p)).first() {
+    std.optional.Present { value: p } => std.optional.Present { value: join(["mint refused before any send: this run does not satisfy the printer claim pin ", (p.claim as String), " (the provider condition expects ", p.value, ") — off reviewed main the job holds no printer token (operator ruling 2026-10-25, design A); Google STS would refuse the exchange"], "") }
+    std.optional.Absent => none
   }
 }
 
 fn printer_provider_resource() -> String {
-  wif_provider_resource(project_number: fleet_secrets_project_number, provider: WifProvider {
+  extdeps.cloud.gcp.gcp.wif_provider_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, provider: extdeps.cloud.gcp.gcp.WifProvider {
     name: printer_wif_provider_id, pool: printer_wif_pool_id,
-    issuer_uri: github_wif_issuer_uri,
-    attribute_mapping: Present { value: printer_attribute_mapping },
-    attribute_condition: Present { value: printer_attribute_condition() },
+    issuer_uri: gunbc.auth.github_gcp_federation.github_wif_issuer_uri,
+    attribute_mapping: std.optional.Present { value: printer_attribute_mapping },
+    attribute_condition: std.optional.Present { value: printer_attribute_condition() },
   })
 }
 
-fn printer_lan_host_identity() -> NonEmptyStr {operator_host_srv1 as NonEmptyStr}
+fn printer_lan_host_identity() -> std.types.NonEmptyStr {gunbc.fleet.fleet_host_identity.operator_host_srv1 as std.types.NonEmptyStr}
 
-data printer_federated_workload_token_lifetime: Second = second(count: 3600)
+data printer_federated_workload_token_lifetime: std.measure.Second = std.measure.second(count: 3600)

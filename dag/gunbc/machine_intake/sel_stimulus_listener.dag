@@ -1,25 +1,18 @@
 module gunbc.machine_intake.sel_stimulus_listener
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.numeric.base16 { base16_digit_rows }
-import extdeps.bmc.ipmi_sel { InitiatedByPowerUp, SystemRestart, OemSelPayload }
-import gunbc.machine_intake.pre_os_bringup_verdict { SelWindowEvent, BootRestart, OtherStandardEvent, OemTimestamped }
-import std.host_text { chars }
 
-type SelWatermark sole_constructor { records: List<String>, events: List<SelWindowEvent> }
-type SelDelta { watermark: SelWatermark, events: List<SelWindowEvent> }
+type SelWatermark sole_constructor { records: std.types.List<String>, events: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent> }
+type SelDelta { watermark: SelWatermark, events: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent> }
 
-fn sel_lines(text: String) -> List<String> {
-  filter(map(split(s: text, delimiter: "\n"), line => trim(line)), line => line != "")
+fn sel_lines(text: String) -> std.types.List<String> {
+  filter(map(split(s: text, delimiter: "\n"), line => std.algebra.trim(line)), line => line != "")
 }
 
 fn sel_record_id(text: String) -> Int? {
   if text.length() == 0 || text.length() > 4 { none } else {
-    fold(chars(text: text), init: Present { value: 0 }, f: (acc, cp) => match acc {
+    fold(std.host_text.chars(text: text), init: Present { value: 0 }, f: (acc, cp) => match acc {
       Absent => none
-      Present { value: n } => match filter(base16_digit_rows, row => code_point(row.lower) == cp || code_point(row.upper) == cp).first() {
+      Present { value: n } => match filter(extdeps.numeric.base16.base16_digit_rows, row => code_point(row.lower) == cp || code_point(row.upper) == cp).first() {
         Absent => none
         Present { value: digit } => Present { value: n * 16 + digit.value }
       }
@@ -27,12 +20,12 @@ fn sel_record_id(text: String) -> Int? {
   }
 }
 
-fn sel_field(fields: List<String>, index: Int) -> String {
+fn sel_field(fields: std.types.List<String>, index: Int) -> String {
   match fields.skip(n: index).first() { Absent => "" Present { value: field } => field }
 }
 
-fn sel_rendered_record(line: String) -> ObservationAttempt<SelWindowEvent, NonEmptyStr> {
-  let fields = map(split(s: line, delimiter: "|"), field => trim(field))
+fn sel_rendered_record(line: String) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent, std.types.NonEmptyStr> {
+  let fields = map(split(s: line, delimiter: "|"), field => std.algebra.trim(field))
   let id = sel_record_id(text: sel_field(fields: fields, index: 0))
   let date = sel_field(fields: fields, index: 1)
   let clock = sel_field(fields: fields, index: 2)
@@ -40,69 +33,69 @@ fn sel_rendered_record(line: String) -> ObservationAttempt<SelWindowEvent, NonEm
   let description = sel_field(fields: fields, index: 4)
   let asserted = sel_field(fields: fields, index: 5) == "Asserted"
   match id {
-    Absent => ObservationRefused { cause: "SEL record id is not a rendered 16-bit hexadecimal id" }
+    Absent => std.goal_assessment.ObservationRefused { cause: "SEL record id is not a rendered 16-bit hexadecimal id" }
     Present { value: record_id } =>
       if (count(fields) != 6 && !(count(fields) == 7 && starts_with(s: sel_field(fields: fields, index: 6), prefix: "Reading "))) || date == "" || clock == "" || sensor == "" {
-        ObservationRefused { cause: "SEL record is truncated or unrecognized" }
+        std.goal_assessment.ObservationRefused { cause: "SEL record is truncated or unrecognized" }
       } else {
-        ObservationEstablished { observed: SelWindowEvent {
-          record_id: record_id, bmc_clock_rendering: concat(date, " ", clock) as NonEmptyStr,
+        std.goal_assessment.ObservationEstablished { observed: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent {
+          record_id: record_id, bmc_clock_rendering: concat(date, " ", clock) as std.types.NonEmptyStr,
           kind: if count(fields) == 6 && asserted && starts_with(s: sensor, prefix: "System Boot Initiated ") && description == "Initiated by power up" {
-            BootRestart { offset: InitiatedByPowerUp }
+            gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.InitiatedByPowerUp }
           } else if count(fields) == 6 && asserted && starts_with(s: sensor, prefix: "System Boot Initiated ") && description == "System Restart" {
-            BootRestart { offset: SystemRestart }
+            gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.SystemRestart }
           } else if sensor == "OEM record c0" && description != "" && sel_field(fields: fields, index: 5) != "" {
-            OemTimestamped { payload: OemSelPayload { manufacturer_id_rendering: description as NonEmptyStr,
-              oem_bytes_rendering: sel_field(fields: fields, index: 5) as NonEmptyStr } }
-          } else { OtherStandardEvent { rendering: line as NonEmptyStr } }
+            gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: extdeps.bmc.ipmi_sel.OemSelPayload { manufacturer_id_rendering: description as std.types.NonEmptyStr,
+              oem_bytes_rendering: sel_field(fields: fields, index: 5) as std.types.NonEmptyStr } }
+          } else { gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: line as std.types.NonEmptyStr } }
         } }
       }
   }
 }
 
-fn sel_snapshot_summary(text: String) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
+fn sel_snapshot_summary(text: String) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr> {
   match sel_read(text: text) {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: watermark } => {
-      let restart = any(watermark.events, event => match event.kind { BootRestart { offset: _ } => true FirmwareProgressRecord { offset: _ } => false OemTimestamped { payload: _ } => false OtherStandardEvent { rendering: _ } => false })
-      ObservationEstablished { observed: concat(if restart { "restart observed" } else { "no restart observed" },
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: watermark } => {
+      let restart = any(watermark.events, event => match event.kind { gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: _ } => true FirmwareProgressRecord { offset: _ } => false gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: _ } => false gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: _ } => false })
+      std.goal_assessment.ObservationEstablished { observed: concat(if restart { "restart observed" } else { "no restart observed" },
         " in supplied SEL rows only: ", to_string(map(watermark.records, line => sel_field(fields: split(s: line, delimiter: "|"), index: 0))),
-        "; generation and continuity unestablished") as NonEmptyStr }
+        "; generation and continuity unestablished") as std.types.NonEmptyStr }
     }
   }
 }
 
-fn sel_read(text: String) -> ObservationAttempt<SelWatermark, NonEmptyStr> {
+fn sel_read(text: String) -> std.goal_assessment.ObservationAttempt<SelWatermark, std.types.NonEmptyStr> {
   let records = sel_lines(text: text)
-  let empty_events: List<SelWindowEvent> = []
-  let initial: ObservationAttempt<List<SelWindowEvent>, NonEmptyStr> = ObservationEstablished { observed: empty_events }
+  let empty_events: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent> = []
+  let initial: std.goal_assessment.ObservationAttempt<std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty_events }
   let parsed = fold(records, init: initial, f: (acc, line) => match acc {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: events } => match sel_rendered_record(line: line) {
-      ObservationRefused { cause } => ObservationRefused { cause: concat(cause as String, "; SEL row: ", line) as NonEmptyStr }
-      ObservationEstablished { observed: event } => ObservationEstablished { observed: concat([event], events) }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: events } => match sel_rendered_record(line: line) {
+      std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: concat(cause as String, "; SEL row: ", line) as std.types.NonEmptyStr }
+      std.goal_assessment.ObservationEstablished { observed: event } => std.goal_assessment.ObservationEstablished { observed: concat([event], events) }
     }
   })
   match parsed {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: reversed_events } => {
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: reversed_events } => {
       let events = reverse(reversed_events)
       let ids = map(events, event => event.record_id)
       if fold(ids, init: -1, f: (previous, id) => if previous == -2 || id <= previous { -2 } else { id }) == -2 {
-        ObservationRefused { cause: "SEL snapshot has duplicate or non-increasing record ids" }
-      } else { ObservationEstablished { observed: SelWatermark { records: records, events: events } } }
+        std.goal_assessment.ObservationRefused { cause: "SEL snapshot has duplicate or non-increasing record ids" }
+      } else { std.goal_assessment.ObservationEstablished { observed: SelWatermark { records: records, events: events } } }
     }
   }
 }
 
-fn sel_after(watermark: SelWatermark, text: String) -> ObservationAttempt<SelDelta, NonEmptyStr> {
+fn sel_after(watermark: SelWatermark, text: String) -> std.goal_assessment.ObservationAttempt<SelDelta, std.types.NonEmptyStr> {
   match sel_read(text: text) {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: next } =>
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: next } =>
       if next.records.take(n: count(watermark.records)) != watermark.records {
-        ObservationRefused { cause: "SEL watermark prefix changed: retain snapshot with gap; source continuity unestablished" }
+        std.goal_assessment.ObservationRefused { cause: "SEL watermark prefix changed: retain snapshot with gap; source continuity unestablished" }
       } else {
-        ObservationEstablished { observed: SelDelta { watermark: next,
+        std.goal_assessment.ObservationEstablished { observed: SelDelta { watermark: next,
           events: next.events.skip(n: count(watermark.records))
         } }
       }

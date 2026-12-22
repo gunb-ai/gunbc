@@ -1,133 +1,116 @@
 module test.claim.toolchain_coherence_witness
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.nat { Nat }
-import std.content_hash { as_content_hash_structural, content_hash_atom }
-import extdeps.realization.emit_on_demand_host { ObservedToolIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.toolchain_coherence {
-  ToolchainSpawn,
-  ToolchainCoherence,
-  ToolchainCoherenceNotEvaluated,
-  ToolchainIdentitiesDiffered,
-  ToolchainIdentitySingle,
-  ToolchainNeverObserved,
-  SpawnObservationProducerAbsent,
-  ToolchainIdentityIncomparable,
-  toolchain_coherence_of,
-}
 
-fn spawn_of(pass: String, bytes: String) -> ToolchainSpawn {
+fn spawn_of(pass: String, bytes: String) -> gunbc.toolchain_coherence.ToolchainSpawn {
   spawn_at(pass: pass, bytes: bytes, exe: "/usr/local/rustup/toolchains/stable/bin/rustfmt")
 }
 
-fn spawn_at(pass: String, bytes: String, exe: String) -> ToolchainSpawn {
-  ToolchainSpawn {
+fn spawn_at(pass: String, bytes: String, exe: String) -> gunbc.toolchain_coherence.ToolchainSpawn {
+  gunbc.toolchain_coherence.ToolchainSpawn {
     pass: pass,
     spawn: pass,
     resolved_executable: exe,
-    slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 9 },
-    observed: ObservedToolIdentity {
+    slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, slot_index: 9 },
+    observed: extdeps.realization.emit_on_demand_host.ObservedToolIdentity {
       tool_name: "rustfmt",
-      observed_identity: as_content_hash_structural(
-        structural: content_hash_atom(value: bytes)
+      observed_identity: std.content_hash.as_content_hash_structural(
+        structural: std.content_hash.content_hash_atom(value: bytes)
       )
     }
   }
 }
 
 test fn no_observation_is_not_evaluated() -> Bool {
-  match toolchain_coherence_of(spawns: []) {
-    ToolchainCoherenceNotEvaluated { cause: c } =>
+  match gunbc.toolchain_coherence.toolchain_coherence_of(spawns: []) {
+    gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: c } =>
       match c {
-        ToolchainNeverObserved => true
-        SpawnObservationProducerAbsent { cause: _ } => false
-        ToolchainIdentityIncomparable { tool_name: _ } => false
+        gunbc.toolchain_coherence.ToolchainNeverObserved => true
+        gunbc.toolchain_coherence.SpawnObservationProducerAbsent { cause: _ } => false
+        gunbc.toolchain_coherence.ToolchainIdentityIncomparable { tool_name: _ } => false
       }
-    ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
-    ToolchainIdentitySingle { tool_name: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => false
   }
 }
 
 test fn same_bytes_across_passes_is_single() -> Bool {
-  match toolchain_coherence_of(spawns: [
+  match gunbc.toolchain_coherence.toolchain_coherence_of(spawns: [
     spawn_of(pass: "fmt-pass-1", bytes: "rustup-bytes-A"),
     spawn_of(pass: "fmt-pass-2", bytes: "rustup-bytes-A"),
     spawn_of(pass: "fmt-pass-3", bytes: "rustup-bytes-A")
   ]) {
-    ToolchainIdentitySingle { tool_name: _ } => true
-    ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
-    ToolchainCoherenceNotEvaluated { cause: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => true
+    gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
+    gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: _ } => false
   }
 }
 
 test fn differing_bytes_mid_run_is_a_finding() -> Bool {
-  match toolchain_coherence_of(spawns: [
+  match gunbc.toolchain_coherence.toolchain_coherence_of(spawns: [
     spawn_of(pass: "fmt-pass-1", bytes: "rustup-bytes-A"),
     spawn_of(pass: "fmt-pass-2", bytes: "rustup-bytes-B"),
     spawn_of(pass: "fmt-pass-3", bytes: "rustup-bytes-A")
   ]) {
-    ToolchainIdentitiesDiffered { tool_name: t, baseline: _, divergent: _ } => t == "rustfmt"
-    ToolchainIdentitySingle { tool_name: _ } => false
-    ToolchainCoherenceNotEvaluated { cause: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: t, baseline: _, divergent: _ } => t == "rustfmt"
+    gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => false
+    gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: _ } => false
   }
 }
 
 test fn one_spawn_is_single() -> Bool {
-  match toolchain_coherence_of(spawns: [spawn_of(pass: "only", bytes: "rustup-bytes-A")]) {
-    ToolchainIdentitySingle { tool_name: _ } => true
-    ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
-    ToolchainCoherenceNotEvaluated { cause: _ } => false
+  match gunbc.toolchain_coherence.toolchain_coherence_of(spawns: [spawn_of(pass: "only", bytes: "rustup-bytes-A")]) {
+    gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => true
+    gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
+    gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: _ } => false
   }
 }
 
 test fn producer_absent_is_not_never_observed() -> Bool {
-  let absent = ToolchainCoherenceNotEvaluated {
-    cause: SpawnObservationProducerAbsent { cause: "nothing observes spawns" }
+  let absent = gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated {
+    cause: gunbc.toolchain_coherence.SpawnObservationProducerAbsent { cause: "nothing observes spawns" }
   }
-  let empty = toolchain_coherence_of(spawns: [])
+  let empty = gunbc.toolchain_coherence.toolchain_coherence_of(spawns: [])
   match absent {
-    ToolchainCoherenceNotEvaluated { cause: a } =>
+    gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: a } =>
       match a {
-        SpawnObservationProducerAbsent { cause: _ } =>
+        gunbc.toolchain_coherence.SpawnObservationProducerAbsent { cause: _ } =>
           match empty {
-            ToolchainCoherenceNotEvaluated { cause: e } =>
+            gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: e } =>
               match e {
-                ToolchainNeverObserved => true
-                SpawnObservationProducerAbsent { cause: _ } => false
-                ToolchainIdentityIncomparable { tool_name: _ } => false
+                gunbc.toolchain_coherence.ToolchainNeverObserved => true
+                gunbc.toolchain_coherence.SpawnObservationProducerAbsent { cause: _ } => false
+                gunbc.toolchain_coherence.ToolchainIdentityIncomparable { tool_name: _ } => false
               }
-            ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
-            ToolchainIdentitySingle { tool_name: _ } => false
+            gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
+            gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => false
           }
-        ToolchainNeverObserved => false
-        ToolchainIdentityIncomparable { tool_name: _ } => false
+        gunbc.toolchain_coherence.ToolchainNeverObserved => false
+        gunbc.toolchain_coherence.ToolchainIdentityIncomparable { tool_name: _ } => false
       }
-    ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
-    ToolchainIdentitySingle { tool_name: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: _, divergent: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => false
   }
 }
 
 test fn divergence_carries_the_paths_that_pick_the_remedy() -> Bool {
-  let one_path = toolchain_coherence_of(spawns: [
+  let one_path = gunbc.toolchain_coherence.toolchain_coherence_of(spawns: [
     spawn_at(pass: "p1", bytes: "A", exe: "/usr/local/bin/rustfmt"),
     spawn_at(pass: "p2", bytes: "B", exe: "/usr/local/bin/rustfmt")
   ])
-  let two_paths = toolchain_coherence_of(spawns: [
+  let two_paths = gunbc.toolchain_coherence.toolchain_coherence_of(spawns: [
     spawn_at(pass: "p1", bytes: "A", exe: "/usr/local/bin/rustfmt"),
     spawn_at(pass: "p2", bytes: "B", exe: "/home/node/.cargo/bin/rustfmt")
   ])
   match one_path {
-    ToolchainIdentitiesDiffered { tool_name: _, baseline: b, divergent: d } =>
+    gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: b, divergent: d } =>
       (b.resolved_executable as String) == (d.resolved_executable as String)
         && match two_paths {
-             ToolchainIdentitiesDiffered { tool_name: _, baseline: b2, divergent: d2 } =>
+             gunbc.toolchain_coherence.ToolchainIdentitiesDiffered { tool_name: _, baseline: b2, divergent: d2 } =>
                (b2.resolved_executable as String) != (d2.resolved_executable as String)
-             ToolchainIdentitySingle { tool_name: _ } => false
-             ToolchainCoherenceNotEvaluated { cause: _ } => false
+             gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => false
+             gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: _ } => false
            }
-    ToolchainIdentitySingle { tool_name: _ } => false
-    ToolchainCoherenceNotEvaluated { cause: _ } => false
+    gunbc.toolchain_coherence.ToolchainIdentitySingle { tool_name: _ } => false
+    gunbc.toolchain_coherence.ToolchainCoherenceNotEvaluated { cause: _ } => false
   }
 }

@@ -1,72 +1,52 @@
 module test.claim.parse_test_grammar_choice_overlap
 
-import std.algebra { Cons, Empty, length }
-import v2.compiler.parse {
-  PreparedModeled,
-  PreparedVoidGrammar,
-  grammar_choice_ambiguity_roster_from_analysis,
-  grammar_validate_and_analyze
-}
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import v2.std.diagnostic { Accepted, Rejected, declaration_locus, invariant_port_locus, locus_eq }
-import v2.std.grammar {
-  Choice,
-  GrammarProduction,
-  GrammarRoot,
-  Nonterminal,
-  StampClass,
-  Terminal,
-  grammar_atom,
-  grammar_empty_sync_tokens
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn dag_grammar_choice_ambiguity_count_is_zero() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => false
-        PreparedModeled { modeled: m, materialization: _ } =>
-          length(xs: grammar_choice_ambiguity_roster_from_analysis(root: m.validated.root, analysis: m.analysis)) == 0
+        v2.compiler.parse.PreparedVoidGrammar => false
+        v2.compiler.parse.PreparedModeled { modeled: m, materialization: _ } =>
+          std.algebra.length(xs: v2.compiler.parse.grammar_choice_ambiguity_roster_from_analysis(root: m.validated.root, analysis: m.analysis)) == 0
       }
   }
 }
 
-data overlap_fixture_root: GrammarRoot = GrammarRoot {
+data overlap_fixture_root: v2.std.grammar.GrammarRoot = v2.std.grammar.GrammarRoot {
   start: ^overlap_fixture_start,
-  productions: Cons {
-    head: GrammarProduction {
+  productions: std.algebra.Cons {
+    head: v2.std.grammar.GrammarProduction {
       name: ^overlap_fixture_start,
-      expression: Nonterminal { production: ^overlap_fixture_owner },
-      emitted: grammar_atom(identity: ^overlap_fixture_start)
+      expression: v2.std.grammar.Nonterminal { production: ^overlap_fixture_owner },
+      emitted: v2.std.grammar.grammar_atom(identity: ^overlap_fixture_start)
     },
-    tail: Cons {
-      head: GrammarProduction {
+    tail: std.algebra.Cons {
+      head: v2.std.grammar.GrammarProduction {
         name: ^overlap_fixture_owner,
-        expression: Choice {
-          left: Terminal { token_class: ^overlap_fixture_tok, stamp: StampClass },
-          right: Terminal { token_class: ^overlap_fixture_tok, stamp: StampClass }
+        expression: v2.std.grammar.Choice {
+          left: v2.std.grammar.Terminal { token_class: ^overlap_fixture_tok, stamp: v2.std.grammar.StampClass },
+          right: v2.std.grammar.Terminal { token_class: ^overlap_fixture_tok, stamp: v2.std.grammar.StampClass }
         },
-        emitted: grammar_atom(identity: ^overlap_fixture_owner)
+        emitted: v2.std.grammar.grammar_atom(identity: ^overlap_fixture_owner)
       },
-      tail: Empty
+      tail: std.algebra.Empty
     }
   },
-  sync_tokens: grammar_empty_sync_tokens()
+  sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
 }
 
 test fn a_grammar_with_one_overlapping_choice_is_refused_at_its_production() -> Bool {
-  match grammar_validate_and_analyze(
+  match v2.compiler.parse.grammar_validate_and_analyze(
     root: overlap_fixture_root,
-    at: invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^grammar_choice_overlap_fixture_contract)
+    at: v2.std.diagnostic.invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^grammar_choice_overlap_fixture_contract)
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       (d.head.reason == ^parse_grammar_choice_ambiguity)
-        && locus_eq(a: d.head.at, b: declaration_locus(declaration: Cons { head: ^overlap_fixture_owner, tail: Empty }))
-        && (length(xs: d.tail) == 0)
+        && v2.std.diagnostic.locus_eq(a: d.head.at, b: v2.std.diagnostic.declaration_locus(declaration: std.algebra.Cons { head: ^overlap_fixture_owner, tail: std.algebra.Empty }))
+        && (std.algebra.length(xs: d.tail) == 0)
   }
 }

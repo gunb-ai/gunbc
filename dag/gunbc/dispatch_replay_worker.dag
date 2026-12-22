@@ -1,60 +1,51 @@
 module gunbc.dispatch_replay_worker
 
-import std.types { String, NonEmptyStr, FilePath, Int }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.git
-import extdeps.git.plumbing { GitWorktreeAt, GitRepositoryAddress }
-import gunbc.dispatch_replay_recording {
-  RecordingId, recording_id_decode, RecordingIdDecoded, RecordingIdMalformed,
-  recording_ref_of, replay_refusal_exit_code, RecordedSuccess, RecordedExitCode, recording_object_hex, recording_peel_to_tree_suffix, recording_replay_admission, RecordingReplayAdmitted, RecordingReplayBaseMismatch,
-}
 
-fn replay_recorded_exit(id: RecordingId) -> ProcessExit {
+fn replay_recorded_exit(id: gunbc.dispatch_replay_recording.RecordingId) -> std.process.ProcessExit {
   match id.end {
-    RecordedSuccess => ExitSuccess
-    RecordedExitCode { status } => ExitFailure { code: status, reason: "replayed the recorded nonzero exit" }
+    gunbc.dispatch_replay_recording.RecordedSuccess => std.process.ExitSuccess
+    gunbc.dispatch_replay_recording.RecordedExitCode { status } => std.process.ExitFailure { code: status, reason: "replayed the recorded nonzero exit" }
   }
 }
 
-fn replay_refused(reason: String) -> ProcessExit {
-  ExitFailure { code: replay_refusal_exit_code, reason: join(["replay refused: ", reason], "") }
+fn replay_refused(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: gunbc.dispatch_replay_recording.replay_refusal_exit_code, reason: join(["replay refused: ", reason], "") }
 }
 
-fn replay_worker_cli(worktree: String, repo_root: String, recording_id: String) -> ProcessExit {
-  match recording_id_decode(text: recording_id) {
-    RecordingIdMalformed { text: _, reason } => replay_refused(reason: reason)
-    RecordingIdDecoded { id } => replay_worker_admit(worktree: worktree, id: id)
+fn replay_worker_cli(worktree: String, repo_root: String, recording_id: String) -> std.process.ProcessExit {
+  match gunbc.dispatch_replay_recording.recording_id_decode(text: recording_id) {
+    gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason } => replay_refused(reason: reason)
+    gunbc.dispatch_replay_recording.RecordingIdDecoded { id } => replay_worker_admit(worktree: worktree, id: id)
   }
 }
 
-fn replay_worker_admit(worktree: String, id: RecordingId) -> ProcessExit {
-  let address = GitWorktreeAt { path: worktree as FilePath }
-  let tree_read = git.Plumbing.ObserveRef(address: address, ref_name: concat(recording_ref_of(id: id), recording_peel_to_tree_suffix))
-  let head_read = git.Plumbing.ObserveRef(address: address, ref_name: "HEAD")
+fn replay_worker_admit(worktree: String, id: gunbc.dispatch_replay_recording.RecordingId) -> std.process.ProcessExit {
+  let address = extdeps.git.plumbing.GitWorktreeAt { path: worktree as std.types.FilePath }
+  let tree_read = extdeps.git.plumbing.git.Plumbing.ObserveRef(address: address, ref_name: concat(gunbc.dispatch_replay_recording.recording_ref_of(id: id), gunbc.dispatch_replay_recording.recording_peel_to_tree_suffix))
+  let head_read = extdeps.git.plumbing.git.Plumbing.ObserveRef(address: address, ref_name: "HEAD")
   if !(tree_read.exit_code == 0) {
-    replay_refused(reason: join(["the recording ref ", recording_ref_of(id: id), " could not be read (git exit ", to_string(tree_read.exit_code), "): ", trim(s: tree_read.stderr)], ""))
-  } else if trim(s: tree_read.revision) != recording_object_hex(oid: id.result_tree) {
-    replay_refused(reason: join(["the recording ref ", recording_ref_of(id: id), " does not resolve to the recorded tree ", recording_object_hex(oid: id.result_tree)], ""))
+    replay_refused(reason: join(["the recording ref ", gunbc.dispatch_replay_recording.recording_ref_of(id: id), " could not be read (git exit ", to_string(tree_read.exit_code), "): ", std.algebra.trim(s: tree_read.stderr)], ""))
+  } else if std.algebra.trim(s: tree_read.revision) != gunbc.dispatch_replay_recording.recording_object_hex(oid: id.result_tree) {
+    replay_refused(reason: join(["the recording ref ", gunbc.dispatch_replay_recording.recording_ref_of(id: id), " does not resolve to the recorded tree ", gunbc.dispatch_replay_recording.recording_object_hex(oid: id.result_tree)], ""))
   } else if !(head_read.exit_code == 0) {
-    replay_refused(reason: join(["the attempt's HEAD could not be read (git exit ", to_string(head_read.exit_code), "), so its base is not established: ", trim(s: head_read.stderr)], ""))
+    replay_refused(reason: join(["the attempt's HEAD could not be read (git exit ", to_string(head_read.exit_code), "), so its base is not established: ", std.algebra.trim(s: head_read.stderr)], ""))
   } else {
-    match recording_replay_admission(id: id, attempt_base: trim(s: head_read.revision)) {
-      RecordingReplayBaseMismatch { recorded_base, attempt_base } =>
+    match gunbc.dispatch_replay_recording.recording_replay_admission(id: id, attempt_base: std.algebra.trim(s: head_read.revision)) {
+      gunbc.dispatch_replay_recording.RecordingReplayBaseMismatch { recorded_base, attempt_base } =>
         replay_refused(reason: join(["base mismatch: recording is based on ", recorded_base, " but the attempt is based on ", attempt_base], ""))
-      RecordingReplayAdmitted { id: admitted } => replay_worker_apply(address: address, id: admitted)
+      gunbc.dispatch_replay_recording.RecordingReplayAdmitted { id: admitted } => replay_worker_apply(address: address, id: admitted)
     }
   }
 }
 
-fn replay_worker_apply(address: GitRepositoryAddress, id: RecordingId) -> ProcessExit {
-  let cleared = git.Plumbing.RemoveUntrackedFromWorktree(address: address)
+fn replay_worker_apply(address: extdeps.git.plumbing.GitRepositoryAddress, id: gunbc.dispatch_replay_recording.RecordingId) -> std.process.ProcessExit {
+  let cleared = extdeps.git.plumbing.git.Plumbing.RemoveUntrackedFromWorktree(address: address)
   if !(cleared.exit_code == 0) {
-    replay_refused(reason: join(["dropping the worktree's untracked files failed: ", trim(s: cleared.stderr)], ""))
+    replay_refused(reason: join(["dropping the worktree's untracked files failed: ", std.algebra.trim(s: cleared.stderr)], ""))
   } else {
-    let reset = git.Plumbing.ResetWorktreeToTree(address: address, treeish: recording_object_hex(oid: id.result_tree))
+    let reset = extdeps.git.plumbing.git.Plumbing.ResetWorktreeToTree(address: address, treeish: gunbc.dispatch_replay_recording.recording_object_hex(oid: id.result_tree))
     if !(reset.exit_code == 0) {
-      replay_refused(reason: join(["forcing the worktree to the recorded tree failed: ", trim(s: reset.stderr)], ""))
+      replay_refused(reason: join(["forcing the worktree to the recorded tree failed: ", std.algebra.trim(s: reset.stderr)], ""))
     } else {
       replay_recorded_exit(id: id)
     }

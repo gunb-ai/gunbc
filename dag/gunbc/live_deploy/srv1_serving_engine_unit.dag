@@ -1,41 +1,33 @@
 module gunbc.live_deploy.srv1_serving_engine_unit
 
-import std.types { Bool, List, NonEmptyStr, String }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.live_deploy.board_function_converge_unit { RetiredHandInstalledRemoval }
-import gunbc.serving.srv1_serving_replica_layout {
-  Srv1ServingReplicaSpec, Srv1LaunchConfig, Srv1LaunchAdmission, srv1_serving_replica_roster,
-  srv1_admitted_launch_config, srv1_launch_admission,
+
+data srv1_serving_engine_unit_name: std.types.NonEmptyStr = "gunbc-srv1-serving-engine.service"
+
+fn srv1_serving_engine_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", srv1_serving_engine_unit_name as String], "") as std.types.NonEmptyStr
 }
 
-data srv1_serving_engine_unit_name: NonEmptyStr = "gunbc-srv1-serving-engine.service"
-
-fn srv1_serving_engine_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", srv1_serving_engine_unit_name as String], "") as NonEmptyStr
+fn srv1_serving_engine_enable_link_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/multi-user.target.wants/", srv1_serving_engine_unit_name as String], "") as std.types.NonEmptyStr
 }
 
-fn srv1_serving_engine_enable_link_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/multi-user.target.wants/", srv1_serving_engine_unit_name as String], "") as NonEmptyStr
+data srv1_serving_engine_wrapper_path: std.types.NonEmptyStr = "/usr/local/libexec/gunbc/srv1-serving-engine-launch.sh"
+
+fn srv1_serving_engine_hosted_on(host: product.host_identity.HostIdentity) -> Bool {
+  product.host_identity.host_identity_eq(a: host, b: gunbc.fleet.fleet_host_identity.operator_host_srv1)
 }
 
-data srv1_serving_engine_wrapper_path: NonEmptyStr = "/usr/local/libexec/gunbc/srv1-serving-engine-launch.sh"
-
-fn srv1_serving_engine_hosted_on(host: HostIdentity) -> Bool {
-  host_identity_eq(a: host, b: operator_host_srv1)
-}
-
-data srv1_serving_engine_retired_hand_units: List<RetiredHandInstalledRemoval> = [
-  RetiredHandInstalledRemoval {
-    host: operator_host_srv1,
+data srv1_serving_engine_retired_hand_units: std.types.List<gunbc.live_deploy.board_function_converge_unit.RetiredHandInstalledRemoval> = [
+  gunbc.live_deploy.board_function_converge_unit.RetiredHandInstalledRemoval {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     unit: "srv1-lil-serve.service",
     paths: [
       "/etc/systemd/system/srv1-lil-serve.service",
       "/etc/systemd/system/multi-user.target.wants/srv1-lil-serve.service",
     ],
   },
-  RetiredHandInstalledRemoval {
-    host: operator_host_srv1,
+  gunbc.live_deploy.board_function_converge_unit.RetiredHandInstalledRemoval {
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     unit: srv1_serving_engine_unit_name,
     paths: [
       srv1_serving_engine_unit_path(),
@@ -45,17 +37,17 @@ data srv1_serving_engine_retired_hand_units: List<RetiredHandInstalledRemoval> =
   },
 ]
 
-fn srv1_replica_boot_unit_name(replica: Srv1ServingReplicaSpec) -> NonEmptyStr {
-  join(["lil-replica@", to_string(replica.index), ".service"], "") as NonEmptyStr
+fn srv1_replica_boot_unit_name(replica: gunbc.serving.srv1_serving_replica_layout.Srv1ServingReplicaSpec) -> std.types.NonEmptyStr {
+  join(["lil-replica@", to_string(replica.index), ".service"], "") as std.types.NonEmptyStr
 }
 
 type Srv1BootUnitsOutcome
-  = BootUnitsAdmitted { units: List<NonEmptyStr> }
-  | BootUnitsRefused { cause: NonEmptyStr, defect_identity: NonEmptyStr }
+  = BootUnitsAdmitted { units: std.types.List<std.types.NonEmptyStr> }
+  | BootUnitsRefused { cause: std.types.NonEmptyStr, defect_identity: std.types.NonEmptyStr }
 
-fn srv1_replica_boot_unit_names(config: Srv1LaunchConfig) -> Srv1BootUnitsOutcome {
-  match srv1_launch_admission(config: config) {
-    Srv1LaunchAdmitted { layout: _ } => BootUnitsAdmitted { units: map(srv1_serving_replica_roster, r => srv1_replica_boot_unit_name(replica: r)) }
+fn srv1_replica_boot_unit_names(config: gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig) -> Srv1BootUnitsOutcome {
+  match gunbc.serving.srv1_serving_replica_layout.srv1_launch_admission(config: config) {
+    Srv1LaunchAdmitted { layout: _ } => BootUnitsAdmitted { units: map(gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster, r => srv1_replica_boot_unit_name(replica: r)) }
     Srv1LaunchRefused { cause: c, defect_identity: d } => BootUnitsRefused { cause: c, defect_identity: d }
   }
 }
@@ -67,16 +59,16 @@ fn srv1_boot_outcome_admitted(outcome: Srv1BootUnitsOutcome) -> Bool {
   }
 }
 
-fn srv1_boot_outcome_units(outcome: Srv1BootUnitsOutcome) -> List<NonEmptyStr> {
+fn srv1_boot_outcome_units(outcome: Srv1BootUnitsOutcome) -> std.types.List<std.types.NonEmptyStr> {
   match outcome {
     BootUnitsAdmitted { units: u } => u
     BootUnitsRefused { cause: _, defect_identity: _ } => []
   }
 }
 
-fn srv1_boot_outcome_refusal(outcome: Srv1BootUnitsOutcome) -> NonEmptyStr {
+fn srv1_boot_outcome_refusal(outcome: Srv1BootUnitsOutcome) -> std.types.NonEmptyStr {
   match outcome {
     BootUnitsAdmitted { units: _ } => "no refusal: the configuration is admitted"
-    BootUnitsRefused { cause: c, defect_identity: d } => concat(d, concat(": ", c)) as NonEmptyStr
+    BootUnitsRefused { cause: c, defect_identity: d } => concat(d, concat(": ", c)) as std.types.NonEmptyStr
   }
 }

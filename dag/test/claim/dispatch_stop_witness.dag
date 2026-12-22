@@ -1,156 +1,134 @@
 module test.claim.dispatch_stop_witness
 
-import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider }
-import extdeps.tmux { TmuxLsEntry }
-import gunbc.roadmap.roadmap_dispatch_actuator { TmuxSessionScope, TmuxPaneEntry, parse_tmux_pane_line, parse_tmux_panes_output, tmux_list_panes_argv, tmux_session_observation_with_panes, dispatch_tmux_session_scope, DispatchStopGate, StopPermitted, StopRefused, dispatch_stop_gate, DispatchLiveSession, dispatch_provider_instance_for_kind, DispatchStopRunningProcess, DispatchClearRetainedSession, DispatchCleanupRefused, dispatch_session_cleanup, dispatch_tmux_process_fingerprint_observation_dissolution_trigger }
-import gunbc.dispatch_selection { dispatch_codex_process_fingerprint }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltStopResult, StopProcessStopped, StopRetainedSessionCleared,
-  StopDisabled, StopRefusedResult, StopObserveRefused, StopTeardownFailed,
-  belt_stop_result_json_value, belt_stop_http_status,
-}
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence,
-  WorkerProcessRunning,
-  WorkerProcessExited,
-  worker_observation_without_provider_probe_for_process,
-}
-import gunbc.roadmap.roadmap_component { dispatch_client_js_source }
-import gunbc.roadmap.roadmap_style { roadmap_css }
-import std.disposition { Disposition, Scaffold, Terminal }
-import std.types { NonEmptyStr }
-import std.upsert_decision { Converged }
-import extdeps.languages.json.emit { serialize_json }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn scope() -> TmuxSessionScope {
-  TmuxSessionScope {
-    session_name: "gunbc-dispatch-ts-authority-converge" as NonEmptyStr,
-    expected_owner_label: "gunbc-dispatch-ts-authority-converge" as NonEmptyStr,
-    expected_process_fingerprint: dispatch_codex_process_fingerprint,
+fn scope() -> gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionScope {
+  gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionScope {
+    session_name: "gunbc-dispatch-ts-authority-converge" as std.types.NonEmptyStr,
+    expected_owner_label: "gunbc-dispatch-ts-authority-converge" as std.types.NonEmptyStr,
+    expected_process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
   }
 }
 
-fn entry() -> TmuxLsEntry {
-  TmuxLsEntry { session_name: "gunbc-dispatch-ts-authority-converge", windows: 1 }
+fn entry() -> extdeps.tmux.TmuxLsEntry {
+  extdeps.tmux.TmuxLsEntry { session_name: "gunbc-dispatch-ts-authority-converge", windows: 1 }
 }
 
 test fn stop_pane_parse_holds() -> Bool {
-  let one = parse_tmux_pane_line(line: "gunbc-dispatch-ts-authority-converge sleep")
-  let multi = parse_tmux_panes_output(output: "main zsh\ngunbc-dispatch-x claude\n")
+  let one = gunbc.roadmap.roadmap_dispatch_actuator.parse_tmux_pane_line(line: "gunbc-dispatch-ts-authority-converge sleep")
+  let multi = gunbc.roadmap.roadmap_dispatch_actuator.parse_tmux_panes_output(output: "main zsh\ngunbc-dispatch-x claude\n")
   return match one {
     Present { value: p } => p.session_name == "gunbc-dispatch-ts-authority-converge" && p.command == "sleep"
     Absent => false
   }
     && count(multi) == 2
     && any(multi, p => p.session_name == "gunbc-dispatch-x" && p.command == "claude")
-    && match parse_tmux_pane_line(line: "") { Present { value: p2 } => false Absent => true }
+    && match gunbc.roadmap.roadmap_dispatch_actuator.parse_tmux_pane_line(line: "") { Present { value: p2 } => false Absent => true }
 }
 
 test fn stop_gate_kills_only_proven_selected_provider() -> Bool {
-  let provider_obs = tmux_session_observation_with_panes(
+  let provider_obs = gunbc.roadmap.roadmap_dispatch_actuator.tmux_session_observation_with_panes(
     scope: scope(), entries: [entry()],
-    panes: [TmuxPaneEntry { session_name: "gunbc-dispatch-ts-authority-converge", command: "node" }])
-  let sleep_obs = tmux_session_observation_with_panes(
+    panes: [gunbc.roadmap.roadmap_dispatch_actuator.TmuxPaneEntry { session_name: "gunbc-dispatch-ts-authority-converge", command: "node" }])
+  let sleep_obs = gunbc.roadmap.roadmap_dispatch_actuator.tmux_session_observation_with_panes(
     scope: scope(), entries: [entry()],
-    panes: [TmuxPaneEntry { session_name: "gunbc-dispatch-ts-authority-converge", command: "sleep" }])
-  let blind_obs = tmux_session_observation_with_panes(scope: scope(), entries: [entry()], panes: [])
-  let absent_obs = tmux_session_observation_with_panes(scope: scope(), entries: [], panes: [])
-  return match dispatch_stop_gate(scope: scope(), obs: provider_obs) {
-    StopPermitted { session_name: sn } => sn == "gunbc-dispatch-ts-authority-converge"
-    StopRefused { reason: _ } => false
-  } && match dispatch_stop_gate(scope: scope(), obs: sleep_obs) {
-    StopPermitted { session_name: _ } => false
-    StopRefused { reason: r } => string_contains(s: r, pattern: "foreign process")
-  } && match dispatch_stop_gate(scope: scope(), obs: blind_obs) {
-    StopPermitted { session_name: _ } => false
-    StopRefused { reason: r2 } => string_contains(s: r2, pattern: "fingerprint unobserved")
-  } && match dispatch_stop_gate(scope: scope(), obs: absent_obs) {
-    StopPermitted { session_name: _ } => false
-    StopRefused { reason: r3 } => string_contains(s: r3, pattern: "no live session")
+    panes: [gunbc.roadmap.roadmap_dispatch_actuator.TmuxPaneEntry { session_name: "gunbc-dispatch-ts-authority-converge", command: "sleep" }])
+  let blind_obs = gunbc.roadmap.roadmap_dispatch_actuator.tmux_session_observation_with_panes(scope: scope(), entries: [entry()], panes: [])
+  let absent_obs = gunbc.roadmap.roadmap_dispatch_actuator.tmux_session_observation_with_panes(scope: scope(), entries: [], panes: [])
+  return match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_stop_gate(scope: scope(), obs: provider_obs) {
+    gunbc.roadmap.roadmap_dispatch_actuator.StopPermitted { session_name: sn } => sn == "gunbc-dispatch-ts-authority-converge"
+    gunbc.roadmap.roadmap_dispatch_actuator.StopRefused { reason: _ } => false
+  } && match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_stop_gate(scope: scope(), obs: sleep_obs) {
+    gunbc.roadmap.roadmap_dispatch_actuator.StopPermitted { session_name: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.StopRefused { reason: r } => string_contains(s: r, pattern: "foreign process")
+  } && match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_stop_gate(scope: scope(), obs: blind_obs) {
+    gunbc.roadmap.roadmap_dispatch_actuator.StopPermitted { session_name: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.StopRefused { reason: r2 } => string_contains(s: r2, pattern: "fingerprint unobserved")
+  } && match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_stop_gate(scope: scope(), obs: absent_obs) {
+    gunbc.roadmap.roadmap_dispatch_actuator.StopPermitted { session_name: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.StopRefused { reason: r3 } => string_contains(s: r3, pattern: "no live session")
   }
 }
 
-fn live_with_process(process: WorkerProcessEvidence) -> DispatchLiveSession {
-  DispatchLiveSession {
+fn live_with_process(process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
+  gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
     session_name: "gunbc-dispatch-ts-authority-converge",
     node_id: "ts-authority-converge",
     windows: 1,
-    lease_verdict: Converged,
-    worker: worker_observation_without_provider_probe_for_process(
-      instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+    lease_verdict: std.upsert_decision.Converged,
+    worker: gunbc.worker_lifecycle.worker_observation_without_provider_probe_for_process(
+      instance: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
       process: process,
     ),
   }
 }
 
 test fn cleanup_separates_running_process_from_retained_session() -> Bool {
-  let owned = dispatch_session_cleanup(
+  let owned = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_cleanup(
     scope: scope(),
     session: live_with_process(
-      process: WorkerProcessRunning { command: "node" as NonEmptyStr },
+      process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "node" as std.types.NonEmptyStr },
     ),
   )
-  let retained = dispatch_session_cleanup(
+  let retained = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_cleanup(
     scope: scope(),
     session: live_with_process(
-      process: WorkerProcessExited { exit_code: 0, last_command: "env" },
+      process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "env" },
     ),
   )
-  let foreign = dispatch_session_cleanup(
+  let foreign = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_cleanup(
     scope: scope(),
     session: live_with_process(
-      process: WorkerProcessRunning { command: "sleep" as NonEmptyStr },
+      process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "sleep" as std.types.NonEmptyStr },
     ),
   )
   match owned {
-    DispatchStopRunningProcess { session_name } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchStopRunningProcess { session_name } =>
       session_name == "gunbc-dispatch-ts-authority-converge"
     _ => false
   } && match retained {
-    DispatchClearRetainedSession { session_name, exit_code } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchClearRetainedSession { session_name, exit_code } =>
       session_name == "gunbc-dispatch-ts-authority-converge"
         && exit_code == 0
     _ => false
   } && match foreign {
-    DispatchCleanupRefused { reason } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchCleanupRefused { reason } =>
       string_contains(s: reason, pattern: "foreign running process")
     _ => false
   }
 }
 
 test fn stop_wire_statuses_discriminate() -> Bool {
-  let stopped = StopProcessStopped { node_id: "n", session_name: "gunbc-dispatch-n" }
-  let cleared = StopRetainedSessionCleared {
+  let stopped = gunbc.roadmap.roadmap_belt_actuate.StopProcessStopped { node_id: "n", session_name: "gunbc-dispatch-n" }
+  let cleared = gunbc.roadmap.roadmap_belt_actuate.StopRetainedSessionCleared {
     node_id: "n",
     session_name: "gunbc-dispatch-n",
     exit_code: 0,
   }
-  let disabled = StopDisabled { node_id: "n", instance_id: "preview", reason: "observe-only" }
-  let foreign = StopRefusedResult { node_id: "n", reason: "a foreign process wears the dispatch session name — refusing to kill what we cannot prove ours" }
-  let missing = StopRefusedResult { node_id: "n", reason: "no session container for this node" }
-  let unknowable = StopObserveRefused { node_id: "n", reason: "tmux ls: permission denied" }
-  let failed = StopTeardownFailed { node_id: "n", session_name: "gunbc-dispatch-n", detail: "kill-session exited 1" }
-  return belt_stop_http_status(r: stopped) == 200
-    && belt_stop_http_status(r: cleared) == 200
-    && belt_stop_http_status(r: disabled) == 403
-    && belt_stop_http_status(r: foreign) == 409
-    && belt_stop_http_status(r: missing) == 404
-    && belt_stop_http_status(r: unknowable) == 503
-    && belt_stop_http_status(r: failed) == 502
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: stopped)), pattern: "\"status\": \"process_stopped\"")
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: stopped)), pattern: "\"ok\": true")
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: cleared)), pattern: "\"status\": \"session_cleared\"")
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: cleared)), pattern: "\"action\": \"clear\"")
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: cleared)), pattern: "\"exit_code\": 0")
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: disabled)), pattern: "\"status\": \"stop_disabled\"")
-    && string_contains(s: serialize_json(v: belt_stop_result_json_value(r: foreign)), pattern: "\"status\": \"stop_refused\"")
+  let disabled = gunbc.roadmap.roadmap_belt_actuate.StopDisabled { node_id: "n", instance_id: "preview", reason: "observe-only" }
+  let foreign = gunbc.roadmap.roadmap_belt_actuate.StopRefusedResult { node_id: "n", reason: "a foreign process wears the dispatch session name — refusing to kill what we cannot prove ours" }
+  let missing = gunbc.roadmap.roadmap_belt_actuate.StopRefusedResult { node_id: "n", reason: "no session container for this node" }
+  let unknowable = gunbc.roadmap.roadmap_belt_actuate.StopObserveRefused { node_id: "n", reason: "tmux ls: permission denied" }
+  let failed = gunbc.roadmap.roadmap_belt_actuate.StopTeardownFailed { node_id: "n", session_name: "gunbc-dispatch-n", detail: "kill-session exited 1" }
+  return gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: stopped) == 200
+    && gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: cleared) == 200
+    && gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: disabled) == 403
+    && gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: foreign) == 409
+    && gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: missing) == 404
+    && gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: unknowable) == 503
+    && gunbc.roadmap.roadmap_belt_actuate.belt_stop_http_status(r: failed) == 502
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: stopped)), pattern: "\"status\": \"process_stopped\"")
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: stopped)), pattern: "\"ok\": true")
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: cleared)), pattern: "\"status\": \"session_cleared\"")
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: cleared)), pattern: "\"action\": \"clear\"")
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: cleared)), pattern: "\"exit_code\": 0")
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: disabled)), pattern: "\"status\": \"stop_disabled\"")
+    && string_contains(s: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_stop_result_json_value(r: foreign)), pattern: "\"status\": \"stop_refused\"")
 }
 
 test fn stop_client_carries_the_chip() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   return string_contains(s: js, pattern: "'cleanup-chip'")
     && string_contains(s: js, pattern: "session-facts")
     && string_contains(s: js, pattern: "'/cleanup/' + sess.node_id")
@@ -168,15 +146,15 @@ test fn stop_client_carries_the_chip() -> Bool {
 }
 
 test fn stop_chip_is_styled() -> Bool {
-  return string_contains(s: roadmap_css(), pattern: ".cleanup-chip { font-size: var(--text-10);")
-    && string_contains(s: roadmap_css(), pattern: ".cleanup-chip:disabled")
-    && string_contains(s: roadmap_css(), pattern: ".session-facts { display: flex;")
-    && !string_contains(s: roadmap_css(), pattern: ".process-chip")
+  return string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: ".cleanup-chip { font-size: var(--text-10);")
+    && string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: ".cleanup-chip:disabled")
+    && string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: ".session-facts { display: flex;")
+    && !string_contains(s: gunbc.roadmap.roadmap_style.roadmap_css(), pattern: ".process-chip")
 }
 
 test fn stop_fingerprint_scaffold_is_discharged() -> Bool {
-  return match dispatch_tmux_process_fingerprint_observation_dissolution_trigger {
-    Scaffold { dissolves_to: _, bind: _ } => false
-    Terminal { reason: r } => string_contains(s: r as String, pattern: "DISSOLVED")
+  return match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_process_fingerprint_observation_dissolution_trigger {
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => false
+    std.disposition.Terminal { reason: r } => string_contains(s: r as String, pattern: "DISSOLVED")
   }
 }

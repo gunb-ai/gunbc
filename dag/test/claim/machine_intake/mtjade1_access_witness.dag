@@ -1,41 +1,25 @@
 module test.claim.machine_intake.mtjade1_access_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.machine_intake.mtjade1_access_observation {
-  SecretLocusReservedNotOnAccessorRoster,
-  mtjade1_managed_bmc_secret_standing,
-}
-import gunbc.machine_intake.subject {
-  BoardSerialAbsent,
-  UnitIdentityInputs,
-  BmcObserved,
-  UnitKeyBound,
-  UnitKeyRefused,
-  bind_unit_key,
-}
-import extdeps.bmc.endpoint { BmcEndpoint, Ipmi }
-import gunbc.secret_provision { mtcollins1_bmc_gunbc_secret_ref }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_bmc_only_bind_without_serials_is_absent_not_a_fabricated_key() -> Bool {
-  match bind_unit_key(
-    inputs: BmcObserved {
-      bmc_endpoint: BmcEndpoint { host: "fixture-jade-bmc", protocol: Ipmi },
+  match gunbc.machine_intake.subject.bind_unit_key(
+    inputs: (gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: (extdeps.bmc.endpoint.BmcEndpoint { host: "fixture-jade-bmc", protocol: extdeps.bmc.endpoint.Ipmi }),
       board_serial_observations: [],
-    },
+    }),
     other_units: [],
   ) {
-    UnitKeyRefused { cause: BoardSerialAbsent } => true
-    UnitKeyRefused { cause: _ } => false
-    UnitKeyBound { key: _ } => false
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: gunbc.machine_intake.subject.BoardSerialAbsent } => true
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: _ } => false
+    gunbc.machine_intake.subject.UnitKeyBound { key: _ } => false
   }
 }
 
 test fn w_mtjade1_bmc_secret_locus_is_not_the_collins_secret() -> Bool {
-  match mtjade1_managed_bmc_secret_standing {
-    SecretLocusReservedNotOnAccessorRoster { ref: r } =>
-      (r.secret as String) != (mtcollins1_bmc_gunbc_secret_ref.secret as String)
+  match gunbc.machine_intake.mtjade1_access_observation.mtjade1_managed_bmc_secret_standing {
+    gunbc.machine_intake.mtjade1_access_observation.SecretLocusReservedNotOnAccessorRoster { ref: r } =>
+      (r.secret as String) != (gunbc.secret_provision.mtcollins1_bmc_gunbc_secret_ref.secret as String)
   }
 }

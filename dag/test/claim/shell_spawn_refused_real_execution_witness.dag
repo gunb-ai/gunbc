@@ -1,16 +1,13 @@
 module test.claim.shell_spawn_refused_real_execution_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import extdeps.transports.shell { ShellOutcome, ShellExited, ShellSpawnRefused }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 service test.ShellSpawnProbe {
   operation Observed {
-    input { program: NonEmptyStr }
+    input { program: std.types.NonEmptyStr }
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       success: Bool from "exit_success"
       stdout: String from "stdout"
     }
@@ -19,19 +16,19 @@ service test.ShellSpawnProbe {
   }
 }
 
-data absent_program: NonEmptyStr = "gunbc-shell-spawn-probe-absent-binary" as NonEmptyStr
+data absent_program: std.types.NonEmptyStr = "gunbc-shell-spawn-probe-absent-binary" as std.types.NonEmptyStr
 
-fn spawn_refused_names(outcome: ShellOutcome, program: NonEmptyStr) -> Bool {
+fn spawn_refused_names(outcome: extdeps.transports.shell.ShellOutcome, program: std.types.NonEmptyStr) -> Bool {
   match outcome {
-    ShellSpawnRefused { program: refused, cause } => refused == program && cause as String != ""
-    ShellExited => false
+    extdeps.transports.shell.ShellSpawnRefused { program: refused, cause } => refused == program && cause as String != ""
+    extdeps.transports.shell.ShellExited => false
   }
 }
 
-fn exited(outcome: ShellOutcome) -> Bool {
+fn exited(outcome: extdeps.transports.shell.ShellOutcome) -> Bool {
   match outcome {
-    ShellExited => true
-    ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => true
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
   }
 }
 
@@ -41,18 +38,18 @@ test fn absent_binary_is_a_typed_spawn_refusal() -> Bool {
 }
 
 test fn a_refusal_after_a_success_keeps_the_earlier_result() -> Bool {
-  let first = test.ShellSpawnProbe.Observed(program: "true" as NonEmptyStr)
+  let first = test.ShellSpawnProbe.Observed(program: "true" as std.types.NonEmptyStr)
   let later = test.ShellSpawnProbe.Observed(program: absent_program)
   exited(outcome: first.outcome) && first.success
     && spawn_refused_names(outcome: later.outcome, program: absent_program)
 }
 
 test fn present_binary_exits() -> Bool {
-  let r = test.ShellSpawnProbe.Observed(program: "true" as NonEmptyStr)
+  let r = test.ShellSpawnProbe.Observed(program: "true" as std.types.NonEmptyStr)
   exited(outcome: r.outcome) && r.success
 }
 
 test fn nonzero_exit_is_not_a_spawn_refusal() -> Bool {
-  let r = test.ShellSpawnProbe.Observed(program: "false" as NonEmptyStr)
+  let r = test.ShellSpawnProbe.Observed(program: "false" as std.types.NonEmptyStr)
   exited(outcome: r.outcome) && !r.success
 }

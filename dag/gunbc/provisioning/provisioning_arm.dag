@@ -1,158 +1,109 @@
 module gunbc.provisioning.provisioning_arm
 
-import gunbc.boot_artifact_delivery {
-  BootArtifactDelivery,
-  BootDeliveryPlan,
-  BootDeliveryPlanAdmitted,
-  BootDeliveryPlanIncoherence,
-  BootDeliveryPlanIncoherent,
-  BootDeliveryPlanned,
-  BootDeliveryRefusalCause,
-  BootDeliveryRefused,
-  BootDeliverySolution,
-  MegaRacRestRemoteMedia,
-  OpenBmcConfigfsUsbGadget,
-  OpenBmcNbdProxyWebsocket,
-  PxeChainBoot,
-  RedfishVirtualMediaPull,
-  UefiHttpBoot,
-  admit_boot_delivery_plan,
-}
-import gunbc.machine_intake.subject { IntakeAttemptId }
-import gunbc.machine_intake.access { boot_delivery_target_subject }
-import extdeps.toolchain.types { Architecture }
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, BoundDissolution, DeclarationAppears }
-import gunbc.machine_intake.subject { UnitKey }
-import gunbc.fleet.site_pxe_edge_converge {
-  SitePxeEdgeChainPin,
-  SitePxeEdgeChainPinned,
-  SitePxeEdgeChainUnpinned,
-  SitePxeEdgePinnedChain,
-  ChainSecureBootNoUnsignedMember,
-  ChainSecureBootBooted,
-  ChainSecureBootUnobserved,
-  ChainSecureBootRefused,
-  ChainSecureBootRejected,
-  site_pxe_edge_chain_secure_boot,
-}
 
-import gunbc.firmware_network_boot_standing {
-  FirmwareNetworkBootPreparationRoute,
-  PreparationBlockingOn,
-  FirmwareNetworkBootStanding,
-  Ready,
-  NeedsPreparation,
-  AdmittedPreparation,
-  Unobserved,
-  Refused,
-}
-import gunbc.provisioning.ubuntu_network_origin_observation { UbuntuNetworkOrigin }
-import gunbc.provisioning.ubuntu_autoinstall_seed { UbuntuAutoinstallSeedBinding, BindingBlocker }
 
 type VirtualMediaStanding
-  = VirtualMediaAvailable { capability_observation: DeclarationRef }
-  | VirtualMediaUnavailable { cause: NonEmptyStr }
+  = VirtualMediaAvailable { capability_observation: std.decl_ref.DeclarationRef }
+  | VirtualMediaUnavailable { cause: std.types.NonEmptyStr }
   | VirtualMediaUnobserved
 
 type AttemptBinding {
-  unit: UnitKey
-  attempt: IntakeAttemptId
+  unit: gunbc.machine_intake.subject.UnitKey
+  attempt: gunbc.machine_intake.subject.IntakeAttemptId
 }
 
 type DeliveryEvidence {
-  firmware: FirmwareNetworkBootStanding
-  chain: SitePxeEdgeChainPin
+  firmware: gunbc.firmware_network_boot_standing.FirmwareNetworkBootStanding
+  chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin
   virtual_media: VirtualMediaStanding
-  origin: UbuntuNetworkOrigin?
-  seed: UbuntuAutoinstallSeedBinding?
+  origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin?
+  seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding?
 }
 
 type FirmwarePreparation
   = FirmwareAlreadyReady
-  | FirmwarePreparedVia { route: FirmwareNetworkBootPreparationRoute, blocking: PreparationBlockingOn }
+  | FirmwarePreparedVia { route: gunbc.firmware_network_boot_standing.FirmwareNetworkBootPreparationRoute, blocking: gunbc.firmware_network_boot_standing.PreparationBlockingOn }
 
 type ArmMissingEvidence
   = FirmwareStandingNotObserved
-  | LoaderChainNotPinned { obligation: NonEmptyStr }
-  | SecureBootStandingNotObserved { why: NonEmptyStr }
+  | LoaderChainNotPinned { obligation: std.types.NonEmptyStr }
+  | SecureBootStandingNotObserved { why: std.types.NonEmptyStr }
   | VirtualMediaStandingNotObserved
   | OriginNotObserved
   | SeedBindingNotObserved
 
 type ArmRefusalCause
-  = FirmwareProbeRefused { standing: FirmwareNetworkBootStanding }
-  | SecureBootRejectsChainloader { evidence: NonEmptyStr }
-  | SecureBootStandingRefused { why: NonEmptyStr }
-  | VirtualMediaNotAvailable { cause: NonEmptyStr }
-  | SeedBindingRefused { blocker: BindingBlocker }
-  | BootDeliveryNotPlanned { cause: BootDeliveryRefusalCause }
-  | BootDeliveryPlanNotCoherent { cause: BootDeliveryPlanIncoherence }
+  = FirmwareProbeRefused { standing: gunbc.firmware_network_boot_standing.FirmwareNetworkBootStanding }
+  | SecureBootRejectsChainloader { evidence: std.types.NonEmptyStr }
+  | SecureBootStandingRefused { why: std.types.NonEmptyStr }
+  | VirtualMediaNotAvailable { cause: std.types.NonEmptyStr }
+  | SeedBindingRefused { blocker: gunbc.provisioning.ubuntu_autoinstall_seed.BindingBlocker }
+  | BootDeliveryNotPlanned { cause: gunbc.boot_artifact_delivery.BootDeliveryRefusalCause }
+  | BootDeliveryPlanNotCoherent { cause: gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherence }
   | EvidenceNotForThisPlan { axis: PlanEvidenceAxis }
 
 type PlanEvidenceAxis
   = SeedBoundForOtherUnit
   | SeedBoundForOtherAttempt
-  | ChainForOtherArchitecture { chain: Architecture, artifact: Architecture }
-  | ShapeForOtherDelivery { delivery: BootArtifactDelivery }
+  | ChainForOtherArchitecture { chain: extdeps.toolchain.types.Architecture, artifact: extdeps.toolchain.types.Architecture }
+  | ShapeForOtherDelivery { delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery }
 
 type ArmShape
   = ArmedPxeOrUefiHttp {
-      chain: SitePxeEdgePinnedChain
+      chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain
       firmware: FirmwarePreparation
-      origin: UbuntuNetworkOrigin
-      seed: UbuntuAutoinstallSeedBinding
+      origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin
+      seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
     }
   | ArmedVirtualMedia {
-      media_observation: DeclarationRef
-      origin: UbuntuNetworkOrigin
-      seed: UbuntuAutoinstallSeedBinding
+      media_observation: std.decl_ref.DeclarationRef
+      origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin
+      seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
     }
   | ArmUnobserved { missing: ArmMissingEvidence }
   | ArmRefused { cause: ArmRefusalCause }
 
 type ProvisioningArm {
-  plan: BootDeliveryPlan?
+  plan: gunbc.boot_artifact_delivery.BootDeliveryPlan?
   shape: ArmShape
 }
 
-fn provisioning_arm_derive(solution: BootDeliverySolution, evidence: DeliveryEvidence) -> ProvisioningArm {
+fn provisioning_arm_derive(solution: gunbc.boot_artifact_delivery.BootDeliverySolution, evidence: DeliveryEvidence) -> ProvisioningArm {
   match solution {
-    BootDeliveryRefused { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryNotPlanned { cause: c } } }
-    BootDeliveryPlanned { plan: p } => match admit_boot_delivery_plan(plan: p) {
-      BootDeliveryPlanIncoherent { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryPlanNotCoherent { cause: c } } }
-      BootDeliveryPlanAdmitted { plan: admitted } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryNotPlanned { cause: c } } }
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } => match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: p) {
+      gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: c } => ProvisioningArm { plan: none, shape: ArmRefused { cause: BootDeliveryPlanNotCoherent { cause: c } } }
+      gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: admitted } =>
         ProvisioningArm { plan: Present { value: admitted }, shape: arm_shape_derive(plan: admitted, evidence: evidence) }
     }
   }
 }
 
-fn plan_attempt(plan: BootDeliveryPlan) -> AttemptBinding {
-  let subject = boot_delivery_target_subject(target: plan.target)
+fn plan_attempt(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan) -> AttemptBinding {
+  let subject = gunbc.machine_intake.access.boot_delivery_target_subject(target: plan.target)
   AttemptBinding { unit: subject.subject.unit_key, attempt: subject.attempt_id }
 }
 
-fn solution_attempt(solution: BootDeliverySolution) -> AttemptBinding? {
+fn solution_attempt(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> AttemptBinding? {
   match solution {
-    BootDeliveryPlanned { plan: p } => Present { value: plan_attempt(plan: p) }
-    BootDeliveryRefused { cause: _ } => none
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: p } => Present { value: plan_attempt(plan: p) }
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => none
   }
 }
 
-fn arm_shape_derive(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
+fn arm_shape_derive(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
   match plan.delivery {
-    PxeChainBoot { evidence: _ } => derive_pxe(plan: plan, evidence: evidence)
-    UefiHttpBoot { params: _ } => derive_pxe(plan: plan, evidence: evidence)
-    RedfishVirtualMediaPull { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
-    MegaRacRestRemoteMedia { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
-    OpenBmcNbdProxyWebsocket { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
-    OpenBmcConfigfsUsbGadget { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => derive_pxe(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.UefiHttpBoot { params: _ } => derive_pxe(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.OpenBmcNbdProxyWebsocket { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
+    gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: _ } => derive_virtual_media(plan: plan, evidence: evidence)
   }
 }
 
-fn seed_axis_mismatch(plan: BootDeliveryPlan, seed: UbuntuAutoinstallSeedBinding) -> PlanEvidenceAxis? {
-  let subject = boot_delivery_target_subject(target: plan.target)
+fn seed_axis_mismatch(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding) -> PlanEvidenceAxis? {
+  let subject = gunbc.machine_intake.access.boot_delivery_target_subject(target: plan.target)
   if seed.unit_key != subject.subject.unit_key {
     Present { value: SeedBoundForOtherUnit }
   } else if seed.attempt != subject.attempt_id {
@@ -162,31 +113,31 @@ fn seed_axis_mismatch(plan: BootDeliveryPlan, seed: UbuntuAutoinstallSeedBinding
   }
 }
 
-fn derive_pxe(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
+fn derive_pxe(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
   match evidence.firmware {
-    Unobserved { unanswered: _ } => ArmUnobserved { missing: FirmwareStandingNotObserved }
-    Refused { cause: _, gaps: _ } => ArmRefused { cause: FirmwareProbeRefused { standing: evidence.firmware } }
-    Ready { conclusion: _ } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwareAlreadyReady)
-    NeedsPreparation { admitted: AdmittedPreparation { route: r, blocking: b } } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwarePreparedVia { route: r, blocking: b })
+    gunbc.firmware_network_boot_standing.Unobserved { unanswered: _ } => ArmUnobserved { missing: FirmwareStandingNotObserved }
+    gunbc.firmware_network_boot_standing.Refused { cause: _, gaps: _ } => ArmRefused { cause: FirmwareProbeRefused { standing: evidence.firmware } }
+    gunbc.firmware_network_boot_standing.Ready { conclusion: _ } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwareAlreadyReady)
+    gunbc.firmware_network_boot_standing.NeedsPreparation { admitted: gunbc.firmware_network_boot_standing.AdmittedPreparation { route: r, blocking: b } } => derive_pxe_with(plan: plan, evidence: evidence, firmware: FirmwarePreparedVia { route: r, blocking: b })
   }
 }
 
-fn derive_pxe_with(plan: BootDeliveryPlan, evidence: DeliveryEvidence, firmware: FirmwarePreparation) -> ArmShape {
+fn derive_pxe_with(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence, firmware: FirmwarePreparation) -> ArmShape {
   match evidence.chain {
-    SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: o } => ArmUnobserved { missing: LoaderChainNotPinned { obligation: o } }
-    SitePxeEdgeChainPinned { chain: c } => if c.architecture != plan.artifact.architecture {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: o } => ArmUnobserved { missing: LoaderChainNotPinned { obligation: o } }
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } => if c.architecture != plan.artifact.architecture {
       ArmRefused { cause: EvidenceNotForThisPlan { axis: ChainForOtherArchitecture { chain: c.architecture, artifact: plan.artifact.architecture } } }
-    } else { match site_pxe_edge_chain_secure_boot(chain: c) {
-      ChainSecureBootUnobserved { why: w } => ArmUnobserved { missing: SecureBootStandingNotObserved { why: w } }
-      ChainSecureBootRefused { why: w } => ArmRefused { cause: SecureBootStandingRefused { why: w } }
-      ChainSecureBootRejected { evidence: e } => ArmRefused { cause: SecureBootRejectsChainloader { evidence: e } }
-      ChainSecureBootBooted { evidence: _ } => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
-      ChainSecureBootNoUnsignedMember => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
+    } else { match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_secure_boot(chain: c) {
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootUnobserved { why: w } => ArmUnobserved { missing: SecureBootStandingNotObserved { why: w } }
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootRefused { why: w } => ArmRefused { cause: SecureBootStandingRefused { why: w } }
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootRejected { evidence: e } => ArmRefused { cause: SecureBootRejectsChainloader { evidence: e } }
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootBooted { evidence: _ } => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
+      gunbc.fleet.site_pxe_edge_converge.ChainSecureBootNoUnsignedMember => bind_origin_and_seed(plan: plan, evidence: evidence, chain: c, firmware: firmware)
     } }
   }
 }
 
-fn bind_origin_and_seed(plan: BootDeliveryPlan, evidence: DeliveryEvidence, chain: SitePxeEdgePinnedChain, firmware: FirmwarePreparation) -> ArmShape {
+fn bind_origin_and_seed(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence, chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain, firmware: FirmwarePreparation) -> ArmShape {
   match evidence.origin {
     Absent => ArmUnobserved { missing: OriginNotObserved }
     Present { value: o } => match evidence.seed {
@@ -199,7 +150,7 @@ fn bind_origin_and_seed(plan: BootDeliveryPlan, evidence: DeliveryEvidence, chai
   }
 }
 
-fn derive_virtual_media(plan: BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
+fn derive_virtual_media(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, evidence: DeliveryEvidence) -> ArmShape {
   match evidence.virtual_media {
     VirtualMediaUnobserved => ArmUnobserved { missing: VirtualMediaStandingNotObserved }
     VirtualMediaUnavailable { cause: c } => ArmRefused { cause: VirtualMediaNotAvailable { cause: c } }
@@ -223,10 +174,10 @@ fn provisioning_arm_attempt(arm: ProvisioningArm) -> AttemptBinding? {
   }
 }
 
-data provisioning_arm_consumer_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: provisioning_arm_consumer_ref() },
+data provisioning_arm_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: provisioning_arm_consumer_ref() },
 }
 
-fn provisioning_arm_consumer_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
+fn provisioning_arm_consumer_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps")
 }

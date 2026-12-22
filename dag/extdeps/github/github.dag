@@ -1,25 +1,20 @@
 module extdeps.github.github
 
-import std.types { NonEmptyStr, Timestamp }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.github_contracts { user_type_wire_contract }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.github",
       decl_name: "Repository",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -42,18 +37,18 @@ type Repository {
   default_branch: String
 }
 
-data github_https_host: NonEmptyStr = "github.com" as NonEmptyStr
+data github_https_host: std.types.NonEmptyStr = "github.com" as std.types.NonEmptyStr
 
-data github_installation_token_git_login: NonEmptyStr = "x-access-token" as NonEmptyStr
+data github_installation_token_git_login: std.types.NonEmptyStr = "x-access-token" as std.types.NonEmptyStr
 
-fn github_https_clone_url(repo: Repository) -> NonEmptyStr {
-  join(["https://", github_https_host as String, "/", repo.owner, "/", repo.name, ".git"], "") as NonEmptyStr
+fn github_https_clone_url(repo: Repository) -> std.types.NonEmptyStr {
+  join(["https://", github_https_host as String, "/", repo.owner, "/", repo.name, ".git"], "") as std.types.NonEmptyStr
 }
 
 type GitHubAuthToken {
   token: Secret
   scopes: List<GitHubScope>
-  expires_at: Timestamp?
+  expires_at: std.types.Timestamp?
 }
 
 type GitHubScope
@@ -65,7 +60,7 @@ type GitHubScope
 
 type GitHubPermission = PermRead | PermWrite | PermAdmin
 
-data default_api_base: NonEmptyStr = "https://api.github.com"
+data default_api_base: std.types.NonEmptyStr = "https://api.github.com"
 
 data default_per_page: Int = 30
 

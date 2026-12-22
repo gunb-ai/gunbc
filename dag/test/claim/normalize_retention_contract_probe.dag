@@ -1,119 +1,83 @@
 module test.claim.normalize_retention_contract_probe
 
-import std.types { List }
-import v2.std.text { String }
-import v2.std.node { Symbol }
-import std.algebra { fold_list }
-import std.content_hash { compare_content_hash, ContentHashEqual }
-import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, module_unavailable_diagnostic }
-import gunbc.instruments.frontier_ingestion_probe {
-  FrontendStage,
-  MemberObservation,
-  LexRefused,
-  ParseRefused,
-  NormalizeAccepted,
-  NormalizeGraftRefused,
-  NormalizeRetained,
-  NormalizeOther,
-  classify_normalize_diagnostics,
-  classify_source,
-  frontend_stage_eq,
-  frontend_stage_label,
-  frontier_roster,
-  census_is_complete,
-  reconcile_census,
-  verify_roster,
-  verify_frontier_roster,
-  roster_identity,
-  frontier_roster_identity,
-  FrontierMember,
-  FrontierRosterValid,
-  FrontierRosterDuplicateLabel,
-  FrontierRosterDuplicatePath,
-  CensusExact,
-  CensusMissingMember,
-  CensusDuplicateMember,
-  CensusUnrosteredObservation,
-  reasons_contain,
-}
 
 data unterminated_string_source: String = "module frontier_probe\n\ndata d: String = \"unterminated\n"
 
-fn classify_reasons(first: Symbol, rest: List<Symbol>) -> FrontendStage {
-  classify_normalize_diagnostics(
-    d: NonEmptyDiagnostics {
-      head: module_unavailable_diagnostic(reason: first, module_file: ^frontier_probe),
-      tail: fold_list(xs: rest, empty: [] as List<Diagnostic>, cons: fn(acc, r) {
-        concat(acc, [module_unavailable_diagnostic(reason: r, module_file: ^frontier_probe)])
+fn classify_reasons(first: v2.std.node.Symbol, rest: std.types.List<v2.std.node.Symbol>) -> gunbc.instruments.frontier_ingestion_probe.FrontendStage {
+  gunbc.instruments.frontier_ingestion_probe.classify_normalize_diagnostics(
+    d: v2.std.diagnostic.NonEmptyDiagnostics {
+      head: v2.std.diagnostic.module_unavailable_diagnostic(reason: first, module_file: ^frontier_probe),
+      tail: std.algebra.fold_list(xs: rest, empty: [] as std.types.List<v2.std.diagnostic.Diagnostic>, cons: fn(acc, r) {
+        concat(acc, [v2.std.diagnostic.module_unavailable_diagnostic(reason: r, module_file: ^frontier_probe)])
       }),
     }
   )
 }
 
 test fn classifier_separates_lex_from_accepted() -> Bool {
-  match classify_source(source: unterminated_string_source) {
-    v2.std.diagnostic.Accepted { value: st, diagnostics: _ } => frontend_stage_eq(a: st, b: LexRefused)
+  match gunbc.instruments.frontier_ingestion_probe.classify_source(source: unterminated_string_source) {
+    v2.std.diagnostic.Accepted { value: st, diagnostics: _ } => gunbc.instruments.frontier_ingestion_probe.frontend_stage_eq(a: st, b: gunbc.instruments.frontier_ingestion_probe.LexRefused)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn roster_identity_is_stable_across_calls() -> Bool {
-  let c = compare_content_hash(left: frontier_roster_identity(), right: frontier_roster_identity())
-  c == ContentHashEqual
+  let c = std.content_hash.compare_content_hash(left: gunbc.instruments.frontier_ingestion_probe.frontier_roster_identity(), right: gunbc.instruments.frontier_ingestion_probe.frontier_roster_identity())
+  c == std.content_hash.ContentHashEqual
 }
 
 test fn roster_identity_separates_different_paths_RED() -> Bool {
-  let c = compare_content_hash(
-    left: roster_identity(rows: two_row_roster),
-    right: roster_identity(rows: duplicate_path_roster)
+  let c = std.content_hash.compare_content_hash(
+    left: gunbc.instruments.frontier_ingestion_probe.roster_identity(rows: two_row_roster),
+    right: gunbc.instruments.frontier_ingestion_probe.roster_identity(rows: duplicate_path_roster)
   )
-  (c == ContentHashEqual) == false
+  (c == std.content_hash.ContentHashEqual) == false
 }
 
 test fn roster_identity_separates_reordered_rows_RED() -> Bool {
-  let c = compare_content_hash(
-    left: roster_identity(rows: two_row_roster),
-    right: roster_identity(rows: two_row_roster_reordered)
+  let c = std.content_hash.compare_content_hash(
+    left: gunbc.instruments.frontier_ingestion_probe.roster_identity(rows: two_row_roster),
+    right: gunbc.instruments.frontier_ingestion_probe.roster_identity(rows: two_row_roster_reordered)
   )
-  (c == ContentHashEqual) == false
+  (c == std.content_hash.ContentHashEqual) == false
 }
 
 test fn classifier_reads_graft_refusal_behind_a_prepended_diagnostic() -> Bool {
-  frontend_stage_eq(
+  gunbc.instruments.frontier_ingestion_probe.frontend_stage_eq(
     a: classify_reasons(
       first: ^normalized_tree_reason_wrapper_retention_not_normalized,
       rest: [^namespace_graft_body_dissolved_refused]
     ),
-    b: NormalizeGraftRefused
+    b: gunbc.instruments.frontier_ingestion_probe.NormalizeGraftRefused
   )
 }
 
 test fn classifier_reads_retention_behind_a_prepended_diagnostic() -> Bool {
-  frontend_stage_eq(
+  gunbc.instruments.frontier_ingestion_probe.frontend_stage_eq(
     a: classify_reasons(
       first: ^body_lowering_reason_unsupported_form,
       rest: [^normalized_tree_reason_wrapper_retention_not_normalized]
     ),
-    b: NormalizeRetained
+    b: gunbc.instruments.frontier_ingestion_probe.NormalizeRetained
   )
 }
 
 test fn classifier_calls_a_plain_rejection_other() -> Bool {
-  frontend_stage_eq(
+  gunbc.instruments.frontier_ingestion_probe.frontend_stage_eq(
     a: classify_reasons(first: ^body_lowering_reason_unsupported_form, rest: []),
-    b: NormalizeOther
+    b: gunbc.instruments.frontier_ingestion_probe.NormalizeOther
   )
 }
 
 test fn classifier_does_not_call_a_bare_well_formedness_refusal_retained_RED() -> Bool {
-  frontend_stage_eq(
+  gunbc.instruments.frontier_ingestion_probe.frontend_stage_eq(
     a: classify_reasons(first: ^normalize_reason_post_normalize_not_well_formed, rest: []),
-    b: NormalizeOther
+    b: gunbc.instruments.frontier_ingestion_probe.NormalizeOther
   )
 }
 
 test fn containment_read_finds_reason_behind_prepended_carrier() -> Bool {
-  reasons_contain(
+  gunbc.instruments.frontier_ingestion_probe.reasons_contain(
     reasons: [
       ^normalized_tree_reason_wrapper_retention_not_normalized,
       ^normalize_reason_post_normalize_not_well_formed
@@ -123,7 +87,7 @@ test fn containment_read_finds_reason_behind_prepended_carrier() -> Bool {
 }
 
 test fn containment_read_refuses_absent_reason_RED() -> Bool {
-  reasons_contain(
+  gunbc.instruments.frontier_ingestion_probe.reasons_contain(
     reasons: [^normalized_tree_reason_wrapper_retention_not_normalized],
     sym: ^normalize_reason_post_normalize_not_well_formed
   ) == false
@@ -131,58 +95,58 @@ test fn containment_read_refuses_absent_reason_RED() -> Bool {
 
 test fn stage_labels_are_pairwise_distinct() -> Bool {
   let labels = [
-    frontend_stage_label(s: LexRefused),
-    frontend_stage_label(s: ParseRefused),
-    frontend_stage_label(s: NormalizeGraftRefused),
-    frontend_stage_label(s: NormalizeRetained),
-    frontend_stage_label(s: NormalizeOther),
-    frontend_stage_label(s: NormalizeAccepted),
+    gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: gunbc.instruments.frontier_ingestion_probe.LexRefused),
+    gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: gunbc.instruments.frontier_ingestion_probe.ParseRefused),
+    gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: gunbc.instruments.frontier_ingestion_probe.NormalizeGraftRefused),
+    gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: gunbc.instruments.frontier_ingestion_probe.NormalizeRetained),
+    gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: gunbc.instruments.frontier_ingestion_probe.NormalizeOther),
+    gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: gunbc.instruments.frontier_ingestion_probe.NormalizeAccepted),
   ]
-  fold_list(xs: labels, empty: true, cons: fn(acc, l) {
-    acc && ((fold_list(xs: labels, empty: 0, cons: fn(n, m) {
+  std.algebra.fold_list(xs: labels, empty: true, cons: fn(acc, l) {
+    acc && ((std.algebra.fold_list(xs: labels, empty: 0, cons: fn(n, m) {
       if l == m { n + 1 } else { n }
     })) == 1)
   })
 }
 
-fn observations_for_whole_roster() -> List<MemberObservation> {
-  fold_list(xs: frontier_roster, empty: [] as List<MemberObservation>, cons: fn(acc, m) {
-    concat(acc, [MemberObservation { label: m.label, stage: NormalizeOther }])
+fn observations_for_whole_roster() -> std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation> {
+  std.algebra.fold_list(xs: gunbc.instruments.frontier_ingestion_probe.frontier_roster, empty: [] as std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation>, cons: fn(acc, m) {
+    concat(acc, [gunbc.instruments.frontier_ingestion_probe.MemberObservation { label: m.label, stage: gunbc.instruments.frontier_ingestion_probe.NormalizeOther }])
   })
 }
 
-fn observations_missing_one() -> List<MemberObservation> {
-  fold_list(xs: frontier_roster, empty: [] as List<MemberObservation>, cons: fn(acc, m) {
+fn observations_missing_one() -> std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation> {
+  std.algebra.fold_list(xs: gunbc.instruments.frontier_ingestion_probe.frontier_roster, empty: [] as std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation>, cons: fn(acc, m) {
     if m.label == ^entry {
       acc
     } else {
-      concat(acc, [MemberObservation { label: m.label, stage: NormalizeOther }])
+      concat(acc, [gunbc.instruments.frontier_ingestion_probe.MemberObservation { label: m.label, stage: gunbc.instruments.frontier_ingestion_probe.NormalizeOther }])
     }
   })
 }
 
 test fn census_over_the_whole_roster_is_complete() -> Bool {
-  census_is_complete(obs: observations_for_whole_roster())
+  gunbc.instruments.frontier_ingestion_probe.census_is_complete(obs: observations_for_whole_roster())
 }
 
 test fn census_missing_one_member_is_incomplete_RED() -> Bool {
-  census_is_complete(obs: observations_missing_one()) == false
+  gunbc.instruments.frontier_ingestion_probe.census_is_complete(obs: observations_missing_one()) == false
 }
 
 test fn census_of_the_right_size_but_wrong_members_is_incomplete_RED() -> Bool {
-  let wrong = fold_list(xs: frontier_roster, empty: [] as List<MemberObservation>, cons: fn(acc, m) {
-    concat(acc, [MemberObservation { label: ^not_a_roster_member, stage: NormalizeOther }])
+  let wrong = std.algebra.fold_list(xs: gunbc.instruments.frontier_ingestion_probe.frontier_roster, empty: [] as std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation>, cons: fn(acc, m) {
+    concat(acc, [gunbc.instruments.frontier_ingestion_probe.MemberObservation { label: ^not_a_roster_member, stage: gunbc.instruments.frontier_ingestion_probe.NormalizeOther }])
   })
-  census_is_complete(obs: wrong) == false
+  gunbc.instruments.frontier_ingestion_probe.census_is_complete(obs: wrong) == false
 }
 
 test fn census_with_an_unrostered_observation_is_refused_RED() -> Bool {
   let strayed = concat(
     observations_for_whole_roster(),
-    [MemberObservation { label: ^not_a_roster_member, stage: NormalizeOther }]
+    [gunbc.instruments.frontier_ingestion_probe.MemberObservation { label: ^not_a_roster_member, stage: gunbc.instruments.frontier_ingestion_probe.NormalizeOther }]
   )
-  match reconcile_census(obs: strayed) {
-    CensusUnrosteredObservation { label: l } => l == ^not_a_roster_member
+  match gunbc.instruments.frontier_ingestion_probe.reconcile_census(obs: strayed) {
+    gunbc.instruments.frontier_ingestion_probe.CensusUnrosteredObservation { label: l } => l == ^not_a_roster_member
     _ => false
   }
 }
@@ -190,76 +154,76 @@ test fn census_with_an_unrostered_observation_is_refused_RED() -> Bool {
 test fn census_observing_one_member_twice_is_refused_RED() -> Bool {
   let doubled = concat(
     observations_for_whole_roster(),
-    [MemberObservation { label: ^entry, stage: NormalizeOther }]
+    [gunbc.instruments.frontier_ingestion_probe.MemberObservation { label: ^entry, stage: gunbc.instruments.frontier_ingestion_probe.NormalizeOther }]
   )
-  match reconcile_census(obs: doubled) {
-    CensusDuplicateMember { label: l } => l == ^entry
+  match gunbc.instruments.frontier_ingestion_probe.reconcile_census(obs: doubled) {
+    gunbc.instruments.frontier_ingestion_probe.CensusDuplicateMember { label: l } => l == ^entry
     _ => false
   }
 }
 
 test fn census_missing_one_member_names_that_member() -> Bool {
-  match reconcile_census(obs: observations_missing_one()) {
-    CensusMissingMember { label: l } => l == ^entry
+  match gunbc.instruments.frontier_ingestion_probe.reconcile_census(obs: observations_missing_one()) {
+    gunbc.instruments.frontier_ingestion_probe.CensusMissingMember { label: l } => l == ^entry
     _ => false
   }
 }
 
 test fn whole_roster_census_reconciles_exactly() -> Bool {
-  match reconcile_census(obs: observations_for_whole_roster()) {
-    CensusExact => true
+  match gunbc.instruments.frontier_ingestion_probe.reconcile_census(obs: observations_for_whole_roster()) {
+    gunbc.instruments.frontier_ingestion_probe.CensusExact => true
     _ => false
   }
 }
 
-data duplicate_label_roster: List<FrontierMember> = [
-  FrontierMember { label: ^a, path: "dag/std/one.dag" },
-  FrontierMember { label: ^a, path: "dag/std/two.dag" },
+data duplicate_label_roster: std.types.List<gunbc.instruments.frontier_ingestion_probe.FrontierMember> = [
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^a, path: "dag/std/one.dag" },
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^a, path: "dag/std/two.dag" },
 ]
 
-data duplicate_path_roster: List<FrontierMember> = [
-  FrontierMember { label: ^a, path: "dag/std/one.dag" },
-  FrontierMember { label: ^b, path: "dag/std/one.dag" },
+data duplicate_path_roster: std.types.List<gunbc.instruments.frontier_ingestion_probe.FrontierMember> = [
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^a, path: "dag/std/one.dag" },
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^b, path: "dag/std/one.dag" },
 ]
 
-data two_row_roster: List<FrontierMember> = [
-  FrontierMember { label: ^a, path: "dag/std/one.dag" },
-  FrontierMember { label: ^b, path: "dag/std/two.dag" },
+data two_row_roster: std.types.List<gunbc.instruments.frontier_ingestion_probe.FrontierMember> = [
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^a, path: "dag/std/one.dag" },
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^b, path: "dag/std/two.dag" },
 ]
 
-data two_row_roster_reordered: List<FrontierMember> = [
-  FrontierMember { label: ^b, path: "dag/std/two.dag" },
-  FrontierMember { label: ^a, path: "dag/std/one.dag" },
+data two_row_roster_reordered: std.types.List<gunbc.instruments.frontier_ingestion_probe.FrontierMember> = [
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^b, path: "dag/std/two.dag" },
+  gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: ^a, path: "dag/std/one.dag" },
 ]
 
 test fn live_frontier_roster_is_valid() -> Bool {
-  match verify_frontier_roster() {
-    FrontierRosterValid => true
+  match gunbc.instruments.frontier_ingestion_probe.verify_frontier_roster() {
+    gunbc.instruments.frontier_ingestion_probe.FrontierRosterValid => true
     _ => false
   }
 }
 
 test fn roster_with_a_duplicate_label_refuses_and_names_it_RED() -> Bool {
-  match verify_roster(rows: duplicate_label_roster) {
-    FrontierRosterDuplicateLabel { label: l } => l == ^a
+  match gunbc.instruments.frontier_ingestion_probe.verify_roster(rows: duplicate_label_roster) {
+    gunbc.instruments.frontier_ingestion_probe.FrontierRosterDuplicateLabel { label: l } => l == ^a
     _ => false
   }
 }
 
 test fn roster_with_one_path_under_two_labels_refuses_and_names_it_RED() -> Bool {
-  match verify_roster(rows: duplicate_path_roster) {
-    FrontierRosterDuplicatePath { path: p } => p == "dag/std/one.dag"
+  match gunbc.instruments.frontier_ingestion_probe.verify_roster(rows: duplicate_path_roster) {
+    gunbc.instruments.frontier_ingestion_probe.FrontierRosterDuplicatePath { path: p } => p == "dag/std/one.dag"
     _ => false
   }
 }
 
 test fn roster_verdict_is_stable_under_row_reordering() -> Bool {
-  let a = match verify_roster(rows: two_row_roster) {
-    FrontierRosterValid => true
+  let a = match gunbc.instruments.frontier_ingestion_probe.verify_roster(rows: two_row_roster) {
+    gunbc.instruments.frontier_ingestion_probe.FrontierRosterValid => true
     _ => false
   }
-  let b = match verify_roster(rows: two_row_roster_reordered) {
-    FrontierRosterValid => true
+  let b = match gunbc.instruments.frontier_ingestion_probe.verify_roster(rows: two_row_roster_reordered) {
+    gunbc.instruments.frontier_ingestion_probe.FrontierRosterValid => true
     _ => false
   }
   a && b

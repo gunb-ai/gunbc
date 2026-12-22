@@ -1,16 +1,5 @@
 module gunbc.host.host_budget_preflight
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.algebra { length }
-import std.optional { Optional, Present, Absent }
-import std.measure { ByteSize, byte_size_count }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.linux.proc_self_cgroup { proc_self_cgroup_unified_hierarchy_paths }
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
-import extdeps.linux.cgroup_v2_memory { CgroupMemoryLimitValue, CgroupMemoryLimited, CgroupMemoryUnlimited, CgroupMemoryLimitUnparseable, parse_cgroup_memory_limit }
-import gunbc.host.host_budget_source { HostBudgetSource, BudgetSourceCgroupMemoryMax, BudgetSourceCgroupMemoryHigh, HostBudgetObservation, HostBudgetObserved, host_budget_source_label, host_budget_source_bounds_this_process }
-import gunbc.actions_run_binding { actions_variable_trimmed }
 
 data proc_self_cgroup_path: String = "/proc/self/cgroup"
 data cgroup_memory_max_file_name: String = "memory.max"
@@ -18,73 +7,73 @@ data cgroup_memory_high_file_name: String = "memory.high"
 data gunbc_typed_module_cache_max_entries_env_name: String = "GUNBC_TYPED_MODULE_CACHE_MAX_ENTRIES"
 
 type BudgetProbe {
-  source: HostBudgetSource,
+  source: gunbc.host.host_budget_source.HostBudgetSource,
   value: BudgetProbeValue,
 }
 
 type BudgetProbeValue
-  = ProbeLimited { bytes: ByteSize }
+  = ProbeLimited { bytes: std.measure.ByteSize }
   | ProbeUnlimited
   | ProbeUnreadable { detail: String }
 
 type HostBudgetPreflightVerdict
-  = PreflightAdmitted { source_label: String, bytes: ByteSize }
+  = PreflightAdmitted { source_label: String, bytes: std.measure.ByteSize }
   | PreflightCeilingOverrideRefused { env_name: String }
   | PreflightMembershipAbsent { detail: String }
-  | PreflightNoBoundingBudget { probes: List<String> }
+  | PreflightNoBoundingBudget { probes: std.types.List<String> }
 
 fn admit_host_budget_probes(
   ceiling_override_present: Bool,
   membership_readable: Bool,
-  probes: List<BudgetProbe>
+  probes: std.types.List<BudgetProbe>
 ) -> HostBudgetPreflightVerdict {
   if ceiling_override_present {
     PreflightCeilingOverrideRefused { env_name: gunbc_typed_module_cache_max_entries_env_name }
   } else if !membership_readable {
     PreflightMembershipAbsent { detail: proc_self_cgroup_path }
   } else {
-    match fold(probes, init: Absent, f: first_bounding_observation) {
-      Present { value: HostBudgetObserved { source: source, bytes: bytes } } =>
-        PreflightAdmitted { source_label: host_budget_source_label(s: source) as String, bytes: bytes }
-      Absent => PreflightNoBoundingBudget { probes: render_budget_probes(probes: probes) }
+    match fold(probes, init: std.optional.Absent, f: first_bounding_observation) {
+      std.optional.Present { value: gunbc.host.host_budget_source.HostBudgetObserved { source: source, bytes: bytes } } =>
+        PreflightAdmitted { source_label: gunbc.host.host_budget_source.host_budget_source_label(s: source) as String, bytes: bytes }
+      std.optional.Absent => PreflightNoBoundingBudget { probes: render_budget_probes(probes: probes) }
     }
   }
 }
 
-fn first_bounding_observation(acc: Optional<HostBudgetObservation>, p: BudgetProbe) -> Optional<HostBudgetObservation> {
+fn first_bounding_observation(acc: std.optional.Optional<gunbc.host.host_budget_source.HostBudgetObservation>, p: BudgetProbe) -> std.optional.Optional<gunbc.host.host_budget_source.HostBudgetObservation> {
   match acc {
-    Present { value: found } => Present { value: found }
-    Absent =>
+    std.optional.Present { value: found } => std.optional.Present { value: found }
+    std.optional.Absent =>
       match p.value {
         ProbeLimited { bytes: bytes } =>
-          if host_budget_source_bounds_this_process(s: p.source) {
-            Present { value: HostBudgetObserved { source: p.source, bytes: bytes } }
+          if gunbc.host.host_budget_source.host_budget_source_bounds_this_process(s: p.source) {
+            std.optional.Present { value: gunbc.host.host_budget_source.HostBudgetObserved { source: p.source, bytes: bytes } }
           } else {
-            Absent
+            std.optional.Absent
           }
-        ProbeUnlimited => Absent
-        ProbeUnreadable { detail: _ } => Absent
+        ProbeUnlimited => std.optional.Absent
+        ProbeUnreadable { detail: _ } => std.optional.Absent
       }
   }
 }
 
 fn budget_probe_text(p: BudgetProbe) -> String {
   let value_text = match p.value {
-    ProbeLimited { bytes: bytes } => join(["limited ", to_string(byte_size_count(b: bytes))], "")
+    ProbeLimited { bytes: bytes } => join(["limited ", to_string(std.measure.byte_size_count(b: bytes))], "")
     ProbeUnlimited => "unlimited"
     ProbeUnreadable { detail: detail } => join(["unreadable: ", detail], "")
   }
-  join([host_budget_source_label(s: p.source) as String, " = ", value_text], "")
+  join([gunbc.host.host_budget_source.host_budget_source_label(s: p.source) as String, " = ", value_text], "")
 }
 
-fn render_budget_probes(probes: List<BudgetProbe>) -> List<String> {
+fn render_budget_probes(probes: std.types.List<BudgetProbe>) -> std.types.List<String> {
   map(probes, p => budget_probe_text(p: p))
 }
 
 fn host_budget_preflight_refusal(verdict: HostBudgetPreflightVerdict) -> String {
   match verdict {
     PreflightAdmitted { source_label: source_label, bytes: bytes } =>
-      join(["host budget preflight admitted: ", source_label, " ", to_string(byte_size_count(b: bytes))], "")
+      join(["host budget preflight admitted: ", source_label, " ", to_string(std.measure.byte_size_count(b: bytes))], "")
     PreflightCeilingOverrideRefused { env_name: env_name } =>
       join(["host budget preflight refused: the deploy dispatch sets ", env_name, ", which short-circuits the fold's own budget gate before any host read (src/v1/stage0/src/cli_run/entry_resolve.rs reads it first); a fold running under a hand-typed eviction ceiling is not a fold running under the slot's bound, so the deploy path refuses it by name; unset it to deploy"], "")
     PreflightMembershipAbsent { detail: detail } =>
@@ -95,71 +84,71 @@ fn host_budget_preflight_refusal(verdict: HostBudgetPreflightVerdict) -> String 
 }
 
 fn read_budget_probe_value(cgroup_dir: String, file_name: String) -> BudgetProbeValue {
-  let read = Filesystem.Read(path: join([cgroup_dir, "/", file_name], ""))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([cgroup_dir, "/", file_name], ""))
   if !read.success {
     ProbeUnreadable { detail: read.error }
   } else {
-    match parse_cgroup_memory_limit(body: read.content) {
-      CgroupMemoryLimited { bytes: bytes } => ProbeLimited { bytes: bytes }
-      CgroupMemoryUnlimited => ProbeUnlimited
-      CgroupMemoryLimitUnparseable { body: body } => ProbeUnreadable { detail: join(["unparseable body: ", body], "") }
+    match extdeps.linux.cgroup_v2_memory.parse_cgroup_memory_limit(body: read.content) {
+      extdeps.linux.cgroup_v2_memory.CgroupMemoryLimited { bytes: bytes } => ProbeLimited { bytes: bytes }
+      extdeps.linux.cgroup_v2_memory.CgroupMemoryUnlimited => ProbeUnlimited
+      extdeps.linux.cgroup_v2_memory.CgroupMemoryLimitUnparseable { body: body } => ProbeUnreadable { detail: join(["unparseable body: ", body], "") }
     }
   }
 }
 
 fn probe_cgroup_max(cgroup_dir: String) -> BudgetProbe {
   BudgetProbe {
-    source: BudgetSourceCgroupMemoryMax { cgroup_dir: cgroup_dir as NonEmptyStr },
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryMax { cgroup_dir: cgroup_dir as std.types.NonEmptyStr },
     value: read_budget_probe_value(cgroup_dir: cgroup_dir, file_name: cgroup_memory_max_file_name),
   }
 }
 
 fn probe_cgroup_high(cgroup_dir: String) -> BudgetProbe {
   BudgetProbe {
-    source: BudgetSourceCgroupMemoryHigh { cgroup_dir: cgroup_dir as NonEmptyStr },
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: cgroup_dir as std.types.NonEmptyStr },
     value: read_budget_probe_value(cgroup_dir: cgroup_dir, file_name: cgroup_memory_high_file_name),
   }
 }
 
 fn cgroup_parent_dir(path: String, mount: String) -> String {
-  match last_slash_index(path: path, from: path.length() - 1, floor: length(mount)) {
-    Present { value: cut } => path.substring(start: 0, end: cut)
-    Absent => mount
+  match last_slash_index(path: path, from: path.length() - 1, floor: std.algebra.length(mount)) {
+    std.optional.Present { value: cut } => path.substring(start: 0, end: cut)
+    std.optional.Absent => mount
   }
 }
 
-fn last_slash_index(path: String, from: Int, floor: Int) -> Optional<Int> {
+fn last_slash_index(path: String, from: Int, floor: Int) -> std.optional.Optional<Int> {
   if from < floor {
-    Absent
+    std.optional.Absent
   } else if path.substring(start: from, end: from + 1) == "/" {
-    Present { value: from }
+    std.optional.Present { value: from }
   } else {
     last_slash_index(path: path, from: from - 1, floor: floor)
   }
 }
 
-fn cgroup_ancestors(dir: String, mount: String) -> List<String> {
+fn cgroup_ancestors(dir: String, mount: String) -> std.types.List<String> {
   if dir == mount {
-    [mount] as List<String>
+    [mount] as std.types.List<String>
   } else {
-    concat([dir] as List<String>, cgroup_ancestors(dir: cgroup_parent_dir(path: dir, mount: mount), mount: mount))
+    concat([dir] as std.types.List<String>, cgroup_ancestors(dir: cgroup_parent_dir(path: dir, mount: mount), mount: mount))
   }
 }
 
-fn probe_cgroup_dirs(dirs: List<String>) -> List<BudgetProbe> {
-  fold(map(dirs, d => [probe_cgroup_max(cgroup_dir: d), probe_cgroup_high(cgroup_dir: d)] as List<BudgetProbe>), init: [] as List<BudgetProbe>, f: (acc, pair) => concat(acc, pair))
+fn probe_cgroup_dirs(dirs: std.types.List<String>) -> std.types.List<BudgetProbe> {
+  fold(map(dirs, d => [probe_cgroup_max(cgroup_dir: d), probe_cgroup_high(cgroup_dir: d)] as std.types.List<BudgetProbe>), init: [] as std.types.List<BudgetProbe>, f: (acc, pair) => concat(acc, pair))
 }
 
-fn admit_host_budget_declared() -> ProcessExit {
-  let ceiling_override = actions_variable_trimmed(name: gunbc_typed_module_cache_max_entries_env_name as NonEmptyStr) != ""
-  let membership = Filesystem.Read(path: proc_self_cgroup_path)
+fn admit_host_budget_declared() -> std.process.ProcessExit {
+  let ceiling_override = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc_typed_module_cache_max_entries_env_name as std.types.NonEmptyStr) != ""
+  let membership = extdeps.filesystem.filesystem_io.Filesystem.Read(path: proc_self_cgroup_path)
   let dirs = if membership.success {
-    fold(map(proc_self_cgroup_unified_hierarchy_paths(content: membership.content), p => cgroup_ancestors(
-      dir: concat(cgroup_v2_mount_point as String, p as String),
-      mount: cgroup_v2_mount_point as String,
-    )), init: [] as List<String>, f: (acc, chain) => concat(acc, chain))
+    fold(map(extdeps.linux.proc_self_cgroup.proc_self_cgroup_unified_hierarchy_paths(content: membership.content), p => cgroup_ancestors(
+      dir: concat(extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, p as String),
+      mount: extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String,
+    )), init: [] as std.types.List<String>, f: (acc, chain) => concat(acc, chain))
   } else {
-    [] as List<String>
+    [] as std.types.List<String>
   }
   let verdict = admit_host_budget_probes(
     ceiling_override_present: ceiling_override,
@@ -167,7 +156,7 @@ fn admit_host_budget_declared() -> ProcessExit {
     probes: probe_cgroup_dirs(dirs: dirs)
   )
   match verdict {
-    PreflightAdmitted { source_label: source_label, bytes: bytes } => ExitSuccess
-    _ => exit_failure(reason: host_budget_preflight_refusal(verdict: verdict))
+    PreflightAdmitted { source_label: source_label, bytes: bytes } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: host_budget_preflight_refusal(verdict: verdict))
   }
 }

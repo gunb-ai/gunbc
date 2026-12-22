@@ -1,15 +1,5 @@
 module v2.workflow.ci_placement
 
-import std.types { List }
-import std.nat { Nat }
-import std.algebra { length }
-import gunbc.witness.witness_row_cost { gunbc_ci_fast_lane_eval_budget_ms }
-import gunbc.commit_workflow {
-  CommitCheckEnrollment,
-  CommitWorkflowSurface,
-  commit_gate_roster,
-  commit_check_kind_eq
-}
 
 type PlacementClassification
   = Hermetic
@@ -18,7 +8,7 @@ type PlacementClassification
   | Unclassified
 
 type WarmCostReceipt {
-  measured_ms: Nat
+  measured_ms: std.nat.Nat
   run_ref: String
 }
 
@@ -41,7 +31,7 @@ type PlacementShadowWarmCostEvidence
   | ShadowWarmCostUnavailable { reason: String }
 
 type PlacementShadowDatedReceipt {
-  identity: CommitCheckEnrollment
+  identity: gunbc.commit_workflow.CommitCheckEnrollment
   observed_on: String
   host_class: String
   host_ref: String
@@ -55,7 +45,7 @@ type PlacementShadowDatedReceipt {
 }
 
 type PlacementShadowSignedBasis {
-  receipts: List<PlacementShadowDatedReceipt>
+  receipts: std.types.List<PlacementShadowDatedReceipt>
 }
 
 type PlacementShadowOutcome
@@ -65,28 +55,28 @@ type PlacementShadowOutcome
   | Qualified
 
 type PlacementShadowRowReport {
-  identity: CommitCheckEnrollment
-  receipts: List<PlacementShadowDatedReceipt>
+  identity: gunbc.commit_workflow.CommitCheckEnrollment
+  receipts: std.types.List<PlacementShadowDatedReceipt>
   outcome: PlacementShadowOutcome
 }
 
 type PlacementShadowReport {
   basis: PlacementShadowSignedBasis
-  rows: List<PlacementShadowRowReport>
+  rows: std.types.List<PlacementShadowRowReport>
 }
 
-fn commit_workflow_surface_list_eq(left: List<CommitWorkflowSurface>, right: List<CommitWorkflowSurface>) -> Bool {
-  (length(xs: left) == length(xs: right))
+fn commit_workflow_surface_list_eq(left: std.types.List<gunbc.commit_workflow.CommitWorkflowSurface>, right: std.types.List<gunbc.commit_workflow.CommitWorkflowSurface>) -> Bool {
+  (std.algebra.length(xs: left) == std.algebra.length(xs: right))
     && !any(xs: left, predicate: fn(surface) { !commit_workflow_surface_present(surface: surface, surfaces: right) })
     && !any(xs: right, predicate: fn(surface) { !commit_workflow_surface_present(surface: surface, surfaces: left) })
 }
 
-fn commit_workflow_surface_present(surface: CommitWorkflowSurface, surfaces: List<CommitWorkflowSurface>) -> Bool {
+fn commit_workflow_surface_present(surface: gunbc.commit_workflow.CommitWorkflowSurface, surfaces: std.types.List<gunbc.commit_workflow.CommitWorkflowSurface>) -> Bool {
   any(xs: surfaces, predicate: fn(s) { s == surface })
 }
 
-fn commit_check_enrollment_eq(left: CommitCheckEnrollment, right: CommitCheckEnrollment) -> Bool {
-  commit_check_kind_eq(a: left.check, b: right.check)
+fn commit_check_enrollment_eq(left: gunbc.commit_workflow.CommitCheckEnrollment, right: gunbc.commit_workflow.CommitCheckEnrollment) -> Bool {
+  gunbc.commit_workflow.commit_check_kind_eq(a: left.check, b: right.check)
     && commit_workflow_surface_list_eq(left: left.surfaces, right: right.surfaces)
 }
 
@@ -101,7 +91,7 @@ fn placement_shadow_receipt_is_joinable(receipt: PlacementShadowDatedReceipt) ->
 }
 
 fn placement_shadow_receipt_matches_identity(
-  identity: CommitCheckEnrollment,
+  identity: gunbc.commit_workflow.CommitCheckEnrollment,
   receipt: PlacementShadowDatedReceipt
 ) -> Bool {
   placement_shadow_receipt_is_joinable(receipt: receipt)
@@ -109,16 +99,16 @@ fn placement_shadow_receipt_matches_identity(
 }
 
 fn placement_shadow_receipts_for_identity(
-  identity: CommitCheckEnrollment,
-  receipts: List<PlacementShadowDatedReceipt>
-) -> List<PlacementShadowDatedReceipt> {
+  identity: gunbc.commit_workflow.CommitCheckEnrollment,
+  receipts: std.types.List<PlacementShadowDatedReceipt>
+) -> std.types.List<PlacementShadowDatedReceipt> {
   filter(
     xs: receipts,
     predicate: fn(receipt) { placement_shadow_receipt_matches_identity(identity: identity, receipt: receipt) }
   )
 }
 
-fn placement_shadow_basis_conflicts(receipts: List<PlacementShadowDatedReceipt>) -> Bool {
+fn placement_shadow_basis_conflicts(receipts: std.types.List<PlacementShadowDatedReceipt>) -> Bool {
   any(xs: receipts, predicate: fn(left) {
     any(xs: receipts, predicate: fn(right) {
       (left.source_sha != right.source_sha)
@@ -154,7 +144,7 @@ fn placement_shadow_receipt_has_warm_cost(receipt: PlacementShadowDatedReceipt) 
     }
 }
 
-fn placement_shadow_has_two_measured_warm_hosts(receipts: List<PlacementShadowDatedReceipt>) -> Bool {
+fn placement_shadow_has_two_measured_warm_hosts(receipts: std.types.List<PlacementShadowDatedReceipt>) -> Bool {
   any(xs: receipts, predicate: fn(left) {
     any(xs: receipts, predicate: fn(right) {
       placement_shadow_receipt_has_warm_cost(receipt: left)
@@ -167,8 +157,8 @@ fn placement_shadow_has_two_measured_warm_hosts(receipts: List<PlacementShadowDa
   })
 }
 
-fn placement_shadow_row_outcome(receipts: List<PlacementShadowDatedReceipt>) -> PlacementShadowOutcome {
-  match length(xs: receipts) {
+fn placement_shadow_row_outcome(receipts: std.types.List<PlacementShadowDatedReceipt>) -> PlacementShadowOutcome {
+  match std.algebra.length(xs: receipts) {
     0 => Missing { reason: "no dated srv_fleet_arm64 receipt joined to row identity" }
     _ =>
       if placement_shadow_basis_conflicts(receipts: receipts) {
@@ -182,7 +172,7 @@ fn placement_shadow_row_outcome(receipts: List<PlacementShadowDatedReceipt>) -> 
 }
 
 fn placement_shadow_row_report(
-  identity: CommitCheckEnrollment,
+  identity: gunbc.commit_workflow.CommitCheckEnrollment,
   basis: PlacementShadowSignedBasis
 ) -> PlacementShadowRowReport {
   let receipts = placement_shadow_receipts_for_identity(identity: identity, receipts: basis.receipts)
@@ -194,7 +184,7 @@ fn placement_shadow_row_report(
 }
 
 fn placement_shadow_report(
-  roster: List<CommitCheckEnrollment>,
+  roster: std.types.List<gunbc.commit_workflow.CommitCheckEnrollment>,
   basis: PlacementShadowSignedBasis
 ) -> PlacementShadowReport {
   PlacementShadowReport {
@@ -204,10 +194,10 @@ fn placement_shadow_report(
 }
 
 fn placement_shadow_report_matches_roster(
-  roster: List<CommitCheckEnrollment>,
+  roster: std.types.List<gunbc.commit_workflow.CommitCheckEnrollment>,
   report: PlacementShadowReport
 ) -> Bool {
-  (length(xs: roster) == length(xs: report.rows))
+  (std.algebra.length(xs: roster) == std.algebra.length(xs: report.rows))
     && !any(xs: roster, predicate: fn(enrollment) {
       !any(xs: report.rows, predicate: fn(row) {
         commit_check_enrollment_eq(left: enrollment, right: row.identity)
@@ -230,7 +220,7 @@ fn classification_admits_pr_tier(c: PlacementClassification) -> Bool {
 }
 
 fn warm_cost_within_fast_lane(wc: WarmCostReceipt) -> Bool {
-  wc.measured_ms <= gunbc_ci_fast_lane_eval_budget_ms()
+  wc.measured_ms <= gunbc.witness.witness_row_cost.gunbc_ci_fast_lane_eval_budget_ms()
 }
 
 fn placement_is_admissible(p: Placement) -> Bool {

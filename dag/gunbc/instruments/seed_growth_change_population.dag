@@ -1,34 +1,18 @@
 module gunbc.instruments.seed_growth_change_population
 
-import extdeps.git.inspect
-import gunbc.rust_item_host_observation {
-  observe_rust_item_change_against,
-  RustItemChangeObserved, RustItemChangeUnattributed,
-  RustItemChangeScanRefused, RustItemChangeHostRefused,
-  item_declaration_ref, projected_declaration_refs, projected_refused_keys,
-  projected_uncitable_keys,
-  ItemDeclarationRefProjection,
-  ItemDeclarationRefProjected, ItemDeclarationRefUncitable, ItemDeclarationRefRefused
-}
-import gunbc.rust_item_identity { rust_item_identity_key }
-import gunbc.seed_growth_admission { seed_growth_unjustified_additions }
-import gunbc.repo.repo_identity { gunbc_merge_target_ref }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.types { List, String }
-import std.algebra { fold_list, length }
 
-fn item_key_lines(keys: List<String>) -> String {
-  fold_list(xs: keys, empty: "", cons: fn(acc, k) { concat(acc, concat("  ", concat(k, "\n"))) })
+fn item_key_lines(keys: std.types.List<String>) -> String {
+  std.algebra.fold_list(xs: keys, empty: "", cons: fn(acc, k) { concat(acc, concat("  ", concat(k, "\n"))) })
 }
 
 fn population_summary() -> String {
-  match observe_rust_item_change_against(base_ref: gunbc_merge_target_ref as String) {
-    RustItemChangeHostRefused { detail: d } => concat("HOST REFUSED: ", d)
-    RustItemChangeUnattributed { repo_path: p, line: _, detail: d } =>
+  match gunbc.rust_item_host_observation.observe_rust_item_change_against(base_ref: gunbc.repo.repo_identity.gunbc_merge_target_ref as String) {
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: d } => concat("HOST REFUSED: ", d)
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: p, line: _, detail: d } =>
       concat("UNATTRIBUTED ", concat(p, concat(": ", d)))
-    RustItemChangeScanRefused { repo_path: p, line: _, line_text: _, detail: d } =>
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: p, line: _, line_text: _, detail: d } =>
       concat("SCAN REFUSED ", concat(p, concat(": ", d)))
-    RustItemChangeObserved {
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: modified,
       deleted_hand_items: _,
@@ -36,38 +20,38 @@ fn population_summary() -> String {
     } =>
       concat(
         concat("ADDED HAND ITEMS:\n", item_key_lines(
-          keys: added |> map(i => declaration_key_of(item_projection: item_declaration_ref(item: i)))
+          keys: added |> map(i => declaration_key_of(item_projection: gunbc.rust_item_host_observation.item_declaration_ref(item: i)))
         )),
         concat("MODIFIED HAND ITEMS (disposition owed, not netted):\n", item_key_lines(
-          keys: modified |> map(i => rust_item_identity_key(item: i))
+          keys: modified |> map(i => gunbc.rust_item_identity.rust_item_identity_key(item: i))
         ))
       )
   }
 }
 
-fn declaration_key_of(item_projection: ItemDeclarationRefProjection) -> String {
+fn declaration_key_of(item_projection: gunbc.rust_item_host_observation.ItemDeclarationRefProjection) -> String {
   match item_projection {
-    ItemDeclarationRefProjected { ref: r } => concat(r.module_path as String, concat("::", r.decl_name as String))
-    ItemDeclarationRefUncitable { item_key: k, detail: _ } => concat("UNCITABLE ", k)
-    ItemDeclarationRefRefused { item_key: k, detail: _ } => concat("UNADDRESSABLE ", k)
+    gunbc.rust_item_host_observation.ItemDeclarationRefProjected { ref: r } => concat(r.module_path as String, concat("::", r.decl_name as String))
+    gunbc.rust_item_host_observation.ItemDeclarationRefUncitable { item_key: k, detail: _ } => concat("UNCITABLE ", k)
+    gunbc.rust_item_host_observation.ItemDeclarationRefRefused { item_key: k, detail: _ } => concat("UNADDRESSABLE ", k)
   }
 }
 
 type RosterCoverageVerdict
   = RosterCoverageComplete
   | RosterCoverageRefused {
-      unaddressable: List<String>,
-      uncitable: List<String>,
-      unjustified: List<String>
+      unaddressable: std.types.List<String>,
+      uncitable: std.types.List<String>,
+      unjustified: std.types.List<String>
     }
 
-fn roster_coverage_verdict(projections: List<ItemDeclarationRefProjection>) -> RosterCoverageVerdict {
-  let unaddressable = projected_refused_keys(projections: projections)
-  let uncitable = projected_uncitable_keys(projections: projections)
-  let unjustified = seed_growth_unjustified_additions(
-    added: projected_declaration_refs(projections: projections)
+fn roster_coverage_verdict(projections: std.types.List<gunbc.rust_item_host_observation.ItemDeclarationRefProjection>) -> RosterCoverageVerdict {
+  let unaddressable = gunbc.rust_item_host_observation.projected_refused_keys(projections: projections)
+  let uncitable = gunbc.rust_item_host_observation.projected_uncitable_keys(projections: projections)
+  let unjustified = gunbc.seed_growth_admission.seed_growth_unjustified_additions(
+    added: gunbc.rust_item_host_observation.projected_declaration_refs(projections: projections)
   )
-  if length(xs: unaddressable) == 0 && length(xs: uncitable) == 0 && length(xs: unjustified) == 0 {
+  if std.algebra.length(xs: unaddressable) == 0 && std.algebra.length(xs: uncitable) == 0 && std.algebra.length(xs: unjustified) == 0 {
     RosterCoverageComplete
   } else {
     RosterCoverageRefused {
@@ -78,8 +62,8 @@ fn roster_coverage_verdict(projections: List<ItemDeclarationRefProjection>) -> R
   }
 }
 
-fn labelled_keys(label: String, keys: List<String>) -> String {
-  if length(xs: keys) == 0 {
+fn labelled_keys(label: String, keys: std.types.List<String>) -> String {
+  if std.algebra.length(xs: keys) == 0 {
     ""
   } else {
     concat(label, concat("\n", item_key_lines(keys: keys)))
@@ -113,30 +97,30 @@ fn coverage_refusal_reason(verdict: RosterCoverageVerdict) -> String {
   }
 }
 
-fn main() -> ProcessExit {
-  match observe_rust_item_change_against(base_ref: gunbc_merge_target_ref as String) {
-    RustItemChangeHostRefused { detail: d } =>
-      exit_failure(reason: concat("the change population was not observed: ", d))
-    RustItemChangeUnattributed { repo_path: p, line: _, detail: d } =>
-      exit_failure(reason: concat("changed hand Rust could not be attributed to an item in ", concat(p, concat(": ", d))))
-    RustItemChangeScanRefused { repo_path: p, line: _, line_text: _, detail: d } =>
-      exit_failure(reason: concat("hand Rust source could not be read at item grain in ", concat(p, concat(": ", d))))
-    RustItemChangeObserved {
+fn main() -> std.process.ProcessExit {
+  match gunbc.rust_item_host_observation.observe_rust_item_change_against(base_ref: gunbc.repo.repo_identity.gunbc_merge_target_ref as String) {
+    gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: d } =>
+      std.process.exit_failure(reason: concat("the change population was not observed: ", d))
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: p, line: _, detail: d } =>
+      std.process.exit_failure(reason: concat("changed hand Rust could not be attributed to an item in ", concat(p, concat(": ", d))))
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: p, line: _, line_text: _, detail: d } =>
+      std.process.exit_failure(reason: concat("hand Rust source could not be read at item grain in ", concat(p, concat(": ", d))))
+    gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: _,
       deleted_hand_items: _,
       generated_changes: _
     } =>
       match roster_coverage_verdict(
-        projections: added |> map(i => item_declaration_ref(item: i))
+        projections: added |> map(i => gunbc.rust_item_host_observation.item_declaration_ref(item: i))
       ) {
-        RosterCoverageComplete => ExitSuccess
+        RosterCoverageComplete => std.process.ExitSuccess
         RosterCoverageRefused {
           unaddressable: unaddressable,
           uncitable: uncitable,
           unjustified: unjustified
         } =>
-          exit_failure(reason: coverage_refusal_reason(
+          std.process.exit_failure(reason: coverage_refusal_reason(
             verdict: RosterCoverageRefused {
               unaddressable: unaddressable,
               uncitable: uncitable,

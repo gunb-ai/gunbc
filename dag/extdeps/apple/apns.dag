@@ -1,21 +1,9 @@
 module extdeps.apple.apns
 
-import std.access { AccessRefusal }
-import std.types { NonEmptyStr, String, Int, Bool, List, brand }
-import std.optional { Absent, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.measure { Second, second, ByteSize, byte_size, byte_size_count }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.algebra { length }
-import extdeps.crypto.signature { SignatureSuite, EcdsaP256Sha256 }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, RestBodyUndecodable }
-import extdeps.auth.jwt { JwtCompactSerialization }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, serialize_json, json_object, json_kv, json_string, json_int }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns"
   }
 }
@@ -24,21 +12,21 @@ type ApnsEnvironment
   = ApnsDevelopment
   | ApnsProduction
 
-fn apns_host(e: ApnsEnvironment) -> NonEmptyStr {
+fn apns_host(e: ApnsEnvironment) -> std.types.NonEmptyStr {
   match e {
-    ApnsDevelopment => "api.sandbox.push.apple.com" as NonEmptyStr
-    ApnsProduction => "api.push.apple.com" as NonEmptyStr
+    ApnsDevelopment => "api.sandbox.push.apple.com" as std.types.NonEmptyStr
+    ApnsProduction => "api.push.apple.com" as std.types.NonEmptyStr
   }
 }
 
 
-type ApnsKeyId = NonEmptyStr where brand("ApnsKeyId")
-type AppleTeamId = NonEmptyStr where brand("AppleTeamId")
+type ApnsKeyId = std.types.NonEmptyStr where brand("ApnsKeyId")
+type AppleTeamId = std.types.NonEmptyStr where brand("AppleTeamId")
 
-data apns_provider_token_suite: SignatureSuite = EcdsaP256Sha256
+data apns_provider_token_suite: extdeps.crypto.signature.SignatureSuite = extdeps.crypto.signature.EcdsaP256Sha256
 
-data apns_provider_token_max_age: Second = second(count: 3600)
-data apns_provider_token_min_refresh: Second = second(count: 1200)
+data apns_provider_token_max_age: std.measure.Second = std.measure.second(count: 3600)
+data apns_provider_token_min_refresh: std.measure.Second = std.measure.second(count: 1200)
 
 type ApnsProviderIdentity {
   team_id: AppleTeamId
@@ -46,20 +34,20 @@ type ApnsProviderIdentity {
 }
 
 fn apns_provider_token_claims_json(identity: ApnsProviderIdentity, issued_at: Int) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "iss", value: json_string(s: identity.team_id as String)),
-    json_kv(key: "iat", value: json_int(n: issued_at)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "iss", value: extdeps.languages.json.emit.json_string(s: identity.team_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "iat", value: extdeps.languages.json.emit.json_int(n: issued_at)),
   ]))
 }
 
-type ApnsTopic = NonEmptyStr where brand("ApnsTopic")
+type ApnsTopic = std.types.NonEmptyStr where brand("ApnsTopic")
 
 type ApnsPushType =
   | PushTypeAlert
 
-fn apns_push_type_wire(t: ApnsPushType) -> NonEmptyStr {
+fn apns_push_type_wire(t: ApnsPushType) -> std.types.NonEmptyStr {
   match t {
-    PushTypeAlert => "alert" as NonEmptyStr
+    PushTypeAlert => "alert" as std.types.NonEmptyStr
   }
 }
 
@@ -74,11 +62,11 @@ fn apns_priority_wire(p: ApnsPriority) -> Int {
   }
 }
 
-type ApnsCollapseId = NonEmptyStr where brand("ApnsCollapseId")
-data apns_collapse_id_max_size: ByteSize = byte_size(count: 64)
+type ApnsCollapseId = std.types.NonEmptyStr where brand("ApnsCollapseId")
+data apns_collapse_id_max_size: std.measure.ByteSize = std.measure.byte_size(count: 64)
 
-fn apns_collapse_id(value: NonEmptyStr) -> ApnsCollapseId? {
-  if length(xs: bytes_octets(b: utf8_encode_bytes(s: value as String))) <= byte_size_count(apns_collapse_id_max_size) { Present { value: value as ApnsCollapseId } } else { none }
+fn apns_collapse_id(value: std.types.NonEmptyStr) -> ApnsCollapseId? {
+  if std.algebra.length(xs: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: value as String))) <= std.measure.byte_size_count(apns_collapse_id_max_size) { std.optional.Present { value: value as ApnsCollapseId } } else { none }
 }
 
 type ApnsInterruptionLevel
@@ -86,24 +74,24 @@ type ApnsInterruptionLevel
   | InterruptionActive
   | InterruptionTimeSensitive
 
-fn apns_interruption_level_wire(l: ApnsInterruptionLevel) -> NonEmptyStr {
+fn apns_interruption_level_wire(l: ApnsInterruptionLevel) -> std.types.NonEmptyStr {
   match l {
-    InterruptionPassive => "passive" as NonEmptyStr
-    InterruptionActive => "active" as NonEmptyStr
-    InterruptionTimeSensitive => "time-sensitive" as NonEmptyStr
+    InterruptionPassive => "passive" as std.types.NonEmptyStr
+    InterruptionActive => "active" as std.types.NonEmptyStr
+    InterruptionTimeSensitive => "time-sensitive" as std.types.NonEmptyStr
   }
 }
 
-data apns_time_sensitive_entitlement_key: NonEmptyStr = "com.apple.developer.usernotifications.time-sensitive"
+data apns_time_sensitive_entitlement_key: std.types.NonEmptyStr = "com.apple.developer.usernotifications.time-sensitive"
 
 type ApnsSound
   = SoundSilent
   | SoundSystemDefault
 
 type ApnsAlert {
-  title: NonEmptyStr
-  subtitle: NonEmptyStr?
-  body: NonEmptyStr
+  title: std.types.NonEmptyStr
+  subtitle: std.types.NonEmptyStr?
+  body: std.types.NonEmptyStr
 }
 
 type ApnsAps {
@@ -111,16 +99,16 @@ type ApnsAps {
   mutable_content: Bool
   sound: ApnsSound
   interruption_level: ApnsInterruptionLevel
-  category: NonEmptyStr?
+  category: std.types.NonEmptyStr?
 }
 
-data apns_payload_max_size: ByteSize = byte_size(count: 4096)
+data apns_payload_max_size: std.measure.ByteSize = std.measure.byte_size(count: 4096)
 
-type ApnsDeviceToken = NonEmptyStr where brand("ApnsDeviceToken")
+type ApnsDeviceToken = std.types.NonEmptyStr where brand("ApnsDeviceToken")
 
 type ApnsCustomKey {
-  key: NonEmptyStr
-  value: NonEmptyStr
+  key: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type ApnsRequest {
@@ -131,55 +119,55 @@ type ApnsRequest {
   priority: ApnsPriority
   collapse_id: ApnsCollapseId
   aps: ApnsAps
-  custom: List<ApnsCustomKey>
+  custom: std.types.List<ApnsCustomKey>
 }
 
-data apns_device_path_prefix: NonEmptyStr = "/3/device/"
+data apns_device_path_prefix: std.types.NonEmptyStr = "/3/device/"
 
-fn apns_request_url(r: ApnsRequest) -> NonEmptyStr {
-  join(["https://", apns_host(e: r.environment) as String, apns_device_path_prefix as String, r.device_token as String], "") as NonEmptyStr
+fn apns_request_url(r: ApnsRequest) -> std.types.NonEmptyStr {
+  join(["https://", apns_host(e: r.environment) as String, apns_device_path_prefix as String, r.device_token as String], "") as std.types.NonEmptyStr
 }
 
 type ApnsHeader {
-  name: NonEmptyStr
-  value: NonEmptyStr
+  name: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
-fn apns_request_headers(r: ApnsRequest) -> List<ApnsHeader> {
+fn apns_request_headers(r: ApnsRequest) -> std.types.List<ApnsHeader> {
   [
-    ApnsHeader { name: "apns-topic", value: r.topic as NonEmptyStr },
+    ApnsHeader { name: "apns-topic", value: r.topic as std.types.NonEmptyStr },
     ApnsHeader { name: "apns-push-type", value: apns_push_type_wire(t: r.push_type) },
-    ApnsHeader { name: "apns-priority", value: to_string(apns_priority_wire(p: r.priority)) as NonEmptyStr },
-    ApnsHeader { name: "apns-collapse-id", value: r.collapse_id as NonEmptyStr },
+    ApnsHeader { name: "apns-priority", value: to_string(apns_priority_wire(p: r.priority)) as std.types.NonEmptyStr },
+    ApnsHeader { name: "apns-collapse-id", value: r.collapse_id as std.types.NonEmptyStr },
   ]
 }
 
-fn apns_authorization_header(token: JwtCompactSerialization) -> ApnsHeader {
-  ApnsHeader { name: "authorization", value: join(["bearer ", token as String], "") as NonEmptyStr }
+fn apns_authorization_header(token: extdeps.auth.jwt.JwtCompactSerialization) -> ApnsHeader {
+  ApnsHeader { name: "authorization", value: join(["bearer ", token as String], "") as std.types.NonEmptyStr }
 }
 
-data apns_id_header_name: NonEmptyStr = "apns-id"
+data apns_id_header_name: std.types.NonEmptyStr = "apns-id"
 
-fn apns_alert_json(a: ApnsAlert) -> JsonValue {
-  json_object(members: concat(
-    [json_kv(key: "title", value: json_string(s: a.title as String))],
+fn apns_alert_json(a: ApnsAlert) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
+    [extdeps.languages.json.emit.json_kv(key: "title", value: extdeps.languages.json.emit.json_string(s: a.title as String))],
     concat(
-      match a.subtitle { Absent => []  Present { value: st } => [json_kv(key: "subtitle", value: json_string(s: st as String))] },
-      [json_kv(key: "body", value: json_string(s: a.body as String))],
+      match a.subtitle { std.optional.Absent => []  std.optional.Present { value: st } => [extdeps.languages.json.emit.json_kv(key: "subtitle", value: extdeps.languages.json.emit.json_string(s: st as String))] },
+      [extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.json_string(s: a.body as String))],
     ),
   ))
 }
 
-fn apns_aps_json(aps: ApnsAps) -> JsonValue {
-  json_object(members: concat(
-    [json_kv(key: "alert", value: apns_alert_json(a: aps.alert))],
+fn apns_aps_json(aps: ApnsAps) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
+    [extdeps.languages.json.emit.json_kv(key: "alert", value: apns_alert_json(a: aps.alert))],
     concat(
-      if aps.mutable_content { [json_kv(key: "mutable-content", value: json_int(n: 1))] } else { [] },
+      if aps.mutable_content { [extdeps.languages.json.emit.json_kv(key: "mutable-content", value: extdeps.languages.json.emit.json_int(n: 1))] } else { [] },
       concat(
-        match aps.sound { SoundSilent => []  SoundSystemDefault => [json_kv(key: "sound", value: json_string(s: "default"))] },
+        match aps.sound { SoundSilent => []  SoundSystemDefault => [extdeps.languages.json.emit.json_kv(key: "sound", value: extdeps.languages.json.emit.json_string(s: "default"))] },
         concat(
-          [json_kv(key: "interruption-level", value: json_string(s: apns_interruption_level_wire(l: aps.interruption_level) as String))],
-          match aps.category { Absent => []  Present { value: c } => [json_kv(key: "category", value: json_string(s: c as String))] },
+          [extdeps.languages.json.emit.json_kv(key: "interruption-level", value: extdeps.languages.json.emit.json_string(s: apns_interruption_level_wire(l: aps.interruption_level) as String))],
+          match aps.category { std.optional.Absent => []  std.optional.Present { value: c } => [extdeps.languages.json.emit.json_kv(key: "category", value: extdeps.languages.json.emit.json_string(s: c as String))] },
         ),
       ),
     ),
@@ -187,9 +175,9 @@ fn apns_aps_json(aps: ApnsAps) -> JsonValue {
 }
 
 fn apns_payload_json(r: ApnsRequest) -> String {
-  serialize_json(v: json_object(members: concat(
-    [json_kv(key: "aps", value: apns_aps_json(aps: r.aps))],
-    map(r.custom, c => json_kv(key: c.key as String, value: json_string(s: c.value as String))),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(
+    [extdeps.languages.json.emit.json_kv(key: "aps", value: apns_aps_json(aps: r.aps))],
+    map(r.custom, c => extdeps.languages.json.emit.json_kv(key: c.key as String, value: extdeps.languages.json.emit.json_string(s: c.value as String))),
   )))
 }
 
@@ -210,20 +198,20 @@ fn apns_refusal_class(status: Int) -> ApnsRefusalClass {
 }
 
 type ApnsSendOutcome
-  = ApnsAccepted { apns_id: NonEmptyStr }
+  = ApnsAccepted { apns_id: std.types.NonEmptyStr }
   | ApnsRefused { status: Int, class: ApnsRefusalClass, reason: String }
   | ApnsUnreached { cause: String }
   | ApnsUndecodable { status: Int, cause: String }
-  | ApnsNotSent { refusal: AccessRefusal }
+  | ApnsNotSent { refusal: std.access.AccessRefusal }
 
-fn apns_send_outcome_of(rest: RestResult<String>) -> ApnsSendOutcome {
+fn apns_send_outcome_of(rest: extdeps.transports.rest.RestResult<String>) -> ApnsSendOutcome {
   match rest {
-    RestAnswered { answer } => if answer == "" { ApnsUndecodable { status: 200, cause: "accepted response carried no apns-id header" } } else { ApnsAccepted { apns_id: answer as NonEmptyStr } }
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status, body } => ApnsRefused { status: status, class: apns_refusal_class(status: status), reason: body }
-      RestTransportRefused { cause } => ApnsUnreached { cause: cause as String }
-      RestCredentialRefused { refusal: r } => ApnsNotSent { refusal: r }
-      RestBodyUndecodable { status, cause } => ApnsUndecodable { status: status, cause: cause as String }
+    extdeps.transports.rest.RestAnswered { answer } => if answer == "" { ApnsUndecodable { status: 200, cause: "accepted response carried no apns-id header" } } else { ApnsAccepted { apns_id: answer as std.types.NonEmptyStr } }
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status, body } => ApnsRefused { status: status, class: apns_refusal_class(status: status), reason: body }
+      extdeps.transports.rest.RestTransportRefused { cause } => ApnsUnreached { cause: cause as String }
+      extdeps.transports.rest.RestCredentialRefused { refusal: r } => ApnsNotSent { refusal: r }
+      extdeps.transports.rest.RestBodyUndecodable { status, cause } => ApnsUndecodable { status: status, cause: cause as String }
     }
   }
 }

@@ -1,300 +1,261 @@
 module test.claim.machine_intake.mtcollins1_virtual_media_readout_observation_witness
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { length, string_contains }
-import std.content_hash { ContentHash, Sha256Hash, lower_hex_64 }
-import extdeps.bmc.redfish_virtual_media {
-  RedfishVirtualMediaTransferProtocol,
-  TransferHttps,
-  TransferNfs,
-  TransferCifs,
-  TransferSftp,
-  redfish_virtual_media_collection_path,
-}
-import gunbc.machine_intake.mtcollins1_virtual_media_readout_observation {
-  RouteUnsettledUnread,
-  BmcMediaRouteAdmission,
-  TransferProtocolReadout,
-  ReadoutRead,
-  ReadoutRefusedUnauthenticated,
-  ReadoutNeverAttempted,
-  B0VirtualMediaReadout,
-  B0CredentialGap,
-  GapNone,
-  GapCredentialUnreachable,
-  mtcollins1_b0_virtual_media_readout,
-  mtcollins1_b0_media_route,
-  mtcollins1_b0_credential_gap,
-  b0_ladder,
-  b0_media_route_admission,
-  b0_credential_gap,
-  b0_serves_no_redfish_premise_still_holds,
-  b0_challenge_of,
-  b0_route_cause,
-  route_is_unsettled,
-  ladder_status,
-  ladder_answered,
-  ladder_answered_with,
-  ladder_answered_not,
-  ladder_is_get_only,
-}
 
-fn cause_contains(route: BmcMediaRouteAdmission, pattern: String) -> Bool {
-  match b0_route_cause(route: route) {
-    Present { value: cause } => string_contains(s: cause, pattern: pattern)
-    Absent => false
+fn cause_contains(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.BmcMediaRouteAdmission, pattern: String) -> Bool {
+  match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_route_cause(route: route) {
+    std.optional.Present { value: cause } => std.algebra.string_contains(s: cause, pattern: pattern)
+    std.optional.Absent => false
   }
 }
 
-fn challenge_contains(readout: B0VirtualMediaReadout, pattern: String) -> Bool {
-  match b0_challenge_of(readout: readout) {
-    Present { value: challenge } => string_contains(s: challenge, pattern: pattern)
-    Absent => false
+fn challenge_contains(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout, pattern: String) -> Bool {
+  match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_challenge_of(readout: readout) {
+    std.optional.Present { value: challenge } => std.algebra.string_contains(s: challenge, pattern: pattern)
+    std.optional.Absent => false
   }
 }
 
-fn with_readout(readout: TransferProtocolReadout) -> B0VirtualMediaReadout {
-  B0VirtualMediaReadout {
-    endpoint: mtcollins1_b0_virtual_media_readout.endpoint,
-    firmware: mtcollins1_b0_virtual_media_readout.firmware,
-    identity: mtcollins1_b0_virtual_media_readout.identity,
-    ladder: mtcollins1_b0_virtual_media_readout.ladder,
+fn with_readout(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.TransferProtocolReadout) -> gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+    endpoint: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.endpoint,
+    firmware: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.firmware,
+    identity: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.identity,
+    ladder: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.ladder,
     transfer_protocol_readout: readout,
-    candidate_locators: mtcollins1_b0_virtual_media_readout.candidate_locators,
-    redfish_service_root_served: mtcollins1_b0_virtual_media_readout.redfish_service_root_served,
-    offered_auth_schemes: mtcollins1_b0_virtual_media_readout.offered_auth_schemes,
-    credential_gap: mtcollins1_b0_virtual_media_readout.credential_gap,
-    firmware_converge_live_at_observation: mtcollins1_b0_virtual_media_readout.firmware_converge_live_at_observation,
-    observed_at: mtcollins1_b0_virtual_media_readout.observed_at,
-    discovered_surfaces: mtcollins1_b0_virtual_media_readout.discovered_surfaces,
-    raw_capture_digest: mtcollins1_b0_virtual_media_readout.raw_capture_digest,
-    authenticated_refusal_captures: mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures,
+    candidate_locators: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.candidate_locators,
+    redfish_service_root_served: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.redfish_service_root_served,
+    offered_auth_schemes: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.offered_auth_schemes,
+    credential_gap: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.credential_gap,
+    firmware_converge_live_at_observation: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.firmware_converge_live_at_observation,
+    observed_at: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.observed_at,
+    discovered_surfaces: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.discovered_surfaces,
+    raw_capture_digest: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.raw_capture_digest,
+    authenticated_refusal_captures: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures,
   }
 }
 
-fn with_credential_gap(gap: B0CredentialGap) -> B0VirtualMediaReadout {
-  B0VirtualMediaReadout {
-    endpoint: mtcollins1_b0_virtual_media_readout.endpoint,
-    firmware: mtcollins1_b0_virtual_media_readout.firmware,
-    identity: mtcollins1_b0_virtual_media_readout.identity,
-    ladder: mtcollins1_b0_virtual_media_readout.ladder,
-    transfer_protocol_readout: mtcollins1_b0_virtual_media_readout.transfer_protocol_readout,
-    candidate_locators: mtcollins1_b0_virtual_media_readout.candidate_locators,
-    redfish_service_root_served: mtcollins1_b0_virtual_media_readout.redfish_service_root_served,
-    offered_auth_schemes: mtcollins1_b0_virtual_media_readout.offered_auth_schemes,
+fn with_credential_gap(gap: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0CredentialGap) -> gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+    endpoint: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.endpoint,
+    firmware: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.firmware,
+    identity: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.identity,
+    ladder: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.ladder,
+    transfer_protocol_readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.transfer_protocol_readout,
+    candidate_locators: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.candidate_locators,
+    redfish_service_root_served: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.redfish_service_root_served,
+    offered_auth_schemes: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.offered_auth_schemes,
     credential_gap: gap,
-    firmware_converge_live_at_observation: mtcollins1_b0_virtual_media_readout.firmware_converge_live_at_observation,
-    observed_at: mtcollins1_b0_virtual_media_readout.observed_at,
-    discovered_surfaces: mtcollins1_b0_virtual_media_readout.discovered_surfaces,
-    raw_capture_digest: mtcollins1_b0_virtual_media_readout.raw_capture_digest,
-    authenticated_refusal_captures: mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures,
+    firmware_converge_live_at_observation: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.firmware_converge_live_at_observation,
+    observed_at: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.observed_at,
+    discovered_surfaces: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.discovered_surfaces,
+    raw_capture_digest: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.raw_capture_digest,
+    authenticated_refusal_captures: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures,
   }
 }
 
-fn never_attempted() -> B0VirtualMediaReadout {
-  B0VirtualMediaReadout {
-    endpoint: mtcollins1_b0_virtual_media_readout.endpoint,
-    firmware: mtcollins1_b0_virtual_media_readout.firmware,
-    identity: mtcollins1_b0_virtual_media_readout.identity,
+fn never_attempted() -> gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+    endpoint: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.endpoint,
+    firmware: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.firmware,
+    identity: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.identity,
     ladder: [],
-    transfer_protocol_readout: ReadoutNeverAttempted,
+    transfer_protocol_readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutNeverAttempted,
     candidate_locators: [],
     redfish_service_root_served: false,
     offered_auth_schemes: [],
-    credential_gap: mtcollins1_b0_virtual_media_readout.credential_gap,
+    credential_gap: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.credential_gap,
     firmware_converge_live_at_observation: false,
-    observed_at: mtcollins1_b0_virtual_media_readout.observed_at,
+    observed_at: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.observed_at,
     discovered_surfaces: [],
-    raw_capture_digest: mtcollins1_b0_virtual_media_readout.raw_capture_digest,
+    raw_capture_digest: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.raw_capture_digest,
     authenticated_refusal_captures: [],
   }
 }
 
-fn admitted(protocols: List<RedfishVirtualMediaTransferProtocol>) -> B0VirtualMediaReadout {
-  with_readout(readout: ReadoutRead { protocols: protocols })
+fn admitted(protocols: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol>) -> gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
+  with_readout(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutRead { protocols: protocols })
 }
 
-fn digest_is_sha256(hash: ContentHash) -> Bool {
+fn digest_is_sha256(hash: std.content_hash.ContentHash) -> Bool {
   match hash {
-    Sha256Hash(digest) => lower_hex_64(value: digest.hex as String)
+    std.content_hash.Sha256Hash(digest) => std.content_hash.lower_hex_64(value: digest.hex as String)
     _ => false
   }
 }
 
-fn lists_both_cited_collections(readout: B0VirtualMediaReadout) -> Bool {
-  length(xs: readout.candidate_locators) == 2
+fn lists_both_cited_collections(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout) -> Bool {
+  std.algebra.length(xs: readout.candidate_locators) == 2
     && readout.candidate_locators.all(l =>
-      redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Managers/Self/VirtualMedia"
-        || redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Systems/1/VirtualMedia")
+      extdeps.bmc.redfish_virtual_media.redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Managers/Self/VirtualMedia"
+        || extdeps.bmc.redfish_virtual_media.redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Systems/1/VirtualMedia")
     && readout.candidate_locators.any(l =>
-      redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Managers/Self/VirtualMedia")
+      extdeps.bmc.redfish_virtual_media.redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Managers/Self/VirtualMedia")
     && readout.candidate_locators.any(l =>
-      redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Systems/1/VirtualMedia")
+      extdeps.bmc.redfish_virtual_media.redfish_virtual_media_collection_path(parent: l.parent) == "/redfish/v1/Systems/1/VirtualMedia")
 }
 
 test fn b0_selects_neither_route_and_says_why() -> Bool {
-  route_is_unsettled(route: mtcollins1_b0_media_route)
-    && cause_contains(route: mtcollins1_b0_media_route, pattern: "401")
-    && cause_contains(route: mtcollins1_b0_media_route, pattern: "TransferProtocolType")
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.route_is_unsettled(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_media_route)
+    && cause_contains(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_media_route, pattern: "401")
+    && cause_contains(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_media_route, pattern: "TransferProtocolType")
 }
 
 test fn b0_readout_is_the_refused_arm() -> Bool {
-  match mtcollins1_b0_virtual_media_readout.transfer_protocol_readout {
-    ReadoutRefusedUnauthenticated { challenge: _ } => true
+  match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.transfer_protocol_readout {
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutRefusedUnauthenticated { challenge: _ } => true
     _ => false
   }
 }
 
 test fn b0_empty_admitted_list_is_a_different_state_from_unread() -> Bool {
-  (match with_readout(readout: ReadoutRead { protocols: [] }).transfer_protocol_readout {
-    ReadoutRefusedUnauthenticated { challenge: _ } => false
-    ReadoutRead { protocols: p } => length(xs: p) == 0
-    ReadoutNeverAttempted => false
+  (match with_readout(readout: (gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutRead { protocols: [] })).transfer_protocol_readout {
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutRefusedUnauthenticated { challenge: _ } => false
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutRead { protocols: p } => std.algebra.length(xs: p) == 0
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ReadoutNeverAttempted => false
   })
-    && (match b0_media_route_admission(readout: admitted(protocols: [])) {
-      RouteUnsettledUnread { cause: cause } => string_contains(s: cause, pattern: "admitted no protocol at all")
+    && (match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [])) {
+      gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.RouteUnsettledUnread { cause: cause } => std.algebra.string_contains(s: cause, pattern: "admitted no protocol at all")
       _ => false
     })
 }
 
 test fn b0_refusal_carries_the_offered_schemes() -> Bool {
-  challenge_contains(readout: mtcollins1_b0_virtual_media_readout, pattern: "Basic")
-    && challenge_contains(readout: mtcollins1_b0_virtual_media_readout, pattern: "X-Auth-Token")
+  challenge_contains(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, pattern: "Basic")
+    && challenge_contains(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, pattern: "X-Auth-Token")
 }
 
 test fn b0_service_root_served_and_collections_refused() -> Bool {
-  mtcollins1_b0_virtual_media_readout.redfish_service_root_served
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/", status: 200)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Managers/Self/VirtualMedia", status: 401)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Managers/Self", status: 401)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Systems/1/VirtualMedia", status: 401)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Systems", status: 401)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/api/settings/media/general", status: 401)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/", status: 200)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.redfish_service_root_served
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/", status: 200)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Managers/Self/VirtualMedia", status: 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Managers/Self", status: 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Systems/1/VirtualMedia", status: 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Systems", status: 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/api/settings/media/general", status: 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/", status: 200)
 }
 
 test fn b0_oem_surface_is_present_but_unauthenticated() -> Bool {
-  ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/api/session", status: 404)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/api/settings/media/general", status: 401)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/api/session", status: 404)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/api/settings/media/general", status: 401)
 }
 
 test fn b0_ladder_is_get_only_and_complete() -> Bool {
-  ladder_is_get_only(readout: mtcollins1_b0_virtual_media_readout)
-    && length(xs: b0_ladder) == 15
-    && b0_ladder.all(r => r.status > 0)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_is_get_only(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout)
+    && std.algebra.length(xs: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder) == 15
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.all(r => r.status > 0)
 }
 
 test fn b0_https_admitted_selects_direct_redfish_https() -> Bool {
-  b0_media_route_admission(readout: admitted(protocols: [TransferHttps])) == DirectRedfishHttps
-    && b0_media_route_admission(readout: admitted(protocols: [TransferNfs, TransferHttps])) == DirectRedfishHttps
-    && b0_media_route_admission(readout: admitted(protocols: [TransferHttps, TransferNfs])) == DirectRedfishHttps
-    && b0_media_route_admission(readout: admitted(protocols: [TransferCifs, TransferHttps])) == DirectRedfishHttps
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferHttps])) == DirectRedfishHttps
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferNfs, extdeps.bmc.redfish_virtual_media.TransferHttps])) == DirectRedfishHttps
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferHttps, extdeps.bmc.redfish_virtual_media.TransferNfs])) == DirectRedfishHttps
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferCifs, extdeps.bmc.redfish_virtual_media.TransferHttps])) == DirectRedfishHttps
 }
 
 test fn b0_nfs_alone_selects_the_relay() -> Bool {
-  b0_media_route_admission(readout: admitted(protocols: [TransferNfs])) == NfsRelayThroughHolder
-    && b0_media_route_admission(readout: admitted(protocols: [TransferCifs, TransferNfs])) == NfsRelayThroughHolder
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferNfs])) == NfsRelayThroughHolder
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferCifs, extdeps.bmc.redfish_virtual_media.TransferNfs])) == NfsRelayThroughHolder
 }
 
 test fn b0_non_https_sets_relay_and_only_a_non_answer_takes_neither() -> Bool {
-  b0_media_route_admission(readout: admitted(protocols: [TransferCifs])) == NfsRelayThroughHolder
-    && b0_media_route_admission(readout: admitted(protocols: [TransferSftp])) == NfsRelayThroughHolder
-    && b0_media_route_admission(readout: admitted(protocols: [TransferSftp, TransferCifs])) == NfsRelayThroughHolder
-    && route_is_unsettled(route: b0_media_route_admission(readout: admitted(protocols: [])))
-    && route_is_unsettled(route: b0_media_route_admission(readout: mtcollins1_b0_virtual_media_readout))
-    && route_is_unsettled(route: b0_media_route_admission(readout: never_attempted()))
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferCifs])) == NfsRelayThroughHolder
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferSftp])) == NfsRelayThroughHolder
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [extdeps.bmc.redfish_virtual_media.TransferSftp, extdeps.bmc.redfish_virtual_media.TransferCifs])) == NfsRelayThroughHolder
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.route_is_unsettled(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [])))
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.route_is_unsettled(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout))
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.route_is_unsettled(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: never_attempted()))
 }
 
 test fn b0_unread_never_authorizes_the_relay() -> Bool {
-  b0_media_route_admission(readout: mtcollins1_b0_virtual_media_readout) != NfsRelayThroughHolder
-    && b0_media_route_admission(readout: never_attempted()) != NfsRelayThroughHolder
-    && b0_media_route_admission(readout: admitted(protocols: [])) != NfsRelayThroughHolder
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout) != NfsRelayThroughHolder
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: never_attempted()) != NfsRelayThroughHolder
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: admitted(protocols: [])) != NfsRelayThroughHolder
 }
 
 test fn b0_serves_no_redfish_premise_is_false_on_0_45() -> Bool {
-  !b0_serves_no_redfish_premise_still_holds(readout: mtcollins1_b0_virtual_media_readout)
-    && b0_serves_no_redfish_premise_still_holds(readout: never_attempted())
+  !gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_serves_no_redfish_premise_still_holds(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_serves_no_redfish_premise_still_holds(readout: never_attempted())
 }
 
 test fn b0_gap_names_the_readonly_principal() -> Bool {
-  match mtcollins1_b0_credential_gap {
-    GapCredentialUnreachable { principal: principal, cause: cause } =>
-      string_contains(s: principal, pattern: "gunbc_health")
-        && string_contains(s: principal, pattern: "ReadOnly")
-        && string_contains(s: principal, pattern: "not the principal for this read")
-        && string_contains(s: cause, pattern: "fleet-converge")
-    GapNone => false
+  match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_credential_gap {
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapCredentialUnreachable { principal: principal, cause: cause } =>
+      std.algebra.string_contains(s: principal, pattern: "gunbc_health")
+        && std.algebra.string_contains(s: principal, pattern: "ReadOnly")
+        && std.algebra.string_contains(s: principal, pattern: "not the principal for this read")
+        && std.algebra.string_contains(s: cause, pattern: "fleet-converge")
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapNone => false
   }
 }
 
 test fn b0_gap_and_route_causes_are_distinct_failures() -> Bool {
-  !cause_contains(route: mtcollins1_b0_media_route, pattern: "no ADC")
-    && match mtcollins1_b0_credential_gap {
-      GapCredentialUnreachable { cause: cause } => !string_contains(s: cause, pattern: "401")
-      GapNone => false
+  !cause_contains(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_media_route, pattern: "no ADC")
+    && match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_credential_gap {
+      gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapCredentialUnreachable { cause: cause } => !std.algebra.string_contains(s: cause, pattern: "401")
+      gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapNone => false
     }
 }
 
 test fn b0_credential_availability_alone_never_selects_a_route() -> Bool {
-  route_is_unsettled(route: b0_media_route_admission(readout: with_credential_gap(gap: GapNone)))
-    && (match b0_credential_gap(readout: with_credential_gap(gap: GapNone)) {
-      GapNone => true
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.route_is_unsettled(route: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: with_credential_gap(gap: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapNone)))
+    && (match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_credential_gap(readout: with_credential_gap(gap: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapNone)) {
+      gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.GapNone => true
       _ => false
     })
 }
 
 test fn b0_never_attempted_is_distinct_from_refused() -> Bool {
-  (match b0_media_route_admission(readout: never_attempted()) {
-    RouteUnsettledUnread { cause: cause } => string_contains(s: cause, pattern: "no VirtualMedia read has been attempted")
+  (match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_media_route_admission(readout: never_attempted()) {
+    gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.RouteUnsettledUnread { cause: cause } => std.algebra.string_contains(s: cause, pattern: "no VirtualMedia read has been attempted")
     _ => false
   })
-    && (match b0_challenge_of(readout: never_attempted()) { Absent => true  _ => false })
-    && (match b0_challenge_of(readout: mtcollins1_b0_virtual_media_readout) { Present { value: _ } => true  _ => false })
+    && (match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_challenge_of(readout: never_attempted()) { std.optional.Absent => true  _ => false })
+    && (match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_challenge_of(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout) { std.optional.Present { value: _ } => true  _ => false })
 }
 
 test fn b0_receipt_is_evidence_bound_and_address_pinned() -> Bool {
-  mtcollins1_b0_virtual_media_readout.endpoint.host == "192.168.1.228"
-    && mtcollins1_b0_virtual_media_readout.observed_at == 1793073612000
-    && digest_is_sha256(hash: mtcollins1_b0_virtual_media_readout.raw_capture_digest)
-    && length(xs: mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures) == 2
-    && mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures.all(digest_is_sha256)
-    && lists_both_cited_collections(readout: mtcollins1_b0_virtual_media_readout)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.endpoint.host == "192.168.1.228"
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.observed_at == 1793073612000
+    && digest_is_sha256(hash: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.raw_capture_digest)
+    && std.algebra.length(xs: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures) == 2
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.authenticated_refusal_captures.all(digest_is_sha256)
+    && lists_both_cited_collections(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout)
 }
 
 test fn b0_receipt_is_firmware_dated() -> Bool {
-  match mtcollins1_b0_virtual_media_readout.firmware {
-    Present { value: f } => string_contains(s: f.raw_version, pattern: "0.45")
-    Absent => false
+  match gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.firmware {
+    std.optional.Present { value: f } => std.algebra.string_contains(s: f.raw_version, pattern: "0.45")
+    std.optional.Absent => false
   }
 }
 
 test fn b0_ladder_attributes_each_row_to_the_server_that_answered() -> Bool {
-  b0_ladder.all(r => r.served_by == "AMI MegaRAC Redfish Service" || r.served_by == "lighttpd")
-    && b0_ladder.any(r => r.path == "/redfish/v1/" && r.served_by == "AMI MegaRAC Redfish Service")
-    && b0_ladder.any(r => r.path == "/redfish/v1/Managers/Self/VirtualMedia" && r.served_by == "AMI MegaRAC Redfish Service")
-    && b0_ladder.any(r => r.path == "/api/settings/media/general" && r.served_by == "lighttpd")
-    && b0_ladder.any(r => r.path == "/" && r.served_by == "lighttpd")
-    && b0_ladder.any(r => r.path == "/" && r.status == 200 && r.served_by == "lighttpd")
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.all(r => r.served_by == "AMI MegaRAC Redfish Service" || r.served_by == "lighttpd")
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.any(r => r.path == "/redfish/v1/" && r.served_by == "AMI MegaRAC Redfish Service")
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.any(r => r.path == "/redfish/v1/Managers/Self/VirtualMedia" && r.served_by == "AMI MegaRAC Redfish Service")
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.any(r => r.path == "/api/settings/media/general" && r.served_by == "lighttpd")
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.any(r => r.path == "/" && r.served_by == "lighttpd")
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.any(r => r.path == "/" && r.status == 200 && r.served_by == "lighttpd")
 }
 
 test fn b0_every_root_form_serves_200() -> Bool {
-  ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish", status: 200)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1", status: 200)
-    && ladder_answered_with(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/", status: 200)
-    && ladder_answered_not(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish", status: 401)
-    && ladder_answered_not(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1", status: 401)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish", status: 200)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1", status: 200)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/", status: 200)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_not(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish", status: 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_not(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1", status: 401)
 }
 
 test fn b0_refusal_is_about_bodies_not_the_collection_being_absent() -> Bool {
-  b0_ladder.all(r => r.served_by == "lighttpd" || r.status == 200 || r.status == 401)
-    && ladder_answered_not(readout: mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Managers/Self/VirtualMedia", status: 404)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder.all(r => r.served_by == "lighttpd" || r.status == 200 || r.status == 401)
+    && gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_not(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: "/redfish/v1/Managers/Self/VirtualMedia", status: 404)
 }
 
 test fn b0_deleting_a_ladder_row_fails_every_door_rather_than_passing_one() -> Bool {
-  let path: NonEmptyStr = "/redfish/v1/Managers/Self/VirtualMedia"
-  let thinned = with_readout(readout: mtcollins1_b0_virtual_media_readout.transfer_protocol_readout)
-  let without = B0VirtualMediaReadout {
+  let path: std.types.NonEmptyStr = "/redfish/v1/Managers/Self/VirtualMedia"
+  let thinned = with_readout(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout.transfer_protocol_readout)
+  let without = gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.B0VirtualMediaReadout {
     endpoint: thinned.endpoint,
     firmware: thinned.firmware,
     identity: thinned.identity,
@@ -310,9 +271,9 @@ test fn b0_deleting_a_ladder_row_fails_every_door_rather_than_passing_one() -> B
     raw_capture_digest: thinned.raw_capture_digest,
     authenticated_refusal_captures: thinned.authenticated_refusal_captures,
   }
-  ladder_answered(readout: mtcollins1_b0_virtual_media_readout, path: path)
-    && length(xs: without.ladder) == length(xs: b0_ladder) - 1
-    && !ladder_answered(readout: without, path: path)
-    && !ladder_answered_with(readout: without, path: path, status: 401)
-    && !ladder_answered_not(readout: without, path: path, status: 404)
+  gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered(readout: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.mtcollins1_b0_virtual_media_readout, path: path)
+    && std.algebra.length(xs: without.ladder) == std.algebra.length(xs: gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.b0_ladder) - 1
+    && !gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered(readout: without, path: path)
+    && !gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_with(readout: without, path: path, status: 401)
+    && !gunbc.machine_intake.mtcollins1_virtual_media_readout_observation.ladder_answered_not(readout: without, path: path, status: 404)
 }

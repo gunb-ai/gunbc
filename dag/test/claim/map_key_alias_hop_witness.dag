@@ -1,26 +1,18 @@
 module test.claim.map_key_alias_hop_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_structural_alias_hop_follows_to_its_target() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module map_key_alias_hop_witness.structural\n\ntype AliasedPayload {\n  tag: Int\n}\n\ntype StructuralKeyAlias = AliasedPayload\n\ntype AliasHopTable {\n  entries: Map<StructuralKeyAlias, Int>\n}\n"))
+fn w_structural_alias_hop_follows_to_its_target() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_alias_hop_witness.structural\n\ntype AliasedPayload {\n  tag: Int\n}\n\ntype StructuralKeyAlias = AliasedPayload\n\ntype AliasHopTable {\n  entries: Map<StructuralKeyAlias, Int>\n}\n"))
 }
 
-fn w_realized_alias_does_not_hop() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module map_key_alias_hop_witness.realized\n\ntype RealizedAliasPayload {\n  tag: Int\n}\n\ntype Bytes = RealizedAliasPayload\n\ntype AliasHopRealizedTable {\n  entries: Map<Bytes, Int>\n}\n"))
+fn w_realized_alias_does_not_hop() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_alias_hop_witness.realized\n\ntype RealizedAliasPayload {\n  tag: Int\n}\n\ntype Bytes = RealizedAliasPayload\n\ntype AliasHopRealizedTable {\n  entries: Map<Bytes, Int>\n}\n"))
 }
 
-test data structural_alias_hop_follows_to_its_target: CompileFixtureRow =
-  row_with_emitted_text(w_structural_alias_hop_follows_to_its_target(), "src/map_key_alias_hop_witness_structural.rs", ["Eq, std::hash::Hash)]\npub struct AliasedPayload"], [])
+test data structural_alias_hop_follows_to_its_target: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_structural_alias_hop_follows_to_its_target(), "src/map_key_alias_hop_witness_structural.rs", ["Eq, std::hash::Hash)]\npub struct AliasedPayload"], [])
 
-test data realized_alias_does_not_hop: CompileFixtureRow =
-  row_with_emitted_text(w_realized_alias_does_not_hop(), "src/map_key_alias_hop_witness_realized.rs", ["pub struct RealizedAliasPayload"], ["std::hash::Hash"])
+test data realized_alias_does_not_hop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_realized_alias_does_not_hop(), "src/map_key_alias_hop_witness_realized.rs", ["pub struct RealizedAliasPayload"], ["std::hash::Hash"])

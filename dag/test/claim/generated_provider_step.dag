@@ -1,155 +1,140 @@
 module test.claim.generated_provider_step
 
-import std.types { Bool, List, NonEmptyStr, SourceSpan }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.generated_provider {
-  GeneratedProviderDemand, GeneratedProviderSite, GeneratedConversionRoute, GeneratedListHead,
-  ObservedProviderDemand, GeneratedProviderObservation, GeneratedProviderUnavailableCause, ProviderAcquisitionStep, ProviderSatisfied, ProviderModuleAvailable, ProviderModuleAbsent,
-  ProviderModuleUnreadable, ProviderModuleAmbiguous, ProviderDeclarationAbsent, ProviderDeclarationRefused,
-  UnavailableModuleAbsent, UnavailableModuleUnreadable, UnavailableModuleAmbiguous,
-  UnavailableDeclarationAbsent, UnavailableDeclarationRefused, AcquisitionMadeNoProgress,
-  AcquisitionComplete, AcquireModules, ProviderAcquisitionRefused,
-  generated_provider_demand, group_provider_demands, provider_acquisition_step,
-  UnavailableProviderDemand, ModuleInClosure, ModuleInPool, ModuleNotInPool,
-  observe_provider_demand, generated_provider_unavailable_message, stalled_acquisition_step
+
+fn site(start: Int) -> std.generated_provider.GeneratedProviderSite {
+  std.generated_provider.GeneratedProviderSite { cause: std.generated_provider.GeneratedConversionRoute, at: std.types.SourceSpan { file: "fixture.dag", start: start, end: start + 1 }, occurrence: std.optional.Absent }
 }
 
-fn site(start: Int) -> GeneratedProviderSite {
-  GeneratedProviderSite { cause: GeneratedConversionRoute, at: SourceSpan { file: "fixture.dag", start: start, end: start + 1 }, occurrence: Absent }
+fn unfold_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_unfold") }
+fn fold_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_fold") }
+fn list_head_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "Cons") }
+
+fn observed(d: std.generated_provider.GeneratedProviderDemand, o: std.generated_provider.GeneratedProviderObservation) -> std.generated_provider.ObservedProviderDemand {
+  std.generated_provider.ObservedProviderDemand { demand: d, observation: o }
 }
 
-fn unfold_ref() -> DeclarationRef { decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_unfold") }
-fn fold_ref() -> DeclarationRef { decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_fold") }
-fn list_head_ref() -> DeclarationRef { decl_ref(module_path: "std.algebra", decl_name: "Cons") }
-
-fn observed(d: GeneratedProviderDemand, o: GeneratedProviderObservation) -> ObservedProviderDemand {
-  ObservedProviderDemand { demand: d, observation: o }
-}
-
-fn modules_of(step: ProviderAcquisitionStep) -> List<NonEmptyStr> {
+fn modules_of(step: std.generated_provider.ProviderAcquisitionStep) -> std.types.List<std.types.NonEmptyStr> {
   match step {
-    AcquireModules { modules: ms } => [ms.head] |> concat(ms.tail)
-    AcquisitionComplete => []
-    ProviderAcquisitionRefused { refusals: _ } => []
+    std.generated_provider.AcquireModules { modules: ms } => [ms.head] |> concat(ms.tail)
+    std.generated_provider.AcquisitionComplete => []
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => []
   }
 }
 
-fn refusal_count(step: ProviderAcquisitionStep) -> Int {
+fn refusal_count(step: std.generated_provider.ProviderAcquisitionStep) -> Int {
   match step {
-    ProviderAcquisitionRefused { refusals: rs } => 1 + (rs.tail |> count)
-    AcquisitionComplete => 0
-    AcquireModules { modules: _ } => 0
+    std.generated_provider.ProviderAcquisitionRefused { refusals: rs } => 1 + (rs.tail |> count)
+    std.generated_provider.AcquisitionComplete => 0
+    std.generated_provider.AcquireModules { modules: _ } => 0
   }
 }
 
-fn first_refusal_cause_is(step: ProviderAcquisitionStep, want: GeneratedProviderUnavailableCause) -> Bool {
+fn first_refusal_cause_is(step: std.generated_provider.ProviderAcquisitionStep, want: std.generated_provider.GeneratedProviderUnavailableCause) -> Bool {
   match step {
-    ProviderAcquisitionRefused { refusals: rs } => rs.head.cause == want
-    AcquisitionComplete => false
-    AcquireModules { modules: _ } => false
+    std.generated_provider.ProviderAcquisitionRefused { refusals: rs } => rs.head.cause == want
+    std.generated_provider.AcquisitionComplete => false
+    std.generated_provider.AcquireModules { modules: _ } => false
   }
 }
 
 test fn two_sites_one_declaration_group_and_keep_both_sites() -> Bool {
-  let grouped = group_provider_demands(demands: [
-    generated_provider_demand(declaration: unfold_ref(), site: site(start: 10)),
-    generated_provider_demand(declaration: unfold_ref(), site: site(start: 20))
+  let grouped = std.generated_provider.group_provider_demands(demands: [
+    std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 10)),
+    std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 20))
   ])
   (grouped |> count) == 1
     && match grouped |> first {
-      Present { value: g } => (1 + (g.sites.tail |> count)) == 2
-      Absent => false
+      std.optional.Present { value: g } => (1 + (g.sites.tail |> count)) == 2
+      std.optional.Absent => false
     }
 }
 
 test fn distinct_declarations_stay_distinct_demands() -> Bool {
-  let grouped = group_provider_demands(demands: [
-    generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)),
-    generated_provider_demand(declaration: fold_ref(), site: site(start: 2)),
-    generated_provider_demand(declaration: list_head_ref(), site: GeneratedProviderSite { cause: GeneratedListHead, at: SourceSpan { file: "fixture.dag", start: 3, end: 4 }, occurrence: Present { value: OccurrenceSynthetic } })
+  let grouped = std.generated_provider.group_provider_demands(demands: [
+    std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)),
+    std.generated_provider.generated_provider_demand(declaration: fold_ref(), site: site(start: 2)),
+    std.generated_provider.generated_provider_demand(declaration: list_head_ref(), site: std.generated_provider.GeneratedProviderSite { cause: std.generated_provider.GeneratedListHead, at: std.types.SourceSpan { file: "fixture.dag", start: 3, end: 4 }, occurrence: std.optional.Present { value: std.occurrence_identity.OccurrenceSynthetic } })
   ])
   (grouped |> count) == 3
 }
 
 test fn two_declarations_one_module_acquire_the_module_once() -> Bool {
-  let step = provider_acquisition_step(observed: [
-    observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAvailable),
-    observed(d: generated_provider_demand(declaration: fold_ref(), site: site(start: 2)), o: ProviderModuleAvailable)
-  ], closure_modules: ["v2.std.text" as NonEmptyStr])
-  modules_of(step: step) == ["std.coercion" as NonEmptyStr]
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    observed(d: std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: std.generated_provider.ProviderModuleAvailable),
+    observed(d: std.generated_provider.generated_provider_demand(declaration: fold_ref(), site: site(start: 2)), o: std.generated_provider.ProviderModuleAvailable)
+  ], closure_modules: ["v2.std.text" as std.types.NonEmptyStr])
+  modules_of(step: step) == ["std.coercion" as std.types.NonEmptyStr]
 }
 
 test fn all_satisfied_is_the_fixed_point() -> Bool {
-  match provider_acquisition_step(observed: [
-    observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderSatisfied)
-  ], closure_modules: ["std.coercion" as NonEmptyStr]) {
-    AcquisitionComplete => true
-    AcquireModules { modules: _ } => false
-    ProviderAcquisitionRefused { refusals: _ } => false
+  match std.generated_provider.provider_acquisition_step(observed: [
+    observed(d: std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: std.generated_provider.ProviderSatisfied)
+  ], closure_modules: ["std.coercion" as std.types.NonEmptyStr]) {
+    std.generated_provider.AcquisitionComplete => true
+    std.generated_provider.AcquireModules { modules: _ } => false
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => false
   }
 }
 
 test fn no_demand_is_the_fixed_point() -> Bool {
-  match provider_acquisition_step(observed: [], closure_modules: []) {
-    AcquisitionComplete => true
-    AcquireModules { modules: _ } => false
-    ProviderAcquisitionRefused { refusals: _ } => false
+  match std.generated_provider.provider_acquisition_step(observed: [], closure_modules: []) {
+    std.generated_provider.AcquisitionComplete => true
+    std.generated_provider.AcquireModules { modules: _ } => false
+    std.generated_provider.ProviderAcquisitionRefused { refusals: _ } => false
   }
 }
 
 test fn available_module_already_in_closure_refuses_as_no_progress() -> Bool {
-  first_refusal_cause_is(step: provider_acquisition_step(observed: [
-    observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAvailable)
-  ], closure_modules: ["std.coercion" as NonEmptyStr]), want: AcquisitionMadeNoProgress)
+  first_refusal_cause_is(step: std.generated_provider.provider_acquisition_step(observed: [
+    observed(d: std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: std.generated_provider.ProviderModuleAvailable)
+  ], closure_modules: ["std.coercion" as std.types.NonEmptyStr]), want: std.generated_provider.AcquisitionMadeNoProgress)
 }
 
 test fn each_unavailable_observation_keeps_its_own_cause() -> Bool {
-  let d = generated_provider_demand(declaration: unfold_ref(), site: site(start: 1))
-  first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderModuleAbsent)], closure_modules: []), want: UnavailableModuleAbsent)
-    && first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderModuleUnreadable)], closure_modules: []), want: UnavailableModuleUnreadable)
-    && first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderModuleAmbiguous)], closure_modules: []), want: UnavailableModuleAmbiguous)
-    && first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderDeclarationAbsent)], closure_modules: []), want: UnavailableDeclarationAbsent)
-    && first_refusal_cause_is(step: provider_acquisition_step(observed: [observed(d: d, o: ProviderDeclarationRefused)], closure_modules: []), want: UnavailableDeclarationRefused)
+  let d = std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1))
+  first_refusal_cause_is(step: std.generated_provider.provider_acquisition_step(observed: [observed(d: d, o: std.generated_provider.ProviderModuleAbsent)], closure_modules: []), want: std.generated_provider.UnavailableModuleAbsent)
+    && first_refusal_cause_is(step: std.generated_provider.provider_acquisition_step(observed: [observed(d: d, o: std.generated_provider.ProviderModuleUnreadable)], closure_modules: []), want: std.generated_provider.UnavailableModuleUnreadable)
+    && first_refusal_cause_is(step: std.generated_provider.provider_acquisition_step(observed: [observed(d: d, o: std.generated_provider.ProviderModuleAmbiguous)], closure_modules: []), want: std.generated_provider.UnavailableModuleAmbiguous)
+    && first_refusal_cause_is(step: std.generated_provider.provider_acquisition_step(observed: [observed(d: d, o: std.generated_provider.ProviderDeclarationAbsent)], closure_modules: []), want: std.generated_provider.UnavailableDeclarationAbsent)
+    && first_refusal_cause_is(step: std.generated_provider.provider_acquisition_step(observed: [observed(d: d, o: std.generated_provider.ProviderDeclarationRefused)], closure_modules: []), want: std.generated_provider.UnavailableDeclarationRefused)
 }
 
 test fn refusal_names_every_unavailable_demand_and_acquires_nothing() -> Bool {
-  let step = provider_acquisition_step(observed: [
-    observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAbsent),
-    observed(d: generated_provider_demand(declaration: list_head_ref(), site: site(start: 2)), o: ProviderModuleAvailable),
-    observed(d: generated_provider_demand(declaration: fold_ref(), site: site(start: 3)), o: ProviderDeclarationAbsent)
+  let step = std.generated_provider.provider_acquisition_step(observed: [
+    observed(d: std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: std.generated_provider.ProviderModuleAbsent),
+    observed(d: std.generated_provider.generated_provider_demand(declaration: list_head_ref(), site: site(start: 2)), o: std.generated_provider.ProviderModuleAvailable),
+    observed(d: std.generated_provider.generated_provider_demand(declaration: fold_ref(), site: site(start: 3)), o: std.generated_provider.ProviderDeclarationAbsent)
   ], closure_modules: [])
   refusal_count(step: step) == 2 && (modules_of(step: step) |> count) == 0
 }
 
 test fn demand_order_does_not_change_the_step() -> Bool {
-  let a = observed(d: generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: ProviderModuleAvailable)
-  let b = observed(d: generated_provider_demand(declaration: list_head_ref(), site: site(start: 2)), o: ProviderModuleAvailable)
-  let forward = modules_of(step: provider_acquisition_step(observed: [a, b], closure_modules: []))
-  let backward = modules_of(step: provider_acquisition_step(observed: [b, a], closure_modules: []))
+  let a = observed(d: std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)), o: std.generated_provider.ProviderModuleAvailable)
+  let b = observed(d: std.generated_provider.generated_provider_demand(declaration: list_head_ref(), site: site(start: 2)), o: std.generated_provider.ProviderModuleAvailable)
+  let forward = modules_of(step: std.generated_provider.provider_acquisition_step(observed: [a, b], closure_modules: []))
+  let backward = modules_of(step: std.generated_provider.provider_acquisition_step(observed: [b, a], closure_modules: []))
   (forward |> count) == 2 && (backward |> count) == 2
     && (forward |> all(m => backward |> any(n => n == m)))
 }
 
 test fn module_in_closure_without_the_declaration_is_declaration_absent_not_module_absent() -> Bool {
-  let d = generated_provider_demand(declaration: unfold_ref(), site: site(start: 1))
-  observe_provider_demand(demand: d, fact: ModuleInClosure { declarations: ["unicode_scalar_fold" as NonEmptyStr], refused: [] }).observation == ProviderDeclarationAbsent
-    && observe_provider_demand(demand: d, fact: ModuleInClosure { declarations: ["unicode_scalar_unfold" as NonEmptyStr], refused: [] }).observation == ProviderSatisfied
-    && observe_provider_demand(demand: d, fact: ModuleInClosure { declarations: ["unicode_scalar_unfold" as NonEmptyStr], refused: ["unicode_scalar_unfold" as NonEmptyStr] }).observation == ProviderDeclarationRefused
-    && observe_provider_demand(demand: d, fact: ModuleInPool).observation == ProviderModuleAvailable
-    && observe_provider_demand(demand: d, fact: ModuleNotInPool).observation == ProviderModuleAbsent
+  let d = std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1))
+  std.generated_provider.observe_provider_demand(demand: d, fact: std.generated_provider.ModuleInClosure { declarations: ["unicode_scalar_fold" as std.types.NonEmptyStr], refused: [] }).observation == std.generated_provider.ProviderDeclarationAbsent
+    && std.generated_provider.observe_provider_demand(demand: d, fact: std.generated_provider.ModuleInClosure { declarations: ["unicode_scalar_unfold" as std.types.NonEmptyStr], refused: [] }).observation == std.generated_provider.ProviderSatisfied
+    && std.generated_provider.observe_provider_demand(demand: d, fact: std.generated_provider.ModuleInClosure { declarations: ["unicode_scalar_unfold" as std.types.NonEmptyStr], refused: ["unicode_scalar_unfold" as std.types.NonEmptyStr] }).observation == std.generated_provider.ProviderDeclarationRefused
+    && std.generated_provider.observe_provider_demand(demand: d, fact: std.generated_provider.ModuleInPool).observation == std.generated_provider.ProviderModuleAvailable
+    && std.generated_provider.observe_provider_demand(demand: d, fact: std.generated_provider.ModuleNotInPool).observation == std.generated_provider.ProviderModuleAbsent
 }
 
 test fn refusal_message_names_the_declaration_and_the_cause() -> Bool {
-  generated_provider_unavailable_message(declaration: unfold_ref(), cause: UnavailableDeclarationAbsent)
+  std.generated_provider.generated_provider_unavailable_message(declaration: unfold_ref(), cause: std.generated_provider.UnavailableDeclarationAbsent)
     == "generated provider unavailable: std.coercion.unicode_scalar_unfold -- its module does not declare it; a compiler-generated reference demands this declaration, and no authored import, fallback or inline copy stands in for it"
 }
 
 test fn a_stalled_acquisition_refuses_as_no_progress_for_its_own_demands() -> Bool {
-  let step = stalled_acquisition_step(demands: [
-    generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)),
-    generated_provider_demand(declaration: list_head_ref(), site: site(start: 2))
-  ], stalled_modules: ["std.coercion" as NonEmptyStr])
-  refusal_count(step: step) == 1 && first_refusal_cause_is(step: step, want: AcquisitionMadeNoProgress)
+  let step = std.generated_provider.stalled_acquisition_step(demands: [
+    std.generated_provider.generated_provider_demand(declaration: unfold_ref(), site: site(start: 1)),
+    std.generated_provider.generated_provider_demand(declaration: list_head_ref(), site: site(start: 2))
+  ], stalled_modules: ["std.coercion" as std.types.NonEmptyStr])
+  refusal_count(step: step) == 1 && first_refusal_cause_is(step: step, want: std.generated_provider.AcquisitionMadeNoProgress)
 }
