@@ -1,0 +1,21 @@
+module gunbc.planning.piece.v1_checked_patterns
+
+
+data v1_checked_patterns_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.v1_checked_patterns_witness")
+
+data v1_checked_patterns: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "v1-checked-patterns"),
+  identity: gunbc.planning.piece.minted(s: "rn_WGBX4AFNW8QGGY7C9P2W8TQ9YH"),
+  owner: gunbc.planning.piece.NamespaceOwner,
+  name: "v1 derives the constructor and payload bindings once per checked pattern",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "annotate_pattern_parent_enums"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer", decl_name: "extend_scope_with_pattern_node"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer_patterns", decl_name: "lookup_field_in_variant"),
+    gunbc.planning.piece.changes(module_path: "v1.compiler.infer_patterns", decl_name: "constructor_fields"),
+    gunbc.planning.piece.creates(module_path: v1_checked_patterns_witness_module),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.v1_checked_declarations.v1_checked_declarations.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: v1_checked_patterns_witness_module)],
+}
