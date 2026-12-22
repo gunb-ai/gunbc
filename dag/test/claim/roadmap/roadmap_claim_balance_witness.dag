@@ -1,149 +1,103 @@
 module test.claim.roadmap.roadmap_claim_balance_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import gunbc.principal_projection { PrincipalRef, fabric_workflow_principal }
-import std.content_hash { content_hash_atom, Fnv1a64Structural }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { RoadmapAcceptanceReceipt, Pathless }
-import gunbc.roadmap.roadmap_status { RedControlExecuted, RedObservedOnMain, HandbackDelivered }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventKind, RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
-  Claimed, Released, Progress, Retired, ResultReturned, AttemptResultOutcome, ResultPublished,
-  AcceptanceRecordedEvent, AcceptancePrEvidence, NoPullRequest,
-  ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
-  ClaimNotSettled, ClaimHistoryUnestablished, ClaimHistoryForked, ClaimHistoryMissingAncestors,
-  claim_settlement, roadmap_event_envelope,
-  RoadmapStandings, StandingsObserved,
-  ReClaimAdmitted, ReClaimRefusedOverOpen, ReClaimRefusedUnestablished,
-  claim_reclaim_append_admission, re_claim_append_step,
-}
-import gunbc.roadmap.roadmap_claim_balance {
-  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimBalanceTotals,
-  ClaimNodeBalance, ClaimLedgerRow,
-  claim_balance_projection, claim_balance_balances, claim_balance_projection_of_read,
-  claim_balance_open_ids, claim_balance_re_claimed_ids, claim_balance_open_never_reclaimed_ids,
-  claim_balance_unestablished_ids,
-}
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, roadmap_event_parent_admitted,
-}
-import gunbc.roadmap.roadmap_served_observation {
-  served_observation_claim_balance_surface, ServedObservationSurface, ServedObservationAccount, ServedObservationSource,
-  ServedObservationKind, ClaimBalanceJson,
-}
-import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import extdeps.languages.json.emit { JsonValue, JsonNumber, JsonString, JsonBool }
-import extdeps.http.server { ServedRouteTable, ServedRouteTableBuilt, ServedRouteTableBuildRefused, serve_select_route }
-import extdeps.ietf.http_semantics { HttpMethod, GET }
-import gunbc.roadmap.roadmap_serve {
-  RoadmapServeHandler, RoadmapDailyPageHandler, StandingsJsonHandler, ClaimBalanceJsonHandler,
-  roadmap_serve_route_table_build,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member,
-  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
-fn cb_principal(subject: String) -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
-    subject: subject as NonEmptyStr } }
+fn cb_principal(subject: String) -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr,
+    subject: subject as std.types.NonEmptyStr } }
 }
 
-fn cb_alice() -> EventPrincipal { cb_principal(subject: "sub-alice") }
+fn cb_alice() -> gunbc.roadmap.roadmap_event_log.EventPrincipal { cb_principal(subject: "sub-alice") }
 
-fn cb_fabric() -> EventPrincipal { EventPrincipalAuthenticated { ref: fabric_workflow_principal } }
+fn cb_fabric() -> gunbc.roadmap.roadmap_event_log.EventPrincipal { gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.fabric_workflow_principal } }
 
-fn cb_ev(identity: MintedIdentity, kind: RoadmapEventKind, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  roadmap_event_envelope(e: RoadmapEvent { identity: identity, author: cb_fabric(), parent: parent, kind: kind, recorded_at: at })
+fn cb_ev(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: identity, author: cb_fabric(), parent: parent, kind: kind, recorded_at: at })
 }
 
-fn cb_claim(identity: MintedIdentity, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cb_ev(identity: identity, kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless }, parent: parent, at: at)
+fn cb_claim(identity: gunbc.planning.piece.MintedIdentity, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  cb_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: gunbc.roadmap.roadmap_model.Pathless }, parent: parent, at: at)
 }
 
-fn cb_result(identity: MintedIdentity, claim_id: RoadmapEventId, attempt: String, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cb_ev(identity: identity, kind: ResultReturned {
-    attempt: attempt as NonEmptyStr, claim: claim_id,
-    outcome: ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17990" as NonEmptyStr, head: "a1b2c3d4" as NonEmptyStr } },
+fn cb_result(identity: gunbc.planning.piece.MintedIdentity, claim_id: gunbc.roadmap.roadmap_event_log.RoadmapEventId, attempt: String, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  cb_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.ResultReturned {
+    attempt: attempt as std.types.NonEmptyStr, claim: claim_id,
+    outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: "https://github.com/gunb-ai/gunbc/pull/17990" as std.types.NonEmptyStr, head: "a1b2c3d4" as std.types.NonEmptyStr } },
     parent: parent, at: at)
 }
 
-fn cb_receipt(identity: MintedIdentity) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
+fn cb_receipt(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     identity: identity,
-    criteria_digest: content_hash_atom(value: "3502539e920d9e40" as NonEmptyStr),
-    red_control: RedControlExecuted {
-      witness_module: "test.claim.roadmap.roadmap_claim_balance_witness" as NonEmptyStr,
-      witness_fn: "cb_receipt_fixture" as NonEmptyStr,
-      executed_on: "2026-12-13" as NonEmptyStr,
-      observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+    criteria_digest: std.content_hash.content_hash_atom(value: "3502539e920d9e40" as std.types.NonEmptyStr),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_claim_balance_witness" as std.types.NonEmptyStr,
+      witness_fn: "cb_receipt_fixture" as std.types.NonEmptyStr,
+      executed_on: "2026-12-13" as std.types.NonEmptyStr,
+      observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered { first_artifact: "claim-balance-fixture" as NonEmptyStr, further_artifacts: [] },
-    accepted_by: "briansrls" as NonEmptyStr,
-    accepted_on: "2026-12-13" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "claim-balance-fixture" as std.types.NonEmptyStr, further_artifacts: [] },
+    accepted_by: "briansrls" as std.types.NonEmptyStr,
+    accepted_on: "2026-12-13" as std.types.NonEmptyStr,
   }
 }
 
-fn cb_acceptance(identity: MintedIdentity, parent: RoadmapEventId?, at: String) -> RoadmapEventEnvelope {
-  cb_ev(identity: identity, kind: AcceptanceRecordedEvent { receipt: cb_receipt(identity: identity), evidence: NoPullRequest }, parent: parent, at: at)
+fn cb_acceptance(identity: gunbc.planning.piece.MintedIdentity, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  cb_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: cb_receipt(identity: identity), evidence: gunbc.roadmap.roadmap_event_log.NoPullRequest }, parent: parent, at: at)
 }
 
-fn cb_identity(name: String) -> MintedIdentity { name as MintedIdentity }
+fn cb_identity(name: String) -> gunbc.planning.piece.MintedIdentity { name as gunbc.planning.piece.MintedIdentity }
 
-fn claim_run(identity: MintedIdentity, wanted: Int) -> List<RoadmapEventEnvelope> {
+fn claim_run(identity: gunbc.planning.piece.MintedIdentity, wanted: Int) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   claim_run_from(identity: identity, built: [], parent: none, left: wanted)
 }
 
-fn claim_run_from(identity: MintedIdentity, built: List<RoadmapEventEnvelope>, parent: RoadmapEventId?, left: Int) -> List<RoadmapEventEnvelope> {
+fn claim_run_from(identity: gunbc.planning.piece.MintedIdentity, built: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?, left: Int) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   if left <= 0 { built }
   else {
     let c = cb_claim(identity: identity, parent: parent, at: "2026-12-10T09:00:00Z")
-    claim_run_from(identity: identity, built: concat(built, [c]), parent: Present { value: c.id }, left: left - 1)
+    claim_run_from(identity: identity, built: concat(built, [c]), parent: std.optional.Present { value: c.id }, left: left - 1)
   }
 }
 
-fn last_env(envs: List<RoadmapEventEnvelope>) -> RoadmapEventEnvelope? { envs.skip(n: count(envs) - 1).first() }
+fn last_env(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope? { envs.skip(n: count(envs) - 1).first() }
 
-fn row_at(b: ClaimNodeBalance, i: Int) -> ClaimLedgerRow? { b.rows.skip(n: i).take(n: 1).last() }
+fn row_at(b: gunbc.roadmap.roadmap_claim_balance.ClaimNodeBalance, i: Int) -> gunbc.roadmap.roadmap_claim_balance.ClaimLedgerRow? { b.rows.skip(n: i).take(n: 1).last() }
 
-fn closed_by_result_log() -> List<RoadmapEventEnvelope> {
+fn closed_by_result_log() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_RESULT")
   let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_result(identity: n, claim_id: c.id, attempt: "attempt-001", parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  [c, cb_result(identity: n, claim_id: c.id, attempt: "attempt-001", parent: std.optional.Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
-fn closed_by_release_log() -> List<RoadmapEventEnvelope> {
+fn closed_by_release_log() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_RELEASE")
   let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_ev(identity: n, kind: Released, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  [c, cb_ev(identity: n, kind: gunbc.roadmap.roadmap_event_log.Released, parent: std.optional.Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
-fn closed_by_retirement_log() -> List<RoadmapEventEnvelope> {
+fn closed_by_retirement_log() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_RETIREMENT")
   let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_ev(identity: n, kind: Retired { reason: "no longer wanted" as NonEmptyStr }, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  [c, cb_ev(identity: n, kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "no longer wanted" as std.types.NonEmptyStr }, parent: std.optional.Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
-fn closed_by_acceptance_log() -> List<RoadmapEventEnvelope> {
+fn closed_by_acceptance_log() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   let n = cb_identity("rn_FIXTURE_BALANCE_CLOSED_BY_ACCEPTANCE")
   let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
-  [c, cb_acceptance(identity: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
+  [c, cb_acceptance(identity: n, parent: std.optional.Present { value: c.id }, at: "2026-12-10T10:00:00Z")]
 }
 
-fn closed_log() -> List<RoadmapEventEnvelope> {
+fn closed_log() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   concat(concat(concat(closed_by_result_log(), closed_by_release_log()), closed_by_retirement_log()), closed_by_acceptance_log())
 }
 
 test fn every_claim_with_one_terminal_entry_balances_to_zero_open() -> Bool {
-  match claim_balance_projection(envelopes: closed_log()) {
-    ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
-    ClaimBalanceObserved { totals, nodes } =>
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: closed_log()) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } =>
       claim("four nodes are balanced", count(nodes) == 4)
         && claim("four claims are accounted for", totals.claims == 4)
         && claim("nothing is open", totals.open_claims == 0)
@@ -155,7 +109,7 @@ test fn every_claim_with_one_terminal_entry_balances_to_zero_open() -> Bool {
         && claim("one claim closed by a retirement", totals.closed_by_retirement == 1)
         && claim("one claim closed by an acceptance", totals.closed_by_acceptance == 1)
         && claim("no node blocks a new claim for either cause", totals.refused_open_latest == 0 && totals.refused_unestablished == 0)
-        && claim("the balance adds up", claim_balance_balances(t: totals))
+        && claim("the balance adds up", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
   }
 }
 
@@ -164,16 +118,16 @@ test fn a_result_naming_the_claim_is_reported_as_settled_by_that_event() -> Bool
   let c = log.take(n: 1).take(n: 1).first()
   let r = log.skip(n: 1).take(n: 1).first()
   match c {
-    Absent => claim("the fixture has no claim", false)
-    Present { value: claim_env } => match r {
-      Absent => claim("the fixture has no result", false)
-      Present { value: result_env } => match claim_settlement(envs: log, claim: claim_env.id) {
-        ClaimSettledByResult { by } => claim("settled by the result event itself", (by as String) == (result_env.id as String))
-        ClaimClosedByRelease { by: _ } => claim("a release is not what settled it", false)
-        ClaimClosedByRetirement { by: _ } => claim("a retirement is not what settled it", false)
-        ClaimClosedByAcceptance { by: _ } => claim("an acceptance is not what settled it", false)
-        ClaimNotSettled => claim("the result never settled the claim", false)
-        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+    std.optional.Absent => claim("the fixture has no claim", false)
+    std.optional.Present { value: claim_env } => match r {
+      std.optional.Absent => claim("the fixture has no result", false)
+      std.optional.Present { value: result_env } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: log, claim: claim_env.id) {
+        gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by } => claim("settled by the result event itself", (by as String) == (result_env.id as String))
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => claim("a release is not what settled it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => claim("a retirement is not what settled it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => claim("an acceptance is not what settled it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimNotSettled => claim("the result never settled the claim", false)
+        gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
       }
     }
   }
@@ -182,16 +136,16 @@ test fn a_result_naming_the_claim_is_reported_as_settled_by_that_event() -> Bool
 test fn a_release_is_reported_as_closing_by_that_event() -> Bool {
   let log = closed_by_release_log()
   match log.take(n: 1).first() {
-    Absent => claim("the fixture has no claim", false)
-    Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
-      Absent => claim("the fixture has no release", false)
-      Present { value: release_env } => match claim_settlement(envs: log, claim: claim_env.id) {
-        ClaimClosedByRelease { by } => claim("closed by the release event itself", (by as String) == (release_env.id as String))
-        ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
-        ClaimClosedByRetirement { by: _ } => claim("a retirement did not close it", false)
-        ClaimClosedByAcceptance { by: _ } => claim("an acceptance did not close it", false)
-        ClaimNotSettled => claim("the release never closed the claim", false)
-        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+    std.optional.Absent => claim("the fixture has no claim", false)
+    std.optional.Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
+      std.optional.Absent => claim("the fixture has no release", false)
+      std.optional.Present { value: release_env } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: log, claim: claim_env.id) {
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by } => claim("closed by the release event itself", (by as String) == (release_env.id as String))
+        gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => claim("a retirement did not close it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => claim("an acceptance did not close it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimNotSettled => claim("the release never closed the claim", false)
+        gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
       }
     }
   }
@@ -200,16 +154,16 @@ test fn a_release_is_reported_as_closing_by_that_event() -> Bool {
 test fn a_retirement_is_reported_as_closing_by_that_event() -> Bool {
   let log = closed_by_retirement_log()
   match log.take(n: 1).first() {
-    Absent => claim("the fixture has no claim", false)
-    Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
-      Absent => claim("the fixture has no retirement", false)
-      Present { value: retired_env } => match claim_settlement(envs: log, claim: claim_env.id) {
-        ClaimClosedByRetirement { by } => claim("closed by the retirement event itself", (by as String) == (retired_env.id as String))
-        ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
-        ClaimClosedByRelease { by: _ } => claim("a release did not close it", false)
-        ClaimClosedByAcceptance { by: _ } => claim("an acceptance did not close it", false)
-        ClaimNotSettled => claim("the retirement never closed the claim", false)
-        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+    std.optional.Absent => claim("the fixture has no claim", false)
+    std.optional.Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
+      std.optional.Absent => claim("the fixture has no retirement", false)
+      std.optional.Present { value: retired_env } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: log, claim: claim_env.id) {
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by } => claim("closed by the retirement event itself", (by as String) == (retired_env.id as String))
+        gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => claim("a release did not close it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => claim("an acceptance did not close it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimNotSettled => claim("the retirement never closed the claim", false)
+        gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
       }
     }
   }
@@ -218,16 +172,16 @@ test fn a_retirement_is_reported_as_closing_by_that_event() -> Bool {
 test fn an_acceptance_is_reported_as_closing_by_that_event() -> Bool {
   let log = closed_by_acceptance_log()
   match log.take(n: 1).first() {
-    Absent => claim("the fixture has no claim", false)
-    Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
-      Absent => claim("the fixture has no acceptance", false)
-      Present { value: acceptance_env } => match claim_settlement(envs: log, claim: claim_env.id) {
-        ClaimClosedByAcceptance { by } => claim("closed by the acceptance event itself", (by as String) == (acceptance_env.id as String))
-        ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
-        ClaimClosedByRelease { by: _ } => claim("a release did not close it", false)
-        ClaimClosedByRetirement { by: _ } => claim("a retirement did not close it", false)
-        ClaimNotSettled => claim("the acceptance never closed the claim", false)
-        ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
+    std.optional.Absent => claim("the fixture has no claim", false)
+    std.optional.Present { value: claim_env } => match log.skip(n: 1).take(n: 1).first() {
+      std.optional.Absent => claim("the fixture has no acceptance", false)
+      std.optional.Present { value: acceptance_env } => match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: log, claim: claim_env.id) {
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by } => claim("closed by the acceptance event itself", (by as String) == (acceptance_env.id as String))
+        gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => claim("a result did not settle it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => claim("a release did not close it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => claim("a retirement did not close it", false)
+        gunbc.roadmap.roadmap_event_log.ClaimNotSettled => claim("the acceptance never closed the claim", false)
+        gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => claim("the history was refused", false)
       }
     }
   }
@@ -235,70 +189,70 @@ test fn an_acceptance_is_reported_as_closing_by_that_event() -> Bool {
 
 test fn a_reclaim_over_an_open_claim_is_reported_as_debt_and_not_as_an_open_claim() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_RECLAIM_NODE")
-  match claim_balance_projection(envelopes: claim_run(identity: n, wanted: 2)) {
-    ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
-    ClaimBalanceObserved { totals, nodes } => match nodes.take(n: 1).first() {
-      Absent => claim("the node is missing", false)
-      Present { value: b } =>
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: claim_run(identity: n, wanted: 2)) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("the projection refused a log it was handed: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } => match nodes.take(n: 1).first() {
+      std.optional.Absent => claim("the node is missing", false)
+      std.optional.Present { value: b } =>
         claim("the law reads both claims open", totals.open_claims == 2)
           && claim("exactly one was re-claimed while it was open", totals.re_claims_over_open == 1)
           && claim("exactly one is open with nothing after it", totals.open_never_reclaimed == 1)
-          && claim("the buckets are disjoint and total the open set", claim_balance_balances(t: totals))
-          && claim("the open list holds both claims", count(claim_balance_open_ids(b: b)) == 2)
-          && claim("the debt list holds only the first", count(claim_balance_re_claimed_ids(b: b)) == 1)
-          && claim("the still-owed list holds only the newest", count(claim_balance_open_never_reclaimed_ids(b: b)) == 1)
-          && claim("nothing was refused", count(claim_balance_unestablished_ids(b: b)) == 0)
+          && claim("the buckets are disjoint and total the open set", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
+          && claim("the open list holds both claims", count(gunbc.roadmap.roadmap_claim_balance.claim_balance_open_ids(b: b)) == 2)
+          && claim("the debt list holds only the first", count(gunbc.roadmap.roadmap_claim_balance.claim_balance_re_claimed_ids(b: b)) == 1)
+          && claim("the still-owed list holds only the newest", count(gunbc.roadmap.roadmap_claim_balance.claim_balance_open_never_reclaimed_ids(b: b)) == 1)
+          && claim("nothing was refused", count(gunbc.roadmap.roadmap_claim_balance.claim_balance_unestablished_ids(b: b)) == 0)
           && match row_at(b: b, i: 0) {
-              Absent => claim("no row for the first claim", false)
-              Present { value: first } => match row_at(b: b, i: 1) {
-                Absent => claim("no row for the newest claim", false)
-                Present { value: newest } =>
+              std.optional.Absent => claim("no row for the first claim", false)
+              std.optional.Present { value: first } => match row_at(b: b, i: 1) {
+                std.optional.Absent => claim("no row for the newest claim", false)
+                std.optional.Present { value: newest } =>
                   claim("the first claim is the one that was re-claimed over", first.re_claimed_over_open)
                     && claim("the newest claim was not re-claimed over", !(newest.re_claimed_over_open))
                     && claim("the first claim names the claim that superseded it", match first.superseded_by {
-                      Present { value: by } => (by as String) == (newest.claim as String)
-                      Absent => false })
+                      std.optional.Present { value: by } => (by as String) == (newest.claim as String)
+                      std.optional.Absent => false })
                     && claim("the newest claim names nothing superseding it", match newest.superseded_by {
-                      Absent => true  Present { value: _ } => false })
+                      std.optional.Absent => true  std.optional.Present { value: _ } => false })
               }
             }
     }
   }
 }
 
-fn forked_log(identity: MintedIdentity) -> List<RoadmapEventEnvelope> {
+fn forked_log(identity: gunbc.planning.piece.MintedIdentity) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   let first = cb_claim(identity: identity, parent: none, at: "2026-12-10T09:00:00Z")
-  let branch_a = cb_ev(identity: identity, kind: Progress { note: "a" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
-  let branch_b = cb_ev(identity: identity, kind: Progress { note: "b" as NonEmptyStr }, parent: Present { value: first.id }, at: "2026-12-10T10:00:00Z")
+  let branch_a = cb_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Progress { note: "a" as std.types.NonEmptyStr }, parent: std.optional.Present { value: first.id }, at: "2026-12-10T10:00:00Z")
+  let branch_b = cb_ev(identity: identity, kind: gunbc.roadmap.roadmap_event_log.Progress { note: "b" as std.types.NonEmptyStr }, parent: std.optional.Present { value: first.id }, at: "2026-12-10T10:00:00Z")
   [first, branch_a, branch_b]
 }
 
 test fn a_forked_history_is_reported_unestablished_with_the_standing_cause() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_FORKED_NODE")
-  match claim_balance_projection(envelopes: forked_log(identity: n)) {
-    ClaimBalanceUnobserved { reason } => claim("a fork refuses per node, not the whole view: " + reason, false)
-    ClaimBalanceObserved { totals, nodes } =>
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: forked_log(identity: n)) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("a fork refuses per node, not the whole view: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } =>
       claim("the claim is not counted open", totals.open_claims == 0)
         && claim("the claim is not counted closed", totals.settled_by_result + totals.closed_by_release + totals.closed_by_retirement + totals.closed_by_acceptance == 0)
         && claim("the claim is counted unestablished", totals.unestablished_claims == 1)
-        && claim("the balance still adds up", claim_balance_balances(t: totals))
+        && claim("the balance still adds up", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
         && match nodes.take(n: 1).first() {
-            Absent => claim("the node is missing", false)
-            Present { value: b } => match row_at(b: b, i: 0) {
-              Absent => claim("no row", false)
-              Present { value: row } => match row.settlement {
-                ClaimHistoryUnestablished { reason } => match reason {
-                  ClaimHistoryForked { heads } => claim("the typed cause carries the standing's own two heads", count(heads) == 2)
-                  ClaimHistoryMissingAncestors { missing_parents: _ } => claim("a fork is not a missing ancestor", false)
+            std.optional.Absent => claim("the node is missing", false)
+            std.optional.Present { value: b } => match row_at(b: b, i: 0) {
+              std.optional.Absent => claim("no row", false)
+              std.optional.Present { value: row } => match row.settlement {
+                gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => match reason {
+                  gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads } => claim("the typed cause carries the standing's own two heads", count(heads) == 2)
+                  gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: _ } => claim("a fork is not a missing ancestor", false)
                   ClaimHistoryNoSuchEntry { entry: _ } => claim("the cause names an entry that is not in the history", false)
                   ClaimHistoryEntryNotClaimed { entry: _ } => claim("the cause names an entry that is not a claim", false)
                   ClaimHistoryUnorderable {} => claim("the history cannot be put in causal order", false)
                 }
-                ClaimNotSettled => claim("a forked history was answered as OPEN", false)
-                ClaimSettledByResult { by: _ } => claim("a forked history was answered as settled", false)
-                ClaimClosedByRelease { by: _ } => claim("a forked history was answered as released", false)
-                ClaimClosedByRetirement { by: _ } => claim("a forked history was answered as retired", false)
-                ClaimClosedByAcceptance { by: _ } => claim("a forked history was answered as accepted", false)
+                gunbc.roadmap.roadmap_event_log.ClaimNotSettled => claim("a forked history was answered as OPEN", false)
+                gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => claim("a forked history was answered as settled", false)
+                gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => claim("a forked history was answered as released", false)
+                gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => claim("a forked history was answered as retired", false)
+                gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => claim("a forked history was answered as accepted", false)
               }
             }
           }
@@ -309,13 +263,13 @@ test fn a_reclaim_over_an_open_latest_claim_is_refused_naming_that_claim() -> Bo
   let n = cb_identity("rn_FIXTURE_BALANCE_APPEND_REFUSED")
   let log = claim_run(identity: n, wanted: 2)
   match last_env(envs: log) {
-    Absent => claim("the fixture built no claims", false)
-    Present { value: newest } => match claim_reclaim_append_admission(envs: log) {
-      ReClaimAdmitted => claim("a claim over an open claim was ADMITTED", false)
-      ReClaimRefusedOverOpen { latest } =>
+    std.optional.Absent => claim("the fixture built no claims", false)
+    std.optional.Present { value: newest } => match gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: log) {
+      gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => claim("a claim over an open claim was ADMITTED", false)
+      gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest } =>
         claim("the refusal names the NEWEST open claim, not an older one", (latest as String) == (newest.id as String))
-          && claim("the carrier step is the append law's own", re_claim_append_step(admission: claim_reclaim_append_admission(envs: log)) == "reclaim-over-open")
-      ReClaimRefusedUnestablished { latest: _, reason: _ } => claim("an established chain was refused as unestablished", false)
+          && claim("the carrier step is the append law's own", gunbc.roadmap.roadmap_event_log.re_claim_append_step(admission: gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: log)) == "reclaim-over-open")
+      gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } => claim("an established chain was refused as unestablished", false)
     }
   }
 }
@@ -328,11 +282,11 @@ test fn a_reclaim_after_a_release_retirement_acceptance_or_settled_result_is_adm
     && claim("an empty history admits the first claim", is_admitted(envs: []))
 }
 
-fn is_admitted(envs: List<RoadmapEventEnvelope>) -> Bool {
-  match claim_reclaim_append_admission(envs: envs) {
-    ReClaimAdmitted => true
-    ReClaimRefusedOverOpen { latest: _ } => false
-    ReClaimRefusedUnestablished { latest: _, reason: _ } => false
+fn is_admitted(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  match gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: envs) {
+    gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => true
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => false
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } => false
   }
 }
 
@@ -340,19 +294,19 @@ test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_cl
   let n = cb_identity("rn_FIXTURE_BALANCE_TAILSCALE_SHAPE")
   let run = claim_run(identity: n, wanted: 11)
   match last_env(envs: run) {
-    Absent => claim("the fixture built no claims", false)
-    Present { value: newest } => {
-      let log = concat(run, [cb_acceptance(identity: n, parent: Present { value: newest.id }, at: "2026-12-11T09:00:00Z")])
+    std.optional.Absent => claim("the fixture built no claims", false)
+    std.optional.Present { value: newest } => {
+      let log = concat(run, [cb_acceptance(identity: n, parent: std.optional.Present { value: newest.id }, at: "2026-12-11T09:00:00Z")])
       claim("the next claim is ADMITTED although ten older claims are open", is_admitted(envs: log))
-        && match claim_balance_projection(envelopes: log) {
-            ClaimBalanceUnobserved { reason } => claim("the projection refused: " + reason, false)
-            ClaimBalanceObserved { totals, nodes: _ } =>
+        && match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: log) {
+            gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("the projection refused: " + reason, false)
+            gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes: _ } =>
               claim("eleven claims are accounted for", totals.claims == 11)
                 && claim("ten are open", totals.open_claims == 10)
                 && claim("all ten are re-claim debt", totals.re_claims_over_open == 10)
                 && claim("none is owed with nothing after it", totals.open_never_reclaimed == 0)
                 && claim("one closed by the acceptance", totals.closed_by_acceptance == 1)
-                && claim("the balance adds up", claim_balance_balances(t: totals))
+                && claim("the balance adds up", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
                 && claim("the node is not blocked for a new claim for either cause", totals.refused_open_latest == 0 && totals.refused_unestablished == 0)
           }
     }
@@ -362,14 +316,14 @@ test fn a_reclaim_is_admitted_over_older_open_claims_when_the_latest_claim_is_cl
 test fn an_unestablished_history_refuses_the_append_with_its_cause() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_APPEND_FORKED")
   let log = forked_log(identity: n)
-  match claim_reclaim_append_admission(envs: log) {
-    ReClaimAdmitted => claim("a forked history ADMITTED a re-claim", false)
-    ReClaimRefusedOverOpen { latest: _ } => claim("a fork was refused as an open claim rather than unestablished", false)
-    ReClaimRefusedUnestablished { latest: _, reason } =>
-      claim("the step names the ledger refusal", re_claim_append_step(admission: claim_reclaim_append_admission(envs: log)) == "claim-history-unestablished")
+  match gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: log) {
+    gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => claim("a forked history ADMITTED a re-claim", false)
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => claim("a fork was refused as an open claim rather than unestablished", false)
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason } =>
+      claim("the step names the ledger refusal", gunbc.roadmap.roadmap_event_log.re_claim_append_step(admission: gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: log)) == "claim-history-unestablished")
         && match reason {
-            ClaimHistoryForked { heads } => claim("the typed cause carries the standing's own heads", count(heads) == 2)
-            ClaimHistoryMissingAncestors { missing_parents: _ } => claim("the cause is a missing ancestor, not a fork", false)
+            gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads } => claim("the typed cause carries the standing's own heads", count(heads) == 2)
+            gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: _ } => claim("the cause is a missing ancestor, not a fork", false)
             ClaimHistoryNoSuchEntry { entry: _ } => claim("the cause names an entry that is not in the history", false)
             ClaimHistoryEntryNotClaimed { entry: _ } => claim("the cause names an entry that is not a claim", false)
             ClaimHistoryUnorderable {} => claim("the history cannot be put in causal order", false)
@@ -380,17 +334,17 @@ test fn an_unestablished_history_refuses_the_append_with_its_cause() -> Bool {
 test fn a_history_with_a_missing_ancestor_refuses_the_append_with_its_cause() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_APPEND_INCOMPLETE")
   let first = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
-  let orphan = cb_ev(identity: n, kind: Progress { note: "orphan" as NonEmptyStr }, parent: Present { value: "ffffffffffffffff" as RoadmapEventId }, at: "2026-12-10T10:00:00Z")
-  match claim_reclaim_append_admission(envs: [first, orphan]) {
-    ReClaimAdmitted => claim("an ancestor-incomplete history ADMITTED a re-claim", false)
-    ReClaimRefusedOverOpen { latest: _ } => claim("an incomplete history was refused as an open claim", false)
-    ReClaimRefusedUnestablished { latest: _, reason } => match reason {
-      ClaimHistoryMissingAncestors { missing_parents } =>
+  let orphan = cb_ev(identity: n, kind: gunbc.roadmap.roadmap_event_log.Progress { note: "orphan" as std.types.NonEmptyStr }, parent: std.optional.Present { value: "ffffffffffffffff" as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, at: "2026-12-10T10:00:00Z")
+  match gunbc.roadmap.roadmap_event_log.claim_reclaim_append_admission(envs: [first, orphan]) {
+    gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => claim("an ancestor-incomplete history ADMITTED a re-claim", false)
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => claim("an incomplete history was refused as an open claim", false)
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason } => match reason {
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents } =>
         claim("the typed cause names the missing parent", count(missing_parents) == 1
           && match missing_parents.take(n: 1).first() {
-              Present { value: p } => (p as String) == "ffffffffffffffff"
-              Absent => false })
-      ClaimHistoryForked { heads: _ } => claim("the cause is a fork, not a missing ancestor", false)
+              std.optional.Present { value: p } => (p as String) == "ffffffffffffffff"
+              std.optional.Absent => false })
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => claim("the cause is a fork, not a missing ancestor", false)
       ClaimHistoryNoSuchEntry { entry: _ } => claim("the cause names an entry that is not in the history", false)
       ClaimHistoryEntryNotClaimed { entry: _ } => claim("the cause names an entry that is not a claim", false)
       ClaimHistoryUnorderable {} => claim("the history cannot be put in causal order", false)
@@ -399,168 +353,168 @@ test fn a_history_with_a_missing_ancestor_refuses_the_append_with_its_cause() ->
 }
 
 test fn a_refused_log_read_refuses_the_view_never_shows_zero() -> Bool {
-  let refused: RoadmapAllEventsRead = AllEventsReadRefused { step: "item rn_FIXTURE_BALANCE_READ_NODE decode", reason: "the event file is not valid roadmap-event/v3" }
-  match claim_balance_projection_of_read(read: refused) {
-    ClaimBalanceObserved { totals, nodes } =>
+  let refused: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead = gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "item rn_FIXTURE_BALANCE_READ_NODE decode", reason: "the event file is not valid roadmap-event/v3" }
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection_of_read(read: refused) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } =>
       claim("a refused read was published as a ledger: " + to_string(totals.open_claims) + " open claims over " + to_string(count(nodes)) + " nodes", false)
-    ClaimBalanceUnobserved { reason } =>
-      claim("the refusal names the step that failed", string_contains(s: reason, pattern: "item rn_FIXTURE_BALANCE_READ_NODE decode"))
-        && claim("the refusal names the reason the read gave", string_contains(s: reason, pattern: "not valid roadmap-event/v3"))
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } =>
+      claim("the refusal names the step that failed", std.algebra.string_contains(s: reason, pattern: "item rn_FIXTURE_BALANCE_READ_NODE decode"))
+        && claim("the refusal names the reason the read gave", std.algebra.string_contains(s: reason, pattern: "not valid roadmap-event/v3"))
   }
 }
 
 test fn one_unreadable_node_refuses_the_whole_view_rather_than_a_partial_ledger() -> Bool {
-  match claim_balance_projection_of_read(read: AllEventsReadRefused { step: "item rn_FIXTURE_BALANCE_PARTIAL_NODE read", reason: "the node's directory could not be read" }) {
-    ClaimBalanceObserved { totals: _, nodes: _ } => claim("a partial read was published as the ledger", false)
-    ClaimBalanceUnobserved { reason } =>
-      claim("the view refuses and names the node it could not read", string_contains(s: reason, pattern: "rn_FIXTURE_BALANCE_PARTIAL_NODE"))
-        && claim("a log that really is empty is a separate, observed fact", match claim_balance_projection(envelopes: []) {
-             ClaimBalanceObserved { totals, nodes } => totals.claims == 0 && count(nodes) == 0 && claim_balance_balances(t: totals)
-             ClaimBalanceUnobserved { reason: _ } => false })
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection_of_read(read: (gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "item rn_FIXTURE_BALANCE_PARTIAL_NODE read", reason: "the node's directory could not be read" })) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals: _, nodes: _ } => claim("a partial read was published as the ledger", false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } =>
+      claim("the view refuses and names the node it could not read", std.algebra.string_contains(s: reason, pattern: "rn_FIXTURE_BALANCE_PARTIAL_NODE"))
+        && claim("a log that really is empty is a separate, observed fact", match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: []) {
+             gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } => totals.claims == 0 && count(nodes) == 0 && gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals)
+             gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason: _ } => false })
   }
 }
 
-fn cb_account(events: RoadmapAllEventsRead, log_head: String) -> ServedObservationAccount {
-  ServedObservationAccount {
-    source: ServedObservationSource {
+fn cb_account(events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead, log_head: String) -> gunbc.roadmap.roadmap_served_observation.ServedObservationAccount {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationAccount {
+    source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
       source_head: "3333333333333333333333333333333333333333",
       release_identity: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
       acceptance_log_head: log_head, acceptance_log_refusal: "" },
-    standings: StandingsObserved { rows: [] },
+    standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [] },
     events: events,
   }
 }
 
-fn with_identity(body: fn(ServedReleaseIdentity) -> Bool) -> Bool {
-  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
-    Present { value: oid } => body(ServedReleaseIdentity {
+fn with_identity(body: fn(gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool) -> Bool {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+    std.optional.Present { value: oid } => body(gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity {
       revision: oid,
-      surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } })
-    Absent => claim("the fixture's source revision is not a git object id", false)
+      surface: std.content_hash.Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as std.types.NonEmptyStr } })
+    std.optional.Absent => claim("the fixture's source revision is not a git object id", false)
   }
 }
 
-fn body_root(body: String) -> JsonValue? {
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value: v } => Present { value: v }
-    JsonDocumentUnreadable { gap: _ } => none
+fn body_root(body: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => std.optional.Present { value: v }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
   }
 }
 
-fn member_of(parent: JsonValue?, key: String) -> JsonValue? {
+fn member_of(parent: extdeps.languages.json.emit.JsonValue?, key: String) -> extdeps.languages.json.emit.JsonValue? {
   match parent {
-    Absent => none
-    Present { value: v } => match json_object_unique_member(v: v, key: key) {
-      JsonMemberFound { value: m } => Present { value: m }
-      JsonMemberAbsent => none
-      JsonMemberDuplicated { count: _ } => none
-      JsonMemberNotAnObject => none
+    std.optional.Absent => none
+    std.optional.Present { value: v } => match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+      extdeps.languages.json.parse.JsonMemberFound { value: m } => std.optional.Present { value: m }
+      extdeps.languages.json.parse.JsonMemberAbsent => none
+      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+      extdeps.languages.json.parse.JsonMemberNotAnObject => none
     }
   }
 }
 
-fn number_member(parent: JsonValue?, key: String) -> String? {
+fn number_member(parent: extdeps.languages.json.emit.JsonValue?, key: String) -> String? {
   match member_of(parent: parent, key: key) {
-    Absent => none
-    Present { value: JsonNumber { lexeme } } => Present { value: lexeme as String }
-    Present { value: _ } => none
+    std.optional.Absent => none
+    std.optional.Present { value: extdeps.languages.json.emit.JsonNumber { lexeme } } => std.optional.Present { value: lexeme as String }
+    std.optional.Present { value: _ } => none
   }
 }
 
-fn string_member(parent: JsonValue?, key: String) -> String? {
+fn string_member(parent: extdeps.languages.json.emit.JsonValue?, key: String) -> String? {
   match member_of(parent: parent, key: key) {
-    Absent => none
-    Present { value: JsonString { value: text } } => Present { value: text }
-    Present { value: _ } => none
+    std.optional.Absent => none
+    std.optional.Present { value: extdeps.languages.json.emit.JsonString { value: text } } => std.optional.Present { value: text }
+    std.optional.Present { value: _ } => none
   }
 }
 
-fn is_number(parent: JsonValue?, key: String, wanted: String) -> Bool {
+fn is_number(parent: extdeps.languages.json.emit.JsonValue?, key: String, wanted: String) -> Bool {
   match number_member(parent: parent, key: key) {
-    Present { value: lexeme } => lexeme == wanted
-    Absent => false
+    std.optional.Present { value: lexeme } => lexeme == wanted
+    std.optional.Absent => false
   }
 }
 
-fn is_string(parent: JsonValue?, key: String, wanted: String) -> Bool {
+fn is_string(parent: extdeps.languages.json.emit.JsonValue?, key: String, wanted: String) -> Bool {
   match member_of(parent: parent, key: key) {
-    Present { value: JsonString { value: text } } => text == wanted
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.languages.json.emit.JsonString { value: text } } => text == wanted
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
-fn is_bool(parent: JsonValue?, key: String, wanted: Bool) -> Bool {
+fn is_bool(parent: extdeps.languages.json.emit.JsonValue?, key: String, wanted: Bool) -> Bool {
   match member_of(parent: parent, key: key) {
-    Present { value: JsonBool { value: v } } => v == wanted
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.languages.json.emit.JsonBool { value: v } } => v == wanted
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
-fn refuses_the_view(surface: ServedObservationSurface) -> Bool {
+fn refuses_the_view(surface: gunbc.roadmap.roadmap_served_observation.ServedObservationSurface) -> Bool {
   surface.status == 503
     && match body_root(body: surface.body) {
-        Absent => claim("the refusal body is not JSON", false)
-        Present { value: root } =>
-          claim("it is the balance schema", match string_member(parent: Present { value: root }, key: "schema") {
-            Present { value: s } => s == "roadmap-claim-balance/v1"
-            Absent => false })
-            && claim("it refuses", match member_of(parent: Present { value: root }, key: "refused") {
-                 Absent => false
-                 Present { value: r } => match string_member(parent: Present { value: r }, key: "reason") {
-                   Present { value: why } => string_contains(s: why, pattern: "could not") || string_contains(s: why, pattern: "unreachable") || string_contains(s: why, pattern: "unobserved")
-                   Absent => false } })
-            && claim("it publishes no totals at all", match member_of(parent: Present { value: root }, key: "totals") {
-                 Absent => true  Present { value: _ } => false })
+        std.optional.Absent => claim("the refusal body is not JSON", false)
+        std.optional.Present { value: root } =>
+          claim("it is the balance schema", match string_member(parent: (std.optional.Present { value: root }), key: "schema") {
+            std.optional.Present { value: s } => s == "roadmap-claim-balance/v1"
+            std.optional.Absent => false })
+            && claim("it refuses", match member_of(parent: (std.optional.Present { value: root }), key: "refused") {
+                 std.optional.Absent => false
+                 std.optional.Present { value: r } => match string_member(parent: (std.optional.Present { value: r }), key: "reason") {
+                   std.optional.Present { value: why } => std.algebra.string_contains(s: why, pattern: "could not") || std.algebra.string_contains(s: why, pattern: "unreachable") || std.algebra.string_contains(s: why, pattern: "unobserved")
+                   std.optional.Absent => false } })
+            && claim("it publishes no totals at all", match member_of(parent: (std.optional.Present { value: root }), key: "totals") {
+                 std.optional.Absent => true  std.optional.Present { value: _ } => false })
       }
 }
 
 test fn the_served_balance_refuses_rather_than_publishing_zeroes() -> Bool {
   with_identity(body: fn(identity) {
-    refuses_the_view(surface: served_observation_claim_balance_surface(
+    refuses_the_view(surface: gunbc.roadmap.roadmap_served_observation.served_observation_claim_balance_surface(
       observed_at: "2026-12-13T09:00:00Z", identity: identity,
-      account: cb_account(events: AllEventsReadRefused { step: "sync/fetch", reason: "the remote could not be reached" }, log_head: "")))
+      account: cb_account(events: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "sync/fetch", reason: "the remote could not be reached" }, log_head: "")))
   })
 }
 
 test fn an_unobserved_log_head_refuses_the_surface_rather_than_naming_a_head_it_did_not_read() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_NO_HEAD_NODE")
   with_identity(body: fn(identity) {
-    refuses_the_view(surface: served_observation_claim_balance_surface(
+    refuses_the_view(surface: gunbc.roadmap.roadmap_served_observation.served_observation_claim_balance_surface(
       observed_at: "2026-12-13T09:00:00Z", identity: identity,
-      account: cb_account(events: AllEventsRead { envelopes: claim_run(identity: n, wanted: 1) }, log_head: "")))
+      account: cb_account(events: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: claim_run(identity: n, wanted: 1) }, log_head: "")))
   })
 }
 
 
-fn served_balance_owed_node() -> MintedIdentity { cb_identity("rn_FIXTURE_BALANCE_SERVED_OWED") }
+fn served_balance_owed_node() -> gunbc.planning.piece.MintedIdentity { cb_identity("rn_FIXTURE_BALANCE_SERVED_OWED") }
 
-fn served_balance_log() -> List<RoadmapEventEnvelope> {
+fn served_balance_log() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   concat(claim_run(identity: served_balance_owed_node(), wanted: 3), closed_by_acceptance_log())
 }
 
 fn served_balance_newest_claim() -> String {
   match last_env(envs: claim_run(identity: served_balance_owed_node(), wanted: 3)) {
-    Absent => "no fixture claim"
-    Present { value: e } => e.id as String
+    std.optional.Absent => "no fixture claim"
+    std.optional.Present { value: e } => e.id as String
   }
 }
 
-fn served_balance_surface(identity: ServedReleaseIdentity) -> ServedObservationSurface {
-  served_observation_claim_balance_surface(
+fn served_balance_surface(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> gunbc.roadmap.roadmap_served_observation.ServedObservationSurface {
+  gunbc.roadmap.roadmap_served_observation.served_observation_claim_balance_surface(
     observed_at: "2026-12-10T09:00:00Z",
     identity: identity,
     account: cb_account(
-      events: AllEventsRead { envelopes: served_balance_log() },
+      events: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: served_balance_log() },
       log_head: "1111111111111111111111111111111111111111"))
 }
 
-fn served_balance_totals_row(identity: ServedReleaseIdentity) -> Bool {
+fn served_balance_totals_row(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool {
   let surface = served_balance_surface(identity: identity)
   let root = body_root(body: surface.body)
   surface.status == 200
-    && surface.kind == ClaimBalanceJson
+    && surface.kind == gunbc.roadmap.roadmap_served_observation.ClaimBalanceJson
     && is_string(parent: root, key: "schema", wanted: "roadmap-claim-balance/v1")
     && is_number(parent: member_of(parent: root, key: "totals"), key: "claims", wanted: "4")
     && is_number(parent: member_of(parent: root, key: "totals"), key: "open_claims", wanted: "3")
@@ -569,7 +523,7 @@ fn served_balance_totals_row(identity: ServedReleaseIdentity) -> Bool {
     && is_number(parent: member_of(parent: root, key: "totals"), key: "unestablished_claims", wanted: "0")
 }
 
-fn served_balance_identity_row(identity: ServedReleaseIdentity) -> Bool {
+fn served_balance_identity_row(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool {
   let surface = served_balance_surface(identity: identity)
   let root = body_root(body: surface.body)
   let totals = member_of(parent: root, key: "totals")
@@ -589,24 +543,24 @@ fn served_balance_identity_row(identity: ServedReleaseIdentity) -> Bool {
     && is_number(parent: totals, key: "refused_unestablished", wanted: "0")
 }
 
-fn served_balance_refusal_row(identity: ServedReleaseIdentity) -> Bool {
+fn served_balance_refusal_row(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool {
   let surface = served_balance_surface(identity: identity)
   surface.status == 200
-    && string_contains(s: surface.body, pattern: "\"identity\": \"rn_FIXTURE_BALANCE_SERVED_OWED\"")
-    && string_contains(s: surface.body, pattern: "\"identity\": \"rn_FIXTURE_BALANCE_CLOSED_BY_ACCEPTANCE\"")
-    && string_contains(s: surface.body, pattern: served_balance_newest_claim())
-    && string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"refused_over_open\"")
-    && string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"admitted\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"identity\": \"rn_FIXTURE_BALANCE_SERVED_OWED\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"identity\": \"rn_FIXTURE_BALANCE_CLOSED_BY_ACCEPTANCE\"")
+    && std.algebra.string_contains(s: surface.body, pattern: served_balance_newest_claim())
+    && std.algebra.string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"refused_over_open\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"new_claim_admission\": \"admitted\"")
 }
 
-fn served_balance_per_claim_row(identity: ServedReleaseIdentity) -> Bool {
+fn served_balance_per_claim_row(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool {
   let surface = served_balance_surface(identity: identity)
   surface.status == 200
-    && string_contains(s: surface.body, pattern: "\"settlement\": \"open\"")
-    && string_contains(s: surface.body, pattern: "\"settlement\": \"closed_by_acceptance\"")
-    && string_contains(s: surface.body, pattern: "\"re_claimed_over_open\": true")
-    && string_contains(s: surface.body, pattern: "\"re_claimed_over_open\": false")
-    && string_contains(s: surface.body, pattern: "\"superseded_by\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"settlement\": \"open\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"settlement\": \"closed_by_acceptance\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"re_claimed_over_open\": true")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"re_claimed_over_open\": false")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"superseded_by\"")
 }
 
 test fn the_served_balance_publishes_the_three_buckets_kept_distinct() -> Bool {
@@ -625,8 +579,8 @@ test fn the_served_balance_publishes_each_per_claim_answer() -> Bool {
   with_identity(body: fn(identity) { served_balance_per_claim_row(identity: identity) })
 }
 
-fn balance_route_selects(method: HttpMethod, path: String, want: RoadmapServeHandler) -> Bool {
-  match serve_select_route(table: balance_route_table(), method: method, path: path) {
+fn balance_route_selects(method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
+  match extdeps.http.server.serve_select_route(table: balance_route_table(), method: method, path: path) {
     SelectedDynamic { handler: h, params: _ } => h == want
     SelectedStatic { route: _ } => false
     MethodNotAllowed { allowed: _ } => false
@@ -634,141 +588,141 @@ fn balance_route_selects(method: HttpMethod, path: String, want: RoadmapServeHan
   }
 }
 
-fn balance_route_table() -> ServedRouteTable<RoadmapServeHandler> {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuilt { table: t } => t
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => ServedRouteTable { routes: [] }
+fn balance_route_table() -> extdeps.http.server.ServedRouteTable<gunbc.roadmap.roadmap_serve.RoadmapServeHandler> {
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuilt { table: t } => t
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => extdeps.http.server.ServedRouteTable { routes: [] }
   }
 }
 
 test fn the_balance_document_is_a_served_route_beside_the_standings() -> Bool {
-  balance_route_selects(method: GET, path: "/claim-balance.json", want: ClaimBalanceJsonHandler)
-    && balance_route_selects(method: GET, path: "/standings.json", want: StandingsJsonHandler)
-    && balance_route_selects(method: GET, path: "/", want: RoadmapDailyPageHandler)
+  balance_route_selects(method: extdeps.ietf.http_semantics.GET, path: "/claim-balance.json", want: gunbc.roadmap.roadmap_serve.ClaimBalanceJsonHandler)
+    && balance_route_selects(method: extdeps.ietf.http_semantics.GET, path: "/standings.json", want: gunbc.roadmap.roadmap_serve.StandingsJsonHandler)
+    && balance_route_selects(method: extdeps.ietf.http_semantics.GET, path: "/", want: gunbc.roadmap.roadmap_serve.RoadmapDailyPageHandler)
 }
 
 data missing_parent_id: String = "ffffffffffffffff"
 
-fn missing_parent_suffix(identity: MintedIdentity) -> List<RoadmapEventEnvelope> {
-  let c1 = cb_claim(identity: identity, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
-  let c2 = cb_claim(identity: identity, parent: Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
+fn missing_parent_suffix(identity: gunbc.planning.piece.MintedIdentity) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  let c1 = cb_claim(identity: identity, parent: std.optional.Present { value: missing_parent_id as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  let c2 = cb_claim(identity: identity, parent: std.optional.Present { value: c1.id }, at: "2026-12-10T10:00:00Z")
   [c1, c2]
 }
 
-fn missing_parent_row_is_refused_by_the_missing_parent(row: ClaimLedgerRow) -> Bool {
+fn missing_parent_row_is_refused_by_the_missing_parent(row: gunbc.roadmap.roadmap_claim_balance.ClaimLedgerRow) -> Bool {
   match row.settlement {
-    ClaimHistoryUnestablished { reason } => match reason {
-      ClaimHistoryMissingAncestors { missing_parents } =>
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => match reason {
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents } =>
         count(missing_parents) == 1
           && match missing_parents.take(n: 1).first() {
-              Present { value: p } => (p as String) == missing_parent_id
-              Absent => false }
-      ClaimHistoryForked { heads: _ } => claim("a missing ancestor was refused as a fork", false)
+              std.optional.Present { value: p } => (p as String) == missing_parent_id
+              std.optional.Absent => false }
+      gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => claim("a missing ancestor was refused as a fork", false)
       ClaimHistoryNoSuchEntry { entry: _ } => claim("the suffix names an entry that is not in the history", false)
       ClaimHistoryEntryNotClaimed { entry: _ } => claim("the suffix names an entry that is not a claim", false)
       ClaimHistoryUnorderable {} => claim("a missing ancestor was refused as unorderable", false)
     }
-    ClaimNotSettled => claim("a claim whose ancestor is absent was reported OPEN", false)
-    ClaimSettledByResult { by: _ } => claim("a claim whose ancestor is absent was reported settled by a result", false)
-    ClaimClosedByRelease { by: _ } => claim("a claim whose ancestor is absent was reported closed by a release", false)
-    ClaimClosedByRetirement { by: _ } => claim("a claim whose ancestor is absent was reported retired", false)
-    ClaimClosedByAcceptance { by: _ } => claim("a claim whose ancestor is absent was reported accepted", false)
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => claim("a claim whose ancestor is absent was reported OPEN", false)
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => claim("a claim whose ancestor is absent was reported settled by a result", false)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => claim("a claim whose ancestor is absent was reported closed by a release", false)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => claim("a claim whose ancestor is absent was reported retired", false)
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => claim("a claim whose ancestor is absent was reported accepted", false)
   }
 }
 
 test fn a_contiguous_suffix_with_a_missing_parent_advertises_no_tip_and_no_superseder() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_MISSING_PARENT_SUFFIX")
-  match claim_balance_projection(envelopes: missing_parent_suffix(identity: n)) {
-    ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
-    ClaimBalanceObserved { totals, nodes } =>
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: missing_parent_suffix(identity: n)) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } =>
       match nodes.take(n: 1).first() {
-        Absent => claim("the node vanished from the projection", false)
-        Present { value: b } =>
+        std.optional.Absent => claim("the node vanished from the projection", false)
+        std.optional.Present { value: b } =>
           claim("one node is balanced", count(nodes) == 1)
             && claim("and it is the node asked about", b.identity == n)
             && claim("both claims keep their rows", count(b.rows) == 2)
             && claim("each row keeps the law's own typed cause", all(b.rows, r => missing_parent_row_is_refused_by_the_missing_parent(row: r)))
             && claim("THE TIP IS NOT ADVERTISED on a history the law will not read",
               match b.tip {
-                Absent => true
-                Present { value: t } => claim("a missing-ancestor suffix advertised a tip: " + (t as String), false) })
+                std.optional.Absent => true
+                std.optional.Present { value: t } => claim("a missing-ancestor suffix advertised a tip: " + (t as String), false) })
             && claim("NO SUPERSEDER is advertised on a history the law will not read",
               all(b.rows, r => match r.superseded_by {
-                Absent => true
-                Present { value: by } => claim("an unestablished history named a superseder: " + (by as String), false) }))
+                std.optional.Absent => true
+                std.optional.Present { value: by } => claim("an unestablished history named a superseder: " + (by as String), false) }))
             && claim("and none of it is counted as re-claim debt", all(b.rows, r => !r.re_claimed_over_open))
             && claim("a new claim is refused with the missing-ancestor cause, never as an open claim",
               match b.new_claim {
-                ReClaimRefusedUnestablished { latest: _, reason } => match reason {
-                  ClaimHistoryMissingAncestors { missing_parents } => count(missing_parents) == 1
-                  ClaimHistoryForked { heads: _ } => claim("the append admission said fork", false)
+                gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason } => match reason {
+                  gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents } => count(missing_parents) == 1
+                  gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => claim("the append admission said fork", false)
                   ClaimHistoryNoSuchEntry { entry: _ } => claim("the append admission named a missing entry", false)
                   ClaimHistoryEntryNotClaimed { entry: _ } => claim("the append admission named a non-claim entry", false)
                   ClaimHistoryUnorderable {} => claim("the append admission said unorderable", false) }
-                ReClaimAdmitted => claim("the append admission ADMITTED a claim over a missing ancestor", false)
-                ReClaimRefusedOverOpen { latest: _ } => claim("the append refusal called a missing ancestor an open claim", false) })
+                gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => claim("the append admission ADMITTED a claim over a missing ancestor", false)
+                gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => claim("the append refusal called a missing ancestor an open claim", false) })
             && claim("two claims, both unestablished, none open, none in debt",
               totals.claims == 2 && totals.unestablished_claims == 2
                 && totals.open_claims == 0 && totals.re_claims_over_open == 0 && totals.open_never_reclaimed == 0)
             && claim("THE REFUSAL TOTAL NAMES THE UNESTABLISHED CAUSE, not the open one",
               totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
-            && claim("the balance adds up", claim_balance_balances(t: totals))
+            && claim("the balance adds up", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
       }
   }
 }
 
 test fn a_single_claim_with_a_missing_parent_advertises_no_tip() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_MISSING_PARENT_SINGLE")
-  let orphan = cb_claim(identity: n, parent: Present { value: missing_parent_id as RoadmapEventId }, at: "2026-12-10T09:00:00Z")
-  match claim_balance_projection(envelopes: [orphan]) {
-    ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
-    ClaimBalanceObserved { totals, nodes } =>
+  let orphan = cb_claim(identity: n, parent: std.optional.Present { value: missing_parent_id as gunbc.roadmap.roadmap_event_log.RoadmapEventId }, at: "2026-12-10T09:00:00Z")
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: [orphan]) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("a missing parent refuses that node, not the whole view: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } =>
       match nodes.take(n: 1).first() {
-        Absent => claim("the node vanished from the projection", false)
-        Present { value: b } =>
+        std.optional.Absent => claim("the node vanished from the projection", false)
+        std.optional.Present { value: b } =>
           claim("no tip for a claim whose ancestor is absent",
             match b.tip {
-              Absent => true
-              Present { value: t } => claim("a single orphan advertised a tip: " + (t as String), false) })
+              std.optional.Absent => true
+              std.optional.Present { value: t } => claim("a single orphan advertised a tip: " + (t as String), false) })
             && claim("its row keeps the typed cause",
               count(b.rows) == 1
                 && match b.rows.take(n: 1).first() {
-                    Present { value: r } => missing_parent_row_is_refused_by_the_missing_parent(row: r)
-                    Absent => claim("the orphan lost its row", false) })
+                    std.optional.Present { value: r } => missing_parent_row_is_refused_by_the_missing_parent(row: r)
+                    std.optional.Absent => claim("the orphan lost its row", false) })
             && claim("counted unestablished, never open",
               totals.claims == 1 && totals.unestablished_claims == 1 && totals.open_claims == 0)
             && claim("and the refusal total counts it under the unestablished cause",
               totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
-            && claim("the balance adds up", claim_balance_balances(t: totals))
+            && claim("the balance adds up", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
       }
   }
 }
 
 test fn the_forked_node_is_counted_as_refused_for_an_unestablished_history() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_FORK_REFUSAL_TOTAL")
-  match claim_balance_projection(envelopes: forked_log(identity: n)) {
-    ClaimBalanceUnobserved { reason } => claim("a fork refuses that node, not the whole view: " + reason, false)
-    ClaimBalanceObserved { totals, nodes: _ } =>
+  match gunbc.roadmap.roadmap_claim_balance.claim_balance_projection(envelopes: forked_log(identity: n)) {
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => claim("a fork refuses that node, not the whole view: " + reason, false)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes: _ } =>
       claim("the forked node is refused a new claim, and the total says so",
         totals.refused_unestablished == 1 && totals.refused_open_latest == 0)
         && claim("nothing is counted open or in debt", totals.open_claims == 0 && totals.re_claims_over_open == 0)
         && claim("its one claim is unestablished", totals.unestablished_claims == 1)
-        && claim("the balance adds up", claim_balance_balances(t: totals))
+        && claim("the balance adds up", gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: totals))
   }
 }
 
-fn missing_parent_served_row(identity: ServedReleaseIdentity) -> Bool {
-  let surface = served_observation_claim_balance_surface(
+fn missing_parent_served_row(identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity) -> Bool {
+  let surface = gunbc.roadmap.roadmap_served_observation.served_observation_claim_balance_surface(
     observed_at: "2026-12-10T09:00:00Z",
     identity: identity,
     account: cb_account(
-      events: AllEventsRead { envelopes: missing_parent_suffix(identity: cb_identity("rn_FIXTURE_BALANCE_SERVED_MISSING_PARENT")) },
+      events: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: missing_parent_suffix(identity: cb_identity("rn_FIXTURE_BALANCE_SERVED_MISSING_PARENT")) },
       log_head: "2222222222222222222222222222222222222222"))
   let totals = member_of(parent: body_root(body: surface.body), key: "totals")
   surface.status == 200
-    && surface.kind == ClaimBalanceJson
-    && string_contains(s: surface.body, pattern: "\"history_refusal\": \"missing_ancestors\"")
-    && string_contains(s: surface.body, pattern: "\"tip\": \"\"")
+    && surface.kind == gunbc.roadmap.roadmap_served_observation.ClaimBalanceJson
+    && std.algebra.string_contains(s: surface.body, pattern: "\"history_refusal\": \"missing_ancestors\"")
+    && std.algebra.string_contains(s: surface.body, pattern: "\"tip\": \"\"")
     && is_number(parent: totals, key: "refused_unestablished", wanted: "1")
     && is_number(parent: totals, key: "refused_open_latest", wanted: "0")
     && is_number(parent: totals, key: "unestablished_claims", wanted: "2")
@@ -779,10 +733,10 @@ test fn the_served_document_reports_no_tip_and_the_missing_ancestor_cause() -> B
   with_identity(body: fn(identity) { missing_parent_served_row(identity: identity) })
 }
 
-fn parent_admission_claim(identity: MintedIdentity, parent: RoadmapEventId?) -> RoadmapEvent {
-  RoadmapEvent {
+fn parent_admission_claim(identity: gunbc.planning.piece.MintedIdentity, parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: identity, author: cb_fabric(), parent: parent,
-    kind: Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: Pathless },
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: cb_fabric(), return_to: cb_alice(), grain: gunbc.roadmap.roadmap_model.Pathless },
     recorded_at: "2026-12-10T11:00:00Z",
   }
 }
@@ -790,19 +744,19 @@ fn parent_admission_claim(identity: MintedIdentity, parent: RoadmapEventId?) -> 
 test fn the_parent_admission_holds_the_claimed_door_for_every_stale_shape() -> Bool {
   let n = cb_identity("rn_FIXTURE_BALANCE_PARENT_ADMISSION")
   let c = cb_claim(identity: n, parent: none, at: "2026-12-10T09:00:00Z")
-  let a = cb_acceptance(identity: n, parent: Present { value: c.id }, at: "2026-12-10T10:00:00Z")
+  let a = cb_acceptance(identity: n, parent: std.optional.Present { value: c.id }, at: "2026-12-10T10:00:00Z")
   let log = [c, a]
   let foreign = cb_claim(identity: cb_identity("rn_FIXTURE_BALANCE_PARENT_ADMISSION_FOREIGN"), parent: none, at: "2026-12-10T09:00:00Z")
   claim("a Claimed parented at the committed tip is admitted",
-    roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: a.id }), envelopes: log))
+    gunbc.roadmap.roadmap_event_carrier.roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: std.optional.Present { value: a.id }), envelopes: log))
     && claim("the FIRST claim of an empty history is admitted",
-      roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: none), envelopes: []))
+      gunbc.roadmap.roadmap_event_carrier.roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: none), envelopes: []))
     && claim("a Claimed parented one event BEHIND the tip is refused: that event is a second child of the claim the acceptance closed",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: c.id }), envelopes: log))
+      !gunbc.roadmap.roadmap_event_carrier.roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: std.optional.Present { value: c.id }), envelopes: log))
     && claim("a Claimed with NO parent over a non-empty log is refused: it opens a second root",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: none), envelopes: log))
+      !gunbc.roadmap.roadmap_event_carrier.roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: none), envelopes: log))
     && claim("a Claimed parented at an event the log does not hold is refused",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: missing_parent_id as RoadmapEventId }), envelopes: log))
+      !gunbc.roadmap.roadmap_event_carrier.roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: std.optional.Present { value: missing_parent_id as gunbc.roadmap.roadmap_event_log.RoadmapEventId }), envelopes: log))
     && claim("a Claimed over a directory holding another node's envelope is refused, foreign record and all",
-      !roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: Present { value: a.id }), envelopes: concat(log, [foreign])))
+      !gunbc.roadmap.roadmap_event_carrier.roadmap_event_parent_admitted(event: parent_admission_claim(identity: n, parent: std.optional.Present { value: a.id }), envelopes: concat(log, [foreign])))
 }

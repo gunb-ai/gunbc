@@ -1,59 +1,42 @@
 module test.claim.seed_rust_frontier_live_witness
 
-import std.types { Bool, List, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.stage0.stage0_cargo_manifest { stage0_package_root }
-import gunbc.stage0.stage0_rust_host_observation {
-  EmitPopulationConfirmed,
-  RustManifestObserved,
-  current_stage0_rust_source_observation
-}
-import gunbc.stage0.hand_rust_outside_the_seed_crate { hand_rust_outside_the_seed_crate }
-import gunbc.stage0.stage0_crate_partition_emit { generated_partition_crate_rows_as_declared }
-import v2.compiler.self_host.stage0_crate_layout { emitter_produced_divergent_stage0_files }
-import v2.compiler.self_host.seed_retention_frontier {
-  SeedRetentionCensus,
-  frontier_census_manifest_path,
-  seed_retention_census,
-  seed_retention_frontier_roster
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn crate_relative(paths: std.types.List<String>) -> std.types.List<String> {
+  filter(paths, p => starts_with(s: p, prefix: gunbc.stage0.stage0_cargo_manifest.stage0_package_root))
+    |> map(p => substring(s: p, start: string_length(s: gunbc.stage0.stage0_cargo_manifest.stage0_package_root), end: string_length(s: p)))
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn crate_relative(paths: List<String>) -> List<String> {
-  filter(paths, p => starts_with(s: p, prefix: stage0_package_root))
-    |> map(p => substring(s: p, start: string_length(s: stage0_package_root), end: string_length(s: p)))
-}
-
-type LiveRust { seed_crate: SeedRetentionCensus, outside_unlisted: List<String>, outside_missing: List<String> }
+type LiveRust { seed_crate: v2.compiler.self_host.seed_retention_frontier.SeedRetentionCensus, outside_unlisted: std.types.List<String>, outside_missing: std.types.List<String> }
 
 data qualify_imports_example: String = "src/v1/stage0/examples/qualify_imports.rs"
 
 fn outside_the_seed_crate(path: String) -> Bool {
-  !starts_with(s: path, prefix: stage0_package_root) || path == qualify_imports_example
+  !starts_with(s: path, prefix: gunbc.stage0.stage0_cargo_manifest.stage0_package_root) || path == qualify_imports_example
 }
 
-fn live_rust(added: List<String>, stale: List<String>) -> LiveRust? {
-  match current_stage0_rust_source_observation() {
-    RustManifestObserved {
+fn live_rust(added: std.types.List<String>, stale: std.types.List<String>) -> LiveRust? {
+  match gunbc.stage0.stage0_rust_host_observation.current_stage0_rust_source_observation() {
+    gunbc.stage0.stage0_rust_host_observation.RustManifestObserved {
       repository_revision: _,
       manifest_content_identity: _,
       tracked_rust_repo_paths: observed,
       prior_tracked_rust_repo_paths: _,
       cargo_bin_repo_paths: _,
-      emit_population_evidence: EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted }
+      emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted }
     } => {
       let tracked = concat(observed, added)
-      let divergent = map(emitter_produced_divergent_stage0_files(), b => concat("src/", b))
+      let divergent = map(v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files(), b => concat("src/", b))
       let compared = filter(crate_relative(paths: emitted), p => !any(divergent, d => d == p))
-      let generated = map(generated_partition_crate_rows_as_declared(), row => concat(row.crate_dir, "/src/lib.rs"))
+      let generated = map(gunbc.stage0.stage0_crate_partition_emit.generated_partition_crate_rows_as_declared(), row => concat(row.crate_dir, "/src/lib.rs"))
       let outside = filter(tracked, p => outside_the_seed_crate(path: p) && !any(generated, g => g == p))
-      let listed = concat(map(hand_rust_outside_the_seed_crate, f => f.repo_path), stale)
+      let listed = concat(map(gunbc.stage0.hand_rust_outside_the_seed_crate.hand_rust_outside_the_seed_crate, f => f.repo_path), stale)
       Present { value: LiveRust {
-        seed_crate: seed_retention_census(
-          roster: seed_retention_frontier_roster,
+        seed_crate: v2.compiler.self_host.seed_retention_frontier.seed_retention_census(
+          roster: v2.compiler.self_host.seed_retention_frontier.seed_retention_frontier_roster,
           observed_crate_rust_paths: crate_relative(paths: filter(tracked, p => !outside_the_seed_crate(path: p))),
-          compared_crate_rust_paths: concat(compared, [frontier_census_manifest_path()])
+          compared_crate_rust_paths: concat(compared, [v2.compiler.self_host.seed_retention_frontier.frontier_census_manifest_path()])
         ),
         outside_unlisted: filter(outside, p => !any(listed, l => l == p)),
         outside_missing: filter(listed, l => !any(outside, p => p == l))
@@ -73,7 +56,7 @@ test fn every_hand_written_rust_file_has_one_row_and_no_row_names_a_missing_file
 }
 
 test fn a_new_hand_written_file_without_a_row_is_named_in_or_out_of_the_seed_crate() -> Bool {
-  match live_rust(added: [concat(stage0_package_root, "src/unlisted_control.rs"), "src/unlisted_control/lib.rs"], stale: []) {
+  match live_rust(added: [concat(gunbc.stage0.stage0_cargo_manifest.stage0_package_root, "src/unlisted_control.rs"), "src/unlisted_control/lib.rs"], stale: []) {
     Present { value: live } => count(live.seed_crate.unrostered) == 1 && live.outside_unlisted == ["src/unlisted_control/lib.rs"]
     Absent => false
   }

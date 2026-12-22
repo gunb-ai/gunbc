@@ -1,18 +1,9 @@
 module extdeps.crypto.signature
 
-import std.types { NonEmptyStr, String, Int, List }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.encoding { base64_decode, UrlSafe }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.nist_p256 { p256_ecdsa_verify_octets }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.native_realization_proof { NativeRealizationProof }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "csrc.nist.gov/pubs/fips/186-5/final"
   }
 }
@@ -20,15 +11,15 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 type SignatureSuite =
   | EcdsaP256Sha256
 
-fn signature_suite_public_key_size(s: SignatureSuite) -> ByteSize {
+fn signature_suite_public_key_size(s: SignatureSuite) -> std.measure.ByteSize {
   match s {
-    EcdsaP256Sha256 => byte_size(count: 65)
+    EcdsaP256Sha256 => std.measure.byte_size(count: 65)
   }
 }
 
-fn signature_suite_signature_size(s: SignatureSuite) -> ByteSize {
+fn signature_suite_signature_size(s: SignatureSuite) -> std.measure.ByteSize {
   match s {
-    EcdsaP256Sha256 => byte_size(count: 64)
+    EcdsaP256Sha256 => std.measure.byte_size(count: 64)
   }
 }
 
@@ -41,40 +32,40 @@ type SignatureEncoding =
 type VerifyingKey {
   suite: SignatureSuite
   encoding: PublicKeyEncoding
-  point_b64url: NonEmptyStr
+  point_b64url: std.types.NonEmptyStr
 }
 
 type SignatureBytes {
   suite: SignatureSuite
   encoding: SignatureEncoding
-  b64url: NonEmptyStr
+  b64url: std.types.NonEmptyStr
 }
 
 type SignedMessage sole_constructor {
   key: VerifyingKey
-  message: NonEmptyStr
+  message: std.types.NonEmptyStr
 }
 
 type SignatureVerification
   = SignatureVerified { verified: SignedMessage }
   | SignatureInvalid { suite: SignatureSuite }
-  | SignatureMalformed { declared: ByteSize, expected: ByteSize }
-  | VerifyingKeyMalformed { declared: ByteSize, expected: ByteSize }
+  | SignatureMalformed { declared: std.measure.ByteSize, expected: std.measure.ByteSize }
+  | VerifyingKeyMalformed { declared: std.measure.ByteSize, expected: std.measure.ByteSize }
   | SignatureSuiteMismatch { key_suite: SignatureSuite, signature_suite: SignatureSuite }
-  | VerifyingKeyUndecodable { point_b64url: NonEmptyStr }
-  | SignatureUndecodable { b64url: NonEmptyStr }
+  | VerifyingKeyUndecodable { point_b64url: std.types.NonEmptyStr }
+  | SignatureUndecodable { b64url: std.types.NonEmptyStr }
 
 fn signature_carrier_refusal(
   key: VerifyingKey,
-  key_size: ByteSize,
+  key_size: std.measure.ByteSize,
   signature: SignatureBytes,
-  signature_size: ByteSize,
+  signature_size: std.measure.ByteSize,
 ) -> SignatureVerification? {
   if key.suite != signature.suite {
     Present { value: SignatureSuiteMismatch { key_suite: key.suite, signature_suite: signature.suite } }
-  } else if byte_size_count(b: key_size) != byte_size_count(b: signature_suite_public_key_size(s: key.suite)) {
+  } else if std.measure.byte_size_count(b: key_size) != std.measure.byte_size_count(b: signature_suite_public_key_size(s: key.suite)) {
     Present { value: VerifyingKeyMalformed { declared: key_size, expected: signature_suite_public_key_size(s: key.suite) } }
-  } else if byte_size_count(b: signature_size) != byte_size_count(b: signature_suite_signature_size(s: signature.suite)) {
+  } else if std.measure.byte_size_count(b: signature_size) != std.measure.byte_size_count(b: signature_suite_signature_size(s: signature.suite)) {
     Present { value: SignatureMalformed { declared: signature_size, expected: signature_suite_signature_size(s: signature.suite) } }
   } else {
     none
@@ -83,16 +74,16 @@ fn signature_carrier_refusal(
 
 fn signature_verification_from_implementation(
   key: VerifyingKey,
-  key_size: ByteSize,
+  key_size: std.measure.ByteSize,
   signature: SignatureBytes,
-  signature_size: ByteSize,
-  message: NonEmptyStr,
+  signature_size: std.measure.ByteSize,
+  message: std.types.NonEmptyStr,
   implementation_verified: Bool,
 ) -> SignatureVerification
   admit_callers: [
-    decl_ref(module_path: "extdeps.crypto.signature", decl_name: "verify_signature"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "verdict"),
-    decl_ref(module_path: "test.claim.approval_device_wire_witness", decl_name: "witness_false_verdict_is_invalid"),
+    std.decl_ref.decl_ref(module_path: "extdeps.crypto.signature", decl_name: "verify_signature"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "verdict"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_wire_witness", decl_name: "witness_false_verdict_is_invalid"),
   ]
 {
   match signature_carrier_refusal(key: key, key_size: key_size, signature: signature, signature_size: signature_size) {
@@ -106,29 +97,29 @@ fn signature_verification_from_implementation(
   }
 }
 
-fn signed_message_from_native_realization(proof: NativeRealizationProof, key: VerifyingKey, message: NonEmptyStr) -> SignedMessage?
+fn signed_message_from_native_realization(proof: std.native_realization_proof.NativeRealizationProof, key: VerifyingKey, message: std.types.NonEmptyStr) -> SignedMessage?
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "signed_from"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "signed_from"),
   ]
 {
-  if proof.fold == decl_ref(module_path: "extdeps.crypto.signature", decl_name: "verify_signature") { Present { value: SignedMessage { key: key, message: message } } } else { none }
+  if proof.fold == std.decl_ref.decl_ref(module_path: "extdeps.crypto.signature", decl_name: "verify_signature") { Present { value: SignedMessage { key: key, message: message } } } else { none }
 }
 
-fn verify_signature(key: VerifyingKey, signature: SignatureBytes, message: NonEmptyStr) -> SignatureVerification {
-  match base64_decode(s: key.point_b64url as String, variant: UrlSafe) {
+fn verify_signature(key: VerifyingKey, signature: SignatureBytes, message: std.types.NonEmptyStr) -> SignatureVerification {
+  match std.encoding.base64_decode(s: key.point_b64url as String, variant: std.encoding.UrlSafe) {
     Absent => VerifyingKeyUndecodable { point_b64url: key.point_b64url }
     Present { value: key_octets } =>
-      match base64_decode(s: signature.b64url as String, variant: UrlSafe) {
+      match std.encoding.base64_decode(s: signature.b64url as String, variant: std.encoding.UrlSafe) {
         Absent => SignatureUndecodable { b64url: signature.b64url }
         Present { value: signature_octets } => {
-          let key_size = byte_size(count: count(key_octets))
-          let signature_size = byte_size(count: count(signature_octets))
+          let key_size = std.measure.byte_size(count: count(key_octets))
+          let signature_size = std.measure.byte_size(count: count(signature_octets))
           match signature_carrier_refusal(key: key, key_size: key_size, signature: signature, signature_size: signature_size) {
             Present { value: r } => r
             Absent => {
               let implementation_verified = match key.suite {
                 EcdsaP256Sha256 =>
-                  match p256_ecdsa_verify_octets(key: key_octets, signature: signature_octets, message: bytes_octets(b: utf8_encode_bytes(s: message as String))) {
+                  match extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: key_octets, signature: signature_octets, message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: message as String))) {
                     Present { value: v } => v
                     Absent => false
                   }

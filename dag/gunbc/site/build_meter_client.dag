@@ -1,19 +1,5 @@
 module gunbc.site.build_meter_client
 
-import std.types { Int, List, String }
-import extdeps.languages.typescript.program {
-  TsExpr, TsStmt, ts_ident, ts_lit_str, ts_lit_num, ts_member, ts_call, ts_arrow, ts_block, ts_const, ts_let,
-  ts_return, ts_expr_stmt, ts_if, ts_cond, ts_prefix, ts_binop, ts_for_of, ts_spread,
-}
-import gunbc.site.element.build_meter {
-  build_meter_class, build_meter_worker_class, build_meter_look_attribute, build_meter_look_left, build_meter_look_right,
-  build_meter_drowsy_class, build_meter_asleep_class, build_meter_waking_class, build_meter_beat_class, build_meter_beat_timing,
-  build_meter_canvas_class, build_meter_changing_class, build_meter_change_ms,
-  build_meter_scene_attribute, build_meter_settle_attribute, build_meter_stance_attribute, build_meter_worker_x_attribute,
-  build_meter_rounds_attribute, build_meter_side_attribute, build_meter_from_attribute, build_meter_to_attribute,
-  build_meter_walk_property, build_meter_walk_steps_property, build_meter_from_width_property, build_meter_to_width_property,
-  BuildMeterSettleAtOnce, build_meter_settle_key, BuildMeterLeaving, BuildMeterArriving, build_meter_side_key,
-}
 
 data build_meter_reduced_motion_query: String = "(prefers-reduced-motion: reduce)"
 data build_meter_drowse_after_ms: Int = 4200
@@ -24,232 +10,232 @@ data build_meter_fresh_event: String = "gunbc-meter-fresh"
 
 data build_meter_dwell_ms: Int = 6000
 
-fn build_meter_reduced_motion_expr() -> TsExpr {
-  ts_member(object: ts_call(callee: ts_member(object: ts_ident(name: "window"), property: "matchMedia"), args: [ts_lit_str(value: build_meter_reduced_motion_query)]), property: "matches")
+fn build_meter_reduced_motion_expr() -> extdeps.languages.typescript.program.TsExpr {
+  extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "window"), property: "matchMedia"), args: [extdeps.languages.typescript.program.ts_lit_str(value: build_meter_reduced_motion_query)]), property: "matches")
 }
 
-fn meter_class_call(method: String, class_name: String) -> TsExpr {
-  ts_call(callee: ts_member(object: ts_member(object: ts_ident(name: "meter"), property: "classList"), property: method), args: [ts_lit_str(value: class_name)])
+fn meter_class_call(method: String, class_name: String) -> extdeps.languages.typescript.program.TsExpr {
+  extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "meter"), property: "classList"), property: method), args: [extdeps.languages.typescript.program.ts_lit_str(value: class_name)])
 }
 
-fn meter_later(body: List<TsStmt>, after_ms: Int) -> TsExpr {
-  ts_call(callee: ts_ident(name: "setTimeout"), args: [ts_arrow(params: [], body: ts_block(stmts: body)), ts_lit_num(text: to_string(after_ms))])
+fn meter_later(body: std.types.List<extdeps.languages.typescript.program.TsStmt>, after_ms: Int) -> extdeps.languages.typescript.program.TsExpr {
+  extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "setTimeout"), args: [extdeps.languages.typescript.program.ts_arrow(params: [], body: extdeps.languages.typescript.program.ts_block(stmts: body)), extdeps.languages.typescript.program.ts_lit_num(text: to_string(after_ms))])
 }
 
-fn meter_listen(event: String, params: List<String>, body: List<TsStmt>) -> TsStmt {
-  ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_ident(name: "meter"), property: "addEventListener"), args: [ts_lit_str(value: event), ts_arrow(params: params, body: ts_block(stmts: body))]))
+fn meter_listen(event: String, params: std.types.List<String>, body: std.types.List<extdeps.languages.typescript.program.TsStmt>) -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "meter"), property: "addEventListener"), args: [extdeps.languages.typescript.program.ts_lit_str(value: event), extdeps.languages.typescript.program.ts_arrow(params: params, body: extdeps.languages.typescript.program.ts_block(stmts: body))]))
 }
 
-fn meter_assign(name: String, value: TsExpr) -> TsStmt {
-  ts_expr_stmt(expr: ts_binop(left: ts_ident(name: name), op: "=", right: value))
+fn meter_assign(name: String, value: extdeps.languages.typescript.program.TsExpr) -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: name), op: "=", right: value))
 }
 
-fn meter_method(object: String, method: String, args: List<TsExpr>) -> TsExpr {
-  ts_call(callee: ts_member(object: ts_ident(name: object), property: method), args: args)
+fn meter_method(object: String, method: String, args: std.types.List<extdeps.languages.typescript.program.TsExpr>) -> extdeps.languages.typescript.program.TsExpr {
+  extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: object), property: method), args: args)
 }
 
-fn meter_call_stmt(object: String, method: String, args: List<TsExpr>) -> TsStmt {
-  ts_expr_stmt(expr: meter_method(object: object, method: method, args: args))
+fn meter_call_stmt(object: String, method: String, args: std.types.List<extdeps.languages.typescript.program.TsExpr>) -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_method(object: object, method: method, args: args))
 }
 
-fn meter_attribute(object: String, attribute: String) -> TsExpr {
-  meter_method(object: object, method: "getAttribute", args: [ts_lit_str(value: attribute)])
+fn meter_attribute(object: String, attribute: String) -> extdeps.languages.typescript.program.TsExpr {
+  meter_method(object: object, method: "getAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: attribute)])
 }
 
-fn meter_number(object: String, attribute: String) -> TsExpr {
-  ts_prefix(op: "+", expr: meter_attribute(object: object, attribute: attribute))
+fn meter_number(object: String, attribute: String) -> extdeps.languages.typescript.program.TsExpr {
+  extdeps.languages.typescript.program.ts_prefix(op: "+", expr: meter_attribute(object: object, attribute: attribute))
 }
 
-fn meter_math(method: String, args: List<TsExpr>) -> TsExpr {
+fn meter_math(method: String, args: std.types.List<extdeps.languages.typescript.program.TsExpr>) -> extdeps.languages.typescript.program.TsExpr {
   meter_method(object: "Math", method: method, args: args)
 }
 
-fn meter_canvas_property(property: String, value: TsExpr) -> TsStmt {
-  ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_member(object: ts_ident(name: "canvas"), property: "style"), property: "setProperty"), args: [ts_lit_str(value: join(["--", property], "")), value]))
+fn meter_canvas_property(property: String, value: extdeps.languages.typescript.program.TsExpr) -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "canvas"), property: "style"), property: "setProperty"), args: [extdeps.languages.typescript.program.ts_lit_str(value: join(["--", property], "")), value]))
 }
 
-fn meter_px(value: TsExpr) -> TsExpr {
-  ts_binop(left: value, op: "+", right: ts_lit_str(value: "px"))
+fn meter_px(value: extdeps.languages.typescript.program.TsExpr) -> extdeps.languages.typescript.program.TsExpr {
+  extdeps.languages.typescript.program.ts_binop(left: value, op: "+", right: extdeps.languages.typescript.program.ts_lit_str(value: "px"))
 }
 
-fn meter_return_unless(cond: TsExpr) -> TsStmt {
-  ts_if(cond: ts_prefix(op: "!", expr: cond), then_stmt: ts_block(stmts: [ts_return(expr: none)]), else_stmt: none)
+fn meter_return_unless(cond: extdeps.languages.typescript.program.TsExpr) -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_prefix(op: "!", expr: cond), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [extdeps.languages.typescript.program.ts_return(expr: none)]), else_stmt: none)
 }
 
-fn meter_drawn_stmts() -> List<TsStmt> {
+fn meter_drawn_stmts() -> std.types.List<extdeps.languages.typescript.program.TsStmt> {
   [
-    ts_const(name: "canvas", value: meter_method(object: "meter", method: "querySelector", args: [ts_lit_str(value: join([".", build_meter_canvas_class], ""))])),
-    ts_const(name: "drawn", value: ts_binop(left: ts_ident(name: "canvas"), op: "&&", right: ts_member(object: ts_ident(name: "canvas"), property: "firstElementChild"))),
-    meter_return_unless(cond: ts_ident(name: "drawn")),
+    extdeps.languages.typescript.program.ts_const(name: "canvas", value: meter_method(object: "meter", method: "querySelector", args: [extdeps.languages.typescript.program.ts_lit_str(value: join([".", gunbc.site.element.build_meter.build_meter_canvas_class], ""))])),
+    extdeps.languages.typescript.program.ts_const(name: "drawn", value: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: "canvas"), op: "&&", right: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "canvas"), property: "firstElementChild"))),
+    meter_return_unless(cond: extdeps.languages.typescript.program.ts_ident(name: "drawn")),
   ]
 }
 
-fn meter_redraw_stmt() -> TsStmt {
-  ts_const(name: "redraw", value: ts_arrow(params: ["canvas", "drawn", "art"], body: ts_block(stmts: [
-    meter_call_stmt(object: "canvas", method: "replaceChild", args: [ts_ident(name: "art"), ts_ident(name: "drawn")]),
-    ts_if(
-      cond: ts_binop(
-        left: ts_binop(left: meter_number(object: "art", attribute: build_meter_rounds_attribute), op: ">", right: meter_number(object: "drawn", attribute: build_meter_rounds_attribute)),
+fn meter_redraw_stmt() -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_const(name: "redraw", value: extdeps.languages.typescript.program.ts_arrow(params: ["canvas", "drawn", "art"], body: extdeps.languages.typescript.program.ts_block(stmts: [
+    meter_call_stmt(object: "canvas", method: "replaceChild", args: [extdeps.languages.typescript.program.ts_ident(name: "art"), extdeps.languages.typescript.program.ts_ident(name: "drawn")]),
+    extdeps.languages.typescript.program.ts_if(
+      cond: extdeps.languages.typescript.program.ts_binop(
+        left: extdeps.languages.typescript.program.ts_binop(left: meter_number(object: "art", attribute: gunbc.site.element.build_meter.build_meter_rounds_attribute), op: ">", right: meter_number(object: "drawn", attribute: gunbc.site.element.build_meter.build_meter_rounds_attribute)),
         op: "&&",
-        right: ts_prefix(op: "!", expr: build_meter_reduced_motion_expr())),
-      then_stmt: ts_block(stmts: [
-        ts_expr_stmt(expr: meter_class_call(method: "add", class_name: build_meter_beat_class)),
-        ts_expr_stmt(expr: meter_later(body: [ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: build_meter_beat_class))], after_ms: build_meter_beat_timing.duration_ms)),
+        right: extdeps.languages.typescript.program.ts_prefix(op: "!", expr: build_meter_reduced_motion_expr())),
+      then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "add", class_name: gunbc.site.element.build_meter.build_meter_beat_class)),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_later(body: [extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: gunbc.site.element.build_meter.build_meter_beat_class))], after_ms: gunbc.site.element.build_meter.build_meter_beat_timing.duration_ms)),
       ]),
       else_stmt: none),
   ])))
 }
 
-fn meter_change_stmt() -> TsStmt {
-  ts_const(name: "change", value: ts_arrow(params: ["art"], body: ts_block(stmts: concat(meter_drawn_stmts(), [
-    ts_if(cond: build_meter_reduced_motion_expr(), then_stmt: ts_block(stmts: [
-      meter_call_stmt(object: "canvas", method: "replaceChild", args: [ts_ident(name: "art"), ts_ident(name: "drawn")]),
-      ts_return(expr: none),
+fn meter_change_stmt() -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_const(name: "change", value: extdeps.languages.typescript.program.ts_arrow(params: ["art"], body: extdeps.languages.typescript.program.ts_block(stmts: concat(meter_drawn_stmts(), [
+    extdeps.languages.typescript.program.ts_if(cond: build_meter_reduced_motion_expr(), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [
+      meter_call_stmt(object: "canvas", method: "replaceChild", args: [extdeps.languages.typescript.program.ts_ident(name: "art"), extdeps.languages.typescript.program.ts_ident(name: "drawn")]),
+      extdeps.languages.typescript.program.ts_return(expr: none),
     ]), else_stmt: none),
-    meter_assign(name: "changing", value: ts_ident(name: "true")),
-    ts_const(name: "walk", value: ts_binop(left: meter_number(object: "art", attribute: build_meter_worker_x_attribute), op: "-", right: meter_number(object: "drawn", attribute: build_meter_worker_x_attribute))),
-    meter_canvas_property(property: build_meter_walk_property, value: meter_px(value: ts_ident(name: "walk"))),
-    meter_canvas_property(property: build_meter_walk_steps_property, value: ts_call(callee: ts_ident(name: "String"), args: [
-      meter_math(method: "max", args: [ts_lit_num(text: "1"), meter_math(method: "round", args: [ts_binop(left: meter_math(method: "abs", args: [ts_ident(name: "walk")]), op: "/", right: ts_lit_num(text: "2"))])]),
+    meter_assign(name: "changing", value: extdeps.languages.typescript.program.ts_ident(name: "true")),
+    extdeps.languages.typescript.program.ts_const(name: "walk", value: extdeps.languages.typescript.program.ts_binop(left: meter_number(object: "art", attribute: gunbc.site.element.build_meter.build_meter_worker_x_attribute), op: "-", right: meter_number(object: "drawn", attribute: gunbc.site.element.build_meter.build_meter_worker_x_attribute))),
+    meter_canvas_property(property: gunbc.site.element.build_meter.build_meter_walk_property, value: meter_px(value: extdeps.languages.typescript.program.ts_ident(name: "walk"))),
+    meter_canvas_property(property: gunbc.site.element.build_meter.build_meter_walk_steps_property, value: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "String"), args: [
+      meter_math(method: "max", args: [extdeps.languages.typescript.program.ts_lit_num(text: "1"), meter_math(method: "round", args: [extdeps.languages.typescript.program.ts_binop(left: meter_math(method: "abs", args: [extdeps.languages.typescript.program.ts_ident(name: "walk")]), op: "/", right: extdeps.languages.typescript.program.ts_lit_num(text: "2"))])]),
     ])),
-    meter_canvas_property(property: build_meter_from_width_property, value: meter_px(value: meter_attribute(object: "drawn", attribute: "width"))),
-    meter_canvas_property(property: build_meter_to_width_property, value: meter_px(value: meter_attribute(object: "art", attribute: "width"))),
-    meter_call_stmt(object: "canvas", method: "setAttribute", args: [ts_lit_str(value: build_meter_from_attribute), meter_attribute(object: "drawn", attribute: build_meter_stance_attribute)]),
-    meter_call_stmt(object: "canvas", method: "setAttribute", args: [ts_lit_str(value: build_meter_to_attribute), meter_attribute(object: "art", attribute: build_meter_stance_attribute)]),
-    meter_call_stmt(object: "drawn", method: "setAttribute", args: [ts_lit_str(value: build_meter_side_attribute), ts_lit_str(value: build_meter_side_key(side: BuildMeterLeaving))]),
-    meter_call_stmt(object: "art", method: "setAttribute", args: [ts_lit_str(value: build_meter_side_attribute), ts_lit_str(value: build_meter_side_key(side: BuildMeterArriving))]),
-    ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_member(object: ts_ident(name: "canvas"), property: "classList"), property: "add"), args: [ts_lit_str(value: build_meter_changing_class)])),
-    meter_call_stmt(object: "canvas", method: "insertBefore", args: [ts_ident(name: "art"), ts_ident(name: "drawn")]),
-    ts_expr_stmt(expr: meter_later(body: [
+    meter_canvas_property(property: gunbc.site.element.build_meter.build_meter_from_width_property, value: meter_px(value: meter_attribute(object: "drawn", attribute: "width"))),
+    meter_canvas_property(property: gunbc.site.element.build_meter.build_meter_to_width_property, value: meter_px(value: meter_attribute(object: "art", attribute: "width"))),
+    meter_call_stmt(object: "canvas", method: "setAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_from_attribute), meter_attribute(object: "drawn", attribute: gunbc.site.element.build_meter.build_meter_stance_attribute)]),
+    meter_call_stmt(object: "canvas", method: "setAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_to_attribute), meter_attribute(object: "art", attribute: gunbc.site.element.build_meter.build_meter_stance_attribute)]),
+    meter_call_stmt(object: "drawn", method: "setAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_side_attribute), extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_side_key(side: gunbc.site.element.build_meter.BuildMeterLeaving))]),
+    meter_call_stmt(object: "art", method: "setAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_side_attribute), extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_side_key(side: gunbc.site.element.build_meter.BuildMeterArriving))]),
+    extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "canvas"), property: "classList"), property: "add"), args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_changing_class)])),
+    meter_call_stmt(object: "canvas", method: "insertBefore", args: [extdeps.languages.typescript.program.ts_ident(name: "art"), extdeps.languages.typescript.program.ts_ident(name: "drawn")]),
+    extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_later(body: [
       meter_call_stmt(object: "drawn", method: "remove", args: []),
-      meter_call_stmt(object: "art", method: "removeAttribute", args: [ts_lit_str(value: build_meter_side_attribute)]),
-      ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_member(object: ts_ident(name: "canvas"), property: "classList"), property: "remove"), args: [ts_lit_str(value: build_meter_changing_class)])),
-      meter_call_stmt(object: "canvas", method: "removeAttribute", args: [ts_lit_str(value: build_meter_from_attribute)]),
-      meter_call_stmt(object: "canvas", method: "removeAttribute", args: [ts_lit_str(value: build_meter_to_attribute)]),
-      meter_call_stmt(object: "canvas", method: "removeAttribute", args: [ts_lit_str(value: "style")]),
-      meter_assign(name: "changing", value: ts_ident(name: "false")),
-      ts_const(name: "next", value: ts_ident(name: "queued")),
-      meter_assign(name: "queued", value: ts_ident(name: "null")),
-      ts_if(cond: ts_ident(name: "next"), then_stmt: ts_block(stmts: [ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "present"), args: [ts_ident(name: "next")]))]), else_stmt: none),
-    ], after_ms: build_meter_change_ms)),
+      meter_call_stmt(object: "art", method: "removeAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_side_attribute)]),
+      extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "canvas"), property: "classList"), property: "remove"), args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_changing_class)])),
+      meter_call_stmt(object: "canvas", method: "removeAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_from_attribute)]),
+      meter_call_stmt(object: "canvas", method: "removeAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_to_attribute)]),
+      meter_call_stmt(object: "canvas", method: "removeAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: "style")]),
+      meter_assign(name: "changing", value: extdeps.languages.typescript.program.ts_ident(name: "false")),
+      extdeps.languages.typescript.program.ts_const(name: "next", value: extdeps.languages.typescript.program.ts_ident(name: "queued")),
+      meter_assign(name: "queued", value: extdeps.languages.typescript.program.ts_ident(name: "null")),
+      extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_ident(name: "next"), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "present"), args: [extdeps.languages.typescript.program.ts_ident(name: "next")]))]), else_stmt: none),
+    ], after_ms: gunbc.site.element.build_meter.build_meter_change_ms)),
   ]))))
 }
 
-fn meter_scene_of(object: String) -> TsExpr {
-  meter_attribute(object: object, attribute: build_meter_scene_attribute)
+fn meter_scene_of(object: String) -> extdeps.languages.typescript.program.TsExpr {
+  meter_attribute(object: object, attribute: gunbc.site.element.build_meter.build_meter_scene_attribute)
 }
 
-fn meter_present_stmt() -> TsStmt {
-  ts_const(name: "present", value: ts_arrow(params: ["art"], body: ts_block(stmts: concat([
-    ts_if(cond: ts_ident(name: "changing"), then_stmt: ts_block(stmts: [meter_assign(name: "queued", value: ts_ident(name: "art")), ts_return(expr: none)]), else_stmt: none),
+fn meter_present_stmt() -> extdeps.languages.typescript.program.TsStmt {
+  extdeps.languages.typescript.program.ts_const(name: "present", value: extdeps.languages.typescript.program.ts_arrow(params: ["art"], body: extdeps.languages.typescript.program.ts_block(stmts: concat([
+    extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_ident(name: "changing"), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [meter_assign(name: "queued", value: extdeps.languages.typescript.program.ts_ident(name: "art")), extdeps.languages.typescript.program.ts_return(expr: none)]), else_stmt: none),
   ], concat(meter_drawn_stmts(), [
-    ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "clearTimeout"), args: [ts_ident(name: "heldTimer")])),
-    ts_if(cond: ts_binop(left: meter_scene_of(object: "art"), op: "===", right: meter_scene_of(object: "drawn")), then_stmt: ts_block(stmts: [
-      meter_assign(name: "held", value: ts_ident(name: "null")),
-      ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "redraw"), args: [ts_ident(name: "canvas"), ts_ident(name: "drawn"), ts_ident(name: "art")])),
-      ts_return(expr: none),
+    extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "clearTimeout"), args: [extdeps.languages.typescript.program.ts_ident(name: "heldTimer")])),
+    extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_binop(left: meter_scene_of(object: "art"), op: "===", right: meter_scene_of(object: "drawn")), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [
+      meter_assign(name: "held", value: extdeps.languages.typescript.program.ts_ident(name: "null")),
+      extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "redraw"), args: [extdeps.languages.typescript.program.ts_ident(name: "canvas"), extdeps.languages.typescript.program.ts_ident(name: "drawn"), extdeps.languages.typescript.program.ts_ident(name: "art")])),
+      extdeps.languages.typescript.program.ts_return(expr: none),
     ]), else_stmt: none),
-    ts_if(
-      cond: ts_binop(left: ts_prefix(op: "!", expr: ts_ident(name: "held")), op: "||", right: ts_binop(left: meter_scene_of(object: "held"), op: "!==", right: meter_scene_of(object: "art"))),
-      then_stmt: ts_block(stmts: [meter_assign(name: "heldSince", value: meter_method(object: "Date", method: "now", args: []))]),
+    extdeps.languages.typescript.program.ts_if(
+      cond: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_prefix(op: "!", expr: extdeps.languages.typescript.program.ts_ident(name: "held")), op: "||", right: extdeps.languages.typescript.program.ts_binop(left: meter_scene_of(object: "held"), op: "!==", right: meter_scene_of(object: "art"))),
+      then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [meter_assign(name: "heldSince", value: meter_method(object: "Date", method: "now", args: []))]),
       else_stmt: none),
-    meter_assign(name: "held", value: ts_ident(name: "art")),
-    meter_assign(name: "heldTimer", value: ts_call(callee: ts_ident(name: "setTimeout"), args: [
-      ts_arrow(params: [], body: ts_block(stmts: [
-        ts_const(name: "next", value: ts_ident(name: "held")),
-        meter_assign(name: "held", value: ts_ident(name: "null")),
-        ts_if(cond: ts_ident(name: "next"), then_stmt: ts_block(stmts: [ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "change"), args: [ts_ident(name: "next")]))]), else_stmt: none),
+    meter_assign(name: "held", value: extdeps.languages.typescript.program.ts_ident(name: "art")),
+    meter_assign(name: "heldTimer", value: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "setTimeout"), args: [
+      extdeps.languages.typescript.program.ts_arrow(params: [], body: extdeps.languages.typescript.program.ts_block(stmts: [
+        extdeps.languages.typescript.program.ts_const(name: "next", value: extdeps.languages.typescript.program.ts_ident(name: "held")),
+        meter_assign(name: "held", value: extdeps.languages.typescript.program.ts_ident(name: "null")),
+        extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_ident(name: "next"), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "change"), args: [extdeps.languages.typescript.program.ts_ident(name: "next")]))]), else_stmt: none),
       ])),
-      ts_cond(
-        test: ts_binop(left: meter_attribute(object: "art", attribute: build_meter_settle_attribute), op: "===", right: ts_lit_str(value: build_meter_settle_key(settle: BuildMeterSettleAtOnce))),
-        consequent: ts_lit_num(text: "0"),
+      extdeps.languages.typescript.program.ts_cond(
+        test: extdeps.languages.typescript.program.ts_binop(left: meter_attribute(object: "art", attribute: gunbc.site.element.build_meter.build_meter_settle_attribute), op: "===", right: extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_settle_key(settle: gunbc.site.element.build_meter.BuildMeterSettleAtOnce))),
+        consequent: extdeps.languages.typescript.program.ts_lit_num(text: "0"),
         alternate: meter_math(method: "max", args: [
-          ts_lit_num(text: "0"),
-          ts_binop(left: ts_binop(left: ts_ident(name: "heldSince"), op: "+", right: ts_lit_num(text: to_string(build_meter_dwell_ms))), op: "-", right: meter_method(object: "Date", method: "now", args: [])),
+          extdeps.languages.typescript.program.ts_lit_num(text: "0"),
+          extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: "heldSince"), op: "+", right: extdeps.languages.typescript.program.ts_lit_num(text: to_string(build_meter_dwell_ms))), op: "-", right: meter_method(object: "Date", method: "now", args: [])),
         ])),
     ])),
   ])))))
 }
 
-fn meter_fresh_listener_stmt() -> TsStmt {
+fn meter_fresh_listener_stmt() -> extdeps.languages.typescript.program.TsStmt {
   meter_listen(event: build_meter_fresh_event, params: ["event"], body: [
-    ts_const(name: "fresh", value: ts_member(object: ts_ident(name: "event"), property: "detail")),
-    ts_const(name: "body", value: ts_member(object: ts_ident(name: "meter"), property: "firstElementChild")),
-    ts_const(name: "freshBody", value: ts_binop(left: ts_ident(name: "fresh"), op: "&&", right: ts_member(object: ts_ident(name: "fresh"), property: "firstElementChild"))),
-    ts_const(name: "freshCanvas", value: ts_binop(left: ts_ident(name: "freshBody"), op: "&&", right: meter_method(object: "freshBody", method: "querySelector", args: [ts_lit_str(value: join([".", build_meter_canvas_class], ""))]))),
-    ts_const(name: "art", value: ts_binop(left: ts_ident(name: "freshCanvas"), op: "&&", right: ts_member(object: ts_ident(name: "freshCanvas"), property: "firstElementChild"))),
-    meter_return_unless(cond: ts_binop(left: ts_ident(name: "body"), op: "&&", right: ts_ident(name: "art"))),
+    extdeps.languages.typescript.program.ts_const(name: "fresh", value: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "event"), property: "detail")),
+    extdeps.languages.typescript.program.ts_const(name: "body", value: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "meter"), property: "firstElementChild")),
+    extdeps.languages.typescript.program.ts_const(name: "freshBody", value: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: "fresh"), op: "&&", right: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "fresh"), property: "firstElementChild"))),
+    extdeps.languages.typescript.program.ts_const(name: "freshCanvas", value: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: "freshBody"), op: "&&", right: meter_method(object: "freshBody", method: "querySelector", args: [extdeps.languages.typescript.program.ts_lit_str(value: join([".", gunbc.site.element.build_meter.build_meter_canvas_class], ""))]))),
+    extdeps.languages.typescript.program.ts_const(name: "art", value: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: "freshCanvas"), op: "&&", right: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "freshCanvas"), property: "firstElementChild"))),
+    meter_return_unless(cond: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_ident(name: "body"), op: "&&", right: extdeps.languages.typescript.program.ts_ident(name: "art"))),
     meter_call_stmt(object: "freshCanvas", method: "remove", args: []),
-    ts_for_of(var_name: "name", iterable: meter_method(object: "freshBody", method: "getAttributeNames", args: []), body: ts_block(stmts: [
-      meter_call_stmt(object: "body", method: "setAttribute", args: [ts_ident(name: "name"), meter_method(object: "freshBody", method: "getAttribute", args: [ts_ident(name: "name")])]),
+    extdeps.languages.typescript.program.ts_for_of(var_name: "name", iterable: meter_method(object: "freshBody", method: "getAttributeNames", args: []), body: extdeps.languages.typescript.program.ts_block(stmts: [
+      meter_call_stmt(object: "body", method: "setAttribute", args: [extdeps.languages.typescript.program.ts_ident(name: "name"), meter_method(object: "freshBody", method: "getAttribute", args: [extdeps.languages.typescript.program.ts_ident(name: "name")])]),
     ])),
-    ts_for_of(var_name: "old", iterable: meter_method(object: "Array", method: "from", args: [ts_member(object: ts_ident(name: "body"), property: "children")]), body: ts_block(stmts: [
-      ts_if(
-        cond: ts_prefix(op: "!", expr: ts_call(callee: ts_member(object: ts_member(object: ts_ident(name: "old"), property: "classList"), property: "contains"), args: [ts_lit_str(value: build_meter_canvas_class)])),
-        then_stmt: ts_block(stmts: [meter_call_stmt(object: "old", method: "remove", args: [])]),
+    extdeps.languages.typescript.program.ts_for_of(var_name: "old", iterable: meter_method(object: "Array", method: "from", args: [extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "body"), property: "children")]), body: extdeps.languages.typescript.program.ts_block(stmts: [
+      extdeps.languages.typescript.program.ts_if(
+        cond: extdeps.languages.typescript.program.ts_prefix(op: "!", expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "old"), property: "classList"), property: "contains"), args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_canvas_class)])),
+        then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [meter_call_stmt(object: "old", method: "remove", args: [])]),
         else_stmt: none),
     ])),
-    meter_call_stmt(object: "body", method: "append", args: [ts_spread(expr: meter_method(object: "Array", method: "from", args: [ts_member(object: ts_ident(name: "freshBody"), property: "children")]))]),
-    meter_call_stmt(object: "meter", method: "setAttribute", args: [ts_lit_str(value: "href"), meter_method(object: "fresh", method: "getAttribute", args: [ts_lit_str(value: "href")])]),
-    ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "present"), args: [ts_ident(name: "art")])),
+    meter_call_stmt(object: "body", method: "append", args: [extdeps.languages.typescript.program.ts_spread(expr: meter_method(object: "Array", method: "from", args: [extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "freshBody"), property: "children")]))]),
+    meter_call_stmt(object: "meter", method: "setAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: "href"), meter_method(object: "fresh", method: "getAttribute", args: [extdeps.languages.typescript.program.ts_lit_str(value: "href")])]),
+    extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "present"), args: [extdeps.languages.typescript.program.ts_ident(name: "art")])),
   ])
 }
 
-fn build_meter_bind_statements() -> List<TsStmt> {
+fn build_meter_bind_statements() -> std.types.List<extdeps.languages.typescript.program.TsStmt> {
   [
-    ts_const(name: "siteBindBuildMeter", value: ts_arrow(params: ["meter"], body: ts_block(stmts: [
-      ts_let(name: "drowse", value: ts_lit_num(text: "0")),
-      ts_let(name: "sleep", value: ts_lit_num(text: "0")),
-      ts_const(name: "rouse", value: ts_arrow(params: [], body: ts_block(stmts: [
-        ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "clearTimeout"), args: [ts_ident(name: "drowse")])),
-        ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "clearTimeout"), args: [ts_ident(name: "sleep")])),
-        ts_const(name: "slept", value: ts_binop(left: meter_class_call(method: "contains", class_name: build_meter_drowsy_class), op: "||", right: meter_class_call(method: "contains", class_name: build_meter_asleep_class))),
-        ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: build_meter_drowsy_class)),
-        ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: build_meter_asleep_class)),
-        ts_return(expr: Present { value: ts_ident(name: "slept") }),
+    extdeps.languages.typescript.program.ts_const(name: "siteBindBuildMeter", value: extdeps.languages.typescript.program.ts_arrow(params: ["meter"], body: extdeps.languages.typescript.program.ts_block(stmts: [
+      extdeps.languages.typescript.program.ts_let(name: "drowse", value: extdeps.languages.typescript.program.ts_lit_num(text: "0")),
+      extdeps.languages.typescript.program.ts_let(name: "sleep", value: extdeps.languages.typescript.program.ts_lit_num(text: "0")),
+      extdeps.languages.typescript.program.ts_const(name: "rouse", value: extdeps.languages.typescript.program.ts_arrow(params: [], body: extdeps.languages.typescript.program.ts_block(stmts: [
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "clearTimeout"), args: [extdeps.languages.typescript.program.ts_ident(name: "drowse")])),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "clearTimeout"), args: [extdeps.languages.typescript.program.ts_ident(name: "sleep")])),
+        extdeps.languages.typescript.program.ts_const(name: "slept", value: extdeps.languages.typescript.program.ts_binop(left: meter_class_call(method: "contains", class_name: gunbc.site.element.build_meter.build_meter_drowsy_class), op: "||", right: meter_class_call(method: "contains", class_name: gunbc.site.element.build_meter.build_meter_asleep_class))),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: gunbc.site.element.build_meter.build_meter_drowsy_class)),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: gunbc.site.element.build_meter.build_meter_asleep_class)),
+        extdeps.languages.typescript.program.ts_return(expr: Present { value: extdeps.languages.typescript.program.ts_ident(name: "slept") }),
       ]))),
       meter_listen(event: "pointermove", params: ["event"], body: [
-        ts_if(cond: build_meter_reduced_motion_expr(), then_stmt: ts_block(stmts: [ts_return(expr: none)]), else_stmt: none),
-        ts_const(name: "worker", value: ts_call(callee: ts_member(object: ts_ident(name: "meter"), property: "querySelector"), args: [ts_lit_str(value: join([".", build_meter_worker_class], ""))])),
-        ts_if(cond: ts_prefix(op: "!", expr: ts_ident(name: "worker")), then_stmt: ts_block(stmts: [ts_return(expr: none)]), else_stmt: none),
-        ts_const(name: "box", value: ts_call(callee: ts_member(object: ts_ident(name: "worker"), property: "getBoundingClientRect"), args: [])),
-        ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_ident(name: "meter"), property: "setAttribute"), args: [
-          ts_lit_str(value: build_meter_look_attribute),
-          ts_cond(
-            test: ts_binop(
-              left: ts_member(object: ts_ident(name: "event"), property: "clientX"),
+        extdeps.languages.typescript.program.ts_if(cond: build_meter_reduced_motion_expr(), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [extdeps.languages.typescript.program.ts_return(expr: none)]), else_stmt: none),
+        extdeps.languages.typescript.program.ts_const(name: "worker", value: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "meter"), property: "querySelector"), args: [extdeps.languages.typescript.program.ts_lit_str(value: join([".", gunbc.site.element.build_meter.build_meter_worker_class], ""))])),
+        extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_prefix(op: "!", expr: extdeps.languages.typescript.program.ts_ident(name: "worker")), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [extdeps.languages.typescript.program.ts_return(expr: none)]), else_stmt: none),
+        extdeps.languages.typescript.program.ts_const(name: "box", value: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "worker"), property: "getBoundingClientRect"), args: [])),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "meter"), property: "setAttribute"), args: [
+          extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_look_attribute),
+          extdeps.languages.typescript.program.ts_cond(
+            test: extdeps.languages.typescript.program.ts_binop(
+              left: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "event"), property: "clientX"),
               op: "<",
-              right: ts_binop(left: ts_member(object: ts_ident(name: "box"), property: "left"), op: "+", right: ts_binop(left: ts_member(object: ts_ident(name: "box"), property: "width"), op: "/", right: ts_lit_num(text: "2")))),
-            consequent: ts_lit_str(value: build_meter_look_left),
-            alternate: ts_lit_str(value: build_meter_look_right)),
+              right: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "box"), property: "left"), op: "+", right: extdeps.languages.typescript.program.ts_binop(left: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "box"), property: "width"), op: "/", right: extdeps.languages.typescript.program.ts_lit_num(text: "2")))),
+            consequent: extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_look_left),
+            alternate: extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_look_right)),
         ])),
-        ts_expr_stmt(expr: ts_call(callee: ts_ident(name: "rouse"), args: [])),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "rouse"), args: [])),
         meter_assign(name: "drowse", value: meter_later(body: [
-          ts_expr_stmt(expr: meter_class_call(method: "add", class_name: build_meter_drowsy_class)),
+          extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "add", class_name: gunbc.site.element.build_meter.build_meter_drowsy_class)),
           meter_assign(name: "sleep", value: meter_later(body: [
-            ts_expr_stmt(expr: meter_class_call(method: "add", class_name: build_meter_asleep_class)),
+            extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "add", class_name: gunbc.site.element.build_meter.build_meter_asleep_class)),
           ], after_ms: build_meter_sleep_after_ms)),
         ], after_ms: build_meter_drowse_after_ms)),
       ]),
       meter_listen(event: "pointerleave", params: [], body: [
-        ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_ident(name: "meter"), property: "removeAttribute"), args: [ts_lit_str(value: build_meter_look_attribute)])),
-        ts_if(cond: ts_call(callee: ts_ident(name: "rouse"), args: []), then_stmt: ts_block(stmts: [
-          ts_expr_stmt(expr: meter_class_call(method: "add", class_name: build_meter_waking_class)),
-          ts_expr_stmt(expr: meter_later(body: [
-            ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: build_meter_waking_class)),
+        extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "meter"), property: "removeAttribute"), args: [extdeps.languages.typescript.program.ts_lit_str(value: gunbc.site.element.build_meter.build_meter_look_attribute)])),
+        extdeps.languages.typescript.program.ts_if(cond: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_ident(name: "rouse"), args: []), then_stmt: extdeps.languages.typescript.program.ts_block(stmts: [
+          extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "add", class_name: gunbc.site.element.build_meter.build_meter_waking_class)),
+          extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_later(body: [
+            extdeps.languages.typescript.program.ts_expr_stmt(expr: meter_class_call(method: "remove", class_name: gunbc.site.element.build_meter.build_meter_waking_class)),
           ], after_ms: build_meter_wake_ms)),
         ]), else_stmt: none),
       ]),
-      ts_let(name: "held", value: ts_ident(name: "null")),
-      ts_let(name: "heldSince", value: ts_lit_num(text: "0")),
-      ts_let(name: "heldTimer", value: ts_lit_num(text: "0")),
-      ts_let(name: "changing", value: ts_ident(name: "false")),
-      ts_let(name: "queued", value: ts_ident(name: "null")),
+      extdeps.languages.typescript.program.ts_let(name: "held", value: extdeps.languages.typescript.program.ts_ident(name: "null")),
+      extdeps.languages.typescript.program.ts_let(name: "heldSince", value: extdeps.languages.typescript.program.ts_lit_num(text: "0")),
+      extdeps.languages.typescript.program.ts_let(name: "heldTimer", value: extdeps.languages.typescript.program.ts_lit_num(text: "0")),
+      extdeps.languages.typescript.program.ts_let(name: "changing", value: extdeps.languages.typescript.program.ts_ident(name: "false")),
+      extdeps.languages.typescript.program.ts_let(name: "queued", value: extdeps.languages.typescript.program.ts_ident(name: "null")),
       meter_redraw_stmt(),
       meter_change_stmt(),
       meter_present_stmt(),
       meter_fresh_listener_stmt(),
     ]))),
-    ts_expr_stmt(expr: ts_call(callee: ts_member(object: ts_call(callee: ts_member(object: ts_ident(name: "Array"), property: "from"), args: [ts_call(callee: ts_member(object: ts_ident(name: "document"), property: "querySelectorAll"), args: [ts_lit_str(value: join([".", build_meter_class], ""))])]), property: "forEach"), args: [ts_ident(name: "siteBindBuildMeter")])),
+    extdeps.languages.typescript.program.ts_expr_stmt(expr: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "Array"), property: "from"), args: [extdeps.languages.typescript.program.ts_call(callee: extdeps.languages.typescript.program.ts_member(object: extdeps.languages.typescript.program.ts_ident(name: "document"), property: "querySelectorAll"), args: [extdeps.languages.typescript.program.ts_lit_str(value: join([".", gunbc.site.element.build_meter.build_meter_class], ""))])]), property: "forEach"), args: [extdeps.languages.typescript.program.ts_ident(name: "siteBindBuildMeter")])),
   ]
 }

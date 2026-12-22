@@ -1,30 +1,23 @@
 module test.claim.approve_ios_vectors_escape_witness
 
-import std.types { Bool, String, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.auth.approval_device_redemption_fixtures { escape_specimens }
-import gunbc.approve_ios_swift_protocol_vector_tests { expected_approve_ios_protocol_vector_tests_swift }
-import v2.extdeps.languages.swift.rows { SwiftRowEmitted, SwiftRowEmissionRefused }
 
 data carrier_module_path: String = "dag/gunbc/approve_ios_swift_protocol_vector_tests.dag"
 data fixture_module_path: String = "dag/gunbc/auth/approval_device_redemption_fixtures.dag"
 
 fn emission_text() -> String {
-  match expected_approve_ios_protocol_vector_tests_swift() {
-    SwiftRowEmitted { source: s } => s
-    SwiftRowEmissionRefused { reason: _ } => ""
+  match gunbc.approve_ios_swift_protocol_vector_tests.expected_approve_ios_protocol_vector_tests_swift() {
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: s } => s
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: _ } => ""
   }
 }
 
 fn module_source(path: String) -> String {
-  let read = Filesystem.Read(path: path, expect: ExpectSuccess)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
   if read.success { read.content } else { "" }
 }
 
 test fn fixture_carries_escape_specimens_helper() -> Bool {
-  count(escape_specimens) > 0
+  count(gunbc.auth.approval_device_redemption_fixtures.escape_specimens) > 0
 }
 
 test fn fixture_builds_expectations_from_the_serializer_helper() -> Bool {
@@ -61,32 +54,32 @@ test fn emitted_bytes_read_the_escape_section_helper() -> Bool {
     && text.contains("try load().escape,")
 }
 
-fn evidence_fixture_carries_escape_specimens() -> ProcessExit {
-  if fixture_carries_escape_specimens_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the fixture carries no escape specimens; the emitted loop would be vacuous" }
+fn evidence_fixture_carries_escape_specimens() -> std.process.ProcessExit {
+  if fixture_carries_escape_specimens_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the fixture carries no escape specimens; the emitted loop would be vacuous" }
   }
 }
 
-fn evidence_fixture_builds_expectations_from_the_serializer() -> ProcessExit {
-  if fixture_builds_expectations_from_the_serializer_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the fixture no longer derives an escape expectation by calling serialize_json" }
+fn evidence_fixture_builds_expectations_from_the_serializer() -> std.process.ProcessExit {
+  if fixture_builds_expectations_from_the_serializer_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the fixture no longer derives an escape expectation by calling serialize_json" }
   }
 }
 
-fn evidence_carrier_asserts_against_the_rows() -> ProcessExit {
-  if carrier_asserts_against_the_rows_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the escape test does not compare the emitter against the fixture row's own fields" }
+fn evidence_carrier_asserts_against_the_rows() -> std.process.ProcessExit {
+  if carrier_asserts_against_the_rows_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the escape test does not compare the emitter against the fixture row's own fields" }
   }
 }
 
-fn evidence_emitted_bytes_carry_no_hand_typed_escape() -> ProcessExit {
-  if emitted_bytes_carry_no_hand_typed_escape_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the emitted escape test spells a specimen or an expected escape" }
+fn evidence_emitted_bytes_carry_no_hand_typed_escape() -> std.process.ProcessExit {
+  if emitted_bytes_carry_no_hand_typed_escape_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the emitted escape test spells a specimen or an expected escape" }
   }
 }
 
-fn evidence_emitted_bytes_read_the_escape_section() -> ProcessExit {
-  if emitted_bytes_read_the_escape_section_helper() { ExitSuccess } else {
-    ExitFailure { code: 1, reason: "the emitted file does not read the fixture's escape section" }
+fn evidence_emitted_bytes_read_the_escape_section() -> std.process.ProcessExit {
+  if emitted_bytes_read_the_escape_section_helper() { std.process.ExitSuccess } else {
+    std.process.ExitFailure { code: 1, reason: "the emitted file does not read the fixture's escape section" }
   }
 }

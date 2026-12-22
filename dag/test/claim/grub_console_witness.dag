@@ -1,43 +1,37 @@
 module test.claim.grub_console_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String }
-import extdeps.bootloader.grub {
-  GrubNothingStated, GrubBannerOnly, GrubStillTrying, GrubBootFailed, grub_console_report,
-  GrubMediaReadFailed, GrubKernelNotLoaded, GrubOtherError,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn grub_console_reads_nothing_banner_trying_and_failed() -> Bool {
-  (match grub_console_report(lines: ["Checkpoint 98", "Checkpoint AD"]) { GrubNothingStated => true  _ => false })
-    && (match grub_console_report(lines: ["GNU GRUB  version 2.12", "      Press enter to boot the selected OS"]) { GrubBannerOnly => true  _ => false })
-    && (match grub_console_report(lines: ["GNU GRUB  version 2.12", "error: failure reading sector 0xc5130 from `cd0'."]) {
-      GrubStillTrying { errors: es } =>
+  (match extdeps.bootloader.grub.grub_console_report(lines: ["Checkpoint 98", "Checkpoint AD"]) { extdeps.bootloader.grub.GrubNothingStated => true  _ => false })
+    && (match extdeps.bootloader.grub.grub_console_report(lines: ["GNU GRUB  version 2.12", "      Press enter to boot the selected OS"]) { extdeps.bootloader.grub.GrubBannerOnly => true  _ => false })
+    && (match extdeps.bootloader.grub.grub_console_report(lines: ["GNU GRUB  version 2.12", "error: failure reading sector 0xc5130 from `cd0'."]) {
+      extdeps.bootloader.grub.GrubStillTrying { errors: es } =>
         match get(xs: es, index: 0) {
           Present { value: e } => match e {
-            GrubMediaReadFailed { device: d, detail: t } =>
+            extdeps.bootloader.grub.GrubMediaReadFailed { device: d, detail: t } =>
               (d as String) == "cd0" && (t as String) == "failure reading sector 0xc5130 from `cd0'."
             _ => false
           }
           Absent => false
         }
       _ => false })
-    && (match grub_console_report(lines: ["GNU GRUB  version 2.12", "error: failure reading sector 0xc5130 from `cd0'.", "error: you need to load the kernel first.", "Press any key to continue...", "  Failed to boot both default and fallback entries.", "GNU GRUB  version 2.12"]) {
-      GrubBootFailed { errors: es } =>
+    && (match extdeps.bootloader.grub.grub_console_report(lines: ["GNU GRUB  version 2.12", "error: failure reading sector 0xc5130 from `cd0'.", "error: you need to load the kernel first.", "Press any key to continue...", "  Failed to boot both default and fallback entries.", "GNU GRUB  version 2.12"]) {
+      extdeps.bootloader.grub.GrubBootFailed { errors: es } =>
         count(es) == 2
           && (match get(xs: es, index: 1) {
-            Present { value: e } => match e { GrubKernelNotLoaded { detail: _ } => true  _ => false }
+            Present { value: e } => match e { extdeps.bootloader.grub.GrubKernelNotLoaded { detail: _ } => true  _ => false }
             Absent => false
           })
       _ => false })
-    && (match grub_console_report(lines: ["error: unknown filesystem"]) {
-      GrubStillTrying { errors: es } =>
+    && (match extdeps.bootloader.grub.grub_console_report(lines: ["error: unknown filesystem"]) {
+      extdeps.bootloader.grub.GrubStillTrying { errors: es } =>
         match get(xs: es, index: 0) {
-          Present { value: e } => match e { GrubOtherError { detail: t } => (t as String) == "unknown filesystem"  _ => false }
+          Present { value: e } => match e { extdeps.bootloader.grub.GrubOtherError { detail: t } => (t as String) == "unknown filesystem"  _ => false }
           Absent => false
         }
       _ => false })
-    && (match grub_console_report(lines: ["  Failed to boot both default and fallback entries."]) { GrubBootFailed { errors: es } => count(es) == 0  _ => false })
-    && (match grub_console_report(lines: ["Failed to boot both default and fallback entries. (not the statement)"]) { GrubBootFailed { errors: _ } => false  _ => true })
+    && (match extdeps.bootloader.grub.grub_console_report(lines: ["  Failed to boot both default and fallback entries."]) { extdeps.bootloader.grub.GrubBootFailed { errors: es } => count(es) == 0  _ => false })
+    && (match extdeps.bootloader.grub.grub_console_report(lines: ["Failed to boot both default and fallback entries. (not the statement)"]) { extdeps.bootloader.grub.GrubBootFailed { errors: _ } => false  _ => true })
 }

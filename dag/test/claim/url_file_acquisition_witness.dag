@@ -1,18 +1,10 @@
 module test.claim.url_file_acquisition_witness
 
-import std.types { Bool, NonEmptyStr }
-import gunbc.spark.spark_file_blob { spark_file_blob_digest_matches }
-import gunbc.artifact_acquisition {
-  AcquisitionSubject, AcquisitionSource, UpstreamRevision, ContentDigestSha256, SourceUrl,
-  AcquisitionAbsent, AcquisitionVerified, AcquisitionDigestMismatch, AcquisitionProbeFailed,
-  AttemptTerminal, AttemptFailedKey, AttemptUnreachable, AttemptRejected,
-}
-import gunbc.url_file_acquisition { observe_url_file_subject, attempt_url_file_source }
 
-fn revision_subject() -> AcquisitionSubject {
-  AcquisitionSubject {
+fn revision_subject() -> gunbc.artifact_acquisition.AcquisitionSubject {
+  gunbc.artifact_acquisition.AcquisitionSubject {
     identity: "revision-keyed",
-    key: UpstreamRevision { revision: "0123abc" },
+    key: gunbc.artifact_acquisition.UpstreamRevision { revision: "0123abc" },
     install_path: "/nonexistent/gunbc-url-file-witness/artifact",
     staging_path: Present { value: "/nonexistent/gunbc-url-file-witness/artifact.part" },
     parent_directory: "/nonexistent/gunbc-url-file-witness",
@@ -22,29 +14,29 @@ fn revision_subject() -> AcquisitionSubject {
 
 test fn changing_a_staged_digest_breaks_the_match_before_publication() -> Bool {
   let original = revision_subject()
-  let wanted = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as NonEmptyStr
-  let keyed = AcquisitionSubject {
-    identity: original.identity, key: ContentDigestSha256 { hex: wanted },
+  let wanted = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.NonEmptyStr
+  let keyed = gunbc.artifact_acquisition.AcquisitionSubject {
+    identity: original.identity, key: gunbc.artifact_acquisition.ContentDigestSha256 { hex: wanted },
     install_path: original.install_path, staging_path: original.staging_path,
     parent_directory: original.parent_directory, sources: [],
   }
-  spark_file_blob_digest_matches(subject: keyed, hex: wanted as String)
-    && !spark_file_blob_digest_matches(subject: keyed, hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
-    && !spark_file_blob_digest_matches(subject: original, hex: wanted as String)
+  gunbc.spark.spark_file_blob.spark_file_blob_digest_matches(subject: keyed, hex: wanted as String)
+    && !gunbc.spark.spark_file_blob.spark_file_blob_digest_matches(subject: keyed, hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
+    && !gunbc.spark.spark_file_blob.spark_file_blob_digest_matches(subject: original, hex: wanted as String)
 }
 
 test fn w_a_revision_keyed_subject_is_refused_on_both_paths() -> Bool {
-  let observed = match observe_url_file_subject(subject: revision_subject()) {
-    AcquisitionProbeFailed { reason: _ } => true
-    AcquisitionAbsent => false
-    AcquisitionVerified => false
-    AcquisitionDigestMismatch => false
+  let observed = match gunbc.url_file_acquisition.observe_url_file_subject(subject: revision_subject()) {
+    gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: _ } => true
+    gunbc.artifact_acquisition.AcquisitionAbsent => false
+    gunbc.artifact_acquisition.AcquisitionVerified => false
+    gunbc.artifact_acquisition.AcquisitionDigestMismatch => false
   }
-  let attempted = match attempt_url_file_source(subject: revision_subject(), origin: AcquisitionSource { identity: "fixture", locator: SourceUrl { url: "https://invalid.example/artifact" } }) {
-    AttemptRejected { detail: _ } => true
-    AttemptTerminal { outcome: _ } => false
-    AttemptFailedKey => false
-    AttemptUnreachable => false
+  let attempted = match gunbc.url_file_acquisition.attempt_url_file_source(subject: revision_subject(), origin: (gunbc.artifact_acquisition.AcquisitionSource { identity: "fixture", locator: (gunbc.artifact_acquisition.SourceUrl { url: "https://invalid.example/artifact" }) })) {
+    gunbc.artifact_acquisition.AttemptRejected { detail: _ } => true
+    gunbc.artifact_acquisition.AttemptTerminal { outcome: _ } => false
+    gunbc.artifact_acquisition.AttemptFailedKey => false
+    gunbc.artifact_acquisition.AttemptUnreachable => false
   }
   observed && attempted
 }

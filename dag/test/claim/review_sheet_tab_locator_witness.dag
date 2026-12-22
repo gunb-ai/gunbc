@@ -1,36 +1,10 @@
 module test.claim.review_sheet_tab_locator_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import extdeps.google.sheets {
-  SpreadsheetRead,
-  SheetsSheetRead,
-  SheetsSheetPropertiesRead,
-  sheets_sheet_id_read,
-  sheets_sheet_index_read,
-}
-import extdeps.transports.rest { RestResult, RestRefused, RestStatusRefused }
-import gunbc.review_sheet_tab_locator {
-  ReviewTabStanding,
-  TabLocated,
-  TabAbsent,
-  TabAmbiguous,
-  TabUnreadable,
-  ReviewTabCandidate,
-  LocatedReviewTab,
-  classify_review_tabs,
-  review_tab_standing_from_classification,
-  ReviewTabClassification,
-  ClassifiedExactlyOne,
-  ClassifiedNone,
-  ClassifiedMany,
-  ClassifiedUnreadable,
-  review_tab_standing_of_outcome,
-}
 
-fn sheet_read(sheet_id: Int, title: String, index: Int) -> SheetsSheetRead {
-  SheetsSheetRead {
+fn sheet_read(sheet_id: Int, title: String, index: Int) -> extdeps.google.sheets.SheetsSheetRead {
+  extdeps.google.sheets.SheetsSheetRead {
     properties: Present {
-      value: SheetsSheetPropertiesRead {
+      value: extdeps.google.sheets.SheetsSheetPropertiesRead {
         sheetId: Present { value: sheet_id },
         title: Present { value: title },
         index: Present { value: index },
@@ -42,73 +16,73 @@ fn sheet_read(sheet_id: Int, title: String, index: Int) -> SheetsSheetRead {
   }
 }
 
-fn sheet_read_from_properties(props: SheetsSheetPropertiesRead) -> SheetsSheetRead {
-  SheetsSheetRead { properties: Present { value: props }, data: none, conditionalFormats: none }
+fn sheet_read_from_properties(props: extdeps.google.sheets.SheetsSheetPropertiesRead) -> extdeps.google.sheets.SheetsSheetRead {
+  extdeps.google.sheets.SheetsSheetRead { properties: Present { value: props }, data: none, conditionalFormats: none }
 }
 
-fn spreadsheet_read_of(sheets_read: List<SheetsSheetRead>) -> SpreadsheetRead {
-  SpreadsheetRead { spreadsheetId: none, sheets: Present { value: sheets_read } }
+fn spreadsheet_read_of(sheets_read: std.types.List<extdeps.google.sheets.SheetsSheetRead>) -> extdeps.google.sheets.SpreadsheetRead {
+  extdeps.google.sheets.SpreadsheetRead { spreadsheetId: none, sheets: Present { value: sheets_read } }
 }
 
-data prospects_title: NonEmptyStr = "Prospects 2026"
+data prospects_title: std.types.NonEmptyStr = "Prospects 2026"
 
-fn classify_prospects(read: SpreadsheetRead) -> ReviewTabClassification {
-  classify_review_tabs(read: read, title: prospects_title)
+fn classify_prospects(read: extdeps.google.sheets.SpreadsheetRead) -> gunbc.review_sheet_tab_locator.ReviewTabClassification {
+  gunbc.review_sheet_tab_locator.classify_review_tabs(read: read, title: prospects_title)
 }
 
-data witness_spreadsheet_id: NonEmptyStr = "1ciProspectSheetFileId"
+data witness_spreadsheet_id: std.types.NonEmptyStr = "1ciProspectSheetFileId"
 
 test fn one_tab_is_located_with_the_observed_sheet_id_and_the_observed_title() -> Bool {
   match classify_prospects(
     read: spreadsheet_read_of(sheets_read: [sheet_read(sheet_id: 1836271154, title: "Prospects 2026", index: 0)]),
   ) {
-    ClassifiedExactlyOne { candidate: c } => (c.sheet_id == 1836271154) && ((c.title as String) == "Prospects 2026")
-    ClassifiedNone => false
-    ClassifiedMany { candidates: _ } => false
-    ClassifiedUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: c } => (c.sheet_id == 1836271154) && ((c.title as String) == "Prospects 2026")
+    gunbc.review_sheet_tab_locator.ClassifiedNone => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }
 
 test fn the_conversion_of_exactly_one_carries_the_observed_id_the_observed_title_and_the_read_subject() -> Bool {
-  match review_tab_standing_from_classification(
+  match gunbc.review_sheet_tab_locator.review_tab_standing_from_classification(
     spreadsheet_id: witness_spreadsheet_id,
-    classified: ClassifiedExactlyOne {
-      candidate: ReviewTabCandidate { sheet_id: 4, title: "Sheet1" as NonEmptyStr, index: 0 }
-    },
+    classified: (gunbc.review_sheet_tab_locator.ClassifiedExactlyOne {
+      candidate: (gunbc.review_sheet_tab_locator.ReviewTabCandidate { sheet_id: 4, title: "Sheet1" as std.types.NonEmptyStr, index: 0 })
+    }),
   ) {
-    TabLocated { tab: t } =>
+    gunbc.review_sheet_tab_locator.TabLocated { tab: t } =>
       (t.sheet_id == 4)
         && ((t.title as String) == "Sheet1")
         && ((t.spreadsheet_id as String) == (witness_spreadsheet_id as String))
-    TabAbsent => false
-    TabAmbiguous { candidates: _ } => false
-    TabUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.TabAbsent => false
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: _ } => false
   }
 }
 
 test fn no_tabs_is_absent_rather_than_unreadable() -> Bool {
   match classify_prospects(read: spreadsheet_read_of(sheets_read: [])) {
-    ClassifiedNone => true
-    ClassifiedExactlyOne { candidate: _ } => false
-    ClassifiedMany { candidates: _ } => false
-    ClassifiedUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedNone => true
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }
 
 test fn an_absent_sheets_field_is_absent_rather_than_unreadable() -> Bool {
-  match classify_prospects(read: SpreadsheetRead { spreadsheetId: none, sheets: none }) {
-    ClassifiedNone => true
-    ClassifiedExactlyOne { candidate: _ } => false
-    ClassifiedMany { candidates: _ } => false
-    ClassifiedUnreadable { cause: _ } => false
+  match classify_prospects(read: (extdeps.google.sheets.SpreadsheetRead { spreadsheetId: none, sheets: none })) {
+    gunbc.review_sheet_tab_locator.ClassifiedNone => true
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }
 
-fn candidate_ids(cs: List<ReviewTabCandidate>) -> List<Int> {
+fn candidate_ids(cs: std.types.List<gunbc.review_sheet_tab_locator.ReviewTabCandidate>) -> std.types.List<Int> {
   map(cs, c => c.sheet_id)
 }
 
-fn candidate_titles(cs: List<ReviewTabCandidate>) -> List<String> {
+fn candidate_titles(cs: std.types.List<gunbc.review_sheet_tab_locator.ReviewTabCandidate>) -> std.types.List<String> {
   map(cs, c => c.title as String)
 }
 
@@ -121,13 +95,13 @@ test fn two_tabs_with_one_declared_title_are_ambiguous_and_the_candidates_carry_
       ],
     ),
   ) {
-    ClassifiedMany { candidates: cs } =>
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: cs } =>
       (count(cs) == 2)
         && (candidate_ids(cs: cs) == [0, 918273645])
         && (candidate_titles(cs: cs) == ["Prospects 2026", "Prospects 2026"])
-    ClassifiedExactlyOne { candidate: _ } => false
-    ClassifiedNone => false
-    ClassifiedUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedNone => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }
 
@@ -136,15 +110,15 @@ test fn a_tab_with_no_observed_title_is_unreadable_rather_than_named_by_this_mod
     read: spreadsheet_read_of(
       sheets_read: [
         sheet_read_from_properties(
-          props: SheetsSheetPropertiesRead { sheetId: Present { value: 7 }, title: none, index: none, gridProperties: none }
+          props: (extdeps.google.sheets.SheetsSheetPropertiesRead { sheetId: Present { value: 7 }, title: none, index: none, gridProperties: none })
         ),
       ],
     ),
   ) {
-    ClassifiedUnreadable { cause: c } => string_contains(s: c as String, pattern: "no title")
-    ClassifiedExactlyOne { candidate: _ } => false
-    ClassifiedNone => false
-    ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: c } => string_contains(s: c as String, pattern: "no title")
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedNone => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
   }
 }
 
@@ -153,48 +127,48 @@ test fn an_unreadable_tab_beside_a_readable_one_poisons_the_reading_rather_than_
     read: spreadsheet_read_of(
       sheets_read: [
         sheet_read(sheet_id: 55, title: "Prospects 2026", index: 0),
-        SheetsSheetRead { properties: none, data: none, conditionalFormats: none },
+        (extdeps.google.sheets.SheetsSheetRead { properties: none, data: none, conditionalFormats: none }),
       ],
     ),
   ) {
-    ClassifiedUnreadable { cause: c } => string_contains(s: c as String, pattern: "no properties at all")
-    ClassifiedExactlyOne { candidate: _ } => false
-    ClassifiedNone => false
-    ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: c } => string_contains(s: c as String, pattern: "no properties at all")
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedNone => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
   }
 }
 
 test fn the_first_tabs_absent_sheet_id_reads_as_zero_rather_than_refusing() -> Bool {
-  match classify_review_tabs(title: "Sheet1" as NonEmptyStr, 
+  match gunbc.review_sheet_tab_locator.classify_review_tabs(title: "Sheet1" as std.types.NonEmptyStr,
     read: spreadsheet_read_of(
       sheets_read: [
         sheet_read_from_properties(
-          props: SheetsSheetPropertiesRead { sheetId: none, title: Present { value: "Sheet1" }, index: none, gridProperties: none }
+          props: (extdeps.google.sheets.SheetsSheetPropertiesRead { sheetId: none, title: Present { value: "Sheet1" }, index: none, gridProperties: none })
         ),
       ],
     ),
   ) {
-    ClassifiedExactlyOne { candidate: c } => (c.sheet_id == 0) && ((c.title as String) == "Sheet1")
-    ClassifiedNone => false
-    ClassifiedMany { candidates: _ } => false
-    ClassifiedUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: c } => (c.sheet_id == 0) && ((c.title as String) == "Sheet1")
+    gunbc.review_sheet_tab_locator.ClassifiedNone => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }
 
 test fn a_refused_status_is_unreadable_and_carries_the_status_rather_than_reading_as_absent() -> Bool {
-  match review_tab_standing_of_outcome(
+  match gunbc.review_sheet_tab_locator.review_tab_standing_of_outcome(
     spreadsheet_id: witness_spreadsheet_id,
     title: prospects_title,
-    outcome: RestRefused { refusal: RestStatusRefused { status: 403, body: "caller lacks Sheets access" } },
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 403, body: "caller lacks Sheets access" }) }),
   ) {
-    TabUnreadable { cause: c } => string_contains(s: c as String, pattern: "403")
-    TabAbsent => false
-    TabLocated { tab: _ } => false
-    TabAmbiguous { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: c } => string_contains(s: c as String, pattern: "403")
+    gunbc.review_sheet_tab_locator.TabAbsent => false
+    gunbc.review_sheet_tab_locator.TabLocated { tab: _ } => false
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => false
   }
 }
 
-fn census_workbook() -> SpreadsheetRead {
+fn census_workbook() -> extdeps.google.sheets.SpreadsheetRead {
   spreadsheet_read_of(
     sheets_read: [
       sheet_read(sheet_id: 0, title: "modules", index: 0),
@@ -205,19 +179,19 @@ fn census_workbook() -> SpreadsheetRead {
 }
 
 test fn each_declared_title_locates_its_own_tab_in_a_multi_tab_workbook() -> Bool {
-  match classify_review_tabs(read: census_workbook(), title: "findings" as NonEmptyStr) {
-    ClassifiedExactlyOne { candidate: c } => (c.sheet_id == 71) && (c.index == 1)
-    ClassifiedNone => false
-    ClassifiedMany { candidates: _ } => false
-    ClassifiedUnreadable { cause: _ } => false
+  match gunbc.review_sheet_tab_locator.classify_review_tabs(read: census_workbook(), title: "findings" as std.types.NonEmptyStr) {
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: c } => (c.sheet_id == 71) && (c.index == 1)
+    gunbc.review_sheet_tab_locator.ClassifiedNone => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }
 
 test fn a_declared_title_no_tab_carries_is_absent_beside_tabs_with_other_titles() -> Bool {
-  match classify_review_tabs(read: census_workbook(), title: "ledger" as NonEmptyStr) {
-    ClassifiedNone => true
-    ClassifiedExactlyOne { candidate: _ } => false
-    ClassifiedMany { candidates: _ } => false
-    ClassifiedUnreadable { cause: _ } => false
+  match gunbc.review_sheet_tab_locator.classify_review_tabs(read: census_workbook(), title: "ledger" as std.types.NonEmptyStr) {
+    gunbc.review_sheet_tab_locator.ClassifiedNone => true
+    gunbc.review_sheet_tab_locator.ClassifiedExactlyOne { candidate: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedMany { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.ClassifiedUnreadable { cause: _ } => false
   }
 }

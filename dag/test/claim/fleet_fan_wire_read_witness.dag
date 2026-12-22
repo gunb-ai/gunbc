@@ -1,59 +1,41 @@
 module test.claim.fleet_fan_wire_read_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.nat { Nat }
-import std.content_hash { ContentHash }
-import std.optional { Absent, Present }
-import std.dissolution { DissolutionPending, DissolutionFired, DissolutionUnbound, dissolution_status }
-import std.measure { percent, percent_count }
-import product.fleet_fan_policy { FirmwareAutomatic, FleetFanControl, HeldAtDutyFloor, fleet_fan_policy }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.managed_host { managed_host_binding_for }
-import gunbc.machine_intake.fan_observe { FanObserveAdmitted, FanObserveHost, fan_observe_admission }
-import gunbc.fleet.fleet_fan_converge {
-  FleetFanControlObserved,
-  FleetFanControlUnobservable,
-  FleetFanReading,
-  fleet_fan_family_of,
-}
-import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc }
-import gunbc.fleet.fleet_fan_wire_read { MegaRacFanDecoded, MegaRacFanWrongFamily, megarac_fan_decode, fleet_fan_reading_of_megarac_wire, fleet_fan_wire_capture_frontier, fleet_fan_wire_capture_ref }
 
 data auto_body: String = "{\"manager_disabled\":0}"
 data manual_body: String = "{\"manager_disabled\":1}"
 data uniform_25: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":1500,\"fan_pwm\":25},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
 data mixed: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":2,\"fan_number\":2,\"fan_speed\":1500,\"fan_pwm\":25}]"
 
-fn read(m: String, f: String) -> FleetFanReading {
-  fleet_fan_reading_of_megarac_wire(manager_body: m, fan_info_body: f)
+fn read(m: String, f: String) -> gunbc.fleet.fleet_fan_converge.FleetFanReading {
+  gunbc.fleet.fleet_fan_wire_read.fleet_fan_reading_of_megarac_wire(manager_body: m, fan_info_body: f)
 }
 
-fn is_unobservable(r: FleetFanReading) -> Bool {
+fn is_unobservable(r: gunbc.fleet.fleet_fan_converge.FleetFanReading) -> Bool {
   match r {
-    FleetFanControlUnobservable { cause: _ } => true
-    FleetFanControlObserved { control: _ } => false
+    gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: _ } => true
+    gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: _ } => false
   }
 }
 
-fn is_automatic(r: FleetFanReading) -> Bool {
+fn is_automatic(r: gunbc.fleet.fleet_fan_converge.FleetFanReading) -> Bool {
   match r {
-    FleetFanControlObserved { control: c } =>
+    gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: c } =>
       match c {
-        FirmwareAutomatic => true
-        HeldAtDutyFloor { floor: _ } => false
+        product.fleet_fan_policy.FirmwareAutomatic => true
+        product.fleet_fan_policy.HeldAtDutyFloor { floor: _ } => false
       }
-    FleetFanControlUnobservable { cause: _ } => false
+    gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: _ } => false
   }
 }
 
-fn held_at(r: FleetFanReading, p: Nat) -> Bool {
+fn held_at(r: gunbc.fleet.fleet_fan_converge.FleetFanReading, p: std.nat.Nat) -> Bool {
   match r {
-    FleetFanControlObserved { control: c } =>
+    gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: c } =>
       match c {
-        FirmwareAutomatic => false
-        HeldAtDutyFloor { floor: f } => percent_count(p: f) == percent_count(p: percent(p))
+        product.fleet_fan_policy.FirmwareAutomatic => false
+        product.fleet_fan_policy.HeldAtDutyFloor { floor: f } => std.measure.percent_count(p: f) == std.measure.percent_count(p: std.measure.percent(p))
       }
-    FleetFanControlUnobservable { cause: _ } => false
+    gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: _ } => false
   }
 }
 
@@ -80,71 +62,71 @@ test fn witness_out_of_range_or_missing_manager_wire_is_unobservable() -> Bool {
 }
 
 fn decodes_unobservable(m: String?, f: String?) -> Bool {
-  match megarac_fan_decode(family: AmiMegaRac, manager_response: m, fan_info_response: f) {
-    MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading: r } => is_unobservable(r: r)
-    MegaRacFanWrongFamily { family: _ } => false
+  match gunbc.fleet.fleet_fan_wire_read.megarac_fan_decode(family: extdeps.bmc.endpoint.AmiMegaRac, manager_response: m, fan_info_response: f) {
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading: r } => is_unobservable(r: r)
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanWrongFamily { family: _ } => false
   }
 }
 
-fn real_subject_family_decodes(s: FanObserveHost) -> Bool {
-  match megarac_fan_decode(family: fleet_fan_family_of(subject: s), manager_response: Present { value: manual_body }, fan_info_response: Present { value: uniform_25 }) {
-    MegaRacFanDecoded { manager_body_hash: mr, fan_info_body_hash: fr, reading: r } =>
+fn real_subject_family_decodes(s: gunbc.machine_intake.fan_observe.FanObserveHost) -> Bool {
+  match gunbc.fleet.fleet_fan_wire_read.megarac_fan_decode(family: gunbc.fleet.fleet_fan_converge.fleet_fan_family_of(subject: s), manager_response: (std.optional.Present { value: manual_body }), fan_info_response: (std.optional.Present { value: uniform_25 })) {
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanDecoded { manager_body_hash: mr, fan_info_body_hash: fr, reading: r } =>
       held_at(r: r, p: 25) && has_hash(h: mr) && has_hash(h: fr)
-    MegaRacFanWrongFamily { family: _ } => false
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanWrongFamily { family: _ } => false
   }
 }
 
-fn has_hash(h: ContentHash?) -> Bool {
+fn has_hash(h: std.content_hash.ContentHash?) -> Bool {
   match h {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn witness_decode_over_the_real_subject_family_carries_the_derived_reading_and_two_body_hashes() -> Bool {
-  match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
-    FanObserveAdmitted { host: h } => real_subject_family_decodes(s: h)
+  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr)) {
+    gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: h } => real_subject_family_decodes(s: h)
     _ => false
   }
 }
 
 test fn witness_foreign_family_is_a_typed_refusal_before_any_reading() -> Bool {
-  match megarac_fan_decode(family: OpenBmc, manager_response: Present { value: auto_body }, fan_info_response: Present { value: uniform_25 }) {
-    MegaRacFanWrongFamily { family: _ } => true
-    MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading: _ } => false
+  match gunbc.fleet.fleet_fan_wire_read.megarac_fan_decode(family: extdeps.bmc.endpoint.OpenBmc, manager_response: (std.optional.Present { value: auto_body }), fan_info_response: (std.optional.Present { value: uniform_25 })) {
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanWrongFamily { family: _ } => true
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading: _ } => false
   }
 }
 
-fn unobservable_cause(m: String?, f: String?) -> NonEmptyStr? {
-  match megarac_fan_decode(family: AmiMegaRac, manager_response: m, fan_info_response: f) {
-    MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading: r } =>
+fn unobservable_cause(m: String?, f: String?) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_fan_wire_read.megarac_fan_decode(family: extdeps.bmc.endpoint.AmiMegaRac, manager_response: m, fan_info_response: f) {
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanDecoded { manager_body_hash: _, fan_info_body_hash: _, reading: r } =>
       match r {
-        FleetFanControlUnobservable { cause: c } => Present { value: c }
-        FleetFanControlObserved { control: _ } => none
+        gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: c } => std.optional.Present { value: c }
+        gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: _ } => none
       }
-    MegaRacFanWrongFamily { family: _ } => none
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanWrongFamily { family: _ } => none
   }
 }
 
-fn causes_differ(a: NonEmptyStr?, b: NonEmptyStr?) -> Bool {
+fn causes_differ(a: std.types.NonEmptyStr?, b: std.types.NonEmptyStr?) -> Bool {
   match a {
-    Absent => false
-    Present { value: x } =>
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => x != y
+        std.optional.Absent => false
+        std.optional.Present { value: y } => x != y
       }
   }
 }
 
 test fn witness_no_response_and_empty_body_are_distinct_unobservable_causes() -> Bool {
-  decodes_unobservable(m: none, f: Present { value: uniform_25 })
-    && decodes_unobservable(m: Present { value: "" }, f: Present { value: uniform_25 })
-    && decodes_unobservable(m: Present { value: manual_body }, f: none)
-    && decodes_unobservable(m: Present { value: manual_body }, f: Present { value: "" })
-    && !decodes_unobservable(m: Present { value: auto_body }, f: none)
-    && causes_differ(a: unobservable_cause(m: none, f: Present { value: uniform_25 }), b: unobservable_cause(m: Present { value: "" }, f: Present { value: uniform_25 }))
-    && causes_differ(a: unobservable_cause(m: Present { value: manual_body }, f: none), b: unobservable_cause(m: Present { value: manual_body }, f: Present { value: "" }))
+  decodes_unobservable(m: none, f: std.optional.Present { value: uniform_25 })
+    && decodes_unobservable(m: std.optional.Present { value: "" }, f: std.optional.Present { value: uniform_25 })
+    && decodes_unobservable(m: std.optional.Present { value: manual_body }, f: none)
+    && decodes_unobservable(m: std.optional.Present { value: manual_body }, f: std.optional.Present { value: "" })
+    && !decodes_unobservable(m: std.optional.Present { value: auto_body }, f: none)
+    && causes_differ(a: unobservable_cause(m: none, f: std.optional.Present { value: uniform_25 }), b: unobservable_cause(m: std.optional.Present { value: "" }, f: std.optional.Present { value: uniform_25 }))
+    && causes_differ(a: unobservable_cause(m: std.optional.Present { value: manual_body }, f: none), b: unobservable_cause(m: std.optional.Present { value: manual_body }, f: std.optional.Present { value: "" }))
 }
 
 data recorded_2026_10_14_rows: String = "[{\"id\":1,\"fan_number\":1,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":2,\"fan_number\":2,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":3,\"fan_number\":3,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":4,\"fan_number\":4,\"fan_speed\":0,\"fan_pwm\":0},{\"id\":5,\"fan_number\":5,\"fan_speed\":5700,\"fan_pwm\":20},{\"id\":6,\"fan_number\":6,\"fan_speed\":5700,\"fan_pwm\":20}]"
@@ -155,14 +137,14 @@ test fn witness_recorded_field_values_read_as_recorded() -> Bool {
 }
 
 test fn witness_real_capture_frontier_is_pending_not_discharged() -> Bool {
-  match dissolution_status(condition: fleet_fan_wire_capture_frontier, present_decls: []) {
-    DissolutionPending => match dissolution_status(condition: fleet_fan_wire_capture_frontier, present_decls: [fleet_fan_wire_capture_ref]) {
-      DissolutionFired => true
-      DissolutionPending => false
-      DissolutionUnbound => false
+  match std.dissolution.dissolution_status(condition: gunbc.fleet.fleet_fan_wire_read.fleet_fan_wire_capture_frontier, present_decls: []) {
+    std.dissolution.DissolutionPending => match std.dissolution.dissolution_status(condition: gunbc.fleet.fleet_fan_wire_read.fleet_fan_wire_capture_frontier, present_decls: [gunbc.fleet.fleet_fan_wire_read.fleet_fan_wire_capture_ref]) {
+      std.dissolution.DissolutionFired => true
+      std.dissolution.DissolutionPending => false
+      std.dissolution.DissolutionUnbound => false
     }
-    DissolutionFired => false
-    DissolutionUnbound => false
+    std.dissolution.DissolutionFired => false
+    std.dissolution.DissolutionUnbound => false
   }
 }
 
@@ -173,9 +155,9 @@ test fn witness_fan_info_is_hashed_only_where_the_reading_reads_it() -> Bool {
 }
 
 fn hashes_of(m: String, f: String, manager: Bool, fan_info: Bool) -> Bool {
-  match megarac_fan_decode(family: AmiMegaRac, manager_response: Present { value: m }, fan_info_response: Present { value: f }) {
-    MegaRacFanDecoded { manager_body_hash: mr, fan_info_body_hash: fr, reading: _ } =>
+  match gunbc.fleet.fleet_fan_wire_read.megarac_fan_decode(family: extdeps.bmc.endpoint.AmiMegaRac, manager_response: (std.optional.Present { value: m }), fan_info_response: (std.optional.Present { value: f })) {
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanDecoded { manager_body_hash: mr, fan_info_body_hash: fr, reading: _ } =>
       has_hash(h: mr) == manager && has_hash(h: fr) == fan_info
-    MegaRacFanWrongFamily { family: _ } => false
+    gunbc.fleet.fleet_fan_wire_read.MegaRacFanWrongFamily { family: _ } => false
   }
 }

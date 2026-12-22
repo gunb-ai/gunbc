@@ -1,39 +1,5 @@
 module product.fabric.selection
 
-import product.fabric.provider_route { provider_route_eq }
-import product.fabric.provider_admission {
-  permit_standing, PermitAuthorizesUse, PermitNamesAnotherOfferThan,
-  PermitNamesAnotherRouteThan, PermitNamesAnotherWorkThan, PermitNamesAnotherDemandThan,
-  ProviderUsePermit, ProviderUseAdmission, ProviderUseAdmitted, ProviderUseDenied,
-  ProviderUseRefusal,
-}
-import std.types { NonEmptyStr, List, Bool }
-import std.measure {
-  MoneyAmountMicro, MoneyOnce, MoneyPerSecond, money_amount_micro, money_amount_micro_count,
-  money_once_micros, money_rate_micros,
-  Second, second, second_count,
-}
-import extdeps.currency.currency { CurrencyCode }
-import std.nat { Nat, nat_min }
-import product.fabric.identity { FabricIdentity, OfferKey, WorkKey, DemandKey, fabric_identity_eq }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.work { ExecutionRequirements, RevocationAccepted, WarmResidencyRequired }
-import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, content_hash_atom, content_hash_combine_structural }
-import product.fabric.capacity_admission { AdmittedCapacity, RouteExercisePlacement }
-import product.fabric.supply {
-  SupplierOffer, OfferQuote, QuotedFlatPerGrant, QuotedPerSecond, QuotedPerMinute, QuotedPerHour,
-  OfferFungibility, Fungible, TrustDomainMismatch, CapabilitiesNotOffered,
-  IsolationNotProvided, ShapeAxesNotCovered, offer_fungibility_for,
-  DemandOfferAffordability, Affordable, AffordableUnderEstimate,
-  QuoteExceedsMaximumBuyOrder, QuoteCurrencyMismatch,
-  QuoteNotPriceableWithoutDuration,
-  QuoteBillingBasis, BillsElapsedTime, BillsPerGrant, quote_billing_basis,
-  offer_affordability_for, offer_quote_currency, offer_quote_amount, offer_quoted_total_for_grant,
-  QuotedTotal, QuotedTotalDerived, QuotedTotalNeedsDuration,
-  GrantDuration, ExactGrantDuration, EstimatedGrantDuration, UnobservedGrantDuration,
-  grant_duration_bound_seconds,
-  EqualCostOfferTieBreak, StableRosterOrder, AffinityKeyedRendezvous, PlacementAffinityKey,
-}
 
 type SelectionInputAxis
   = AvailabilityAxis
@@ -55,37 +21,37 @@ fn selection_input_axis_wire(axis: SelectionInputAxis) -> String {
 }
 
 type AvailabilityObservation
-  = AvailableForInterval { delay: Second, interval: Second, receipt: ObservationReceiptRef }
-  | AvailableIndefinitely { delay: Second, receipt: ObservationReceiptRef }
-  | AvailableRevocable { delay: Second, receipt: ObservationReceiptRef }
-  | AvailabilityUnobserved { obligation: NonEmptyStr }
+  = AvailableForInterval { delay: std.measure.Second, interval: std.measure.Second, receipt: product.fabric.demand.ObservationReceiptRef }
+  | AvailableIndefinitely { delay: std.measure.Second, receipt: product.fabric.demand.ObservationReceiptRef }
+  | AvailableRevocable { delay: std.measure.Second, receipt: product.fabric.demand.ObservationReceiptRef }
+  | AvailabilityUnobserved { obligation: std.types.NonEmptyStr }
 
 type CommitmentState
   = PayAsYouGo
-  | PaidThrough { remaining: Second, receipt: ObservationReceiptRef }
-  | CommitmentUnread { obligation: NonEmptyStr }
+  | PaidThrough { remaining: std.measure.Second, receipt: product.fabric.demand.ObservationReceiptRef }
+  | CommitmentUnread { obligation: std.types.NonEmptyStr }
 
 type StartCostObservation
-  = StartCostMeasured { amount: MoneyOnce, receipt: ObservationReceiptRef }
-  | StartCostUnread { obligation: NonEmptyStr }
+  = StartCostMeasured { amount: std.measure.MoneyOnce, receipt: product.fabric.demand.ObservationReceiptRef }
+  | StartCostUnread { obligation: std.types.NonEmptyStr }
 
 type TransitionCostObservation
   = NoTransitionRequired
-  | TransitionCostMeasured { amount: MoneyOnce, receipt: ObservationReceiptRef }
-  | TransitionCostUnread { obligation: NonEmptyStr }
+  | TransitionCostMeasured { amount: std.measure.MoneyOnce, receipt: product.fabric.demand.ObservationReceiptRef }
+  | TransitionCostUnread { obligation: std.types.NonEmptyStr }
 
 type OperatingCostObservation
-  = OperatingCostMeasured { rate: MoneyPerSecond, receipt: ObservationReceiptRef }
+  = OperatingCostMeasured { rate: std.measure.MoneyPerSecond, receipt: product.fabric.demand.ObservationReceiptRef }
   | OperatingCostBorneBySupplier
-  | OperatingCostUnread { obligation: NonEmptyStr }
+  | OperatingCostUnread { obligation: std.types.NonEmptyStr }
 
 type OpportunityCostObservation
-  = NoFeasibleAlternativeUse { receipt: ObservationReceiptRef }
-  | AlternativeUseDisplaced { forgone: MoneyOnce, receipt: ObservationReceiptRef }
-  | AlternativeUseUnread { obligation: NonEmptyStr }
+  = NoFeasibleAlternativeUse { receipt: product.fabric.demand.ObservationReceiptRef }
+  | AlternativeUseDisplaced { forgone: std.measure.MoneyOnce, receipt: product.fabric.demand.ObservationReceiptRef }
+  | AlternativeUseUnread { obligation: std.types.NonEmptyStr }
 
 type DispatchInputs<P> {
-  offer: FabricIdentity<P, OfferKey>
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
   availability: AvailabilityObservation
   commitment: CommitmentState
   start: StartCostObservation
@@ -95,47 +61,47 @@ type DispatchInputs<P> {
 }
 
 type CandidateOffer<P> sole_constructor {
-  offer: SupplierOffer<P>
+  offer: product.fabric.supply.SupplierOffer<P>
   dispatch: DispatchInputs<P>
-  permit: ProviderUsePermit<P>
+  permit: product.fabric.provider_admission.ProviderUsePermit<P>
 }
 
 type CandidateBinding<P>
   = CandidateBound { candidate: CandidateOffer<P> }
   | DispatchInputsNameAnotherOffer {
-      offer: FabricIdentity<P, OfferKey>,
-      inputs_name: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      inputs_name: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
     }
   | OfferNotAdmittedForUse {
-      offer: FabricIdentity<P, OfferKey>,
-      cause: ProviderUseRefusal,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      cause: product.fabric.provider_admission.ProviderUseRefusal,
     }
   | PermitNamesAnotherOffer {
-      offer: FabricIdentity<P, OfferKey>,
-      permit_names: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      permit_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
     }
-  | PermitNamesAnotherRoute { offer: FabricIdentity<P, OfferKey> }
+  | PermitNamesAnotherRoute { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
   | PermitNamesAnotherWork {
-      permit_work: FabricIdentity<P, WorkKey>,
-      subject_work: FabricIdentity<P, WorkKey>,
+      permit_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+      subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
   | PermitNamesAnotherDemand {
-      permit_demand: FabricIdentity<P, DemandKey>,
-      subject_demand: FabricIdentity<P, DemandKey>,
+      permit_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+      subject_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
     }
 
 type AdmittedCapacityBinding<P>
   = CapacityCandidateBound { candidate: CandidateOffer<P> }
   | CapacityDispatchInputsNameAnotherOffer {
-      offer: FabricIdentity<P, OfferKey>,
-      inputs_name: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      inputs_name: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
     }
 
 fn bind_admitted_capacity<P>(
-  capacity: AdmittedCapacity<P>,
+  capacity: product.fabric.capacity_admission.AdmittedCapacity<P>,
   dispatch: DispatchInputs<P>,
 ) -> AdmittedCapacityBinding<P> {
-  if !fabric_identity_eq(left: capacity.offer.id, right: dispatch.offer) {
+  if !product.fabric.identity.fabric_identity_eq(left: capacity.offer.id, right: dispatch.offer) {
     CapacityDispatchInputsNameAnotherOffer { offer: capacity.offer.id, inputs_name: dispatch.offer }
   } else {
     CapacityCandidateBound {
@@ -145,10 +111,10 @@ fn bind_admitted_capacity<P>(
 }
 
 fn bind_exercise_placement<P>(
-  placement: RouteExercisePlacement<P>,
+  placement: product.fabric.capacity_admission.RouteExercisePlacement<P>,
   dispatch: DispatchInputs<P>,
 ) -> AdmittedCapacityBinding<P> {
-  if !fabric_identity_eq(left: placement.offer.id, right: dispatch.offer) {
+  if !product.fabric.identity.fabric_identity_eq(left: placement.offer.id, right: dispatch.offer) {
     CapacityDispatchInputsNameAnotherOffer { offer: placement.offer.id, inputs_name: dispatch.offer }
   } else {
     CapacityCandidateBound {
@@ -158,29 +124,29 @@ fn bind_exercise_placement<P>(
 }
 
 fn bind_candidate<P>(
-  offer: SupplierOffer<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
   dispatch: DispatchInputs<P>,
-  admission: ProviderUseAdmission<P>,
-  demand: FabricIdentity<P, DemandKey>,
-  work: FabricIdentity<P, WorkKey>,
+  admission: product.fabric.provider_admission.ProviderUseAdmission<P>,
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
 ) -> CandidateBinding<P> {
   match admission {
-    ProviderUseDenied { decision, cause } =>
+    product.fabric.provider_admission.ProviderUseDenied { decision, cause } =>
       OfferNotAdmittedForUse { offer: offer.id, cause: cause }
-    ProviderUseAdmitted { permit } =>
-      if !fabric_identity_eq(left: offer.id, right: dispatch.offer) {
+    product.fabric.provider_admission.ProviderUseAdmitted { permit } =>
+      if !product.fabric.identity.fabric_identity_eq(left: offer.id, right: dispatch.offer) {
         DispatchInputsNameAnotherOffer { offer: offer.id, inputs_name: dispatch.offer }
       } else {
-        match permit_standing(
+        match product.fabric.provider_admission.permit_standing(
           permit: permit, offer: offer.id, route: offer.route, demand: demand, work: work) {
-          PermitNamesAnotherOfferThan { permit_names: n } =>
+          product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: n } =>
             PermitNamesAnotherOffer { offer: offer.id, permit_names: n }
-          PermitNamesAnotherRouteThan => PermitNamesAnotherRoute { offer: offer.id }
-          PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
+          product.fabric.provider_admission.PermitNamesAnotherRouteThan => PermitNamesAnotherRoute { offer: offer.id }
+          product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
             PermitNamesAnotherWork { permit_work: pw, subject_work: sw }
-          PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
+          product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
             PermitNamesAnotherDemand { permit_demand: pd, subject_demand: sd }
-          PermitAuthorizesUse =>
+          product.fabric.provider_admission.PermitAuthorizesUse =>
             CandidateBound {
               candidate: CandidateOffer { offer: offer, dispatch: dispatch, permit: permit },
             }
@@ -190,28 +156,28 @@ fn bind_candidate<P>(
 }
 
 type SelectionCost {
-  marginal_charge: MoneyAmountMicro
-  start: MoneyAmountMicro
-  transition: MoneyAmountMicro
-  operating: MoneyAmountMicro
-  opportunity: MoneyAmountMicro
-  valued_delay: MoneyAmountMicro
+  marginal_charge: std.measure.MoneyAmountMicro
+  start: std.measure.MoneyAmountMicro
+  transition: std.measure.MoneyAmountMicro
+  operating: std.measure.MoneyAmountMicro
+  opportunity: std.measure.MoneyAmountMicro
+  valued_delay: std.measure.MoneyAmountMicro
 }
 
-fn selection_liability(c: SelectionCost) -> MoneyAmountMicro {
-  money_amount_micro(
-    count: money_amount_micro_count(m: c.marginal_charge)
-      + money_amount_micro_count(m: c.start)
-      + money_amount_micro_count(m: c.transition)
-      + money_amount_micro_count(m: c.operating),
+fn selection_liability(c: SelectionCost) -> std.measure.MoneyAmountMicro {
+  std.measure.money_amount_micro(
+    count: std.measure.money_amount_micro_count(m: c.marginal_charge)
+      + std.measure.money_amount_micro_count(m: c.start)
+      + std.measure.money_amount_micro_count(m: c.transition)
+      + std.measure.money_amount_micro_count(m: c.operating),
   )
 }
 
-fn selection_total(c: SelectionCost) -> MoneyAmountMicro {
-  money_amount_micro(
-    count: money_amount_micro_count(m: selection_liability(c: c))
-      + money_amount_micro_count(m: c.opportunity)
-      + money_amount_micro_count(m: c.valued_delay),
+fn selection_total(c: SelectionCost) -> std.measure.MoneyAmountMicro {
+  std.measure.money_amount_micro(
+    count: std.measure.money_amount_micro_count(m: selection_liability(c: c))
+      + std.measure.money_amount_micro_count(m: c.opportunity)
+      + std.measure.money_amount_micro_count(m: c.valued_delay),
   )
 }
 
@@ -220,7 +186,7 @@ type CostBasis
   | ProjectedCost
   | CommitmentFloorCost
 
-fn cost_basis_for(duration: GrantDuration, horizon: CommitmentHorizon) -> CostBasis {
+fn cost_basis_for(duration: product.fabric.supply.GrantDuration, horizon: CommitmentHorizon) -> CostBasis {
   match horizon {
     SpillPricedForUnobservedDuration { wall: _, billed: _, remainder: _ } => CommitmentFloorCost
     CoveredByCommitment { wall: _, billed: _, remainder: _ } => bounded_cost_basis(duration: duration)
@@ -228,49 +194,49 @@ fn cost_basis_for(duration: GrantDuration, horizon: CommitmentHorizon) -> CostBa
   }
 }
 
-fn bounded_cost_basis(duration: GrantDuration) -> CostBasis {
+fn bounded_cost_basis(duration: product.fabric.supply.GrantDuration) -> CostBasis {
   match duration {
-    ExactGrantDuration { seconds: _ } => ExactCost
-    EstimatedGrantDuration { seconds: _ } => ProjectedCost
-    UnobservedGrantDuration { obligation: _ } => CommitmentFloorCost
+    product.fabric.supply.ExactGrantDuration { seconds: _ } => ExactCost
+    product.fabric.supply.EstimatedGrantDuration { seconds: _ } => ProjectedCost
+    product.fabric.supply.UnobservedGrantDuration { obligation: _ } => CommitmentFloorCost
   }
 }
 
-fn saturating_difference(from: Nat, take: Nat) -> Nat {
-  from - nat_min(a: from, b: take)
+fn saturating_difference(from: std.nat.Nat, take: std.nat.Nat) -> std.nat.Nat {
+  from - std.nat.nat_min(a: from, b: take)
 }
 
 type UnpricedInput {
   axis: SelectionInputAxis
-  obligation: NonEmptyStr
+  obligation: std.types.NonEmptyStr
 }
 
 type SelectionCurrencyMismatch {
   axis: SelectionInputAxis
-  stated: CurrencyCode
-  budgeted: CurrencyCode
+  stated: extdeps.currency.currency.CurrencyCode
+  budgeted: extdeps.currency.currency.CurrencyCode
 }
 
 type PricedAxis
-  = AxisPriced { amount: MoneyAmountMicro }
+  = AxisPriced { amount: std.measure.MoneyAmountMicro }
   | AxisUnpriced { unpriced: UnpricedInput }
   | AxisWrongCurrency { mismatch: SelectionCurrencyMismatch }
 
 fn priced_once(
   axis: SelectionInputAxis,
-  amount: MoneyOnce,
-  budgeted: CurrencyCode,
+  amount: std.measure.MoneyOnce,
+  budgeted: extdeps.currency.currency.CurrencyCode,
 ) -> PricedAxis {
   if amount.currency != budgeted {
     AxisWrongCurrency {
       mismatch: SelectionCurrencyMismatch { axis: axis, stated: amount.currency, budgeted: budgeted },
     }
   } else {
-    AxisPriced { amount: money_amount_micro(count: money_once_micros(q: amount)) }
+    AxisPriced { amount: std.measure.money_amount_micro(count: std.measure.money_once_micros(q: amount)) }
   }
 }
 
-fn priced_start(o: StartCostObservation, budgeted: CurrencyCode) -> PricedAxis {
+fn priced_start(o: StartCostObservation, budgeted: extdeps.currency.currency.CurrencyCode) -> PricedAxis {
   match o {
     StartCostUnread { obligation: why } =>
       AxisUnpriced { unpriced: UnpricedInput { axis: StartCostAxis, obligation: why } }
@@ -279,21 +245,21 @@ fn priced_start(o: StartCostObservation, budgeted: CurrencyCode) -> PricedAxis {
   }
 }
 
-fn priced_transition(o: TransitionCostObservation, budgeted: CurrencyCode) -> PricedAxis {
+fn priced_transition(o: TransitionCostObservation, budgeted: extdeps.currency.currency.CurrencyCode) -> PricedAxis {
   match o {
     TransitionCostUnread { obligation: why } =>
       AxisUnpriced { unpriced: UnpricedInput { axis: TransitionCostAxis, obligation: why } }
-    NoTransitionRequired => AxisPriced { amount: money_amount_micro(count: 0) }
+    NoTransitionRequired => AxisPriced { amount: std.measure.money_amount_micro(count: 0) }
     TransitionCostMeasured { amount: a, receipt: _ } =>
       priced_once(axis: TransitionCostAxis, amount: a, budgeted: budgeted)
   }
 }
 
-fn priced_opportunity(o: OpportunityCostObservation, budgeted: CurrencyCode) -> PricedAxis {
+fn priced_opportunity(o: OpportunityCostObservation, budgeted: extdeps.currency.currency.CurrencyCode) -> PricedAxis {
   match o {
     AlternativeUseUnread { obligation: why } =>
       AxisUnpriced { unpriced: UnpricedInput { axis: OpportunityCostAxis, obligation: why } }
-    NoFeasibleAlternativeUse { receipt: _ } => AxisPriced { amount: money_amount_micro(count: 0) }
+    NoFeasibleAlternativeUse { receipt: _ } => AxisPriced { amount: std.measure.money_amount_micro(count: 0) }
     AlternativeUseDisplaced { forgone: a, receipt: _ } =>
       priced_once(axis: OpportunityCostAxis, amount: a, budgeted: budgeted)
   }
@@ -301,13 +267,13 @@ fn priced_opportunity(o: OpportunityCostObservation, budgeted: CurrencyCode) -> 
 
 fn priced_operating(
   o: OperatingCostObservation,
-  run: Second,
-  budgeted: CurrencyCode,
+  run: std.measure.Second,
+  budgeted: extdeps.currency.currency.CurrencyCode,
 ) -> PricedAxis {
   match o {
     OperatingCostUnread { obligation: why } =>
       AxisUnpriced { unpriced: UnpricedInput { axis: OperatingCostAxis, obligation: why } }
-    OperatingCostBorneBySupplier => AxisPriced { amount: money_amount_micro(count: 0) }
+    OperatingCostBorneBySupplier => AxisPriced { amount: std.measure.money_amount_micro(count: 0) }
     OperatingCostMeasured { rate: r, receipt: _ } =>
       if r.currency != budgeted {
         AxisWrongCurrency {
@@ -319,16 +285,16 @@ fn priced_operating(
         }
       } else {
         AxisPriced {
-          amount: money_amount_micro(count: money_rate_micros(q: r) * second_count(s: run)),
+          amount: std.measure.money_amount_micro(count: std.measure.money_rate_micros(q: r) * std.measure.second_count(s: run)),
         }
       }
   }
 }
 
 fn priced_delay(
-  delay: Second,
-  valuation: MoneyPerSecond,
-  budgeted: CurrencyCode,
+  delay: std.measure.Second,
+  valuation: std.measure.MoneyPerSecond,
+  budgeted: extdeps.currency.currency.CurrencyCode,
 ) -> PricedAxis {
   if valuation.currency != budgeted {
     AxisWrongCurrency {
@@ -340,40 +306,40 @@ fn priced_delay(
     }
   } else {
     AxisPriced {
-      amount: money_amount_micro(count: money_rate_micros(q: valuation) * second_count(s: delay)),
+      amount: std.measure.money_amount_micro(count: std.measure.money_rate_micros(q: valuation) * std.measure.second_count(s: delay)),
     }
   }
 }
 
-fn covered_interval(commitment: CommitmentState, quote: OfferQuote) -> Second {
+fn covered_interval(commitment: CommitmentState, quote: product.fabric.supply.OfferQuote) -> std.measure.Second {
   match commitment {
-    PayAsYouGo => second(count: 0)
-    CommitmentUnread { obligation: _ } => second(count: 0)
+    PayAsYouGo => std.measure.second(count: 0)
+    CommitmentUnread { obligation: _ } => std.measure.second(count: 0)
     PaidThrough { remaining: r, receipt: _ } =>
-      match quote_billing_basis(q: quote) {
-        BillsElapsedTime => r
-        BillsPerGrant => second(count: 0)
+      match product.fabric.supply.quote_billing_basis(q: quote) {
+        product.fabric.supply.BillsElapsedTime => r
+        product.fabric.supply.BillsPerGrant => std.measure.second(count: 0)
       }
   }
 }
 
 type CommitmentHorizon
-  = CoveredByCommitment { wall: Second, billed: GrantDuration, remainder: Second }
-  | BilledBeyondCommitment { wall: Second, billed: GrantDuration, remainder: Second }
-  | SpillPricedForUnobservedDuration { wall: Second, billed: GrantDuration, remainder: Second }
+  = CoveredByCommitment { wall: std.measure.Second, billed: product.fabric.supply.GrantDuration, remainder: std.measure.Second }
+  | BilledBeyondCommitment { wall: std.measure.Second, billed: product.fabric.supply.GrantDuration, remainder: std.measure.Second }
+  | SpillPricedForUnobservedDuration { wall: std.measure.Second, billed: product.fabric.supply.GrantDuration, remainder: std.measure.Second }
 
 fn commitment_horizon(
-  duration: GrantDuration,
+  duration: product.fabric.supply.GrantDuration,
   commitment: CommitmentState,
-  quote: OfferQuote,
-  quantum: Second,
+  quote: product.fabric.supply.OfferQuote,
+  quantum: std.measure.Second,
 ) -> CommitmentHorizon {
   let remainder = covered_interval(commitment: commitment, quote: quote)
-  match grant_duration_bound_seconds(d: duration) {
+  match product.fabric.supply.grant_duration_bound_seconds(d: duration) {
     Absent =>
       SpillPricedForUnobservedDuration {
-        wall: second(count: second_count(s: remainder) + second_count(s: quantum)),
-        billed: ExactGrantDuration { seconds: quantum },
+        wall: std.measure.second(count: std.measure.second_count(s: remainder) + std.measure.second_count(s: quantum)),
+        billed: product.fabric.supply.ExactGrantDuration { seconds: quantum },
         remainder: remainder,
       }
     Present { value: bound } =>
@@ -381,35 +347,35 @@ fn commitment_horizon(
   }
 }
 
-fn bounded_horizon(duration: GrantDuration, bound: Second, remainder: Second) -> CommitmentHorizon {
+fn bounded_horizon(duration: product.fabric.supply.GrantDuration, bound: std.measure.Second, remainder: std.measure.Second) -> CommitmentHorizon {
   let beyond = saturating_difference(
-    from: second_count(s: bound),
-    take: second_count(s: remainder),
+    from: std.measure.second_count(s: bound),
+    take: std.measure.second_count(s: remainder),
   )
   if beyond == 0 {
     CoveredByCommitment {
       wall: bound,
-      billed: same_evidence_duration(duration: duration, seconds: second(count: 0)),
+      billed: same_evidence_duration(duration: duration, seconds: std.measure.second(count: 0)),
       remainder: remainder,
     }
   } else {
     BilledBeyondCommitment {
       wall: bound,
-      billed: same_evidence_duration(duration: duration, seconds: second(count: beyond)),
+      billed: same_evidence_duration(duration: duration, seconds: std.measure.second(count: beyond)),
       remainder: remainder,
     }
   }
 }
 
-fn same_evidence_duration(duration: GrantDuration, seconds: Second) -> GrantDuration {
+fn same_evidence_duration(duration: product.fabric.supply.GrantDuration, seconds: std.measure.Second) -> product.fabric.supply.GrantDuration {
   match duration {
-    ExactGrantDuration { seconds: _ } => ExactGrantDuration { seconds: seconds }
-    EstimatedGrantDuration { seconds: _ } => EstimatedGrantDuration { seconds: seconds }
-    UnobservedGrantDuration { obligation: why } => UnobservedGrantDuration { obligation: why }
+    product.fabric.supply.ExactGrantDuration { seconds: _ } => product.fabric.supply.ExactGrantDuration { seconds: seconds }
+    product.fabric.supply.EstimatedGrantDuration { seconds: _ } => product.fabric.supply.EstimatedGrantDuration { seconds: seconds }
+    product.fabric.supply.UnobservedGrantDuration { obligation: why } => product.fabric.supply.UnobservedGrantDuration { obligation: why }
   }
 }
 
-fn horizon_billed(h: CommitmentHorizon) -> GrantDuration {
+fn horizon_billed(h: CommitmentHorizon) -> product.fabric.supply.GrantDuration {
   match h {
     CoveredByCommitment { wall: _, billed: b, remainder: _ } => b
     BilledBeyondCommitment { wall: _, billed: b, remainder: _ } => b
@@ -417,7 +383,7 @@ fn horizon_billed(h: CommitmentHorizon) -> GrantDuration {
   }
 }
 
-fn horizon_wall(h: CommitmentHorizon) -> Second {
+fn horizon_wall(h: CommitmentHorizon) -> std.measure.Second {
   match h {
     CoveredByCommitment { wall: w, billed: _, remainder: _ } => w
     BilledBeyondCommitment { wall: w, billed: _, remainder: _ } => w
@@ -427,35 +393,35 @@ fn horizon_wall(h: CommitmentHorizon) -> Second {
 
 type OfferCandidacy<P>
   = OfferPriced {
-      offer: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
       cost: SelectionCost,
       basis: CostBasis,
       horizon: CommitmentHorizon,
     }
-  | OfferNotFungible { offer: FabricIdentity<P, OfferKey>, fungibility: OfferFungibility }
+  | OfferNotFungible { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, fungibility: product.fabric.supply.OfferFungibility }
   | OfferUnavailableForGrant {
-      offer: FabricIdentity<P, OfferKey>,
-      needed: Second,
-      available: Second,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      needed: std.measure.Second,
+      available: std.measure.Second,
     }
   | OfferCannotHoldAnUnboundedGrant {
-      offer: FabricIdentity<P, OfferKey>,
-      available: Second,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      available: std.measure.Second,
     }
-  | OfferNotPriceable { offer: FabricIdentity<P, OfferKey>, unpriced: UnpricedInput }
-  | OfferWrongCurrency { offer: FabricIdentity<P, OfferKey>, mismatch: SelectionCurrencyMismatch }
+  | OfferNotPriceable { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, unpriced: UnpricedInput }
+  | OfferWrongCurrency { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, mismatch: SelectionCurrencyMismatch }
   | OfferUnaffordable {
-      offer: FabricIdentity<P, OfferKey>,
-      affordability: DemandOfferAffordability,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      affordability: product.fabric.supply.DemandOfferAffordability,
     }
   | OfferLiabilityOverBuyOrder {
-      offer: FabricIdentity<P, OfferKey>,
-      liability: MoneyAmountMicro,
-      maximum: MoneyAmountMicro,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      liability: std.measure.MoneyAmountMicro,
+      maximum: std.measure.MoneyAmountMicro,
     }
-  | OfferRevocationNotAdmitted { offer: FabricIdentity<P, OfferKey> }
+  | OfferRevocationNotAdmitted { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
 
-fn candidacy_offer<P>(c: OfferCandidacy<P>) -> FabricIdentity<P, OfferKey> {
+fn candidacy_offer<P>(c: OfferCandidacy<P>) -> product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> {
   match c {
     OfferPriced { offer: o, cost: _, basis: _, horizon: _ } => o
     OfferNotFungible { offer: o, fungibility: _ } => o
@@ -470,26 +436,26 @@ fn candidacy_offer<P>(c: OfferCandidacy<P>) -> FabricIdentity<P, OfferKey> {
 }
 
 fn price_candidate<P>(
-  requirements: ExecutionRequirements,
+  requirements: product.fabric.work.ExecutionRequirements,
   candidate: CandidateOffer<P>,
-  duration: GrantDuration,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-  delay_valuation: MoneyPerSecond,
+  duration: product.fabric.supply.GrantDuration,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> OfferCandidacy<P> {
   let offer = candidate.offer
   let inputs = candidate.dispatch
-  let fungibility = offer_fungibility_for(requirements: requirements, offer: offer)
+  let fungibility = product.fabric.supply.offer_fungibility_for(requirements: requirements, offer: offer)
   match fungibility {
-    TrustDomainMismatch { required: _, offered: _ } =>
+    product.fabric.supply.TrustDomainMismatch { required: _, offered: _ } =>
       OfferNotFungible { offer: offer.id, fungibility: fungibility }
-    CapabilitiesNotOffered { required: _, offered: _ } =>
+    product.fabric.supply.CapabilitiesNotOffered { required: _, offered: _ } =>
       OfferNotFungible { offer: offer.id, fungibility: fungibility }
-    IsolationNotProvided { missing: _ } =>
+    product.fabric.supply.IsolationNotProvided { missing: _ } =>
       OfferNotFungible { offer: offer.id, fungibility: fungibility }
-    ShapeAxesNotCovered { unmet: _ } =>
+    product.fabric.supply.ShapeAxesNotCovered { unmet: _ } =>
       OfferNotFungible { offer: offer.id, fungibility: fungibility }
-    Fungible => price_available_candidate(
+    product.fabric.supply.Fungible => price_available_candidate(
       offer: offer,
       inputs: inputs,
       requirements: requirements,
@@ -502,13 +468,13 @@ fn price_candidate<P>(
 }
 
 fn price_available_candidate<P>(
-  offer: SupplierOffer<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
   inputs: DispatchInputs<P>,
-  requirements: ExecutionRequirements,
-  duration: GrantDuration,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-  delay_valuation: MoneyPerSecond,
+  requirements: product.fabric.work.ExecutionRequirements,
+  duration: product.fabric.supply.GrantDuration,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> OfferCandidacy<P> {
   match inputs.commitment {
     CommitmentUnread { obligation: why } =>
@@ -538,13 +504,13 @@ fn price_available_candidate<P>(
 }
 
 fn price_over_horizon<P>(
-  offer: SupplierOffer<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
   inputs: DispatchInputs<P>,
-  requirements: ExecutionRequirements,
-  duration: GrantDuration,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-  delay_valuation: MoneyPerSecond,
+  requirements: product.fabric.work.ExecutionRequirements,
+  duration: product.fabric.supply.GrantDuration,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> OfferCandidacy<P> {
   let horizon = commitment_horizon(
     duration: duration,
@@ -570,11 +536,11 @@ fn price_over_horizon<P>(
         delay_valuation: delay_valuation,
       )
     AvailableForInterval { delay: d, interval: window, receipt: _ } =>
-      match grant_duration_bound_seconds(d: duration) {
+      match product.fabric.supply.grant_duration_bound_seconds(d: duration) {
         Absent =>
           OfferCannotHoldAnUnboundedGrant { offer: offer.id, available: window }
         Present { value: bound } =>
-          if second_count(s: window) < second_count(s: bound) {
+          if std.measure.second_count(s: window) < std.measure.second_count(s: bound) {
             OfferUnavailableForGrant {
               offer: offer.id,
               needed: bound,
@@ -595,8 +561,8 @@ fn price_over_horizon<P>(
       }
     AvailableRevocable { delay: d, receipt: _ } =>
       match requirements.revocation {
-        WarmResidencyRequired => OfferRevocationNotAdmitted { offer: offer.id }
-        RevocationAccepted =>
+        product.fabric.work.WarmResidencyRequired => OfferRevocationNotAdmitted { offer: offer.id }
+        product.fabric.work.RevocationAccepted =>
           price_screened_candidate(
             offer: offer,
             inputs: inputs,
@@ -612,32 +578,32 @@ fn price_over_horizon<P>(
 }
 
 fn price_screened_candidate<P>(
-  offer: SupplierOffer<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
   inputs: DispatchInputs<P>,
-  duration: GrantDuration,
+  duration: product.fabric.supply.GrantDuration,
   horizon: CommitmentHorizon,
-  delay: Second,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-  delay_valuation: MoneyPerSecond,
+  delay: std.measure.Second,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> OfferCandidacy<P> {
-  let affordability = offer_affordability_for(
+  let affordability = product.fabric.supply.offer_affordability_for(
     offer: offer,
     maximum_buy_order: maximum_buy_order,
     budget_currency: budget_currency,
     duration: horizon_billed(h: horizon),
   )
   match affordability {
-    QuoteCurrencyMismatch { quoted: _, budgeted: _ } =>
+    product.fabric.supply.QuoteCurrencyMismatch { quoted: _, budgeted: _ } =>
       OfferUnaffordable { offer: offer.id, affordability: affordability }
-    QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } =>
+    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } =>
       OfferUnaffordable { offer: offer.id, affordability: affordability }
-    QuoteNotPriceableWithoutDuration { obligation: why } =>
+    product.fabric.supply.QuoteNotPriceableWithoutDuration { obligation: why } =>
       OfferNotPriceable {
         offer: offer.id,
         unpriced: UnpricedInput { axis: CommitmentAxis, obligation: why },
       }
-    Affordable => assemble_cost(
+    product.fabric.supply.Affordable => assemble_cost(
       offer: offer,
       inputs: inputs,
       duration: duration,
@@ -647,7 +613,7 @@ fn price_screened_candidate<P>(
       budget_currency: budget_currency,
       delay_valuation: delay_valuation,
     )
-    AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => assemble_cost(
+    product.fabric.supply.AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => assemble_cost(
       offer: offer,
       inputs: inputs,
       duration: duration,
@@ -661,14 +627,14 @@ fn price_screened_candidate<P>(
 }
 
 fn assemble_cost<P>(
-  offer: SupplierOffer<P>,
+  offer: product.fabric.supply.SupplierOffer<P>,
   inputs: DispatchInputs<P>,
-  duration: GrantDuration,
+  duration: product.fabric.supply.GrantDuration,
   horizon: CommitmentHorizon,
-  delay: Second,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-  delay_valuation: MoneyPerSecond,
+  delay: std.measure.Second,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> OfferCandidacy<P> {
   let start = priced_start(o: inputs.start, budgeted: budget_currency)
   let transition = priced_transition(o: inputs.transition, budgeted: budget_currency)
@@ -683,17 +649,17 @@ fn assemble_cost<P>(
     valuation: delay_valuation,
     budgeted: budget_currency,
   )
-  match offer_quoted_total_for_grant(
+  match product.fabric.supply.offer_quoted_total_for_grant(
     quote: offer.quote,
     duration: horizon_billed(h: horizon),
     quantum: offer.billing_quantum,
   ) {
-    QuotedTotalNeedsDuration { obligation: why } =>
+    product.fabric.supply.QuotedTotalNeedsDuration { obligation: why } =>
       OfferNotPriceable {
         offer: offer.id,
         unpriced: UnpricedInput { axis: CommitmentAxis, obligation: why },
       }
-    QuotedTotalDerived { amount: charge } =>
+    product.fabric.supply.QuotedTotalDerived { amount: charge } =>
       match first_unpriced(axes: [start, transition, operating, opportunity, delay]) {
         Present { value: bad } => bad_axis_candidacy(offer: offer.id, bad: bad)
         Absent => screen_liability(
@@ -715,21 +681,21 @@ fn assemble_cost<P>(
 }
 
 fn screen_liability<P>(
-  offer: FabricIdentity<P, OfferKey>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
   cost: SelectionCost,
   basis: CostBasis,
   horizon: CommitmentHorizon,
-  maximum_buy_order: MoneyAmountMicro,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
 ) -> OfferCandidacy<P> {
   let liability = selection_liability(c: cost)
-  if money_amount_micro_count(m: liability) > money_amount_micro_count(m: maximum_buy_order) {
+  if std.measure.money_amount_micro_count(m: liability) > std.measure.money_amount_micro_count(m: maximum_buy_order) {
     OfferLiabilityOverBuyOrder { offer: offer, liability: liability, maximum: maximum_buy_order }
   } else {
     OfferPriced { offer: offer, cost: cost, basis: basis, horizon: horizon }
   }
 }
 
-fn first_unpriced(axes: List<PricedAxis>) -> PricedAxis? {
+fn first_unpriced(axes: std.types.List<PricedAxis>) -> PricedAxis? {
   fold(axes, init: none, f: (found, a) =>
     match found {
       Present { value: _ } => found
@@ -742,7 +708,7 @@ fn first_unpriced(axes: List<PricedAxis>) -> PricedAxis? {
     })
 }
 
-fn bad_axis_candidacy<P>(offer: FabricIdentity<P, OfferKey>, bad: PricedAxis) -> OfferCandidacy<P> {
+fn bad_axis_candidacy<P>(offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, bad: PricedAxis) -> OfferCandidacy<P> {
   match bad {
     AxisUnpriced { unpriced: u } => OfferNotPriceable { offer: offer, unpriced: u }
     AxisWrongCurrency { mismatch: m } => OfferWrongCurrency { offer: offer, mismatch: m }
@@ -757,11 +723,11 @@ fn bad_axis_candidacy<P>(offer: FabricIdentity<P, OfferKey>, bad: PricedAxis) ->
   }
 }
 
-fn axis_amount(a: PricedAxis) -> MoneyAmountMicro {
+fn axis_amount(a: PricedAxis) -> std.measure.MoneyAmountMicro {
   match a {
     AxisPriced { amount: m } => m
-    AxisUnpriced { unpriced: _ } => money_amount_micro(count: 0)
-    AxisWrongCurrency { mismatch: _ } => money_amount_micro(count: 0)
+    AxisUnpriced { unpriced: _ } => std.measure.money_amount_micro(count: 0)
+    AxisWrongCurrency { mismatch: _ } => std.measure.money_amount_micro(count: 0)
   }
 }
 
@@ -775,11 +741,11 @@ type SupplySelection<P>
       cost: SelectionCost,
       basis: CostBasis,
       horizon: CommitmentHorizon,
-      considered: List<OfferCandidacy<P>>,
-      tie_policy: EqualCostOfferTieBreak,
+      considered: std.types.List<OfferCandidacy<P>>,
+      tie_policy: product.fabric.supply.EqualCostOfferTieBreak,
     }
-  | NoAdmissibleOffer { considered: List<OfferCandidacy<P>> }
-  | EqualCostTieUnresolved { digest: Fnv1a64StructuralDigestHex, cause: AffinityCollision<P>, considered: List<OfferCandidacy<P>> }
+  | NoAdmissibleOffer { considered: std.types.List<OfferCandidacy<P>> }
+  | EqualCostTieUnresolved { digest: std.content_hash.Fnv1a64StructuralDigestHex, cause: AffinityCollision<P>, considered: std.types.List<OfferCandidacy<P>> }
 
 type PricedCandidate<P> {
   candidate: CandidateOffer<P>
@@ -789,8 +755,8 @@ type PricedCandidate<P> {
 }
 
 type PricedRanking<P> {
-  considered: List<OfferCandidacy<P>>
-  priced: List<PricedCandidate<P>>
+  considered: std.types.List<OfferCandidacy<P>>
+  priced: std.types.List<PricedCandidate<P>>
 }
 
 fn rank_candidate<P>(
@@ -816,11 +782,11 @@ fn rank_candidate<P>(
   }
 }
 
-fn priced_total<P>(c: PricedCandidate<P>) -> Nat {
-  money_amount_micro_count(m: selection_total(c: c.cost))
+fn priced_total<P>(c: PricedCandidate<P>) -> std.nat.Nat {
+  std.measure.money_amount_micro_count(m: selection_total(c: c.cost))
 }
 
-fn minimum_priced_total<P>(priced: List<PricedCandidate<P>>) -> Nat? {
+fn minimum_priced_total<P>(priced: std.types.List<PricedCandidate<P>>) -> std.nat.Nat? {
   fold(priced, init: none, f: (acc, c) =>
     match acc {
       Absent => Present { value: priced_total(c: c) }
@@ -828,40 +794,40 @@ fn minimum_priced_total<P>(priced: List<PricedCandidate<P>>) -> Nat? {
     })
 }
 
-fn cohort_at_total<P>(priced: List<PricedCandidate<P>>, total: Nat) -> List<PricedCandidate<P>> {
+fn cohort_at_total<P>(priced: std.types.List<PricedCandidate<P>>, total: std.nat.Nat) -> std.types.List<PricedCandidate<P>> {
   filter(priced, c => priced_total(c: c) == total)
 }
 
-fn rendezvous_digest(affinity: PlacementAffinityKey, offer_key: NonEmptyStr) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    left: content_hash_atom(value: affinity as NonEmptyStr),
-    right: content_hash_atom(value: offer_key),
+fn rendezvous_digest(affinity: product.fabric.supply.PlacementAffinityKey, offer_key: std.types.NonEmptyStr) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_atom(value: affinity as std.types.NonEmptyStr),
+    right: std.content_hash.content_hash_atom(value: offer_key),
   )
 }
 
-fn candidate_digest<P>(c: PricedCandidate<P>, affinity: PlacementAffinityKey) -> Fnv1a64StructuralDigestHex {
+fn candidate_digest<P>(c: PricedCandidate<P>, affinity: product.fabric.supply.PlacementAffinityKey) -> std.content_hash.Fnv1a64StructuralDigestHex {
   rendezvous_digest(affinity: affinity, offer_key: c.candidate.offer.id.key).digest
 }
 
 type KeyedCandidate<P> {
   candidate: PricedCandidate<P>
-  digest: Fnv1a64StructuralDigestHex
+  digest: std.content_hash.Fnv1a64StructuralDigestHex
 }
 
-fn key_cohort<P>(cohort: List<PricedCandidate<P>>, affinity: PlacementAffinityKey) -> List<KeyedCandidate<P>> {
+fn key_cohort<P>(cohort: std.types.List<PricedCandidate<P>>, affinity: product.fabric.supply.PlacementAffinityKey) -> std.types.List<KeyedCandidate<P>> {
   map(cohort, c => KeyedCandidate { candidate: c, digest: candidate_digest(c: c, affinity: affinity) })
 }
 
 type AffinityCollision<P>
-  = DuplicateOfferIdentity { offer: FabricIdentity<P, OfferKey> }
-  | AffinityProjectionAmbiguous { conflicting: List<FabricIdentity<P, OfferKey>> }
-  | DigestCollisionOnDistinctKeys { conflicting: List<FabricIdentity<P, OfferKey>> }
+  = DuplicateOfferIdentity { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | AffinityProjectionAmbiguous { conflicting: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>> }
+  | DigestCollisionOnDistinctKeys { conflicting: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>> }
 
-fn classify_collision<P>(left: FabricIdentity<P, OfferKey>, right: FabricIdentity<P, OfferKey>) -> AffinityCollision<P> {
+fn classify_collision<P>(left: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, right: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>) -> AffinityCollision<P> {
   if (left.key as String) != (right.key as String) {
     DigestCollisionOnDistinctKeys { conflicting: [left, right] }
   } else {
-    if fabric_identity_eq(left: left, right: right) {
+    if product.fabric.identity.fabric_identity_eq(left: left, right: right) {
       DuplicateOfferIdentity { offer: left }
     } else {
       AffinityProjectionAmbiguous { conflicting: [left, right] }
@@ -880,7 +846,7 @@ fn affinity_collision_wire<P>(c: AffinityCollision<P>) -> String {
 }
 
 type CollisionAt<P> {
-  digest: Fnv1a64StructuralDigestHex
+  digest: std.content_hash.Fnv1a64StructuralDigestHex
   cause: AffinityCollision<P>
 }
 
@@ -899,7 +865,7 @@ fn adjacent_repeat<P>(previous: KeyedCandidate<P>?, k: KeyedCandidate<P>) -> Col
   }
 }
 
-fn scan_sorted<P>(sorted: List<KeyedCandidate<P>>) -> DigestScan<P> {
+fn scan_sorted<P>(sorted: std.types.List<KeyedCandidate<P>>) -> DigestScan<P> {
   fold(sorted, init: DigestScan { latest: none, duplicate: none }, f: (acc, k) => {
     let repeat = match acc.duplicate {
       Present { value: d } => Present { value: d }
@@ -911,20 +877,20 @@ fn scan_sorted<P>(sorted: List<KeyedCandidate<P>>) -> DigestScan<P> {
 
 type EqualCostOutcome<P>
   = TieResolved { winner: PricedCandidate<P> }
-  | TieUnresolvedCollision { digest: Fnv1a64StructuralDigestHex, cause: AffinityCollision<P> }
+  | TieUnresolvedCollision { digest: std.content_hash.Fnv1a64StructuralDigestHex, cause: AffinityCollision<P> }
 
 fn resolve_cohort<P>(
-  cohort: List<PricedCandidate<P>>,
-  tie: EqualCostOfferTieBreak,
-  affinity: PlacementAffinityKey,
+  cohort: std.types.List<PricedCandidate<P>>,
+  tie: product.fabric.supply.EqualCostOfferTieBreak,
+  affinity: product.fabric.supply.PlacementAffinityKey,
 ) -> EqualCostOutcome<P>? {
   match tie {
-    StableRosterOrder =>
+    product.fabric.supply.StableRosterOrder =>
       match first(cohort) {
         Absent => none
         Present { value: c } => Present { value: TieResolved { winner: c } }
       }
-    AffinityKeyedRendezvous => {
+    product.fabric.supply.AffinityKeyedRendezvous => {
       let scanned = scan_sorted(sorted: sort_by(key_cohort(cohort: cohort, affinity: affinity), k => k.digest as String))
       match scanned.duplicate {
         Present { value: c } => Present { value: TieUnresolvedCollision { digest: c.digest, cause: c.cause } }
@@ -939,14 +905,14 @@ fn resolve_cohort<P>(
 }
 
 fn select_supply<P>(
-  requirements: ExecutionRequirements,
-  candidates: List<CandidateOffer<P>>,
-  duration: GrantDuration,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-  delay_valuation: MoneyPerSecond,
-  tie: EqualCostOfferTieBreak,
-  affinity: PlacementAffinityKey,
+  requirements: product.fabric.work.ExecutionRequirements,
+  candidates: std.types.List<CandidateOffer<P>>,
+  duration: product.fabric.supply.GrantDuration,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+  delay_valuation: std.measure.MoneyPerSecond,
+  tie: product.fabric.supply.EqualCostOfferTieBreak,
+  affinity: product.fabric.supply.PlacementAffinityKey,
 ) -> SupplySelection<P> {
   let ranked = fold(
     candidates,
@@ -989,58 +955,58 @@ fn select_supply<P>(
 }
 
 type ResourceBudgetPolicy<P> {
-  authority: NonEmptyStr
-  revision: NonEmptyStr
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  allowed_offers: List<FabricIdentity<P, OfferKey>>
+  authority: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  allowed_offers: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>>
 }
 type ResourceBudgetSelection<P>
   = ResourceBudgetSelected { candidate: CandidateOffer<P>, policy: ResourceBudgetPolicy<P> }
-  | ResourceBudgetRefused { reason: NonEmptyStr }
+  | ResourceBudgetRefused { reason: std.types.NonEmptyStr }
 
 fn select_resource_budget_supply<P>(
-  policy: ResourceBudgetPolicy<P>, demand: FabricIdentity<P, DemandKey>,
-  work: FabricIdentity<P, WorkKey>, requirements: ExecutionRequirements,
-  duration: GrantDuration, candidates: List<CandidateOffer<P>>,
+  policy: ResourceBudgetPolicy<P>, demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>, requirements: product.fabric.work.ExecutionRequirements,
+  duration: product.fabric.supply.GrantDuration, candidates: std.types.List<CandidateOffer<P>>,
 ) -> ResourceBudgetSelection<P> {
-  if !fabric_identity_eq(left: policy.demand, right: demand)
-    || !fabric_identity_eq(left: policy.work, right: work) {
+  if !product.fabric.identity.fabric_identity_eq(left: policy.demand, right: demand)
+    || !product.fabric.identity.fabric_identity_eq(left: policy.work, right: work) {
     ResourceBudgetRefused { reason: "resource budget policy names another demand or Work" }
-  } else { match grant_duration_bound_seconds(d: duration) {
+  } else { match product.fabric.supply.grant_duration_bound_seconds(d: duration) {
     Absent => ResourceBudgetRefused { reason: "resource budget requires a bounded lease" }
-    Present { value: seconds } => if second_count(s: seconds) <= 0 {
+    Present { value: seconds } => if std.measure.second_count(s: seconds) <= 0 {
       ResourceBudgetRefused { reason: "resource budget requires a positive lease" }
     } else {
       let eligible = candidates.filter(candidate =>
-        policy.allowed_offers.any(identity => fabric_identity_eq(left: identity, right: candidate.offer.id))
-        && money_amount_micro_count(m: offer_quote_amount(q: candidate.offer.quote)) == 0
-        && (match offer_fungibility_for(requirements: requirements, offer: candidate.offer) {
-          Fungible => true
-          TrustDomainMismatch { required: _, offered: _ } => false
-          CapabilitiesNotOffered { required: _, offered: _ } => false
-          IsolationNotProvided { missing: _ } => false
-          ShapeAxesNotCovered { unmet: _ } => false
+        policy.allowed_offers.any(identity => product.fabric.identity.fabric_identity_eq(left: identity, right: candidate.offer.id))
+        && std.measure.money_amount_micro_count(m: product.fabric.supply.offer_quote_amount(q: candidate.offer.quote)) == 0
+        && (match product.fabric.supply.offer_fungibility_for(requirements: requirements, offer: candidate.offer) {
+          product.fabric.supply.Fungible => true
+          product.fabric.supply.TrustDomainMismatch { required: _, offered: _ } => false
+          product.fabric.supply.CapabilitiesNotOffered { required: _, offered: _ } => false
+          product.fabric.supply.IsolationNotProvided { missing: _ } => false
+          product.fabric.supply.ShapeAxesNotCovered { unmet: _ } => false
         })
-        && (match permit_standing(permit: candidate.permit, offer: candidate.offer.id,
+        && (match product.fabric.provider_admission.permit_standing(permit: candidate.permit, offer: candidate.offer.id,
           route: candidate.offer.route, demand: demand, work: work) {
-          PermitAuthorizesUse => true
-          PermitNamesAnotherOfferThan { permit_names: _ } => false
-          PermitNamesAnotherRouteThan => false
-          PermitNamesAnotherWorkThan { permit_work: _, subject_work: _ } => false
-          PermitNamesAnotherDemandThan { permit_demand: _, subject_demand: _ } => false
+          product.fabric.provider_admission.PermitAuthorizesUse => true
+          product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: _ } => false
+          product.fabric.provider_admission.PermitNamesAnotherRouteThan => false
+          product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: _, subject_work: _ } => false
+          product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: _, subject_demand: _ } => false
         })
         && (match candidate.dispatch.availability {
-          AvailableIndefinitely { delay, receipt: _ } => second_count(s: delay) == 0
+          AvailableIndefinitely { delay, receipt: _ } => std.measure.second_count(s: delay) == 0
           AvailableForInterval { delay, interval, receipt: _ } =>
-            second_count(s: delay) == 0 && second_count(s: interval) >= second_count(s: seconds)
+            std.measure.second_count(s: delay) == 0 && std.measure.second_count(s: interval) >= std.measure.second_count(s: seconds)
           AvailableRevocable { delay: _, receipt: _ } => false
           AvailabilityUnobserved { obligation: _ } => false
         }))
       match eligible.first() {
         Absent => ResourceBudgetRefused { reason: "no admitted, available offer within the explicit resource budget" }
         Present { value: selected } =>
-          if candidates.filter(candidate => fabric_identity_eq(left: candidate.offer.id, right: selected.offer.id)).count() != 1 {
+          if candidates.filter(candidate => product.fabric.identity.fabric_identity_eq(left: candidate.offer.id, right: selected.offer.id)).count() != 1 {
             ResourceBudgetRefused { reason: "resource budget offer identity is ambiguous" }
           } else { ResourceBudgetSelected { candidate: selected, policy: policy } }
       }

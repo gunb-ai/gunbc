@@ -1,45 +1,17 @@
 module gunbc.scm.staging
 
-import std.types { Bool, List, NonEmptyStr }
-import gunbc.scm.object_store {
-  ObjectId,
-  CorpusManifestEntry,
-  CorpusManifestObjectRef,
-  CorpusManifestFound,
-  CorpusManifestAbsent,
-  CorpusManifestIsAuthoredSource,
-  CorpusManifestIsSemanticNode,
-  find_corpus_manifest_record,
-}
-import gunbc.scm.ancestry { RepositoryCommitRef }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryCommit,
-  commit_at_reference,
-}
-import gunbc.scm.ancestry { CommitAncestry, RootCommit, DescendsFrom }
-import gunbc.scm.repository_envelope {
-  AdmittedCommitBasis,
-  BaseAdmission, BaseAdmitted, BaseAbsentInRepository,
-  admit_root_basis, admit_base_in,
-  RepositoryManifestRoot, RepositoryManifestRootResolution,
-  RepositoryManifestRootResolved, RepositoryManifestRootMissing,
-  RepositoryManifestRootIsAuthoredSource, RepositoryManifestRootIsSemanticNode,
-  repository_root_by_resolving,
-}
-import gunbc.scm.object_store { CorpusManifestTarget }
 
 type StagingRefusal
-  = StageManifestMissingFromStore { staged: ObjectId }
-  | StageManifestIsAuthoredSource { staged: ObjectId }
-  | StageManifestIsSemanticNode { staged: ObjectId }
-  | StageBaseUnresolved { reference: RepositoryCommitRef }
-  | StageBaseManifestMissingFromStore { root: ObjectId }
-  | StageBaseManifestIsAuthoredSource { root: ObjectId }
-  | StageBaseManifestIsSemanticNode { root: ObjectId }
+  = StageManifestMissingFromStore { staged: gunbc.scm.object_store.ObjectId }
+  | StageManifestIsAuthoredSource { staged: gunbc.scm.object_store.ObjectId }
+  | StageManifestIsSemanticNode { staged: gunbc.scm.object_store.ObjectId }
+  | StageBaseUnresolved { reference: gunbc.scm.ancestry.RepositoryCommitRef }
+  | StageBaseManifestMissingFromStore { root: gunbc.scm.object_store.ObjectId }
+  | StageBaseManifestIsAuthoredSource { root: gunbc.scm.object_store.ObjectId }
+  | StageBaseManifestIsSemanticNode { root: gunbc.scm.object_store.ObjectId }
 
 type ResolvedCandidateManifest sole_constructor {
-  repository: RepositoryEnvelope
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope
   record: CorpusManifestRecord
 }
 
@@ -49,42 +21,42 @@ type EffectiveCandidate
   | CandidateEmptyCorpus
   | CandidateRefused { cause: StagingRefusal }
 
-fn effective_candidate(repository: RepositoryEnvelope) -> EffectiveCandidate {
+fn effective_candidate(repository: gunbc.scm.repository_envelope.RepositoryEnvelope) -> EffectiveCandidate {
   match repository.staged {
     Present { value: reference } =>
-      match find_corpus_manifest_record(store: repository.store, identity: reference.locator) {
-        CorpusManifestFound(record) =>
+      match gunbc.scm.object_store.find_corpus_manifest_record(store: repository.store, identity: reference.locator) {
+        gunbc.scm.object_store.CorpusManifestFound(record) =>
           CandidateFromStage {
             candidate: ResolvedCandidateManifest { repository: repository, record: record },
           }
-        CorpusManifestAbsent { identity: r } =>
+        gunbc.scm.object_store.CorpusManifestAbsent { identity: r } =>
           CandidateRefused { cause: StageManifestMissingFromStore { staged: r } }
-        CorpusManifestIsAuthoredSource { identity: r } =>
+        gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: r } =>
           CandidateRefused { cause: StageManifestIsAuthoredSource { staged: r } }
-        CorpusManifestIsSemanticNode { identity: r } =>
+        gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: r } =>
           CandidateRefused { cause: StageManifestIsSemanticNode { staged: r } }
       }
     Absent => candidate_inherited_from_base(repository: repository)
   }
 }
 
-fn candidate_inherited_from_base(repository: RepositoryEnvelope) -> EffectiveCandidate {
+fn candidate_inherited_from_base(repository: gunbc.scm.repository_envelope.RepositoryEnvelope) -> EffectiveCandidate {
   match repository.checked_out {
     Absent => CandidateEmptyCorpus
     Present { value: reference } =>
-      match commit_at_reference(commits: repository.commits, reference: reference) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: reference) {
         Absent => CandidateRefused { cause: StageBaseUnresolved { reference: reference } }
         Present { value: commit } =>
-          match find_corpus_manifest_record(store: repository.store, identity: commit.root.locator) {
-            CorpusManifestFound(record) =>
+          match gunbc.scm.object_store.find_corpus_manifest_record(store: repository.store, identity: commit.root.locator) {
+            gunbc.scm.object_store.CorpusManifestFound(record) =>
               CandidateInheritedFromBase {
                 candidate: ResolvedCandidateManifest { repository: repository, record: record },
               }
-            CorpusManifestAbsent { identity: r } =>
+            gunbc.scm.object_store.CorpusManifestAbsent { identity: r } =>
               CandidateRefused { cause: StageBaseManifestMissingFromStore { root: r } }
-            CorpusManifestIsAuthoredSource { identity: r } =>
+            gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: r } =>
               CandidateRefused { cause: StageBaseManifestIsAuthoredSource { root: r } }
-            CorpusManifestIsSemanticNode { identity: r } =>
+            gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: r } =>
               CandidateRefused { cause: StageBaseManifestIsSemanticNode { root: r } }
           }
       }
@@ -92,10 +64,10 @@ fn candidate_inherited_from_base(repository: RepositoryEnvelope) -> EffectiveCan
 }
 
 type StagedEntries
-  = StagedEntries { entries: List<CorpusManifestEntry> }
+  = StagedEntries { entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry> }
   | StagedEntriesRefused { cause: StagingRefusal }
 
-fn staged_entries(repository: RepositoryEnvelope) -> StagedEntries {
+fn staged_entries(repository: gunbc.scm.repository_envelope.RepositoryEnvelope) -> StagedEntries {
   match effective_candidate(repository: repository) {
     CandidateRefused { cause: c } => StagedEntriesRefused { cause: c }
     CandidateEmptyCorpus => StagedEntries { entries: [] }
@@ -107,40 +79,40 @@ fn staged_entries(repository: RepositoryEnvelope) -> StagedEntries {
 }
 
 type BaseSnapshot
-  = BaseAtCommit { basis: AdmittedCommitBasis, root: CorpusManifestObjectRef }
+  = BaseAtCommit { basis: gunbc.scm.repository_envelope.AdmittedCommitBasis, root: gunbc.scm.object_store.CorpusManifestObjectRef }
   | NoBaseSelected
   | BaseRefused { cause: StagingRefusal }
 
-fn base_snapshot(subject: RepositoryManifestRoot) -> BaseSnapshot {
+fn base_snapshot(subject: gunbc.scm.repository_envelope.RepositoryManifestRoot) -> BaseSnapshot {
   match subject.repository.checked_out {
     Absent => NoBaseSelected
     Present { value: reference } =>
-      match admit_base_in(subject: subject, reference: reference) {
-        BaseAbsentInRepository { reference: r } =>
+      match gunbc.scm.repository_envelope.admit_base_in(subject: subject, reference: reference) {
+        gunbc.scm.repository_envelope.BaseAbsentInRepository { reference: r } =>
           BaseRefused { cause: StageBaseUnresolved { reference: r } }
-        BaseAdmitted { basis: b, committed: committed } =>
+        gunbc.scm.repository_envelope.BaseAdmitted { basis: b, committed: committed } =>
           BaseAtCommit { basis: b, root: committed }
       }
   }
 }
 
 type FreezableChange sole_constructor {
-  basis: AdmittedCommitBasis
-  entries: List<CorpusManifestEntry>
+  basis: gunbc.scm.repository_envelope.AdmittedCommitBasis
+  entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>
 }
 
 type StageStanding
-  = StageMatchesBase { candidate: CorpusManifestObjectRef }
+  = StageMatchesBase { candidate: gunbc.scm.object_store.CorpusManifestObjectRef }
   | StageDiffersFromBase {
-      candidate: RepositoryManifestRoot,
-      committed: CorpusManifestObjectRef,
+      candidate: gunbc.scm.repository_envelope.RepositoryManifestRoot,
+      committed: gunbc.scm.object_store.CorpusManifestObjectRef,
       change: FreezableChange
     }
-  | StageWithNoBase { candidate: RepositoryManifestRoot, change: FreezableChange }
+  | StageWithNoBase { candidate: gunbc.scm.repository_envelope.RepositoryManifestRoot, change: FreezableChange }
   | NoCandidateAndNoBase
   | StageStandingRefused { cause: StagingRefusal }
 
-fn stage_standing(repository: RepositoryEnvelope) -> StageStanding {
+fn stage_standing(repository: gunbc.scm.repository_envelope.RepositoryEnvelope) -> StageStanding {
   match effective_candidate(repository: repository) {
     CandidateRefused { cause: c } => StageStandingRefused { cause: c }
     CandidateEmptyCorpus => NoCandidateAndNoBase
@@ -154,24 +126,24 @@ fn stage_standing(repository: RepositoryEnvelope) -> StageStanding {
 fn stage_standing_against_base(candidate: ResolvedCandidateManifest) -> StageStanding {
   let repository = candidate.repository
   let record = candidate.record
-  match repository_root_by_resolving(
+  match gunbc.scm.repository_envelope.repository_root_by_resolving(
     repository: repository,
-    root: CorpusManifestTarget { locator: record.identity.locator },
+    root: (gunbc.scm.object_store.CorpusManifestTarget { locator: record.identity.locator }),
   ) {
-    RepositoryManifestRootMissing { root: r } =>
+    gunbc.scm.repository_envelope.RepositoryManifestRootMissing { root: r } =>
       StageStandingRefused { cause: StageManifestMissingFromStore { staged: r } }
-    RepositoryManifestRootIsAuthoredSource { root: r } =>
+    gunbc.scm.repository_envelope.RepositoryManifestRootIsAuthoredSource { root: r } =>
       StageStandingRefused { cause: StageManifestIsAuthoredSource { staged: r } }
-    RepositoryManifestRootIsSemanticNode { root: r } =>
+    gunbc.scm.repository_envelope.RepositoryManifestRootIsSemanticNode { root: r } =>
       StageStandingRefused { cause: StageManifestIsSemanticNode { staged: r } }
-    RepositoryManifestRootResolved(root) =>
+    gunbc.scm.repository_envelope.RepositoryManifestRootResolved(root) =>
       match base_snapshot(subject: root) {
         BaseRefused { cause: c } => StageStandingRefused { cause: c }
         NoBaseSelected =>
           StageWithNoBase {
             candidate: root,
             change: FreezableChange {
-              basis: admit_root_basis(subject: root),
+              basis: gunbc.scm.repository_envelope.admit_root_basis(subject: root),
               entries: record.entries,
             },
           }

@@ -1,16 +1,14 @@
 module gunbc.rung_drop_amendment
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.rung_drop { RungDropStanding, Standing, Retired, Superseded, Dissolved }
 
 type RungDropAmendment {
-  drop_identity: NonEmptyStr
+  drop_identity: std.types.NonEmptyStr
   amended: String
-  later_event: NonEmptyStr
-  bearing: NonEmptyStr
+  later_event: std.types.NonEmptyStr
+  bearing: std.types.NonEmptyStr
 }
 
-fn rung_drop_amendment_message(a: RungDropAmendment, standing: RungDropStanding) -> String {
+fn rung_drop_amendment_message(a: RungDropAmendment, standing: gunbc.rung_drop.RungDropStanding) -> String {
   concat(
     concat(concat("AMENDED ", a.amended), concat(": ", (a.later_event as String))),
     concat(
@@ -20,16 +18,16 @@ fn rung_drop_amendment_message(a: RungDropAmendment, standing: RungDropStanding)
   )
 }
 
-fn standing_sentence(standing: RungDropStanding) -> String {
+fn standing_sentence(standing: gunbc.rung_drop.RungDropStanding) -> String {
   match standing {
-    Standing { declaration: _ } => "The restoration trigger above stands whole."
-    Retired { trigger_fired: _, declaration: _ } => "The trigger above has since fired; the retirement stated with this row is what ends the drop."
-    Superseded { ruling: _, decision_record: _, loss_holder: h, declaration: _ } => concat(concat("The trigger above did NOT fire; a superseding ruling ended this drop, and its loss is held by ", (h as String)), ".")
-    Dissolved { removal: _, declaration: _ } => "The trigger above did NOT fire; a ruling removed the population this drop covered from the tree, so nothing remains for it to restore."
+    gunbc.rung_drop.Standing { declaration: _ } => "The restoration trigger above stands whole."
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => "The trigger above has since fired; the retirement stated with this row is what ends the drop."
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: h, declaration: _ } => concat(concat("The trigger above did NOT fire; a superseding ruling ended this drop, and its loss is held by ", (h as String)), ".")
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => "The trigger above did NOT fire; a ruling removed the population this drop covered from the tree, so nothing remains for it to restore."
   }
 }
 
-fn every_amendment_names_a_rostered_drop(amendments: List<RungDropAmendment>, drop_identities: List<String>) -> Bool {
+fn every_amendment_names_a_rostered_drop(amendments: std.types.List<RungDropAmendment>, drop_identities: std.types.List<String>) -> Bool {
   fold(amendments, init: true, f: fn(acc, a) {
     acc && length(xs: filter(drop_identities, i => i == (a.drop_identity as String))) == 1
   })

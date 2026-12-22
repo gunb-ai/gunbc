@@ -1,28 +1,8 @@
 module gunbc.doc_graph_roots
 
-import std.dissolution { unbound_dissolution }
-import std.decl_ref {
-  CitationIndexCoverage,
-  DeclarationRef,
-  NamedField,
-  OutsideDeclIndexTestWitnessModule,
-  WholeDeclaration,
-  citation_is_outside_index,
-}
-import gunbc.ci.ci_layer_roots { compile_clean_source_roots }
-import gunbc.plan { Plan, plan_path, plan_doc_path, PlanRetirement, PlanRetiresWhen, plan_projects_committed_markdown }
-import gunbc.plan_registry { all_plans }
-import std.algebra { list_flat_map }
-import std.keyed_row { KeyedRow }
-import std.keyed_roster {
-  KeyedRosterBuild,
-  KeyedRosterBuilt,
-  KeyedRosterBuildDuplicateKey,
-  keyed_roster_build,
-}
 
 fn plan_doc_graph_roots() -> List<String> {
-  map(filter(all_plans, p => plan_projects_committed_markdown(p: p)), p => plan_path(p: p))
+  map(filter(gunbc.plan_registry.all_plans, p => gunbc.plan.plan_projects_committed_markdown(p: p)), p => gunbc.plan.plan_path(p: p))
 }
 
 type DocHome
@@ -32,16 +12,16 @@ type DocHome
 type HandAuthoredDocBind {
   home: DocHome,
   slug: String,
-  primary_work: DeclarationRef,
-  additional_works: List<DeclarationRef>,
-  dissolution: PlanRetirement,
+  primary_work: std.decl_ref.DeclarationRef,
+  additional_works: List<std.decl_ref.DeclarationRef>,
+  dissolution: gunbc.plan.PlanRetirement,
 }
 
-fn hand_authored_bind_works(b: HandAuthoredDocBind) -> List<DeclarationRef> {
+fn hand_authored_bind_works(b: HandAuthoredDocBind) -> List<std.decl_ref.DeclarationRef> {
   concat([b.primary_work], b.additional_works)
 }
 
-fn declaration_ref_carries_symbol(r: DeclarationRef) -> Bool {
+fn declaration_ref_carries_symbol(r: std.decl_ref.DeclarationRef) -> Bool {
   r.module_path != "" && r.decl_name != ""
 }
 
@@ -53,29 +33,29 @@ fn hand_authored_works_refs_all_carry_symbols() -> Bool {
   }
 }
 
-fn hand_authored_doc_declaration_refs() -> List<DeclarationRef> {
-  list_flat_map(xs: hand_authored_doc_binds(), f: fn(b) { hand_authored_bind_works(b: b) })
+fn hand_authored_doc_declaration_refs() -> List<std.decl_ref.DeclarationRef> {
+  std.algebra.list_flat_map(xs: hand_authored_doc_binds(), f: fn(b) { hand_authored_bind_works(b: b) })
 }
 
 type OutsideIndexWork {
-  reference: DeclarationRef,
-  coverage: CitationIndexCoverage,
+  reference: std.decl_ref.DeclarationRef,
+  coverage: std.decl_ref.CitationIndexCoverage,
 }
 
 data hand_authored_outside_index_works: List<OutsideIndexWork> = [
   OutsideIndexWork {
-    reference: DeclarationRef { module_path: "test.claim.floor.floor_materialization_witness", decl_name: "floor_materialization_witness_note", field: WholeDeclaration },
-    coverage: OutsideDeclIndexTestWitnessModule,
+    reference: std.decl_ref.DeclarationRef { module_path: "test.claim.floor.floor_materialization_witness", decl_name: "floor_materialization_witness_note", field: std.decl_ref.WholeDeclaration },
+    coverage: std.decl_ref.OutsideDeclIndexTestWitnessModule,
   },
   OutsideIndexWork {
-    reference: DeclarationRef { module_path: "test.claim.dag_comment_wall_executing_witness", decl_name: "dag_comment_wall_line_comment_compiles_and_is_not_emitted", field: WholeDeclaration },
-    coverage: OutsideDeclIndexTestWitnessModule,
+    reference: std.decl_ref.DeclarationRef { module_path: "test.claim.dag_comment_wall_executing_witness", decl_name: "dag_comment_wall_line_comment_compiles_and_is_not_emitted", field: std.decl_ref.WholeDeclaration },
+    coverage: std.decl_ref.OutsideDeclIndexTestWitnessModule,
   },
 ]
 
-fn hand_authored_outside_index_declaration_refs() -> List<DeclarationRef> {
+fn hand_authored_outside_index_declaration_refs() -> List<std.decl_ref.DeclarationRef> {
   map(
-    filter(hand_authored_outside_index_works, w => citation_is_outside_index(coverage: w.coverage)),
+    filter(hand_authored_outside_index_works, w => std.decl_ref.citation_is_outside_index(coverage: w.coverage)),
     w => w.reference
   )
 }
@@ -84,19 +64,19 @@ fn hand_authored_outside_index_count() -> Int {
   length(xs: hand_authored_outside_index_declaration_refs())
 }
 
-fn declaration_ref_is_outside_index(r: DeclarationRef) -> Bool {
+fn declaration_ref_is_outside_index(r: std.decl_ref.DeclarationRef) -> Bool {
   any(
     hand_authored_outside_index_declaration_refs(),
     o => o.module_path == r.module_path && o.decl_name == r.decl_name
   )
 }
 
-fn hand_authored_production_doc_declaration_refs() -> List<DeclarationRef> {
+fn hand_authored_production_doc_declaration_refs() -> List<std.decl_ref.DeclarationRef> {
   filter(hand_authored_doc_declaration_refs(), r => !declaration_ref_is_outside_index(r: r))
 }
 
 fn hand_authored_works_resolution_pool_roots() -> List<String> {
-  compile_clean_source_roots()
+  gunbc.ci.ci_layer_roots.compile_clean_source_roots()
 }
 
 fn hand_authored_bind_key(b: HandAuthoredDocBind) -> String {
@@ -108,99 +88,99 @@ fn hand_authored_bind_key(b: HandAuthoredDocBind) -> String {
 
 fn hand_authored_doc_path(b: HandAuthoredDocBind) -> String {
   match b.home {
-    PlanDoc => plan_doc_path(slug: b.slug)
+    PlanDoc => gunbc.plan.plan_doc_path(slug: b.slug)
     ProbeDoc => concat("docs/probes/", concat(b.slug, ".md"))
   }
 }
 
-data body_lowering_symbol_index_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "SymbolIndex", field: WholeDeclaration }
+data body_lowering_symbol_index_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "SymbolIndex", field: std.decl_ref.WholeDeclaration }
 
-data body_lowering_lexical_lookup_ref: DeclarationRef = DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "symbol_index_lexical_lookup", field: WholeDeclaration }
+data body_lowering_lexical_lookup_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "symbol_index_lexical_lookup", field: std.decl_ref.WholeDeclaration }
 
-data body_lowering_production_consumer_ref: DeclarationRef = DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "lookup_symbol_index_atom_identity", field: WholeDeclaration }
+data body_lowering_production_consumer_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "v2.compiler.resolve", decl_name: "lookup_symbol_index_atom_identity", field: std.decl_ref.WholeDeclaration }
 
 data hand_authored_doc_bind_incomings: List<HandAuthoredDocBind> = [
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "shell-to-dag-residual-census-and-arc-completion",
-    primary_work: DeclarationRef { module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "gunbc.host.host_effect_realize", decl_name: "host_effect_apply", field: std.decl_ref.WholeDeclaration },
     additional_works: [
-      DeclarationRef { module_path: "gunbc.retained_shell_script", decl_name: "RetainedShellScript", field: WholeDeclaration },
-      DeclarationRef { module_path: "extdeps.shell.exec", decl_name: "TransportScript", field: WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "gunbc.retained_shell_script", decl_name: "RetainedShellScript", field: std.decl_ref.WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "extdeps.shell.exec", decl_name: "TransportScript", field: std.decl_ref.WholeDeclaration },
     ],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the work this document plans lands and its subject host_effect_apply describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the work this document plans lands and its subject host_effect_apply describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
   },
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "roadmap-workspace-ux-plan",
-    primary_work: DeclarationRef { module_path: "gunbc.roadmap.roadmap_page", decl_name: "roadmap_page_for_authority", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "gunbc.roadmap.roadmap_page", decl_name: "roadmap_page_for_authority", field: std.decl_ref.WholeDeclaration },
     additional_works: [],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the three pillars land on their carriers — P2's sessions surface on belt B's route model, P3's motion register in gunbc.design.*, P1b on the page — and the plan registers as a gunbc.plan.Plan row") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the three pillars land on their carriers — P2's sessions surface on belt B's route model, P3's motion register in gunbc.design.*, P1b on the page — and the plan registers as a gunbc.plan.Plan row") },
   },
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "namespace-unique-on-chain-operational-plan",
-    primary_work: DeclarationRef { module_path: "std.occurrence_binding", decl_name: "occurrence_binding_from_candidates", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "std.occurrence_binding", decl_name: "occurrence_binding_from_candidates", field: std.decl_ref.WholeDeclaration },
     additional_works: [
-      DeclarationRef { module_path: "std.occurrence_binding", decl_name: "OccurrenceBindingResult", field: WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "std.occurrence_binding", decl_name: "OccurrenceBindingResult", field: std.decl_ref.WholeDeclaration },
     ],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the work this document plans lands and its subject occurrence_binding_from_candidates describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the work this document plans lands and its subject occurrence_binding_from_candidates describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
   },
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "namespace-resolution-design",
-    primary_work: DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "SymbolIndex", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "SymbolIndex", field: std.decl_ref.WholeDeclaration },
     additional_works: [
-      DeclarationRef { module_path: "v2.std.node", decl_name: "Symbol", field: WholeDeclaration },
-      DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "symbol_index_global_unique_lookup", field: WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "Symbol", field: std.decl_ref.WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "v2.std.symbol_index", decl_name: "symbol_index_global_unique_lookup", field: std.decl_ref.WholeDeclaration },
     ],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the work this document plans lands and its subject SymbolIndex describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the work this document plans lands and its subject SymbolIndex describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
   },
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "dag-scm-design",
-    primary_work: DeclarationRef { module_path: "gunbc.roster_registry", decl_name: "GroupMembership", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "gunbc.roster_registry", decl_name: "GroupMembership", field: std.decl_ref.WholeDeclaration },
     additional_works: [
 
     ],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the work this document plans lands and its subject GroupMembership describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the work this document plans lands and its subject GroupMembership describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
   },
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "cli-run-reconcile-defork",
-    primary_work: DeclarationRef { module_path: "v2.lens.module_graph", decl_name: "import_closure_live", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "v2.lens.module_graph", decl_name: "import_closure_live", field: std.decl_ref.WholeDeclaration },
     additional_works: [
-      DeclarationRef { module_path: "extdeps.cache.types", decl_name: "CacheInterfaceCatalogFacts", field: WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "extdeps.cache.types", decl_name: "CacheInterfaceCatalogFacts", field: std.decl_ref.WholeDeclaration },
     ],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the piece seed-scaffolds-with-a-model-deleted removes the workspace-root and repo-grant scaffolds, the last readers of this document; the row deletes with the document.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the piece seed-scaffolds-with-a-model-deleted removes the workspace-root and repo-grant scaffolds, the last readers of this document; the row deletes with the document.") },
   },
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "keying-relation-design",
-    primary_work: DeclarationRef { module_path: "std.key_relation", decl_name: "KeyRelation", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "std.key_relation", decl_name: "KeyRelation", field: std.decl_ref.WholeDeclaration },
     additional_works: [
-      DeclarationRef { module_path: "std.change", decl_name: "keyed_two_way_diff", field: WholeDeclaration },
-      DeclarationRef { module_path: "std.effects", decl_name: "KeySource", field: WholeDeclaration },
-      DeclarationRef { module_path: "gunbc.membership_reconcile", decl_name: "membership_reconcile", field: WholeDeclaration },
-      DeclarationRef { module_path: "extdeps.tailscale.serve", decl_name: "TailscaleServeRouteKey", field: WholeDeclaration },
-      DeclarationRef { module_path: "extdeps.tailscale.serve", decl_name: "tailscale_serve_route_key", field: WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "std.change", decl_name: "keyed_two_way_diff", field: std.decl_ref.WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "std.effects", decl_name: "KeySource", field: std.decl_ref.WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "gunbc.membership_reconcile", decl_name: "membership_reconcile", field: std.decl_ref.WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "extdeps.tailscale.serve", decl_name: "TailscaleServeRouteKey", field: std.decl_ref.WholeDeclaration },
+      std.decl_ref.DeclarationRef { module_path: "extdeps.tailscale.serve", decl_name: "tailscale_serve_route_key", field: std.decl_ref.WholeDeclaration },
     ],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the work this document plans lands and its subject KeyRelation describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the work this document plans lands and its subject KeyRelation describes shipped behavior rather than a planned change; the row deletes with the document. Registered at subject grain: the systems bound here are the ones whose movement would make this document's purpose false, not every system its prose mentions.") },
   },
 
   HandAuthoredDocBind {
     home: PlanDoc,
     slug: "compiler-guarantee-recovery-gap-analysis",
-    primary_work: DeclarationRef { module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch", field: WholeDeclaration },
-    additional_works: [DeclarationRef { module_path: "v2.std.constraints", decl_name: "solve_constraints", field: WholeDeclaration }],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "ONE row, TWO anchored carriers — both in the typed works field (post-merge review 2026-07-31: the prior revision carried the second anchor only in this prose), BOTH conditions gate dissolution (merged from a two-row form per review 45305: home+slug is this list's symbolic identity, so two rows gave one doc two independently removable authority rows). Condition zero, the authority: the recovered guarantee statement and tier claims are modeled as .dag claim rows (the guarantee authority of the analysis Sec 11/12, grounding the StandingIntent thread) and PROJECTED into DESIGN.md via gunbc.design_document — never hand-edited into the markdown, which is a projection, so a direct DESIGN.md edit does NOT satisfy this trigger (analysis Sec 7b; wording corrected from 're-homed into DESIGN.md' per review 45299) — and every Tier 1/Tier 2 row in the analysis is either closed on its carrier or migrated to a registered gunbc.plan.Plan row. Carrier (1), the primary_work ref: v1.compiler.infer module_skips_direct_call_arg_check — the one named in-tree violation of the dimension contract's 'no escape hatch' clause (docs/thesis/correctness-dimensions.md): it exempts v2.* from direct-call argument checking, so the compiler being bootstrapped is authored under weaker checks than ordinary source. RESTATED 2026-08-22, for two independent reasons. (i) The prior condition made that exemption's DELETION the analysis's terminal Tier 1 acceptance; the deletion is gunbc#8924, which is CLOSED and held indefinitely by decision — the PR is a complete measured artifact whose only missing precondition is a resolve-layer seam whose repair was declined at the owning layer on 2026-08-22 with no owner and no schedule — so the trigger could not fire by any work this repository has an owner for, which is an untracked stall (gunbc.design_argument::guarantee_ladder (no untracked stall)) wearing a trigger's costume. (ii) It also said the exemption covers v1.compiler.*, which cut A (gunbc#8873) falsified: that arm was deleted as dead and the predicate now tests the 'v2.' prefix alone, so the scope claim was stale as well as unfireable. The condition is therefore restated to the state that actually settles this carrier, both arms reachable by work someone can start: EITHER the exemption is deleted — #8924 stands ready and either of its two named reopening conditions puts it back in flight, namely the resolve-layer change scoped on its own merits as a type-system change, or a measurement showing that seam's blast radius exceeds the 9 declarations under src/v2/extdeps/formatters/ — OR the exemption is RETAINED under a ruling recorded on an in-tree carrier, declaring previous rung, temporary rung, reason, bounded population and restoration trigger per gunbc.design_argument::guarantee_ladder (no silent regression), so the Tier 1 row closes as a declared stall with a named owner instead of waiting on a deletion nobody owns. A closed PR body is not such a carrier: the hold is recorded nowhere in-tree today, which is exactly why this row still read as live. Carrier (2): v2.std.constraints solve_constraints — passes graph.root as source_facts, algebra AND the sole candidate, and v2.std.constraint_satisfaction_predicate.constraint_satisfaction_preservation_holds requires algebra == source_facts && candidate == source_facts, so the grounding proof reduces to well_formed(root) relabelled CanonicalGrounding; that half dissolves when a candidate is derived rather than supplied, or the generic arm returns a typed compile refusal instead of an accepted self-grounded InferredTree. The row deletes only when BOTH carriers are closed") },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "v1.compiler.infer", decl_name: "direct_call_arg_type_mismatch", field: std.decl_ref.WholeDeclaration },
+    additional_works: [std.decl_ref.DeclarationRef { module_path: "v2.std.constraints", decl_name: "solve_constraints", field: std.decl_ref.WholeDeclaration }],
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "ONE row, TWO anchored carriers — both in the typed works field (post-merge review 2026-07-31: the prior revision carried the second anchor only in this prose), BOTH conditions gate dissolution (merged from a two-row form per review 45305: home+slug is this list's symbolic identity, so two rows gave one doc two independently removable authority rows). Condition zero, the authority: the recovered guarantee statement and tier claims are modeled as .dag claim rows (the guarantee authority of the analysis Sec 11/12, grounding the StandingIntent thread) and PROJECTED into DESIGN.md via gunbc.design_document — never hand-edited into the markdown, which is a projection, so a direct DESIGN.md edit does NOT satisfy this trigger (analysis Sec 7b; wording corrected from 're-homed into DESIGN.md' per review 45299) — and every Tier 1/Tier 2 row in the analysis is either closed on its carrier or migrated to a registered gunbc.plan.Plan row. Carrier (1), the primary_work ref: v1.compiler.infer module_skips_direct_call_arg_check — the one named in-tree violation of the dimension contract's 'no escape hatch' clause (docs/thesis/correctness-dimensions.md): it exempts v2.* from direct-call argument checking, so the compiler being bootstrapped is authored under weaker checks than ordinary source. RESTATED 2026-08-22, for two independent reasons. (i) The prior condition made that exemption's DELETION the analysis's terminal Tier 1 acceptance; the deletion is gunbc#8924, which is CLOSED and held indefinitely by decision — the PR is a complete measured artifact whose only missing precondition is a resolve-layer seam whose repair was declined at the owning layer on 2026-08-22 with no owner and no schedule — so the trigger could not fire by any work this repository has an owner for, which is an untracked stall (gunbc.design_argument::guarantee_ladder (no untracked stall)) wearing a trigger's costume. (ii) It also said the exemption covers v1.compiler.*, which cut A (gunbc#8873) falsified: that arm was deleted as dead and the predicate now tests the 'v2.' prefix alone, so the scope claim was stale as well as unfireable. The condition is therefore restated to the state that actually settles this carrier, both arms reachable by work someone can start: EITHER the exemption is deleted — #8924 stands ready and either of its two named reopening conditions puts it back in flight, namely the resolve-layer change scoped on its own merits as a type-system change, or a measurement showing that seam's blast radius exceeds the 9 declarations under src/v2/extdeps/formatters/ — OR the exemption is RETAINED under a ruling recorded on an in-tree carrier, declaring previous rung, temporary rung, reason, bounded population and restoration trigger per gunbc.design_argument::guarantee_ladder (no silent regression), so the Tier 1 row closes as a declared stall with a named owner instead of waiting on a deletion nobody owns. A closed PR body is not such a carrier: the hold is recorded nowhere in-tree today, which is exactly why this row still read as live. Carrier (2): v2.std.constraints solve_constraints — passes graph.root as source_facts, algebra AND the sole candidate, and v2.std.constraint_satisfaction_predicate.constraint_satisfaction_preservation_holds requires algebra == source_facts && candidate == source_facts, so the grounding proof reduces to well_formed(root) relabelled CanonicalGrounding; that half dissolves when a candidate is derived rather than supplied, or the generic arm returns a typed compile refusal instead of an accepted self-grounded InferredTree. The row deletes only when BOTH carriers are closed") },
   },
   HandAuthoredDocBind {
     home: ProbeDoc,
     slug: "leading_minus_continuation_silently_truncates_2026-08-23",
-    primary_work: DeclarationRef { module_path: "extdeps.cpu_attachment.lotes_azifa072", decl_name: "azifa072_depopulation_is_arithmetically_consistent", field: WholeDeclaration },
+    primary_work: std.decl_ref.DeclarationRef { module_path: "extdeps.cpu_attachment.lotes_azifa072", decl_name: "azifa072_depopulation_is_arithmetically_consistent", field: std.decl_ref.WholeDeclaration },
     additional_works: [],
-    dissolution: PlanRetiresWhen { condition: unbound_dissolution(description: "the reduced parser cases this document carries are held by an EXECUTING REGRESSION CARRIER -- a witness that authors `100 \\n - 1` and its `+` and `*` controls and refuses when the leading-minus continuation is truncated again -- the production citation in extdeps.cpu_attachment.lotes_azifa072 is repointed to that carrier, and no other evidence consumer names this document. Then the receipt is the carrier and this bind deletes with the md. IT IS DELIBERATELY NOT PlanHasNoRetirement: the evidence being load-bearing TODAY is not grounds for making a Markdown file the permanent terminal form of a parser guarantee, which is exactly the shape the three g1 controls were wrongly given before they moved to v2.lens.cited_symbol_resolution.") },
+    dissolution: gunbc.plan.PlanRetiresWhen { condition: std.dissolution.unbound_dissolution(description: "the reduced parser cases this document carries are held by an EXECUTING REGRESSION CARRIER -- a witness that authors `100 \\n - 1` and its `+` and `*` controls and refuses when the leading-minus continuation is truncated again -- the production citation in extdeps.cpu_attachment.lotes_azifa072 is repointed to that carrier, and no other evidence consumer names this document. Then the receipt is the carrier and this bind deletes with the md. IT IS DELIBERATELY NOT PlanHasNoRetirement: the evidence being load-bearing TODAY is not grounds for making a Markdown file the permanent terminal form of a parser guarantee, which is exactly the shape the three g1 controls were wrongly given before they moved to v2.lens.cited_symbol_resolution.") },
   },
 ]
 
@@ -216,26 +196,26 @@ fn hand_authored_bind_key_eq(a: String, b: String) -> Bool {
   a == b
 }
 
-fn hand_authored_binds_to_keyed_rows(binds: List<HandAuthoredDocBind>) -> List<KeyedRow<String, HandAuthoredDocBind>> {
-  map(binds, b => KeyedRow { row_key: hand_authored_bind_key(b: b), value: b })
+fn hand_authored_binds_to_keyed_rows(binds: List<HandAuthoredDocBind>) -> List<std.keyed_row.KeyedRow<String, HandAuthoredDocBind>> {
+  map(binds, b => std.keyed_row.KeyedRow { row_key: hand_authored_bind_key(b: b), value: b })
 }
 
-fn hand_authored_doc_binds_keyed_build(incomings: List<HandAuthoredDocBind>) -> KeyedRosterBuild<String, HandAuthoredDocBind> {
-  keyed_roster_build(
+fn hand_authored_doc_binds_keyed_build(incomings: List<HandAuthoredDocBind>) -> std.keyed_roster.KeyedRosterBuild<String, HandAuthoredDocBind> {
+  std.keyed_roster.keyed_roster_build(
     incomings: hand_authored_binds_to_keyed_rows(binds: incomings),
     key_eq: hand_authored_bind_key_eq,
   )
 }
 
-fn hand_authored_doc_binds_construct() -> KeyedRosterBuild<String, HandAuthoredDocBind> {
+fn hand_authored_doc_binds_construct() -> std.keyed_roster.KeyedRosterBuild<String, HandAuthoredDocBind> {
   hand_authored_doc_binds_keyed_build(incomings: hand_authored_doc_bind_incomings)
 }
 
 fn hand_authored_doc_binds_population() -> HandAuthoredDocBindsPopulation {
   match hand_authored_doc_binds_construct() {
-    KeyedRosterBuilt { rows: rows } =>
+    std.keyed_roster.KeyedRosterBuilt { rows: rows } =>
       HandAuthoredDocBindsBuilt { binds: map(rows, row => row.value) }
-    KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
+    std.keyed_roster.KeyedRosterBuildDuplicateKey { key: k, first: f, duplicate: d } =>
       HandAuthoredDocBindsDuplicateKey {
         key: k,
         first: f.value,
@@ -268,7 +248,7 @@ fn doc_graph_roots_all() -> List<String> {
 
 fn hand_authored_plan_slug_is_unregistered(b: HandAuthoredDocBind) -> Bool {
   match b.home {
-    PlanDoc => all(all_plans, p => p.slug != b.slug)
+    PlanDoc => all(gunbc.plan_registry.all_plans, p => p.slug != b.slug)
     ProbeDoc => true
   }
 }

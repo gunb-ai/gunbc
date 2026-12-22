@@ -1,44 +1,33 @@
 module test.claim.runner.runner_revision_job_launch_witness
 
-import gunbc.compute.vm { drive_text_utf8_size, vm_guest_os_allowance, vm_vmm_realization_allowance }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { Cons, Empty }
-import std.measure { byte_size_count, hardware_thread_count, mebibyte_to_byte_size, gibibyte_to_byte_size, mebibyte, mebibyte_count }
-import extdeps.virtualization.firecracker { FirecrackerDrive, firecracker_block_sector_size }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
-import extdeps.systemd.systemd_run { NamedUnitSetting }
-import extdeps.systemd { MemoryMax }
-import gunbc.runner.runner_revision_job_launch { revision_job_vm_config, revision_job_jailer_memory_property }
-import gunbc.runner.runner_revision_job_guest { revision_job_guest_memory, revision_job_claim_envelope }
-import gunbc.runner.runner_revision_job_stage { revision_job_spec_device_content }
 
-fn drive_signature(d: FirecrackerDrive) -> String {
+fn drive_signature(d: extdeps.virtualization.firecracker.FirecrackerDrive) -> String {
   join([d.drive_id as String, if d.is_read_only { "ro" } else { "rw" }, if d.is_root_device { "root" } else { "" }], ":")
 }
 
 test fn the_vm_has_no_network_and_its_drives_in_the_guest_units_order() -> Bool {
-  let cfg = revision_job_vm_config(vcpus: hardware_thread_count(4))
+  let cfg = gunbc.runner.runner_revision_job_launch.revision_job_vm_config(vcpus: std.measure.hardware_thread_count(4))
   count(cfg.network_interfaces) == 0
     && join(map(cfg.drives, d => drive_signature(d: d)), ",") == "revision-job-root:ro:root,revision-job-spec:ro:,revision-job-tree:ro:,revision-job-vendor:ro:,revision-job-results:rw:,revision-job-work:rw:"
     && cfg.machine_config.vcpu_count == 4
 }
 
 test fn the_vm_ram_exceeds_the_claim_envelope_and_the_spec_fills_whole_sectors() -> Bool {
-  let sector = byte_size_count(b: firecracker_block_sector_size)
-  byte_size_count(b: mebibyte_to_byte_size(m: revision_job_guest_memory())) > byte_size_count(b: revision_job_claim_envelope())
-    && byte_size_count(b: drive_text_utf8_size(text: revision_job_spec_device_content(spec_text: "GUNBC_CLAIM_SET_COMMIT=abc\n"))) % sector == 0
-    && revision_job_spec_device_content(spec_text: "GUNBC_CLAIM_SET_COMMIT=abc\n").starts_with("GUNBC_CLAIM_SET_COMMIT=abc\n")
+  let sector = std.measure.byte_size_count(b: extdeps.virtualization.firecracker.firecracker_block_sector_size)
+  std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: gunbc.runner.runner_revision_job_guest.revision_job_guest_memory())) > std.measure.byte_size_count(b: gunbc.runner.runner_revision_job_guest.revision_job_claim_envelope())
+    && std.measure.byte_size_count(b: gunbc.compute.vm.drive_text_utf8_size(text: gunbc.runner.runner_revision_job_stage.revision_job_spec_device_content(spec_text: "GUNBC_CLAIM_SET_COMMIT=abc\n"))) % sector == 0
+    && gunbc.runner.runner_revision_job_stage.revision_job_spec_device_content(spec_text: "GUNBC_CLAIM_SET_COMMIT=abc\n").starts_with("GUNBC_CLAIM_SET_COMMIT=abc\n")
 }
 
 fn jailer_memory_value() -> String {
-  match revision_job_jailer_memory_property() {
-    NamedUnitSetting { property: MemoryMax, value: v } => v as String
+  match gunbc.runner.runner_revision_job_launch.revision_job_jailer_memory_property() {
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: v } => v as String
     _ => ""
   }
 }
 
 test fn the_jailer_unit_memory_the_plan_emits_is_exactly_the_slot_row() -> Bool {
-  jailer_memory_value() == to_string(byte_size_count(b: gunbc_runner_slot_memory_max))
-    && byte_size_count(b: revision_job_claim_envelope()) + byte_size_count(b: mebibyte_to_byte_size(m: vm_guest_os_allowance))
-      == byte_size_count(b: mebibyte_to_byte_size(m: revision_job_guest_memory()))
+  jailer_memory_value() == to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max))
+    && std.measure.byte_size_count(b: gunbc.runner.runner_revision_job_guest.revision_job_claim_envelope()) + std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: gunbc.compute.vm.vm_guest_os_allowance))
+      == std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: gunbc.runner.runner_revision_job_guest.revision_job_guest_memory()))
 }

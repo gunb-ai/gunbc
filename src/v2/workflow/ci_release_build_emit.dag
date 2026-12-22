@@ -1,51 +1,34 @@
 module v2.workflow.ci_release_build_emit
 
-import gunbc.ci.ci_release_build {
-  ci_floor_build_verify_stmt,
-  ci_release_build_line,
-  ci_emitted_release_build_line
-}
-import gunbc.ci.ci_release_bins { ci_emitted_release_bins }
-import gunbc.fleet.fleet_release_bins_key { root_statement }
-import v2.extdeps.languages.bash_build {
-  bash_build_command_from_lits,
-  bash_build_or_else,
-  bash_build_with_redir
-}
-import v2.workflow.ci_retry_emit { ci_cargo_eagain_retry_script }
-import v2.workflow.bash_emit { bash_emit_program_sequence_script, bash_emit_stmts }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Node }
-import std.types { List }
 
-fn ci_release_build_sccache_stats_stmt() -> Node {
-  bash_build_or_else(
-    left: bash_build_with_redir(
-      inner: bash_build_command_from_lits(lits: ["sccache", "--show-stats"]),
+fn ci_release_build_sccache_stats_stmt() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_with_redir(
+      inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["sccache", "--show-stats"]),
       redir: ^bash_production_fold_redir_stderr_null
     ),
-    right: bash_build_command_from_lits(lits: ["true"])
+    right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])
   )
 }
 
 data ci_release_build_refused_poison: String = "__GUNBC_BASH_EMIT_REFUSED__ v2.workflow.ci_release_build_emit ci_release_build_script: the bash serializer refused a release-build statement; this marker is not valid workflow shell\n"
 
-fn ci_release_build_emit_stmts(statements: List<Node>) -> String {
-  match bash_emit_stmts(statements: statements, set_e: false) {
-    Accepted { value: text, diagnostics: _ } => text
-    Rejected { diagnostics: _ } => ci_release_build_refused_poison
+fn ci_release_build_emit_stmts(statements: std.types.List<v2.std.node.Node>) -> String {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: statements, set_e: false) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ci_release_build_refused_poison
   }
 }
 
 fn ci_release_build_script() -> String {
-  bash_emit_program_sequence_script(programs: concat(
+  v2.workflow.bash_emit.bash_emit_program_sequence_script(programs: concat(
     concat(
       [
-        ci_release_build_emit_stmts(statements: [root_statement()]),
-        ci_cargo_eagain_retry_script(command: ci_release_build_line()),
+        ci_release_build_emit_stmts(statements: [gunbc.fleet.fleet_release_bins_key.root_statement()]),
+        v2.workflow.ci_retry_emit.ci_cargo_eagain_retry_script(command: gunbc.ci.ci_release_build.ci_release_build_line()),
       ],
-      map(ci_emitted_release_bins(), bin => ci_cargo_eagain_retry_script(command: ci_emitted_release_build_line(bin: bin)))
+      map(gunbc.ci.ci_release_bins.ci_emitted_release_bins(), bin => v2.workflow.ci_retry_emit.ci_cargo_eagain_retry_script(command: gunbc.ci.ci_release_build.ci_emitted_release_build_line(bin: bin)))
     ),
-    [ci_release_build_emit_stmts(statements: [ci_floor_build_verify_stmt(), ci_release_build_sccache_stats_stmt()])]
+    [ci_release_build_emit_stmts(statements: [gunbc.ci.ci_release_build.ci_floor_build_verify_stmt(), ci_release_build_sccache_stats_stmt()])]
   ))
 }

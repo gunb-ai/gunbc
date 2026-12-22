@@ -1,67 +1,18 @@
 module test.claim.request_authentication_witness
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.access {
-  Permit, Deny,
-  AccessEvidenceAbsent, AccessEvidenceRejected, AccessActionNotGranted, AccessContextAbsent,
-  AccessPolicyRefused,
-}
-import extdeps.auth.jwt {
-  NumericDateWholeSeconds, JwtBareString, JwtUriString, JwtAudienceSingle,
-}
-import extdeps.auth.oidc {
-  OidcIdTokenClaims, OidcStandardClaims, OidcHostedDomain, OidcIdTokenVerdict,
-  OidcIdTokenSignature, OidcIdTokenSignatureVerified, JsonWebKeyRef,
-  OidcIdTokenVerdictPolicy, verify_oidc_id_token,
-  OidcLoginTransaction, OidcPkceCodeVerifier, RelativeReturnPath,
-}
-import extdeps.http.server { RequestSecurityContext }
-import extdeps.tailscale.identity { TailnetUser, TailnetIdentityAbsent }
-import extdeps.tailscale.serve {
-  TailscaleServeStatusProjection, ServeStatusProxies, ServeStatusUnreadable,
-  TailscaleServeRouteKey, ServeRootMount,
-}
-import extdeps.tailscale.acl { TailscaleAclPolicy }
-import gunbc.tailscale_operator_acl { operator_tailscale_acl_policy }
-import gunbc.auth.session {
-  AuthenticatedSession, SessionMint, SessionMinted, SessionRefused,
-  mint_authenticated_session,
-  SessionClientTrackerWeb,
-  SessionCookieStanding, SessionCookieValid, SessionCookieExpired, SessionCookieAbsent,
-  SessionCookieUnknown, SessionCookieUnread, SessionCookieMalformed,
-}
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.deployment_risk { srv1_lab_codex_feedback_deployment, srv1_daily_workspace_deployment }
-import gunbc.auth.request_authentication {
-  RequestAuthenticationEvidence, GoogleOidcSession, FabricServiceEvidence, AuthAbsent,
-  SessionStandingInvalid,
-  FabricServiceEvidenceSubmissionMac,
-  DeploymentAccessPolicy,
-  ServeActionAssignIssue, ServeActionCommentIssue, ServeActionApproveDecision, ServeActionDispatchNode,
-  ServeRouteAction,
-  ServeActionStopNode, ServeActionPublishNode,
-  ServeWriteAuthorizationPolicy,
-  tracker_write_authorization_policy, write_authorization_policy_for, srv1_host_account_enrolments,
-  HostAccountPeerEvidence, host_account_evidence_of_ingress, lab_agent_principal, lab_agent_host_account,
-  request_access_path_of, tailnet_transport_observation, authenticated_viewer_label,
-  human_write_admission, service_write_authentication_decision,
-  request_authentication_evidence_of_standing,
-  RequestAccessPath, AccessPathDirectHttps, AccessPathTailnetProxy, AccessPathLocalDev, AccessPathTailnetUnobserved, TailnetStatusUnreadable, TailnetIngressUnattested, TailnetIngressNotTheProxy, RequestIngress, IngressUnattested, IngressAttestedPeer, TailnetRouteReadbackObserved, TailnetRouteReadbackUnobserved,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn witness_claims() -> OidcIdTokenClaims {
-  OidcIdTokenClaims {
-    issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-    subject: JwtBareString { value: "sub-123" as NonEmptyStr },
-    audience: JwtAudienceSingle { value: JwtBareString { value: "tracker-web-prod" as NonEmptyStr } },
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    issued_at: NumericDateWholeSeconds { seconds: 1000 },
-    auth_time: none, nonce: Present { value: "nonce-abc" as NonEmptyStr }, acr: none, amr: none, azp: none, session_id: none,
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
-    standard: OidcStandardClaims {
+fn witness_claims() -> extdeps.auth.oidc.OidcIdTokenClaims {
+  extdeps.auth.oidc.OidcIdTokenClaims {
+    issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+    subject: extdeps.auth.jwt.JwtBareString { value: "sub-123" as std.types.NonEmptyStr },
+    audience: extdeps.auth.jwt.JwtAudienceSingle { value: extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    issued_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1000 },
+    auth_time: none, nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr }, acr: none, amr: none, azp: none, session_id: none,
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
+    standard: extdeps.auth.oidc.OidcStandardClaims {
       email: Present { value: "person@gunb.ai" },
       email_verified: Present { value: true },
       name: Present { value: "A Person" },
@@ -70,414 +21,414 @@ fn witness_claims() -> OidcIdTokenClaims {
   }
 }
 
-fn witness_verdict() -> OidcIdTokenVerdict {
-  verify_oidc_id_token(
+fn witness_verdict() -> extdeps.auth.oidc.OidcIdTokenVerdict {
+  extdeps.auth.oidc.verify_oidc_id_token(
     claims: witness_claims(),
-    signature: OidcIdTokenSignatureVerified {
-      key: JsonWebKeyRef {
-        issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-        key_id: "witness-key" as NonEmptyStr,
+    signature: extdeps.auth.oidc.OidcIdTokenSignatureVerified {
+      key: extdeps.auth.oidc.JsonWebKeyRef {
+        issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+        key_id: "witness-key" as std.types.NonEmptyStr,
       },
     },
-    policy: OidcIdTokenVerdictPolicy {
-      expected_issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-      admitted_audiences: [JwtBareString { value: "tracker-web-prod" as NonEmptyStr }],
-      expected_hosted_domain: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr },
+    policy: extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+      expected_issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+      admitted_audiences: [extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr }],
+      expected_hosted_domain: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr },
       expected_nonce: none,
-      observed_at: NumericDateWholeSeconds { seconds: 1500 },
+      observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 },
     },
   )
 }
 
-fn witness_transaction() -> OidcLoginTransaction {
-  OidcLoginTransaction {
-    state: "state-1" as NonEmptyStr,
-    nonce: "nonce-abc" as NonEmptyStr,
+fn witness_transaction() -> extdeps.auth.oidc.OidcLoginTransaction {
+  extdeps.auth.oidc.OidcLoginTransaction {
+    state: "state-1" as std.types.NonEmptyStr,
+    nonce: "nonce-abc" as std.types.NonEmptyStr,
     created_at: "2026-09-25T00:00:00Z",
     expires_at: "2026-09-25T00:10:00Z",
-    verifier: OidcPkceCodeVerifier { verifier: "verifier-xyz" as NonEmptyStr },
-    return_path: RelativeReturnPath { path: "/" as NonEmptyStr },
+    verifier: extdeps.auth.oidc.OidcPkceCodeVerifier { verifier: "verifier-xyz" as std.types.NonEmptyStr },
+    return_path: extdeps.auth.oidc.RelativeReturnPath { path: "/" as std.types.NonEmptyStr },
   }
 }
 
-fn witness_mint_session(expires_at: String) -> SessionMint {
-  mint_authenticated_session(
+fn witness_mint_session(expires_at: String) -> gunbc.auth.session.SessionMint {
+  gunbc.auth.session.mint_authenticated_session(
     verdict: witness_verdict(),
     transaction: witness_transaction(),
-    client: SessionClientTrackerWeb,
-    session_id: "session-1" as NonEmptyStr,
+    client: gunbc.auth.session.SessionClientTrackerWeb,
+    session_id: "session-1" as std.types.NonEmptyStr,
     authenticated_at: "2026-09-25T00:00:00Z",
     expires_at: expires_at,
-    csrf_token_value: "csrf-1" as NonEmptyStr,
+    csrf_token_value: "csrf-1" as std.types.NonEmptyStr,
     observed_at: "2026-09-25T00:05:00Z",
   )
 }
 
-fn witness_serve_route() -> TailscaleServeRouteKey? {
-  Present { value: TailscaleServeRouteKey { https_port: 443, mount: ServeRootMount } }
+fn witness_serve_route() -> extdeps.tailscale.serve.TailscaleServeRouteKey? {
+  Present { value: extdeps.tailscale.serve.TailscaleServeRouteKey { https_port: 443, mount: extdeps.tailscale.serve.ServeRootMount } }
 }
 
-fn witness_proxy_ingress() -> RequestIngress {
-  IngressAttestedPeer { peer_user: "root" }
+fn witness_proxy_ingress() -> gunbc.auth.request_authentication.RequestIngress {
+  gunbc.auth.request_authentication.IngressAttestedPeer { peer_user: "root" }
 }
 
-fn proxied_status() -> TailscaleServeStatusProjection {
-  ServeStatusProxies { targets: ["http://127.0.0.1:8080"] }
+fn proxied_status() -> extdeps.tailscale.serve.TailscaleServeStatusProjection {
+  extdeps.tailscale.serve.ServeStatusProxies { targets: ["http://127.0.0.1:8080"] }
 }
 
 test fn a_proxied_loopback_request_models_the_tailnet_path_with_versioned_readback() -> Bool {
-  match request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  match gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "operator@github",
     ingress: witness_proxy_ingress(),
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   ) {
-    AccessPathTailnetProxy { transport_observation: obs, route_readback: rb } =>
-      obs == TailnetUser { login: "operator@github" as NonEmptyStr }
+    gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: obs, route_readback: rb } =>
+      obs == extdeps.tailscale.identity.TailnetUser { login: "operator@github" as std.types.NonEmptyStr }
         && match rb {
-          TailnetRouteReadbackObserved { acl_revision: _, serve_route: r } =>
+          gunbc.auth.request_authentication.TailnetRouteReadbackObserved { acl_revision: _, serve_route: r } =>
             r.https_port == 443
-          TailnetRouteReadbackUnobserved { reason: _ } => false
+          gunbc.auth.request_authentication.TailnetRouteReadbackUnobserved { reason: _ } => false
         }
     _ => false
   }
 }
 
 test fn a_forged_header_without_the_readback_establishes_no_principal() -> Bool {
-  let path = request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  let path = gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "forged-login@github",
     ingress: witness_proxy_ingress(),
-    serve_status: ServeStatusUnreadable,
+    serve_status: extdeps.tailscale.serve.ServeStatusUnreadable,
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   )
-  let security = RequestSecurityContext { access_path: path, authentication: AuthAbsent }
-  path == AccessPathTailnetUnobserved { gap: TailnetStatusUnreadable }
-    && tailnet_transport_observation(security: security) == TailnetIdentityAbsent
+  let security = extdeps.http.server.RequestSecurityContext { access_path: path, authentication: gunbc.auth.request_authentication.AuthAbsent }
+  path == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetStatusUnreadable }
+    && gunbc.auth.request_authentication.tailnet_transport_observation(security: security) == extdeps.tailscale.identity.TailnetIdentityAbsent
     && match security.authentication {
-      AuthAbsent => true
+      gunbc.auth.request_authentication.AuthAbsent => true
       _ => false
     }
 }
 
 test fn a_forged_header_on_direct_local_ingress_mints_no_tailnet_path() -> Bool {
-  let unattested = request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  let unattested = gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "forged-login@github",
-    ingress: IngressUnattested,
+    ingress: gunbc.auth.request_authentication.IngressUnattested,
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   )
-  let local_account = request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  let local_account = gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "forged-login@github",
-    ingress: IngressAttestedPeer { peer_user: "briansrls" },
+    ingress: gunbc.auth.request_authentication.IngressAttestedPeer { peer_user: "briansrls" },
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   )
-  let proxied = request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  let proxied = gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "forged-login@github",
     ingress: witness_proxy_ingress(),
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   )
-  unattested == AccessPathTailnetUnobserved { gap: TailnetIngressUnattested }
-    && local_account == AccessPathTailnetUnobserved { gap: TailnetIngressNotTheProxy { peer_user: "briansrls" } }
-    && tailnet_transport_observation(security: RequestSecurityContext { access_path: unattested, authentication: AuthAbsent }) == TailnetIdentityAbsent
+  unattested == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetIngressUnattested }
+    && local_account == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetIngressNotTheProxy { peer_user: "briansrls" } }
+    && gunbc.auth.request_authentication.tailnet_transport_observation(security: extdeps.http.server.RequestSecurityContext { access_path: unattested, authentication: gunbc.auth.request_authentication.AuthAbsent }) == extdeps.tailscale.identity.TailnetIdentityAbsent
     && match proxied {
-      AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => true
+      gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => true
       _ => false
     }
 }
 
 test fn a_non_loopback_bind_is_direct_https_regardless_of_the_header() -> Bool {
-  match request_access_path_of(
-    listen_host: "0.0.0.0" as NonEmptyStr,
+  match gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "0.0.0.0" as std.types.NonEmptyStr,
     tailscale_header: "operator@github",
     ingress: witness_proxy_ingress(),
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   ) {
-    AccessPathDirectHttps => true
+    gunbc.auth.request_authentication.AccessPathDirectHttps => true
     _ => false
   }
 }
 
 test fn an_empty_header_behind_the_proxy_is_local_dev() -> Bool {
-  match request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  match gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "",
     ingress: witness_proxy_ingress(),
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   ) {
-    AccessPathLocalDev => true
+    gunbc.auth.request_authentication.AccessPathLocalDev => true
     _ => false
   }
 }
 
-fn local_dev_absent_security() -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
-  RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent }
+fn local_dev_absent_security() -> extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent }
 }
 
-fn session_security(session: AuthenticatedSession) -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
-  RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: session } }
+fn session_security(session: gunbc.auth.session.AuthenticatedSession) -> extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: session } }
 }
 
-fn open_write_policy() -> ServeWriteAuthorizationPolicy {
-  ServeWriteAuthorizationPolicy { approve_roster: [], agent_roster: [] }
+fn open_write_policy() -> gunbc.auth.request_authentication.ServeWriteAuthorizationPolicy {
+  gunbc.auth.request_authentication.ServeWriteAuthorizationPolicy { approve_roster: [], agent_roster: [] }
 }
 
 test fn the_write_law_admits_only_the_full_conjunction() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      human_write_admission(
-        route_path: "/issue/demo/assign" as NonEmptyStr,
-        action: ServeActionAssignIssue,
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      gunbc.auth.request_authentication.human_write_admission(
+        route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+        action: gunbc.auth.request_authentication.ServeActionAssignIssue,
         security: session_security(session: s),
         authorization_policy: open_write_policy(),
-        deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+        deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false },
         csrf_presented: "csrf-1",
         observed_at: fn() { "2026-09-25T00:05:00Z" },
-      ) == Permit
-        && human_write_admission(
-          route_path: "/dispatch" as NonEmptyStr,
-          action: ServeActionDispatchNode,
+      ) == std.access.Permit
+        && gunbc.auth.request_authentication.human_write_admission(
+          route_path: "/dispatch" as std.types.NonEmptyStr,
+          action: gunbc.auth.request_authentication.ServeActionDispatchNode,
           security: session_security(session: s),
           authorization_policy: open_write_policy(),
-          deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+          deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false },
           csrf_presented: "csrf-1",
           observed_at: fn() { "2026-09-25T00:05:00Z" },
-        ) == Permit
+        ) == std.access.Permit
   }
 }
 
 test fn absent_authentication_refuses_the_write() -> Bool {
-  match human_write_admission(
-    route_path: "/issue/demo/assign" as NonEmptyStr,
-    action: ServeActionAssignIssue,
+  match gunbc.auth.request_authentication.human_write_admission(
+    route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+    action: gunbc.auth.request_authentication.ServeActionAssignIssue,
     security: local_dev_absent_security(),
     authorization_policy: open_write_policy(),
-    deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+    deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }),
     csrf_presented: "csrf-1",
     observed_at: fn() { "2026-09-25T00:05:00Z" },
   ) {
-    Deny { refusal } =>
+    std.access.Deny { refusal } =>
       match refusal.cause {
-        AccessEvidenceAbsent { evidence: e } => string_contains(s: e, pattern: "google-oidc-session")
+        std.access.AccessEvidenceAbsent { evidence: e } => string_contains(s: e, pattern: "google-oidc-session")
         _ => false
       }
-    Permit => false
+    std.access.Permit => false
   }
 }
 
 test fn a_valid_session_without_the_csrf_proof_refuses() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      match human_write_admission(
-        route_path: "/issue/demo/comment" as NonEmptyStr,
-        action: ServeActionCommentIssue,
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      match gunbc.auth.request_authentication.human_write_admission(
+        route_path: "/issue/demo/comment" as std.types.NonEmptyStr,
+        action: gunbc.auth.request_authentication.ServeActionCommentIssue,
         security: session_security(session: s),
         authorization_policy: open_write_policy(),
-        deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+        deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }),
         csrf_presented: "",
         observed_at: fn() { "2026-09-25T00:05:00Z" },
       ) {
-        Deny { refusal } =>
+        std.access.Deny { refusal } =>
           match refusal.cause {
-            AccessEvidenceRejected { evidence: e, reason: _ } => e == "csrf-token"
+            std.access.AccessEvidenceRejected { evidence: e, reason: _ } => e == "csrf-token"
             _ => false
           }
-        Permit => false
+        std.access.Permit => false
       }
   }
 }
 
 test fn an_expired_session_refuses_the_write() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T00:06:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      match human_write_admission(
-        route_path: "/issue/demo/assign" as NonEmptyStr,
-        action: ServeActionAssignIssue,
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      match gunbc.auth.request_authentication.human_write_admission(
+        route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+        action: gunbc.auth.request_authentication.ServeActionAssignIssue,
         security: session_security(session: s),
         authorization_policy: open_write_policy(),
-        deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+        deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }),
         csrf_presented: "csrf-1",
         observed_at: fn() { "2026-09-25T00:07:00Z" },
       ) {
-        Deny { refusal } =>
+        std.access.Deny { refusal } =>
           match refusal.cause {
-            AccessPolicyRefused { reason: r } => string_contains(s: r, pattern: "expired")
+            std.access.AccessPolicyRefused { reason: r } => string_contains(s: r, pattern: "expired")
             _ => false
           }
-        Permit => false
+        std.access.Permit => false
       }
   }
 }
 
 test fn service_evidence_on_a_human_write_refuses() -> Bool {
-  let security = RequestSecurityContext {
-    access_path: AccessPathLocalDev,
-    authentication: FabricServiceEvidence { kind: FabricServiceEvidenceSubmissionMac, authenticated_at: "2026-09-25T00:00:00Z" },
+  let security = extdeps.http.server.RequestSecurityContext {
+    access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+    authentication: gunbc.auth.request_authentication.FabricServiceEvidence { kind: gunbc.auth.request_authentication.FabricServiceEvidenceSubmissionMac, authenticated_at: "2026-09-25T00:00:00Z" },
   }
-  match human_write_admission(
-    route_path: "/issue/demo/assign" as NonEmptyStr,
-    action: ServeActionAssignIssue,
+  match gunbc.auth.request_authentication.human_write_admission(
+    route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+    action: gunbc.auth.request_authentication.ServeActionAssignIssue,
     security: security,
     authorization_policy: open_write_policy(),
-    deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+    deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }),
     csrf_presented: "csrf-1",
     observed_at: fn() { "2026-09-25T00:05:00Z" },
   ) {
-    Deny { refusal } =>
+    std.access.Deny { refusal } =>
       match refusal.cause {
-        AccessEvidenceRejected { evidence: e, reason: _ } => e == "fabric-service-evidence"
+        std.access.AccessEvidenceRejected { evidence: e, reason: _ } => e == "fabric-service-evidence"
         _ => false
       }
-    Permit => false
+    std.access.Permit => false
   }
 }
 
 test fn a_human_session_is_not_service_evidence_and_service_evidence_admits() -> Bool {
-  let service_security = RequestSecurityContext {
-    access_path: AccessPathLocalDev,
-    authentication: FabricServiceEvidence { kind: FabricServiceEvidenceSubmissionMac, authenticated_at: "2026-09-25T00:00:00Z" },
+  let service_security = extdeps.http.server.RequestSecurityContext {
+    access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+    authentication: gunbc.auth.request_authentication.FabricServiceEvidence { kind: gunbc.auth.request_authentication.FabricServiceEvidenceSubmissionMac, authenticated_at: "2026-09-25T00:00:00Z" },
   }
-  let service_admitted = service_write_authentication_decision(
-    route_path: "/approvals" as NonEmptyStr,
-    action: ServeActionApproveDecision,
+  let service_admitted = gunbc.auth.request_authentication.service_write_authentication_decision(
+    route_path: "/approvals" as std.types.NonEmptyStr,
+    action: gunbc.auth.request_authentication.ServeActionApproveDecision,
     security: service_security,
-  ) == Permit
+  ) == std.access.Permit
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
       service_admitted
-        && match service_write_authentication_decision(
-          route_path: "/approvals" as NonEmptyStr,
-          action: ServeActionApproveDecision,
+        && match gunbc.auth.request_authentication.service_write_authentication_decision(
+          route_path: "/approvals" as std.types.NonEmptyStr,
+          action: gunbc.auth.request_authentication.ServeActionApproveDecision,
           security: session_security(session: s),
         ) {
-          Deny { refusal } =>
+          std.access.Deny { refusal } =>
             match refusal.cause {
-              AccessEvidenceRejected { evidence: e, reason: _ } => e == "google-oidc-session"
+              std.access.AccessEvidenceRejected { evidence: e, reason: _ } => e == "google-oidc-session"
               _ => false
             }
-          Permit => false
+          std.access.Permit => false
         }
   }
 }
 
 test fn login_does_not_grant_approval_authority() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      match human_write_admission(
-        route_path: "/approve/abc" as NonEmptyStr,
-        action: ServeActionApproveDecision,
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      match gunbc.auth.request_authentication.human_write_admission(
+        route_path: "/approve/abc" as std.types.NonEmptyStr,
+        action: gunbc.auth.request_authentication.ServeActionApproveDecision,
         security: session_security(session: s),
         authorization_policy: open_write_policy(),
-        deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+        deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }),
         csrf_presented: "csrf-1",
         observed_at: fn() { "2026-09-25T00:05:00Z" },
       ) {
-        Deny { refusal } =>
+        std.access.Deny { refusal } =>
           match refusal.cause {
-            AccessActionNotGranted { action: a } => a == "approve-decision"
+            std.access.AccessActionNotGranted { action: a } => a == "approve-decision"
             _ => false
           }
-        Permit => false
+        std.access.Permit => false
       }
-        && human_write_admission(
-          route_path: "/approve/abc" as NonEmptyStr,
-          action: ServeActionApproveDecision,
+        && gunbc.auth.request_authentication.human_write_admission(
+          route_path: "/approve/abc" as std.types.NonEmptyStr,
+          action: gunbc.auth.request_authentication.ServeActionApproveDecision,
           security: session_security(session: s),
-          authorization_policy: ServeWriteAuthorizationPolicy { approve_roster: [s.principal], agent_roster: [] },
-          deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+          authorization_policy: gunbc.auth.request_authentication.ServeWriteAuthorizationPolicy { approve_roster: [s.principal], agent_roster: [] },
+          deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false },
           csrf_presented: "csrf-1",
           observed_at: fn() { "2026-09-25T00:05:00Z" },
-        ) == Permit
+        ) == std.access.Permit
   }
 }
 
 test fn a_tailnet_required_deployment_refuses_non_tailnet_writes() -> Bool {
-  let proxy_path = request_access_path_of(
-    listen_host: "127.0.0.1" as NonEmptyStr,
+  let proxy_path = gunbc.auth.request_authentication.request_access_path_of(
+    listen_host: "127.0.0.1" as std.types.NonEmptyStr,
     tailscale_header: "operator@github",
     ingress: witness_proxy_ingress(),
     serve_status: proxied_status(),
     serve_route: witness_serve_route(),
-    acl_policy: operator_tailscale_acl_policy,
+    acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   )
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      match human_write_admission(
-        route_path: "/issue/demo/assign" as NonEmptyStr,
-        action: ServeActionAssignIssue,
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      match gunbc.auth.request_authentication.human_write_admission(
+        route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+        action: gunbc.auth.request_authentication.ServeActionAssignIssue,
         security: session_security(session: s),
         authorization_policy: open_write_policy(),
-        deployment_policy: DeploymentAccessPolicy { tailnet_path_required: true },
+        deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: true }),
         csrf_presented: "csrf-1",
         observed_at: fn() { "2026-09-25T00:05:00Z" },
       ) {
-        Deny { refusal } =>
+        std.access.Deny { refusal } =>
           match refusal.cause {
-            AccessContextAbsent { context: c } =>
+            std.access.AccessContextAbsent { context: c } =>
               string_contains(s: c, pattern: "requires the tailnet access path")
-              && human_write_admission(
-                route_path: "/issue/demo/assign" as NonEmptyStr,
-                action: ServeActionAssignIssue,
-                security: RequestSecurityContext { access_path: proxy_path, authentication: GoogleOidcSession { session: s } },
+              && gunbc.auth.request_authentication.human_write_admission(
+                route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+                action: gunbc.auth.request_authentication.ServeActionAssignIssue,
+                security: extdeps.http.server.RequestSecurityContext { access_path: proxy_path, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: s } },
                 authorization_policy: open_write_policy(),
-                deployment_policy: DeploymentAccessPolicy { tailnet_path_required: true },
+                deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: true },
                 csrf_presented: "csrf-1",
                 observed_at: fn() { "2026-09-25T00:05:00Z" },
-              ) == Permit
+              ) == std.access.Permit
             _ => false
           }
-        Permit => false
+        std.access.Permit => false
       }
   }
 }
 
 test fn the_viewer_label_is_nobody_when_authentication_is_absent() -> Bool {
-  authenticated_viewer_label(evidence: AuthAbsent) == ""
+  gunbc.auth.request_authentication.authenticated_viewer_label(evidence: gunbc.auth.request_authentication.AuthAbsent) == ""
 }
 
 test fn a_valid_standing_seats_a_google_session_and_invalid_standings_carry_their_arm() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      match request_authentication_evidence_of_standing(standing: SessionCookieValid { session: s }) {
-        GoogleOidcSession { session: seated } => (seated.session_id as String) == (s.session_id as String)
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      match gunbc.auth.request_authentication.request_authentication_evidence_of_standing(standing: (gunbc.auth.session.SessionCookieValid { session: s })) {
+        gunbc.auth.request_authentication.GoogleOidcSession { session: seated } => (seated.session_id as String) == (s.session_id as String)
         _ => false
       }
-        && match request_authentication_evidence_of_standing(standing: SessionCookieUnknown { session_id: "forged" as NonEmptyStr }) {
-          SessionStandingInvalid { standing: SessionCookieUnknown { session_id: id } } => (id as String) == "forged"
+        && match gunbc.auth.request_authentication.request_authentication_evidence_of_standing(standing: (gunbc.auth.session.SessionCookieUnknown { session_id: "forged" as std.types.NonEmptyStr })) {
+          gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieUnknown { session_id: id } } => (id as String) == "forged"
           _ => false
         }
-        && match request_authentication_evidence_of_standing(standing: SessionCookieUnread { detail: "probe" }) {
-          SessionStandingInvalid { standing: SessionCookieUnread { detail: d } } => d == "probe"
+        && match gunbc.auth.request_authentication.request_authentication_evidence_of_standing(standing: (gunbc.auth.session.SessionCookieUnread { detail: "probe" })) {
+          gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieUnread { detail: d } } => d == "probe"
           _ => false
         }
-        && match request_authentication_evidence_of_standing(standing: SessionCookieMalformed { detail: "syntax" }) {
-          SessionStandingInvalid { standing: SessionCookieMalformed { detail: d } } => d == "syntax"
+        && match gunbc.auth.request_authentication.request_authentication_evidence_of_standing(standing: (gunbc.auth.session.SessionCookieMalformed { detail: "syntax" })) {
+          gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieMalformed { detail: d } } => d == "syntax"
           _ => false
         }
-        && match request_authentication_evidence_of_standing(standing: SessionCookieAbsent) {
-          SessionStandingInvalid { standing: SessionCookieAbsent } => true
+        && match gunbc.auth.request_authentication.request_authentication_evidence_of_standing(standing: gunbc.auth.session.SessionCookieAbsent) {
+          gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieAbsent } => true
           _ => false
         }
   }
@@ -485,165 +436,165 @@ test fn a_valid_standing_seats_a_google_session_and_invalid_standings_carry_thei
 
 test fn the_write_law_admits_a_fixture_session_seated_through_the_cookie_standing() -> Bool {
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      human_write_admission(
-        route_path: "/issue/demo/assign" as NonEmptyStr,
-        action: ServeActionAssignIssue,
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      gunbc.auth.request_authentication.human_write_admission(
+        route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+        action: gunbc.auth.request_authentication.ServeActionAssignIssue,
         security: session_security(session: s),
         authorization_policy: open_write_policy(),
-        deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+        deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false },
         csrf_presented: "csrf-1",
         observed_at: fn() { "2026-09-25T00:05:00Z" },
-      ) == Permit
+      ) == std.access.Permit
   }
 }
 
-fn witness_standing_write(standing: SessionCookieStanding) -> AccessDecision {
-  human_write_admission(
-    route_path: "/issue/demo/assign" as NonEmptyStr,
-    action: ServeActionAssignIssue,
-    security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: SessionStandingInvalid { standing } },
+fn witness_standing_write(standing: gunbc.auth.session.SessionCookieStanding) -> AccessDecision {
+  gunbc.auth.request_authentication.human_write_admission(
+    route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+    action: gunbc.auth.request_authentication.ServeActionAssignIssue,
+    security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.SessionStandingInvalid { standing } },
     authorization_policy: open_write_policy(),
-    deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+    deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false },
     csrf_presented: "csrf-1",
     observed_at: fn() { "2026-09-25T00:05:00Z" },
   )
 }
 
 test fn a_forged_cookie_mints_nothing_and_each_invalid_standing_refuses_with_its_own_cause() -> Bool {
-  let absent_cause = match human_write_admission(
-    route_path: "/issue/demo/assign" as NonEmptyStr,
-    action: ServeActionAssignIssue,
+  let absent_cause = match gunbc.auth.request_authentication.human_write_admission(
+    route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
+    action: gunbc.auth.request_authentication.ServeActionAssignIssue,
     security: local_dev_absent_security(),
     authorization_policy: open_write_policy(),
-    deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+    deployment_policy: (gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }),
     csrf_presented: "csrf-1",
     observed_at: fn() { "2026-09-25T00:05:00Z" },
   ) {
-    Deny { refusal } => match refusal.cause {
-      AccessEvidenceAbsent { evidence: e } => e
+    std.access.Deny { refusal } => match refusal.cause {
+      std.access.AccessEvidenceAbsent { evidence: e } => e
       _ => ""
     }
-    Permit => ""
+    std.access.Permit => ""
   }
   match witness_mint_session(expires_at: "2026-09-25T12:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session: s } =>
-      match witness_standing_write(standing: SessionCookieUnknown { session_id: "forged" as NonEmptyStr }) {
-        Deny { refusal } =>
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session: s } =>
+      match witness_standing_write(standing: (gunbc.auth.session.SessionCookieUnknown { session_id: "forged" as std.types.NonEmptyStr })) {
+        std.access.Deny { refusal } =>
           match refusal.cause {
-            AccessEvidenceRejected { evidence: e, reason: r } =>
+            std.access.AccessEvidenceRejected { evidence: e, reason: r } =>
               e == "google-oidc-session"
                 && string_contains(s: r, pattern: "forged")
-                && match witness_standing_write(standing: SessionCookieExpired { session: s, observed_at: "2026-09-26T00:00:00Z" }) {
-                  Deny { refusal: expired_refusal } =>
+                && match witness_standing_write(standing: (gunbc.auth.session.SessionCookieExpired { session: s, observed_at: "2026-09-26T00:00:00Z" })) {
+                  std.access.Deny { refusal: expired_refusal } =>
                     match expired_refusal.cause {
-                      AccessEvidenceRejected { evidence: e2, reason: r2 } =>
+                      std.access.AccessEvidenceRejected { evidence: e2, reason: r2 } =>
                         e2 == "google-oidc-session"
                           && string_contains(s: r2, pattern: "expired")
-                          && match witness_standing_write(standing: SessionCookieMalformed { detail: "syntax" }) {
-                            Deny { refusal: malformed_refusal } =>
+                          && match witness_standing_write(standing: (gunbc.auth.session.SessionCookieMalformed { detail: "syntax" })) {
+                            std.access.Deny { refusal: malformed_refusal } =>
                               match malformed_refusal.cause {
-                                AccessEvidenceRejected { evidence: e3, reason: r3 } =>
+                                std.access.AccessEvidenceRejected { evidence: e3, reason: r3 } =>
                                   e3 == "google-oidc-session"
                                     && string_contains(s: r3, pattern: "malformed")
-                                    && match witness_standing_write(standing: SessionCookieUnread { detail: "store unreadable" }) {
-                                      Deny { refusal: unread_refusal } =>
+                                    && match witness_standing_write(standing: (gunbc.auth.session.SessionCookieUnread { detail: "store unreadable" })) {
+                                      std.access.Deny { refusal: unread_refusal } =>
                                         match unread_refusal.cause {
-                                          AccessEvidenceRejected { evidence: e4, reason: r4 } =>
+                                          std.access.AccessEvidenceRejected { evidence: e4, reason: r4 } =>
                                             e4 == "google-oidc-session"
                                               && string_contains(s: r4, pattern: "store")
                                               && absent_cause != ""
                                               && !string_contains(s: absent_cause, pattern: "forged")
                                           _ => false
                                         }
-                                      Permit => false
+                                      std.access.Permit => false
                                     }
                                 _ => false
                               }
-                            Permit => false
+                            std.access.Permit => false
                           }
                       _ => false
                     }
-                  Permit => false
+                  std.access.Permit => false
                 }
             _ => false
           }
-        Permit => false
+        std.access.Permit => false
       }
   }
 }
 
-fn agent_security() -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
-  RequestSecurityContext {
-    access_path: AccessPathLocalDev,
-    authentication: HostAccountPeerEvidence { account: lab_agent_host_account, principal: lab_agent_principal },
+fn agent_security() -> extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.RequestSecurityContext {
+    access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+    authentication: gunbc.auth.request_authentication.HostAccountPeerEvidence { account: gunbc.auth.request_authentication.lab_agent_host_account, principal: gunbc.auth.request_authentication.lab_agent_principal },
   }
 }
 
-fn agent_admitted_under(action: ServeRouteAction, policy: ServeWriteAuthorizationPolicy, security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>) -> Bool {
-  human_write_admission(
-    route_path: "/agent-witness" as NonEmptyStr,
+fn agent_admitted_under(action: gunbc.auth.request_authentication.ServeRouteAction, policy: gunbc.auth.request_authentication.ServeWriteAuthorizationPolicy, security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>) -> Bool {
+  gunbc.auth.request_authentication.human_write_admission(
+    route_path: "/agent-witness" as std.types.NonEmptyStr,
     action: action,
     security: security,
     authorization_policy: policy,
-    deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false },
+    deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false },
     csrf_presented: "",
     observed_at: fn() { "2026-11-04T14:30:00Z" },
-  ) == Permit
+  ) == std.access.Permit
 }
 
 test fn the_lab_deployment_admits_the_authenticated_agent_to_assign() -> Bool {
-  agent_admitted_under(action: ServeActionAssignIssue, policy: write_authorization_policy_for(deployment: srv1_lab_codex_feedback_deployment), security: agent_security())
+  agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionAssignIssue, policy: gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment), security: agent_security())
 }
 
 test fn the_lab_deployment_admits_the_authenticated_agent_to_dispatch() -> Bool {
-  agent_admitted_under(action: ServeActionDispatchNode, policy: write_authorization_policy_for(deployment: srv1_lab_codex_feedback_deployment), security: agent_security())
+  agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionDispatchNode, policy: gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment), security: agent_security())
 }
 
 test fn a_non_lab_deployment_refuses_agent_assign_and_dispatch() -> Bool {
-  !agent_admitted_under(action: ServeActionAssignIssue, policy: write_authorization_policy_for(deployment: srv1_daily_workspace_deployment), security: agent_security())
-    && !agent_admitted_under(action: ServeActionDispatchNode, policy: write_authorization_policy_for(deployment: srv1_daily_workspace_deployment), security: agent_security())
-    && !agent_admitted_under(action: ServeActionAssignIssue, policy: tracker_write_authorization_policy, security: agent_security())
-    && !agent_admitted_under(action: ServeActionDispatchNode, policy: tracker_write_authorization_policy, security: agent_security())
+  !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionAssignIssue, policy: gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment), security: agent_security())
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionDispatchNode, policy: gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment), security: agent_security())
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionAssignIssue, policy: gunbc.auth.request_authentication.tracker_write_authorization_policy, security: agent_security())
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionDispatchNode, policy: gunbc.auth.request_authentication.tracker_write_authorization_policy, security: agent_security())
 }
 
 test fn the_agent_is_refused_every_action_but_assign_and_dispatch() -> Bool {
-  let lab = write_authorization_policy_for(deployment: srv1_lab_codex_feedback_deployment)
-  !agent_admitted_under(action: ServeActionApproveDecision, policy: lab, security: agent_security())
-    && !agent_admitted_under(action: ServeActionCommentIssue, policy: lab, security: agent_security())
-    && !agent_admitted_under(action: ServeActionStopNode, policy: lab, security: agent_security())
-    && !agent_admitted_under(action: ServeActionPublishNode, policy: lab, security: agent_security())
+  let lab = gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment)
+  !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionApproveDecision, policy: lab, security: agent_security())
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionCommentIssue, policy: lab, security: agent_security())
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionStopNode, policy: lab, security: agent_security())
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionPublishNode, policy: lab, security: agent_security())
 }
 
 test fn absent_and_unenrolled_identities_are_refused_assign_and_dispatch_on_the_lab() -> Bool {
-  let absent = RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent }
-  let lab = write_authorization_policy_for(deployment: srv1_lab_codex_feedback_deployment)
-  !agent_admitted_under(action: ServeActionAssignIssue, policy: lab, security: absent)
-    && !agent_admitted_under(action: ServeActionDispatchNode, policy: lab, security: absent)
-    && match host_account_evidence_of_ingress(ingress: IngressAttestedPeer { peer_user: "briansrls" }, enrolments: srv1_host_account_enrolments) {
+  let absent = extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent }
+  let lab = gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment)
+  !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionAssignIssue, policy: lab, security: absent)
+    && !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionDispatchNode, policy: lab, security: absent)
+    && match gunbc.auth.request_authentication.host_account_evidence_of_ingress(ingress: (gunbc.auth.request_authentication.IngressAttestedPeer { peer_user: "briansrls" }), enrolments: gunbc.auth.request_authentication.srv1_host_account_enrolments) {
       Present { value: _ } => false
       Absent => true
     }
-    && match host_account_evidence_of_ingress(ingress: IngressUnattested, enrolments: srv1_host_account_enrolments) {
+    && match gunbc.auth.request_authentication.host_account_evidence_of_ingress(ingress: gunbc.auth.request_authentication.IngressUnattested, enrolments: gunbc.auth.request_authentication.srv1_host_account_enrolments) {
       Present { value: _ } => false
       Absent => true
     }
-    && match host_account_evidence_of_ingress(ingress: IngressAttestedPeer { peer_user: "gunbc-lab-agent" }, enrolments: srv1_host_account_enrolments) {
+    && match gunbc.auth.request_authentication.host_account_evidence_of_ingress(ingress: (gunbc.auth.request_authentication.IngressAttestedPeer { peer_user: "gunbc-lab-agent" }), enrolments: gunbc.auth.request_authentication.srv1_host_account_enrolments) {
       Present { value: _ } => true
       Absent => false
     }
 }
 
 test fn an_unrostered_host_account_principal_is_refused_even_on_the_lab() -> Bool {
-  let stranger = RequestSecurityContext {
-    access_path: AccessPathLocalDev,
-    authentication: HostAccountPeerEvidence { account: "someone-else" as NonEmptyStr, principal: PrincipalRef { authority: lab_agent_principal.authority, namespace: lab_agent_principal.namespace, subject: "someone-else" as NonEmptyStr } },
+  let stranger = extdeps.http.server.RequestSecurityContext {
+    access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+    authentication: gunbc.auth.request_authentication.HostAccountPeerEvidence { account: "someone-else" as std.types.NonEmptyStr, principal: gunbc.principal_projection.PrincipalRef { authority: gunbc.auth.request_authentication.lab_agent_principal.authority, namespace: gunbc.auth.request_authentication.lab_agent_principal.namespace, subject: "someone-else" as std.types.NonEmptyStr } },
   }
-  !agent_admitted_under(action: ServeActionAssignIssue, policy: write_authorization_policy_for(deployment: srv1_lab_codex_feedback_deployment), security: stranger)
+  !agent_admitted_under(action: gunbc.auth.request_authentication.ServeActionAssignIssue, policy: gunbc.auth.request_authentication.write_authorization_policy_for(deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment), security: stranger)
 }
 
 test fn the_production_agent_roster_is_empty() -> Bool {
-  all(tracker_write_authorization_policy.agent_roster, p => false)
+  all(gunbc.auth.request_authentication.tracker_write_authorization_policy.agent_roster, p => false)
 }

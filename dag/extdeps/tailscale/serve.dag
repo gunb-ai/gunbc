@@ -1,100 +1,79 @@
 module extdeps.tailscale.serve
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { NonEmptyStr, Port, List, Bool, Unit, checked_port }
-import std.algebra { Less, Equal, Greater, string_contains }
-import extdeps.version.semver { SemVerVersion, semver_compare, semver_version_label, semver_version_parse }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.languages.json.emit {
-  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "tailscale.com/kb/1242/tailscale-serve"
   }
 }
 
 type TailscaleServeMount
   = ServeRootMount
-  | ServeSetPath { path: NonEmptyStr }
+  | ServeSetPath { path: std.types.NonEmptyStr }
 
 type TailscaleServeEndpoint {
-  https_port: Port
+  https_port: std.types.Port
   mount: TailscaleServeMount
-  backend: NonEmptyStr
+  backend: std.types.NonEmptyStr
 }
 
-fn tailscale_serve_mount_argv(mount: TailscaleServeMount) -> List<String> {
+fn tailscale_serve_mount_argv(mount: TailscaleServeMount) -> std.types.List<String> {
   match mount {
     ServeRootMount => []
     ServeSetPath { path } => [concat("--set-path=", path as String)]
   }
 }
 
-fn tailscale_serve_endpoint_flags(endpoint: TailscaleServeEndpoint) -> List<String> {
+fn tailscale_serve_endpoint_flags(endpoint: TailscaleServeEndpoint) -> std.types.List<String> {
   concat(
     [concat("--https=", to_string(endpoint.https_port))],
     tailscale_serve_mount_argv(mount: endpoint.mount),
   )
 }
 
-fn tailscale_serve_enable_argv(endpoint: TailscaleServeEndpoint) -> List<String> {
+fn tailscale_serve_enable_argv(endpoint: TailscaleServeEndpoint) -> std.types.List<String> {
   concat(
     concat(["serve", "--bg"], tailscale_serve_endpoint_flags(endpoint: endpoint)),
     [endpoint.backend as String],
   )
 }
 
-fn tailscale_serve_off_argv(endpoint: TailscaleServeEndpoint) -> List<String> {
+fn tailscale_serve_off_argv(endpoint: TailscaleServeEndpoint) -> std.types.List<String> {
   concat(
     concat(["serve"], tailscale_serve_endpoint_flags(endpoint: endpoint)),
     ["off"],
   )
 }
 
-fn tailscale_serve_status_json_argv() -> List<String> {
+fn tailscale_serve_status_json_argv() -> std.types.List<String> {
   ["serve", "status", "--json"]
 }
 
-fn tailscale_program() -> ProgramIdentity = uncataloged_program(invocation: "tailscale")
+fn tailscale_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "tailscale")
 
-fn tailscale_serve_off_command(endpoint: TailscaleServeEndpoint) -> ArgvCommand {
-  argv_command(program: tailscale_program(), arguments: tailscale_serve_off_argv(endpoint: endpoint))
+fn tailscale_serve_off_command(endpoint: TailscaleServeEndpoint) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: tailscale_program(), arguments: tailscale_serve_off_argv(endpoint: endpoint))
 }
 
-fn tailscale_serve_status_json_command() -> ArgvCommand {
-  argv_command(program: tailscale_program(), arguments: tailscale_serve_status_json_argv())
+fn tailscale_serve_status_json_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: tailscale_program(), arguments: tailscale_serve_status_json_argv())
 }
 
 type TailscaleFunnelProjection
-  = FunnelListeners { host_ports: List<String> }
+  = FunnelListeners { host_ports: std.types.List<String> }
   | FunnelStatusUnreadable
 
 fn tailscale_serve_status_funnel_listeners(status_json: String) -> TailscaleFunnelProjection {
-  match parse_json_document(s: status_json) {
-    JsonDocumentUnreadable { gap: _ } => FunnelStatusUnreadable
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: status_json) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => FunnelStatusUnreadable
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match json_unique_member_value(v: doc, key: "AllowFunnel") {
         Absent => FunnelListeners { host_ports: [] }
-        Present { value: JsonObject { members: ms } } =>
-          FunnelListeners { host_ports: map(filter(ms, m => match m.value { JsonBool { value: b } => b  JsonNull => true  JsonNumber { lexeme: _ } => true  JsonString { value: _ } => true  JsonArray { elements: _ } => true  JsonObject { members: _ } => true }), m => m.key) }
+        Present { value: extdeps.languages.json.emit.JsonObject { members: ms } } =>
+          FunnelListeners { host_ports: map(filter(ms, m => match m.value { extdeps.languages.json.emit.JsonBool { value: b } => b  extdeps.languages.json.emit.JsonNull => true  extdeps.languages.json.emit.JsonNumber { lexeme: _ } => true  extdeps.languages.json.emit.JsonString { value: _ } => true  extdeps.languages.json.emit.JsonArray { elements: _ } => true  extdeps.languages.json.emit.JsonObject { members: _ } => true }), m => m.key) }
         Present { value: _ } => FunnelStatusUnreadable
       }
   }
@@ -102,14 +81,14 @@ fn tailscale_serve_status_funnel_listeners(status_json: String) -> TailscaleFunn
 
 data tailscale_serve_unix_target_prefix: String = "unix:"
 
-fn tailscale_serve_unix_target(path: NonEmptyStr) -> NonEmptyStr {
-  concat(tailscale_serve_unix_target_prefix, path as String) as NonEmptyStr
+fn tailscale_serve_unix_target(path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(tailscale_serve_unix_target_prefix, path as String) as std.types.NonEmptyStr
 }
 
-fn tailscale_serve_unix_target_path(endpoint: TailscaleServeEndpoint) -> NonEmptyStr? {
+fn tailscale_serve_unix_target_path(endpoint: TailscaleServeEndpoint) -> std.types.NonEmptyStr? {
   let backend = endpoint.backend as String
   if starts_with(s: backend, prefix: tailscale_serve_unix_target_prefix) && length(backend) > length(tailscale_serve_unix_target_prefix) {
-    Present { value: substring(s: backend, start: length(tailscale_serve_unix_target_prefix), end: length(backend)) as NonEmptyStr }
+    Present { value: substring(s: backend, start: length(tailscale_serve_unix_target_prefix), end: length(backend)) as std.types.NonEmptyStr }
   } else {
     none
   }
@@ -119,7 +98,7 @@ data tailscale_serve_port_proxy_prefix: String = "http://127.0.0.1:"
 
 fn tailscale_serve_backend_is_port_label(backend: String) -> Bool {
   match parse_int(s: backend) {
-    Present { value: n } => match checked_port(n: n) {
+    Present { value: n } => match std.types.checked_port(n: n) {
       Present { value: _ } => to_string(n) == backend
       Absent => false
     }
@@ -127,18 +106,18 @@ fn tailscale_serve_backend_is_port_label(backend: String) -> Bool {
   }
 }
 
-fn tailscale_serve_backend_of_proxy_target(target: String) -> NonEmptyStr? {
+fn tailscale_serve_backend_of_proxy_target(target: String) -> std.types.NonEmptyStr? {
   if starts_with(s: target, prefix: tailscale_serve_unix_target_prefix) && length(target) > length(tailscale_serve_unix_target_prefix) {
-    Present { value: target as NonEmptyStr }
+    Present { value: target as std.types.NonEmptyStr }
   } else if starts_with(s: target, prefix: tailscale_serve_port_proxy_prefix) {
     let port = substring(s: target, start: length(tailscale_serve_port_proxy_prefix), end: length(target))
-    if tailscale_serve_backend_is_port_label(backend: port) { Present { value: port as NonEmptyStr } } else { none }
+    if tailscale_serve_backend_is_port_label(backend: port) { Present { value: port as std.types.NonEmptyStr } } else { none }
   } else {
     none
   }
 }
 
-data tailscale_serve_unix_proxy_peer: NonEmptyStr = "root" as NonEmptyStr
+data tailscale_serve_unix_proxy_peer: std.types.NonEmptyStr = "root" as std.types.NonEmptyStr
 
 fn tailscale_serve_backend_is_unix_target(endpoint: TailscaleServeEndpoint) -> Bool {
   starts_with(s: endpoint.backend as String, prefix: tailscale_serve_unix_target_prefix)
@@ -151,11 +130,11 @@ fn tailscale_serve_proxy_url(endpoint: TailscaleServeEndpoint) -> String {
 
 type TailscaleServeBackendTarget
   = ServeBackendProxyTarget
-  | ServeBackendFilesystemTarget { path: NonEmptyStr }
+  | ServeBackendFilesystemTarget { path: std.types.NonEmptyStr }
   | ServeBackendUnclassifiable
 
 fn tailscale_serve_backend_is_host_port(backend: String) -> Bool {
-  if string_contains(s: backend, pattern: "/") {
+  if std.algebra.string_contains(s: backend, pattern: "/") {
     false
   } else {
     let parts = split(s: backend, delimiter: ":")
@@ -183,7 +162,7 @@ fn tailscale_serve_backend_target(endpoint: TailscaleServeEndpoint) -> Tailscale
     ServeBackendProxyTarget
   } else if starts_with(s: backend, prefix: "/") {
     ServeBackendFilesystemTarget { path: endpoint.backend }
-  } else if string_contains(s: backend, pattern: "://") {
+  } else if std.algebra.string_contains(s: backend, pattern: "://") {
     ServeBackendProxyTarget
   } else if tailscale_serve_backend_is_port_label(backend: backend) {
     ServeBackendProxyTarget
@@ -201,24 +180,24 @@ fn tailscale_serve_mount_status_key(mount: TailscaleServeMount) -> String {
   }
 }
 
-fn json_unique_member_value(v: JsonValue, key: String) -> JsonValue? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value } => Present { value: value }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn json_unique_member_value(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } => Present { value: value }
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn tailscale_status_handler_proxy(handler: JsonValue) -> List<String> {
+fn tailscale_status_handler_proxy(handler: extdeps.languages.json.emit.JsonValue) -> std.types.List<String> {
   match json_unique_member_value(v: handler, key: "Proxy") {
-    Present { value: JsonString { value: proxy } } => [proxy]
+    Present { value: extdeps.languages.json.emit.JsonString { value: proxy } } => [proxy]
     Present { value: _ } => []
     Absent => []
   }
 }
 
-fn tailscale_status_web_entry_proxies(entry: JsonValue, mount: TailscaleServeMount) -> List<String> {
+fn tailscale_status_web_entry_proxies(entry: extdeps.languages.json.emit.JsonValue, mount: TailscaleServeMount) -> std.types.List<String> {
   match json_unique_member_value(v: entry, key: "Handlers") {
     Present { value: handlers } =>
       match json_unique_member_value(v: handlers, key: tailscale_serve_mount_status_key(mount: mount)) {
@@ -229,88 +208,88 @@ fn tailscale_status_web_entry_proxies(entry: JsonValue, mount: TailscaleServeMou
   }
 }
 
-fn tailscale_status_web_proxies(web: JsonValue, mount: TailscaleServeMount) -> List<String> {
+fn tailscale_status_web_proxies(web: extdeps.languages.json.emit.JsonValue, mount: TailscaleServeMount) -> std.types.List<String> {
   match web {
-    JsonObject { members } => flat_map(members, member => tailscale_status_web_entry_proxies(entry: member.value, mount: mount))
-    JsonNull => []
-    JsonBool { value: _ } => []
-    JsonNumber { lexeme: _ } => []
-    JsonString { value: _ } => []
-    JsonArray { elements: _ } => []
+    extdeps.languages.json.emit.JsonObject { members } => flat_map(members, member => tailscale_status_web_entry_proxies(entry: member.value, mount: mount))
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
   }
 }
 
 type TailscaleServeStatusProjection
-  = ServeStatusProxies { targets: List<String> }
+  = ServeStatusProxies { targets: std.types.List<String> }
   | ServeStatusUnreadable
 
 fn tailscale_serve_status_proxy_targets(status_json: String, mount: TailscaleServeMount) -> TailscaleServeStatusProjection {
-  match parse_json_document(s: status_json) {
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: status_json) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match json_unique_member_value(v: doc, key: "Web") {
         Present { value: web } =>
           ServeStatusProxies { targets: tailscale_status_web_proxies(web: web, mount: mount) }
         Absent => ServeStatusProxies { targets: [] }
       }
-    JsonDocumentUnreadable { gap: _ } => ServeStatusUnreadable
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ServeStatusUnreadable
   }
 }
 
-fn tailscale_status_web_listener_proxies(web: JsonValue, key: TailscaleServeRouteKey) -> List<String> {
+fn tailscale_status_web_listener_proxies(web: extdeps.languages.json.emit.JsonValue, key: TailscaleServeRouteKey) -> std.types.List<String> {
   match web {
-    JsonObject { members } => flat_map(
+    extdeps.languages.json.emit.JsonObject { members } => flat_map(
       filter(members, member => ends_with(s: member.key, suffix: concat(":", to_string(key.https_port)))),
       member => tailscale_status_web_entry_proxies(entry: member.value, mount: key.mount),
     )
-    JsonNull => []
-    JsonBool { value: _ } => []
-    JsonNumber { lexeme: _ } => []
-    JsonString { value: _ } => []
-    JsonArray { elements: _ } => []
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: _ } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => []
+    extdeps.languages.json.emit.JsonString { value: _ } => []
+    extdeps.languages.json.emit.JsonArray { elements: _ } => []
   }
 }
 
 fn tailscale_serve_status_route_proxy_targets(status_json: String, key: TailscaleServeRouteKey) -> TailscaleServeStatusProjection {
-  match parse_json_document(s: status_json) {
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: status_json) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match json_unique_member_value(v: doc, key: "Web") {
         Present { value: web } =>
           ServeStatusProxies { targets: tailscale_status_web_listener_proxies(web: web, key: key) }
         Absent => ServeStatusProxies { targets: [] }
       }
-    JsonDocumentUnreadable { gap: _ } => ServeStatusUnreadable
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ServeStatusUnreadable
   }
 }
 
-data tailscale_scoped_serve_off_minimum: SemVerVersion? = semver_version_parse(cps: chars(text: "1.52.0" as String))
+data tailscale_scoped_serve_off_minimum: extdeps.version.semver.SemVerVersion? = extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.52.0" as String))
 
 type TailscaleServeCapability
-  = ScopedRemovalSupported { observed: SemVerVersion }
-  | ScopedRemovalUnsupported { observed: SemVerVersion }
+  = ScopedRemovalSupported { observed: extdeps.version.semver.SemVerVersion }
+  | ScopedRemovalUnsupported { observed: extdeps.version.semver.SemVerVersion }
   | ScopedRemovalUnobserved { reason: String }
 
-fn tailscale_scoped_removal_capability(observed: SemVerVersion) -> TailscaleServeCapability {
+fn tailscale_scoped_removal_capability(observed: extdeps.version.semver.SemVerVersion) -> TailscaleServeCapability {
   match tailscale_scoped_serve_off_minimum {
     Absent => ScopedRemovalUnobserved { reason: "the serve-off boundary label failed to parse — a defect in the boundary row, not an observation gap" }
     Present { value: minimum } =>
-      match semver_compare(a: observed, b: minimum) {
-        Less => ScopedRemovalUnsupported { observed: observed }
-        Equal => ScopedRemovalSupported { observed: observed }
-        Greater => ScopedRemovalSupported { observed: observed }
+      match extdeps.version.semver.semver_compare(a: observed, b: minimum) {
+        std.algebra.Less => ScopedRemovalUnsupported { observed: observed }
+        std.algebra.Equal => ScopedRemovalSupported { observed: observed }
+        std.algebra.Greater => ScopedRemovalSupported { observed: observed }
       }
   }
 }
 
-fn tailscale_serve_endpoint_key(endpoint: TailscaleServeEndpoint) -> NonEmptyStr {
-  join(tailscale_serve_endpoint_flags(endpoint: endpoint), " ") as NonEmptyStr
+fn tailscale_serve_endpoint_key(endpoint: TailscaleServeEndpoint) -> std.types.NonEmptyStr {
+  join(tailscale_serve_endpoint_flags(endpoint: endpoint), " ") as std.types.NonEmptyStr
 }
 
-fn tailscale_serve_route_member_path(endpoint: TailscaleServeEndpoint) -> NonEmptyStr {
+fn tailscale_serve_route_member_path(endpoint: TailscaleServeEndpoint) -> std.types.NonEmptyStr {
   tailscale_serve_route_key_label(key: tailscale_serve_route_key(endpoint: endpoint))
 }
 
 type TailscaleServeRouteKey {
-  https_port: Port
+  https_port: std.types.Port
   mount: TailscaleServeMount
 }
 
@@ -340,7 +319,7 @@ fn tailscale_serve_route_key_eq(a: TailscaleServeRouteKey, b: TailscaleServeRout
   a.https_port == b.https_port && tailscale_serve_mount_eq(a: a.mount, b: b.mount)
 }
 
-fn tailscale_serve_route_key_label(key: TailscaleServeRouteKey) -> NonEmptyStr {
+fn tailscale_serve_route_key_label(key: TailscaleServeRouteKey) -> std.types.NonEmptyStr {
   join(
     [
       to_string(key.https_port),
@@ -348,14 +327,14 @@ fn tailscale_serve_route_key_label(key: TailscaleServeRouteKey) -> NonEmptyStr {
       tailscale_serve_mount_status_key(mount: key.mount),
     ],
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn tailscale_endpoint_state_of(endpoint: TailscaleServeEndpoint) -> NonEmptyStr {
+fn tailscale_endpoint_state_of(endpoint: TailscaleServeEndpoint) -> std.types.NonEmptyStr {
   endpoint.backend
 }
 
-fn tailscale_endpoint_state_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn tailscale_endpoint_state_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a == b
 }
 
@@ -397,10 +376,10 @@ type TailscaleServeListenerStanding
   | ServeListenerOccupied
   | ServeListenerStatusUnreadable
 
-fn tailscale_status_listener_map(doc: JsonValue, field: String, port: Port) -> TailscaleServeListenerStanding {
-  match json_object_unique_member(v: doc, key: field) {
-    JsonMemberAbsent => ServeListenerUnoccupied
-    JsonMemberFound { value: JsonObject { members: entries } } =>
+fn tailscale_status_listener_map(doc: extdeps.languages.json.emit.JsonValue, field: String, port: std.types.Port) -> TailscaleServeListenerStanding {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: field) {
+    extdeps.languages.json.parse.JsonMemberAbsent => ServeListenerUnoccupied
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: entries } } =>
       if any(entries, entry => if field == "TCP" { entry.key == to_string(port) }
         else { ends_with(s: entry.key, suffix: concat(":", to_string(port))) }) {
         ServeListenerOccupied
@@ -409,18 +388,18 @@ fn tailscale_status_listener_map(doc: JsonValue, field: String, port: Port) -> T
   }
 }
 
-fn tailscale_status_unprojected_scopes_empty(doc: JsonValue, field: String) -> Bool {
-  match json_object_unique_member(v: doc, key: field) {
-    JsonMemberAbsent => true
-    JsonMemberFound { value: JsonObject { members: entries } } => count(entries) == 0
+fn tailscale_status_unprojected_scopes_empty(doc: extdeps.languages.json.emit.JsonValue, field: String) -> Bool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: field) {
+    extdeps.languages.json.parse.JsonMemberAbsent => true
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: entries } } => count(entries) == 0
     _ => false
   }
 }
 
-fn tailscale_serve_status_listener_standing(status_json: String, port: Port) -> TailscaleServeListenerStanding {
-  match parse_json_document(s: status_json) {
-    JsonDocumentUnreadable { gap: _ } => ServeListenerStatusUnreadable
-    JsonDocumentParsed { value: doc } => {
+fn tailscale_serve_status_listener_standing(status_json: String, port: std.types.Port) -> TailscaleServeListenerStanding {
+  match extdeps.languages.json.parse.parse_json_document(s: status_json) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ServeListenerStatusUnreadable
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
       if !tailscale_status_unprojected_scopes_empty(doc: doc, field: "Foreground")
         || !tailscale_status_unprojected_scopes_empty(doc: doc, field: "Services") {
         ServeListenerStatusUnreadable

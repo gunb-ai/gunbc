@@ -1,16 +1,7 @@
 module gunbc.self_host_behavioral_equivalence_receipt
 
-import std.types { Bool, Int, String, NonEmptyStr, CommitSha }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.bazel.label { render_label }
-import gunbc.instrument_targets { self_host_behavioral_equivalence_label }
-import gunbc.instruments.self_host_module_behavioral_transport_roster {
-  ModuleBehavioralTransportConfig,
-  compiler_module_behavioral_transport_roster,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type BehavioralRowVerdict
   = BehavioralRowHeld
@@ -24,15 +15,15 @@ type BehavioralEquivalenceRow {
 
 type BehavioralEquivalenceReceipt {
   sequence: Int
-  main_sha: CommitSha
-  instrument: NonEmptyStr
-  observed_at: NonEmptyStr
+  main_sha: std.types.CommitSha
+  instrument: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
   rows: List<BehavioralEquivalenceRow>
 }
 
 type BehavioralEquivalenceStanding
   = BehavioralEquivalenceSeriesEmpty
-  | BehavioralEquivalenceSeriesInvalid { reason: NonEmptyStr }
+  | BehavioralEquivalenceSeriesInvalid { reason: std.types.NonEmptyStr }
   | BehavioralEquivalenceLatest { latest: BehavioralEquivalenceReceipt, outstanding: List<String> }
 
 fn behavioral_row_outstanding(row: BehavioralEquivalenceRow) -> List<String> {
@@ -47,13 +38,13 @@ fn rows_naming(rows: List<BehavioralEquivalenceRow>, module_path: String) -> Lis
   rows |> filter(r => r.module_path == module_path)
 }
 
-fn roster_names(roster: List<ModuleBehavioralTransportConfig>, module_path: String) -> Bool {
+fn roster_names(roster: List<gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig>, module_path: String) -> Bool {
   roster |> any(c => c.module_path == module_path)
 }
 
 fn behavioral_equivalence_outstanding(
   receipt: BehavioralEquivalenceReceipt,
-  roster: List<ModuleBehavioralTransportConfig>
+  roster: List<gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig>
 ) -> List<String> {
   let missing = roster
     |> filter(c => count(rows_naming(rows: receipt.rows, module_path: c.module_path)) == 0)
@@ -83,7 +74,7 @@ fn series_sequence_violation(series: List<BehavioralEquivalenceReceipt>) -> List
 }
 
 fn series_instrument_violation(series: List<BehavioralEquivalenceReceipt>) -> List<String> {
-  let expected = render_label(l: self_host_behavioral_equivalence_label())
+  let expected = extdeps.bazel.label.render_label(l: gunbc.instrument_targets.self_host_behavioral_equivalence_label())
   series
     |> filter(r => (r.instrument as String) != expected)
     |> map(r => concat(concat(concat("receipt ", to_string(r.sequence)), " names instrument "), r.instrument as String))
@@ -96,13 +87,13 @@ type BehavioralSequenceWalk {
 
 fn behavioral_equivalence_standing(
   series: List<BehavioralEquivalenceReceipt>,
-  roster: List<ModuleBehavioralTransportConfig>
+  roster: List<gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig>
 ) -> BehavioralEquivalenceStanding {
   match concat(series_sequence_violation(series: series), series_instrument_violation(series: series)) |> first {
-    Present { value: v } => BehavioralEquivalenceSeriesInvalid { reason: v as NonEmptyStr }
-    Absent => match reverse(series) |> first {
-      Absent => BehavioralEquivalenceSeriesEmpty
-      Present { value: latest } => BehavioralEquivalenceLatest {
+    std.optional.Present { value: v } => BehavioralEquivalenceSeriesInvalid { reason: v as std.types.NonEmptyStr }
+    std.optional.Absent => match reverse(series) |> first {
+      std.optional.Absent => BehavioralEquivalenceSeriesEmpty
+      std.optional.Present { value: latest } => BehavioralEquivalenceLatest {
         latest: latest,
         outstanding: behavioral_equivalence_outstanding(receipt: latest, roster: roster)
       }
@@ -112,9 +103,9 @@ fn behavioral_equivalence_standing(
 
 data behavioral_equivalence_receipt_1_978fb0a5: BehavioralEquivalenceReceipt = BehavioralEquivalenceReceipt {
   sequence: 1,
-  main_sha: "978fb0a566d540d82013775724385d3d947f3342" as CommitSha,
-  instrument: "//gunbc/instruments:self-host-behavioral-equivalence" as NonEmptyStr,
-  observed_at: "2026-10-03T14:42:28Z" as NonEmptyStr,
+  main_sha: "978fb0a566d540d82013775724385d3d947f3342" as std.types.CommitSha,
+  instrument: "//gunbc/instruments:self-host-behavioral-equivalence" as std.types.NonEmptyStr,
+  observed_at: "2026-10-03T14:42:28Z" as std.types.NonEmptyStr,
   rows: [
     BehavioralEquivalenceRow { module_path: "src/v2/compiler/compile.dag", verdict: BehavioralRowHeld },
     BehavioralEquivalenceRow { module_path: "src/v2/compiler/tokenize.dag", verdict: BehavioralRowHeld },
@@ -136,9 +127,9 @@ data behavioral_equivalence_receipt_1_978fb0a5: BehavioralEquivalenceReceipt = B
 
 data behavioral_equivalence_receipt_2_bc7838f7: BehavioralEquivalenceReceipt = BehavioralEquivalenceReceipt {
   sequence: 2,
-  main_sha: "bc7838f7b46f1b5a06d577dd6a825843794a6d8a" as CommitSha,
-  instrument: "//gunbc/instruments:self-host-behavioral-equivalence" as NonEmptyStr,
-  observed_at: "2026-10-04T05:16:25Z" as NonEmptyStr,
+  main_sha: "bc7838f7b46f1b5a06d577dd6a825843794a6d8a" as std.types.CommitSha,
+  instrument: "//gunbc/instruments:self-host-behavioral-equivalence" as std.types.NonEmptyStr,
+  observed_at: "2026-10-04T05:16:25Z" as std.types.NonEmptyStr,
   rows: [
     BehavioralEquivalenceRow { module_path: "src/v2/compiler/compile.dag", verdict: BehavioralRowHeld },
     BehavioralEquivalenceRow { module_path: "src/v2/compiler/tokenize.dag", verdict: BehavioralRowHeld },
@@ -166,6 +157,6 @@ data self_host_behavioral_equivalence_receipts: List<BehavioralEquivalenceReceip
 fn current_behavioral_equivalence_standing() -> BehavioralEquivalenceStanding {
   behavioral_equivalence_standing(
     series: self_host_behavioral_equivalence_receipts,
-    roster: compiler_module_behavioral_transport_roster
+    roster: gunbc.instruments.self_host_module_behavioral_transport_roster.compiler_module_behavioral_transport_roster
   )
 }

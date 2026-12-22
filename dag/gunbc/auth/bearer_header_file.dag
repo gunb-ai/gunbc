@@ -1,14 +1,5 @@
 module gunbc.auth.bearer_header_file
 
-import std.types { String, List }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build {
-  bash_build_command_with_words,
-  bash_build_word_concat_from_nodes,
-  bash_build_word_lit,
-  bash_build_word_var,
-  bash_build_with_redir_to_file
-}
 
 data gunbc_ci_auth_header_format: String = "Authorization: Bearer %s\\n"
 
@@ -20,20 +11,20 @@ fn gunbc_ci_auth_header_file_write_command_to(header_file: String) -> String {
   join(["printf '", gunbc_ci_auth_header_format, "' \"$WIF_ACCESS_TOKEN\" > \"$", header_file, "\""], "")
 }
 
-fn gunbc_ci_auth_header_file_write_statement(header_path: Node, token_env: String) -> Node {
-  bash_build_with_redir_to_file(
-    inner: bash_build_command_with_words(words: [
-      bash_build_word_lit(text: "printf"),
-      bash_build_word_lit(text: gunbc_ci_auth_header_format),
-      bash_build_word_var(name: token_env),
+fn gunbc_ci_auth_header_file_write_statement(header_path: v2.std.node.Node, token_env: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: gunbc_ci_auth_header_format),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: token_env),
     ]),
     path: header_path,
   )
 }
 
-fn gunbc_ci_auth_header_file_args(header_path: Node) -> List<Node> {
+fn gunbc_ci_auth_header_file_args(header_path: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_word_lit(text: "-H"),
-    bash_build_word_concat_from_nodes(parts: [bash_build_word_lit(text: "@"), header_path]),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-H"),
+    v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "@"), header_path]),
   ]
 }

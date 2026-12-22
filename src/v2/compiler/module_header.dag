@@ -1,22 +1,10 @@
 module v2.compiler.module_header
 
-import std.types { List }
-import v2.compiler.grammar_reach { Reach, ReachUnbounded, Reaches, grammar_production_tail }
-import v2.compiler.parse { PreparedGrammar, PreparedModeled, PreparedModeledGrammar, PreparedVoidGrammar, parse_production_prefix_prepared }
-import v2.compiler.tokenize { LexWalkUntil, PreparedLexRules, tokenize_prefix_prepared }
-import v2.extdeps.languages.dag { qualified_name_from_module_node, qualified_name_from_parsed_module_root }
-import v2.std.compilers.lexing { Token }
-import std.algebra { is_empty }
-import std.nat { Nat, nat_add }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.text { String }
 
 type ModuleHeaderReader {
-  lex: PreparedLexRules
-  grammar: PreparedGrammar
-  tail: Reach
+  lex: v2.compiler.tokenize.PreparedLexRules
+  grammar: v2.compiler.parse.PreparedGrammar
+  tail: v2.compiler.grammar_reach.Reach
 }
 
 type ModuleHeaderRead
@@ -43,55 +31,55 @@ fn module_header_admits_cited(read: ModuleHeaderRead, cited: String) -> ModuleHe
   }
 }
 
-fn module_header_of_parsed_root(root: Node) -> ModuleHeaderRead {
-  match qualified_name_from_module_node(root: root) {
-    Rejected { diagnostics: d } =>
-      ModuleHeaderRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) }
-    Accepted { value: name, diagnostics: _ } =>
-      ModuleHeaderDeclared { module: qualified_name_to_dotted_string(qn: name) }
+fn module_header_of_parsed_root(root: v2.std.node.Node) -> ModuleHeaderRead {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      ModuleHeaderRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)) }
+    v2.std.diagnostic.Accepted { value: name, diagnostics: _ } =>
+      ModuleHeaderDeclared { module: v2.std.qualified_name.qualified_name_to_dotted_string(qn: name) }
   }
 }
 
-fn module_header_tail(grammar: PreparedGrammar) -> Reach {
+fn module_header_tail(grammar: v2.compiler.parse.PreparedGrammar) -> v2.compiler.grammar_reach.Reach {
   match grammar {
-    PreparedVoidGrammar => ReachUnbounded
-    PreparedModeled { modeled: modeled } =>
-      grammar_production_tail(productions: modeled.analysis.productions_by_name, production: ^dag_production_module_header)
+    v2.compiler.parse.PreparedVoidGrammar => v2.compiler.grammar_reach.ReachUnbounded
+    v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+      v2.compiler.grammar_reach.grammar_production_tail(productions: modeled.analysis.productions_by_name, production: ^dag_production_module_header)
   }
 }
 
-fn module_header_reader(lex: PreparedLexRules, grammar: PreparedGrammar) -> ModuleHeaderReader {
+fn module_header_reader(lex: v2.compiler.tokenize.PreparedLexRules, grammar: v2.compiler.parse.PreparedGrammar) -> ModuleHeaderReader {
   ModuleHeaderReader { lex: lex, grammar: grammar, tail: module_header_tail(grammar: grammar) }
 }
 
-fn module_header_first_window() -> Nat { 256 }
+fn module_header_first_window() -> std.nat.Nat { 256 }
 
 type ModuleHeaderWindow
   = WindowParsed { read: ModuleHeaderRead, unread: Int }
   | WindowRejected { cause: String }
 
-fn module_header_window_read(modeled: PreparedModeledGrammar, tokens: List<Token>) -> ModuleHeaderWindow {
-  match parse_production_prefix_prepared(
+fn module_header_window_read(modeled: v2.compiler.parse.PreparedModeledGrammar, tokens: std.types.List<v2.std.compilers.lexing.Token>) -> ModuleHeaderWindow {
+  match v2.compiler.parse.parse_production_prefix_prepared(
     tokens: tokens,
     validated: modeled.validated,
     analysis: modeled.analysis,
     production_name: ^dag_production_module_header
   ) {
-    Rejected { diagnostics: d } => WindowRejected { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) }
-    Accepted { value: prefix, diagnostics: _ } =>
-      match qualified_name_from_parsed_module_root(root: prefix.artifact.tree) {
-        Rejected { diagnostics: d } =>
-          WindowParsed { read: ModuleHeaderRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) }, unread: prefix.unread }
-        Accepted { value: name, diagnostics: _ } =>
-          WindowParsed { read: ModuleHeaderDeclared { module: qualified_name_to_dotted_string(qn: name) }, unread: prefix.unread }
+    v2.std.diagnostic.Rejected { diagnostics: d } => WindowRejected { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)) }
+    v2.std.diagnostic.Accepted { value: prefix, diagnostics: _ } =>
+      match v2.extdeps.languages.dag.qualified_name_from_parsed_module_root(root: prefix.artifact.tree) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          WindowParsed { read: ModuleHeaderRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)) }, unread: prefix.unread }
+        v2.std.diagnostic.Accepted { value: name, diagnostics: _ } =>
+          WindowParsed { read: ModuleHeaderDeclared { module: v2.std.qualified_name.qualified_name_to_dotted_string(qn: name) }, unread: prefix.unread }
       }
   }
 }
 
-fn module_header_window_settles(tail: Reach, unread: Int) -> Bool {
+fn module_header_window_settles(tail: v2.compiler.grammar_reach.Reach, unread: Int) -> Bool {
   match tail {
-    ReachUnbounded => false
-    Reaches { tokens: t } => unread >= t
+    v2.compiler.grammar_reach.ReachUnbounded => false
+    v2.compiler.grammar_reach.Reaches { tokens: t } => unread >= t
   }
 }
 
@@ -99,29 +87,29 @@ fn module_header_read(reader: ModuleHeaderReader, file: String, content: String)
   module_header_read_from(reader: reader, file: file, content: content, window: module_header_first_window())
 }
 
-fn module_header_read_from(reader: ModuleHeaderReader, file: String, content: String, window: Nat) -> ModuleHeaderRead {
+fn module_header_read_from(reader: ModuleHeaderReader, file: String, content: String, window: std.nat.Nat) -> ModuleHeaderRead {
   if window == 0 {
     ModuleHeaderRefused { cause: "the first window of a module header read must hold at least one scalar, since a window that holds none can never grow" }
   } else {
     match reader.grammar {
-      PreparedVoidGrammar => ModuleHeaderRefused { cause: "the prepared grammar is void, so no module header can be parsed" }
-      PreparedModeled { modeled: modeled } =>
+      v2.compiler.parse.PreparedVoidGrammar => ModuleHeaderRefused { cause: "the prepared grammar is void, so no module header can be parsed" }
+      v2.compiler.parse.PreparedModeled { modeled: modeled } =>
         match reader.tail {
-          ReachUnbounded =>
+          v2.compiler.grammar_reach.ReachUnbounded =>
             ModuleHeaderRefused { cause: "the module header production examines an unbounded number of tokens, so no window of a file can be taken for the whole" }
-          Reaches { tokens: _ } =>
-            module_header_read_window(reader: reader, modeled: modeled, file: symbol_intern_lexeme(lexeme: file), content: content, window: window)
+          v2.compiler.grammar_reach.Reaches { tokens: _ } =>
+            module_header_read_window(reader: reader, modeled: modeled, file: v2.std.node.symbol_intern_lexeme(lexeme: file), content: content, window: window)
         }
     }
   }
 }
 
-fn module_header_read_window(reader: ModuleHeaderReader, modeled: PreparedModeledGrammar, file: Symbol, content: String, window: Nat) -> ModuleHeaderRead {
-  match tokenize_prefix_prepared(text: content, file: file, prepared: reader.lex, limit: LexWalkUntil { scalars: window }) {
-    Rejected { diagnostics: d } => ModuleHeaderRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) }
-    Accepted { value: prefix, diagnostics: _ } =>
+fn module_header_read_window(reader: ModuleHeaderReader, modeled: v2.compiler.parse.PreparedModeledGrammar, file: v2.std.node.Symbol, content: String, window: std.nat.Nat) -> ModuleHeaderRead {
+  match v2.compiler.tokenize.tokenize_prefix_prepared(text: content, file: file, prepared: reader.lex, limit: (v2.compiler.tokenize.LexWalkUntil { scalars: window })) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => ModuleHeaderRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)) }
+    v2.std.diagnostic.Accepted { value: prefix, diagnostics: _ } =>
       if prefix.complete {
-        if is_empty(xs: prefix.stream.all) {
+        if std.algebra.is_empty(xs: prefix.stream.all) {
           ModuleHeaderAbsent
         } else {
           match module_header_window_read(modeled: modeled, tokens: prefix.stream.all) {
@@ -135,10 +123,10 @@ fn module_header_read_window(reader: ModuleHeaderReader, modeled: PreparedModele
             if module_header_window_settles(tail: reader.tail, unread: unread) {
               read
             } else {
-              module_header_read_window(reader: reader, modeled: modeled, file: file, content: content, window: nat_add(a: window, b: window))
+              module_header_read_window(reader: reader, modeled: modeled, file: file, content: content, window: std.nat.nat_add(a: window, b: window))
             }
           WindowRejected { cause: _ } =>
-            module_header_read_window(reader: reader, modeled: modeled, file: file, content: content, window: nat_add(a: window, b: window))
+            module_header_read_window(reader: reader, modeled: modeled, file: file, content: content, window: std.nat.nat_add(a: window, b: window))
         }
       }
   }

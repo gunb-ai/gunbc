@@ -1,331 +1,299 @@
 module test.claim.planning.piece_witness
 
-import gunbc.planning.ledger { goal_ledger }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Int, Bool, List }
-import gunbc.planning.piece { plan_index, reached_from, repeated_keys,
-  NewModule, SeedClaims, NativeTyped, Tests, TestsThatExist, TestsOwed, Approval,
-  Plan, Piece, Check, approval, plan_roots, creates, owed_tests, new_module, pid, minted, PlanningOwner, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
-  NameTooLong, NoChecks, NeedsUnknownPiece, DuplicatePiece, OwedTestsHaveNoProducer, NeedsCycle, IdentityUsedTwice, rid,
-}
-import gunbc.planning.result { Result, plan_with_results, result_refusals, results_are_admitted, deliverers, DeliversUnknownResult, ResultHasNoDeliverer, ResultHasNoChecks }
-import gunbc.planning.plan { plan, results }
-import gunbc.planning.result.repository_bindings_survive_import_removal { repository_bindings_survive_import_removal, repository_import_rewrite_witness_module }
-import gunbc.planning.result.converted_repository_rebuilds_with_v1 { converted_repository_rebuilds_with_v1, repository_source_cutover_witness_module }
-import gunbc.planning.piece.repository_source_cutover { repository_source_cutover }
-import gunbc.planning.piece.rewrite_repository_imports { rewrite_repository_imports }
-import gunbc.planning.piece.closure_is_import_free_control { closure_is_import_free_control }
-import gunbc.planning.piece.native_seven_names_homed { native_seven_names_homed, native_seven_closure_names_homed_module }
-import gunbc.planning.piece.compiler_closure_names_homed_and_types_merged { compiler_closure_names_homed_and_types_merged }
-import gunbc.planning.piece.one_standard_library { one_standard_library }
-import gunbc.planning.piece.import_grammar_and_lines_deleted { import_grammar_and_lines_deleted }
-import gunbc.planning.piece.universe_ingest_replaces_file_acquisition { universe_ingest_replaces_file_acquisition }
-import gunbc.planning.piece.native_production_admission { native_production_admission }
-import gunbc.planning.piece.native_artifact_reuse_through_request_key { native_artifact_reuse_through_request_key }
-import gunbc.planning.piece.v1_emitter_delete { v1_emitter_delete }
-import gunbc.planning.piece.v1_interpreter_delete { v1_interpreter_delete }
-import gunbc.planning.piece.native_gunbc_runs_tests_and_serves { native_gunbc_runs_tests_and_serves }
-import gunbc.planning.piece.seed_host_routes_deleted { seed_host_routes_deleted }
-import gunbc.planning.piece.seed_loader_and_caches_deleted { seed_loader_and_caches_deleted }
-import gunbc.planning.piece.seed_cargo_tests_end_with_their_subject { seed_cargo_tests_end_with_their_subject }
-import gunbc.planning.piece.seed_witness_binaries_deleted { seed_witness_binaries_deleted }
-import gunbc.planning.piece.seed_host_rust_replaced { seed_host_rust_replaced }
-import gunbc.planning.piece.v1_zero_hand_maintained_rust { v1_zero_hand_maintained_rust }
-import gunbc.planning.result.old_compiler_deleted { old_compiler_deleted }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn owed(module_path: String) -> Check { owed_tests(module_path: new_module(path: module_path)) }
+fn owed(module_path: String) -> gunbc.planning.piece.Check { gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: module_path)) }
 
-fn small(id: String, name: String, needs: List<String>) -> Piece {
-  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: name, produces: [creates(module_path: new_module(path: "t.made"))], delivers: [], needs: needs |> map(n => pid(s: n)), checks: [owed(module_path: "t.made")] }
+fn small(id: String, name: String, needs: std.types.List<String>) -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: id), identity: gunbc.planning.piece.minted(s: concat("rnfx_", id)), owner: gunbc.planning.piece.PlanningOwner, name: name, produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.piece.new_module(path: "t.made"))], delivers: [], needs: needs |> map(n => gunbc.planning.piece.pid(s: n)), checks: [owed(module_path: "t.made")] }
 }
 
-fn refusal_count(plan: Plan) -> Int { count(plan_refusals(plan: plan)) }
+fn refusal_count(plan: gunbc.planning.piece.Plan) -> Int { count(gunbc.planning.piece.plan_refusals(plan: plan)) }
 
-test fn native_seven_needs_all_seven_pieces() -> Bool { count(pieces_needed_by(plan: plan, piece: pid(s: "native-seven"))) == 7 }
+test fn native_seven_needs_all_seven_pieces() -> Bool { count(gunbc.planning.piece.pieces_needed_by(plan: gunbc.planning.plan.plan, piece: gunbc.planning.piece.pid(s: "native-seven"))) == 7 }
 
-fn checks_subject(work: Piece, subject: NewModule) -> Bool {
+fn checks_subject(work: gunbc.planning.piece.Piece, subject: gunbc.planning.piece.NewModule) -> Bool {
   any(work.checks, check => match check {
-    Tests { route: _, subject: TestsOwed { module_path } } => module_path == subject.path
-    Tests { route: _, subject: TestsThatExist { anchor } } => anchor.module_path == subject.path
-    Approval { principal: _ } => false
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsOwed { module_path } } => module_path == subject.path
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsThatExist { anchor } } => anchor.module_path == subject.path
+    gunbc.planning.piece.Approval { principal: _ } => false
   })
 }
 
 test fn the_repository_rewrite_can_start_and_has_its_own_binding_comparison() -> Bool {
-  let ready = pieces_ready(plan: plan, piece: import_grammar_and_lines_deleted.id, done: [])
-  let work = deliverers(plan: plan, result: repository_bindings_survive_import_removal.id)
-  any(ready, id => (id as String) == (rewrite_repository_imports.id as String))
-    && any(work, p => (p.id as String) == (rewrite_repository_imports.id as String)
-      && checks_subject(work: p, subject: repository_import_rewrite_witness_module))
+  let ready = gunbc.planning.piece.pieces_ready(plan: gunbc.planning.plan.plan, piece: gunbc.planning.piece.import_grammar_and_lines_deleted.import_grammar_and_lines_deleted.id, done: [])
+  let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.repository_bindings_survive_import_removal.repository_bindings_survive_import_removal.id)
+  any(ready, id => (id as String) == (gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id as String))
+    && any(work, p => (p.id as String) == (gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id as String)
+      && checks_subject(work: p, subject: gunbc.planning.result.repository_bindings_survive_import_removal.repository_import_rewrite_witness_module))
 }
 
-fn seed_checks_only(work: Piece) -> Bool {
+fn seed_checks_only(work: gunbc.planning.piece.Piece) -> Bool {
   count(work.checks) > 0 && !any(work.checks, check => match check {
-    Tests { route: SeedClaims, subject: _ } => false
-    Tests { route: NativeTyped, subject: _ } => true
-    Approval { principal: _ } => true
+    gunbc.planning.piece.Tests { route: gunbc.planning.piece.SeedClaims, subject: _ } => false
+    gunbc.planning.piece.Tests { route: gunbc.planning.piece.NativeTyped, subject: _ } => true
+    gunbc.planning.piece.Approval { principal: _ } => true
   })
 }
 
 test fn repository_cutover_requires_seed_evidence_and_leaves_native_recovery_to_the_compilers() -> Bool {
-  let index = plan_index(given: plan)
-  let rollout = reached_from(index: index, piece: repository_source_cutover.id)
-  let grammar = reached_from(index: index, piece: import_grammar_and_lines_deleted.id)
-  let work = deliverers(plan: plan, result: converted_repository_rebuilds_with_v1.id)
-  let selected = filter(plan.pieces, p => set_contains(rollout, p.id))
-  count(selected) == 2 && set_contains(rollout, rewrite_repository_imports.id)
-    && any(work, p => (p.id as String) == (repository_source_cutover.id as String)
-      && checks_subject(work: p, subject: repository_source_cutover_witness_module))
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  let rollout = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id)
+  let grammar = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.import_grammar_and_lines_deleted.import_grammar_and_lines_deleted.id)
+  let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.converted_repository_rebuilds_with_v1.converted_repository_rebuilds_with_v1.id)
+  let selected = filter(gunbc.planning.plan.plan.pieces, p => set_contains(rollout, p.id))
+  count(selected) == 2 && set_contains(rollout, gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id)
+    && any(work, p => (p.id as String) == (gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id as String)
+      && checks_subject(work: p, subject: gunbc.planning.result.converted_repository_rebuilds_with_v1.repository_source_cutover_witness_module))
     && !any(selected, p => !seed_checks_only(work: p))
-    && set_contains(grammar, repository_source_cutover.id)
-    && set_contains(grammar, compiler_closure_names_homed_and_types_merged.id)
-    && checks_subject(work: compiler_closure_names_homed_and_types_merged, subject: new_module(path: "v2.test.claim.derived_roster"))
+    && set_contains(grammar, gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id)
+    && set_contains(grammar, gunbc.planning.piece.compiler_closure_names_homed_and_types_merged.compiler_closure_names_homed_and_types_merged.id)
+    && checks_subject(work: gunbc.planning.piece.compiler_closure_names_homed_and_types_merged.compiler_closure_names_homed_and_types_merged, subject: gunbc.planning.piece.new_module(path: "v2.test.claim.derived_roster"))
 }
 
 test fn native_seven_and_compiler_closures_share_the_reporter_but_can_be_checked_separately() -> Bool {
-  let index = plan_index(given: plan)
-  let seven = reached_from(index: index, piece: native_seven_names_homed.id)
-  let compilers = reached_from(index: index, piece: compiler_closure_names_homed_and_types_merged.id)
-  set_contains(seven, closure_is_import_free_control.id)
-    && set_contains(compilers, closure_is_import_free_control.id)
-    && checks_subject(work: native_seven_names_homed, subject: native_seven_closure_names_homed_module)
-    && !set_contains(seven, rewrite_repository_imports.id)
-    && !set_contains(compilers, native_seven_names_homed.id)
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  let seven = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.native_seven_names_homed.native_seven_names_homed.id)
+  let compilers = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.compiler_closure_names_homed_and_types_merged.compiler_closure_names_homed_and_types_merged.id)
+  set_contains(seven, gunbc.planning.piece.closure_is_import_free_control.closure_is_import_free_control.id)
+    && set_contains(compilers, gunbc.planning.piece.closure_is_import_free_control.closure_is_import_free_control.id)
+    && checks_subject(work: gunbc.planning.piece.native_seven_names_homed.native_seven_names_homed, subject: gunbc.planning.piece.native_seven_names_homed.native_seven_closure_names_homed_module)
+    && !set_contains(seven, gunbc.planning.piece.rewrite_repository_imports.rewrite_repository_imports.id)
+    && !set_contains(compilers, gunbc.planning.piece.native_seven_names_homed.native_seven_names_homed.id)
 }
 
 test fn header_removal_needs_ingest_and_library_consolidation_stays_at_admission() -> Bool {
-  let index = plan_index(given: plan)
-  let grammar = reached_from(index: index, piece: import_grammar_and_lines_deleted.id)
-  let production = reached_from(index: index, piece: native_production_admission.id)
-  set_contains(grammar, universe_ingest_replaces_file_acquisition.id)
-    && set_contains(grammar, native_seven_names_homed.id)
-    && set_contains(grammar, compiler_closure_names_homed_and_types_merged.id)
-    && !set_contains(grammar, one_standard_library.id)
-    && set_contains(production, import_grammar_and_lines_deleted.id)
-    && set_contains(production, one_standard_library.id)
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  let grammar = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.import_grammar_and_lines_deleted.import_grammar_and_lines_deleted.id)
+  let production = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.native_production_admission.native_production_admission.id)
+  set_contains(grammar, gunbc.planning.piece.universe_ingest_replaces_file_acquisition.universe_ingest_replaces_file_acquisition.id)
+    && set_contains(grammar, gunbc.planning.piece.native_seven_names_homed.native_seven_names_homed.id)
+    && set_contains(grammar, gunbc.planning.piece.compiler_closure_names_homed_and_types_merged.compiler_closure_names_homed_and_types_merged.id)
+    && !set_contains(grammar, gunbc.planning.piece.one_standard_library.one_standard_library.id)
+    && set_contains(production, gunbc.planning.piece.import_grammar_and_lines_deleted.import_grammar_and_lines_deleted.id)
+    && set_contains(production, gunbc.planning.piece.one_standard_library.one_standard_library.id)
 }
 
-fn seed_deletion_ends() -> List<Piece> {
-  [v1_emitter_delete, v1_interpreter_delete, seed_host_routes_deleted, seed_loader_and_caches_deleted, seed_cargo_tests_end_with_their_subject, seed_witness_binaries_deleted, seed_host_rust_replaced, v1_zero_hand_maintained_rust]
+fn seed_deletion_ends() -> std.types.List<gunbc.planning.piece.Piece> {
+  [gunbc.planning.piece.v1_emitter_delete.v1_emitter_delete, gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete, gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted, gunbc.planning.piece.seed_loader_and_caches_deleted.seed_loader_and_caches_deleted, gunbc.planning.piece.seed_cargo_tests_end_with_their_subject.seed_cargo_tests_end_with_their_subject, gunbc.planning.piece.seed_witness_binaries_deleted.seed_witness_binaries_deleted, gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced, gunbc.planning.piece.v1_zero_hand_maintained_rust.v1_zero_hand_maintained_rust]
 }
 
-fn missing_seed_deletion_ends(given: Plan) -> List<Piece> {
-  let index = plan_index(given: given)
-  fold(deliverers(plan: given, result: old_compiler_deleted.id), init: seed_deletion_ends(), f: (left, deliverer) => {
-    let reached = reached_from(index: index, piece: deliverer.id)
+fn missing_seed_deletion_ends(given: gunbc.planning.piece.Plan) -> std.types.List<gunbc.planning.piece.Piece> {
+  let index = gunbc.planning.piece.plan_index(given: given)
+  fold(gunbc.planning.result.deliverers(plan: given, result: gunbc.planning.result.old_compiler_deleted.old_compiler_deleted.id), init: seed_deletion_ends(), f: (left, deliverer) => {
+    let reached = gunbc.planning.piece.reached_from(index: index, piece: deliverer.id)
     filter(left, p => !set_contains(reached, p.id))
   })
 }
 
-fn without_need(given: Plan, piece: Piece, need: Piece) -> Plan {
-  Plan { pieces: map(given.pieces, p => if (p.id as String) == (piece.id as String) {
-    Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: filter(p.needs, n => (n as String) != (need.id as String)), checks: p.checks }
+fn without_need(given: gunbc.planning.piece.Plan, piece: gunbc.planning.piece.Piece, need: gunbc.planning.piece.Piece) -> gunbc.planning.piece.Plan {
+  gunbc.planning.piece.Plan { pieces: map(given.pieces, p => if (p.id as String) == (piece.id as String) {
+    gunbc.planning.piece.Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: filter(p.needs, n => (n as String) != (need.id as String)), checks: p.checks }
   } else { p }) }
 }
 
 test fn the_old_compilers_deletion_reaches_every_kind_of_seed_file() -> Bool {
-  count(missing_seed_deletion_ends(given: plan)) == 0
+  count(missing_seed_deletion_ends(given: gunbc.planning.plan.plan)) == 0
 }
 
 test fn a_kind_of_seed_file_dropped_from_the_deletion_is_named() -> Bool {
-  let dropped = without_need(given: plan, piece: seed_host_rust_replaced, need: seed_witness_binaries_deleted)
-  map(missing_seed_deletion_ends(given: dropped), p => p.id as String) == [seed_witness_binaries_deleted.id as String]
+  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced, need: gunbc.planning.piece.seed_witness_binaries_deleted.seed_witness_binaries_deleted)
+  map(missing_seed_deletion_ends(given: dropped), p => p.id as String) == [gunbc.planning.piece.seed_witness_binaries_deleted.seed_witness_binaries_deleted.id as String]
 }
 
 test fn seed_caches_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
-  let needed = reached_from(index: plan_index(given: plan), piece: seed_loader_and_caches_deleted.id)
-  set_contains(needed, native_artifact_reuse_through_request_key.id) && set_contains(needed, v1_interpreter_delete.id)
+  let needed = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.seed_loader_and_caches_deleted.seed_loader_and_caches_deleted.id)
+  set_contains(needed, gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key.id) && set_contains(needed, gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id)
 }
 
 test fn seed_routes_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
-  let without = without_need(given: plan, piece: seed_host_routes_deleted, need: native_artifact_reuse_through_request_key)
-  set_contains(reached_from(index: plan_index(given: plan), piece: seed_host_routes_deleted.id), native_artifact_reuse_through_request_key.id)
-    && !set_contains(reached_from(index: plan_index(given: without), piece: seed_host_routes_deleted.id), native_artifact_reuse_through_request_key.id)
+  let without = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted, need: gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key)
+  set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted.id), gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key.id)
+    && !set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: without), piece: gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted.id), gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key.id)
 }
 
-fn owed_modules(pieces: List<Piece>) -> List<String> {
+fn owed_modules(pieces: std.types.List<gunbc.planning.piece.Piece>) -> std.types.List<String> {
   fold(pieces, init: [], f: (acc, p) => fold(p.checks, init: acc, f: (inner, check) => match check {
-    Tests { route: _, subject: TestsOwed { module_path } } => concat(inner, [module_path as String])
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsOwed { module_path } } => concat(inner, [module_path as String])
     _ => inner
   }))
 }
 
-fn ends_without_a_test_of_their_own(given: Plan) -> List<String> {
-  let shared = repeated_keys(keys: owed_modules(pieces: given.pieces))
+fn ends_without_a_test_of_their_own(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
+  let shared = gunbc.planning.piece.repeated_keys(keys: owed_modules(pieces: given.pieces))
   filter(seed_deletion_ends(), p => !any(owed_modules(pieces: [p]), m => !set_contains(shared, m))) |> map(p => p.id as String)
 }
 
 test fn each_deletion_end_owes_a_test_no_other_piece_owes() -> Bool {
-  ends_without_a_test_of_their_own(given: plan) == []
+  ends_without_a_test_of_their_own(given: gunbc.planning.plan.plan) == []
 }
 
 test fn a_deletion_end_sharing_its_test_is_named() -> Bool {
-  ends_without_a_test_of_their_own(given: Plan { pieces: concat(seed_deletion_ends(), [seed_host_rust_replaced]) }) == [seed_host_rust_replaced.id as String]
+  ends_without_a_test_of_their_own(given: gunbc.planning.piece.Plan { pieces: concat(seed_deletion_ends(), [gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced]) }) == [gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced.id as String]
 }
 
 test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_serves() -> Bool {
-  let without = without_need(given: plan, piece: v1_interpreter_delete, need: native_gunbc_runs_tests_and_serves)
-  set_contains(reached_from(index: plan_index(given: plan), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
-    && !set_contains(reached_from(index: plan_index(given: without), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
+  let without = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete, need: gunbc.planning.piece.native_gunbc_runs_tests_and_serves.native_gunbc_runs_tests_and_serves)
+  set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id), gunbc.planning.piece.native_gunbc_runs_tests_and_serves.native_gunbc_runs_tests_and_serves.id)
+    && !set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: without), piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id), gunbc.planning.piece.native_gunbc_runs_tests_and_serves.native_gunbc_runs_tests_and_serves.id)
 }
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
-  let plan = Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }
-  count(pieces_left(plan: plan, piece: pid(s: "a"), done: [])) == 2
-    && count(pieces_ready(plan: plan, piece: pid(s: "a"), done: [])) == 1
-    && count(pieces_left(plan: plan, piece: pid(s: "a"), done: [pid(s: "b")])) == 1
-    && count(filter(pieces_ready(plan: plan, piece: pid(s: "a"), done: [pid(s: "b")]), id => (id as String) == "a")) == 1
+  let plan = gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }
+  count(gunbc.planning.piece.pieces_left(plan: plan, piece: gunbc.planning.piece.pid(s: "a"), done: [])) == 2
+    && count(gunbc.planning.piece.pieces_ready(plan: plan, piece: gunbc.planning.piece.pid(s: "a"), done: [])) == 1
+    && count(gunbc.planning.piece.pieces_left(plan: plan, piece: gunbc.planning.piece.pid(s: "a"), done: [gunbc.planning.piece.pid(s: "b")])) == 1
+    && count(filter(gunbc.planning.piece.pieces_ready(plan: plan, piece: gunbc.planning.piece.pid(s: "a"), done: [gunbc.planning.piece.pid(s: "b")]), id => (id as String) == "a")) == 1
 }
 
 test fn a_two_piece_plan_is_admitted() -> Bool {
-  plan_is_admitted(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] })
+  gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] })
 }
 
 test fn a_name_over_the_limit_refuses() -> Bool {
   let long = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901"
-  let refusals = plan_refusals(plan: Plan { pieces: [small(id: "a", name: long, needs: [])] })
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: long, needs: [])] })
   count(refusals) == 1 && count(filter(refusals, r => match r {
-    NameTooLong { piece: _, length } => length == 82
+    gunbc.planning.piece.NameTooLong { piece: _, length } => length == 82
     _ => false
   })) == 1
 }
 
 test fn a_piece_with_no_checks_refuses() -> Bool {
-  let refusals = plan_refusals(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [] }] })
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [] }] })
   count(refusals) == 1 && count(filter(refusals, r => match r {
-    NoChecks { piece: _ } => true
+    gunbc.planning.piece.NoChecks { piece: _ } => true
     _ => false
   })) == 1
 }
 
 test fn one_declared_module_pairs_what_a_piece_creates_with_the_tests_it_owes() -> Bool {
-  let made = new_module(path: "t.paired")
-  plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [creates(module_path: made)], delivers: [], needs: [], checks: [owed_tests(module_path: made)] }] })
+  let made = gunbc.planning.piece.new_module(path: "t.paired")
+  gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [gunbc.planning.piece.creates(module_path: made)], delivers: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: made)] }] })
 }
 
 test fn owed_tests_nobody_produces_refuse() -> Bool {
-  let refusals = plan_refusals(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [owed(module_path: "t.nobody")] }] })
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [owed(module_path: "t.nobody")] }] })
   count(refusals) == 1 && count(filter(refusals, r => match r {
-    OwedTestsHaveNoProducer { piece: _, module_path } => (module_path as String) == "t.nobody"
+    gunbc.planning.piece.OwedTestsHaveNoProducer { piece: _, module_path } => (module_path as String) == "t.nobody"
     _ => false
   })) == 1
 }
 
 test fn a_need_on_an_unknown_piece_refuses() -> Bool {
-  let refusals = plan_refusals(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["ghost"])] })
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["ghost"])] })
   count(refusals) == 1 && count(filter(refusals, r => match r {
-    NeedsUnknownPiece { piece: _, needed } => (needed as String) == "ghost"
+    gunbc.planning.piece.NeedsUnknownPiece { piece: _, needed } => (needed as String) == "ghost"
     _ => false
   })) == 1
 }
 
 test fn two_pieces_that_need_each_other_refuse() -> Bool {
-  refusal_count(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: ["a"])] }) == 2
+  refusal_count(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: ["a"])] }) == 2
 }
 
 test fn a_repeated_id_refuses() -> Bool {
-  let twice = Plan { pieces: [small(id: "a", name: "A", needs: []), small(id: "a", name: "A again", needs: [])] }
-  count(filter(plan_refusals(plan: twice), r => match r { DuplicatePiece { piece: _ } => true  _ => false })) == 2
+  let twice = gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: []), small(id: "a", name: "A again", needs: [])] }
+  count(filter(gunbc.planning.piece.plan_refusals(plan: twice), r => match r { gunbc.planning.piece.DuplicatePiece { piece: _ } => true  _ => false })) == 2
 }
 
 test fn one_identity_on_two_pieces_refuses() -> Bool {
   let b = small(id: "b", name: "B", needs: [])
-  let shared = Piece { id: b.id, identity: minted(s: "rnfx_a"), owner: b.owner, name: b.name, produces: b.produces, delivers: b.delivers, needs: b.needs, checks: b.checks }
-  let refusals = plan_refusals(plan: Plan { pieces: [small(id: "a", name: "A", needs: []), shared] })
-  count(refusals) == 2 && all(refusals, r => match r { IdentityUsedTwice { piece: _, identity } => (identity as String) == "rnfx_a"  _ => false })
-    && plan_is_admitted(plan: Plan { pieces: [small(id: "a", name: "A", needs: []), b] })
+  let shared = gunbc.planning.piece.Piece { id: b.id, identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: b.owner, name: b.name, produces: b.produces, delivers: b.delivers, needs: b.needs, checks: b.checks }
+  let refusals = gunbc.planning.piece.plan_refusals(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: []), shared] })
+  count(refusals) == 2 && all(refusals, r => match r { gunbc.planning.piece.IdentityUsedTwice { piece: _, identity } => (identity as String) == "rnfx_a"  _ => false })
+    && gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: []), b] })
 }
 
-fn outcome(id: String) -> Result {
-  Result { id: rid(s: id), identity: minted(s: concat("rnfx_result_", id)), name: "Outcome", checks: [owed(module_path: "t.made")] }
+fn outcome(id: String) -> gunbc.planning.result.Result {
+  gunbc.planning.result.Result { id: gunbc.planning.piece.rid(s: id), identity: gunbc.planning.piece.minted(s: concat("rnfx_result_", id)), name: "Outcome", checks: [owed(module_path: "t.made")] }
 }
 
-fn delivering(id: String, results: List<String>, needs: List<String>) -> Piece {
-  Piece { id: pid(s: id), identity: minted(s: concat("rnfx_", id)), owner: PlanningOwner, name: id, produces: [], delivers: map(results, r => rid(s: r)), needs: map(needs, n => pid(s: n)), checks: [] }
+fn delivering(id: String, results: std.types.List<String>, needs: std.types.List<String>) -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: id), identity: gunbc.planning.piece.minted(s: concat("rnfx_", id)), owner: gunbc.planning.piece.PlanningOwner, name: id, produces: [], delivers: map(results, r => gunbc.planning.piece.rid(s: r)), needs: map(needs, n => gunbc.planning.piece.pid(s: n)), checks: [] }
 }
 
 test fn a_piece_takes_the_checks_of_the_result_it_delivers() -> Bool {
   let pieces = [delivering(id: "top", results: ["held"], needs: ["base"]), small(id: "base", name: "Base", needs: [])]
-  let bare = Plan { pieces: pieces }
-  let joined = plan_with_results(pieces: pieces, results: [outcome(id: "held")])
-  !plan_is_admitted(plan: bare) && plan_is_admitted(plan: joined)
-    && results_are_admitted(plan: joined, results: [outcome(id: "held")])
+  let bare = gunbc.planning.piece.Plan { pieces: pieces }
+  let joined = gunbc.planning.result.plan_with_results(pieces: pieces, results: [outcome(id: "held")])
+  !gunbc.planning.piece.plan_is_admitted(plan: bare) && gunbc.planning.piece.plan_is_admitted(plan: joined)
+    && gunbc.planning.result.results_are_admitted(plan: joined, results: [outcome(id: "held")])
     && all(filter(joined.pieces, p => (p.id as String) == "top"), p => count(p.checks) == 1)
 }
 
 test fn a_result_nobody_delivers_and_a_delivery_of_no_result_both_refuse() -> Bool {
-  let given = Plan { pieces: [delivering(id: "top", results: ["ghost"], needs: [])] }
-  let refusals = result_refusals(plan: given, results: [outcome(id: "held")])
+  let given = gunbc.planning.piece.Plan { pieces: [delivering(id: "top", results: ["ghost"], needs: [])] }
+  let refusals = gunbc.planning.result.result_refusals(plan: given, results: [outcome(id: "held")])
   count(refusals) == 2
-    && any(refusals, r => match r { DeliversUnknownResult { piece: _, result } => (result as String) == "ghost"  _ => false })
-    && any(refusals, r => match r { ResultHasNoDeliverer { result } => (result as String) == "held"  _ => false })
+    && any(refusals, r => match r { gunbc.planning.result.DeliversUnknownResult { piece: _, result } => (result as String) == "ghost"  _ => false })
+    && any(refusals, r => match r { gunbc.planning.result.ResultHasNoDeliverer { result } => (result as String) == "held"  _ => false })
 }
 
 test fn a_result_without_checks_refuses() -> Bool {
-  let empty = Result { id: rid(s: "held"), identity: minted(s: "rnfx_result_held"), name: "Outcome", checks: [] }
-  any(result_refusals(plan: Plan { pieces: [delivering(id: "top", results: ["held"], needs: [])] }, results: [empty]), r => match r { ResultHasNoChecks { result: _ } => true  _ => false })
+  let empty = gunbc.planning.result.Result { id: gunbc.planning.piece.rid(s: "held"), identity: gunbc.planning.piece.minted(s: "rnfx_result_held"), name: "Outcome", checks: [] }
+  any(gunbc.planning.result.result_refusals(plan: gunbc.planning.piece.Plan { pieces: [delivering(id: "top", results: ["held"], needs: [])] }, results: [empty]), r => match r { gunbc.planning.result.ResultHasNoChecks { result: _ } => true  _ => false })
 }
 
-test fn the_declared_results_are_admitted() -> Bool { count(results) > 0 && results_are_admitted(plan: plan, results: results) }
+test fn the_declared_results_are_admitted() -> Bool { count(gunbc.planning.plan.results) > 0 && gunbc.planning.result.results_are_admitted(plan: gunbc.planning.plan.plan, results: gunbc.planning.plan.results) }
 
 test fn a_result_is_a_goal_over_everything_its_deliverer_needs() -> Bool {
   let pieces = [delivering(id: "top", results: ["held"], needs: ["base"]), small(id: "base", name: "Base", needs: []), small(id: "apart", name: "Apart", needs: [])]
   let held = [outcome(id: "held")]
-  let rows = goal_ledger(given: plan_with_results(pieces: pieces, results: held), results: held, done: empty_set(), withheld: empty_set(), mismatched: empty_set())
+  let rows = gunbc.planning.ledger.goal_ledger(given: gunbc.planning.result.plan_with_results(pieces: pieces, results: held), results: held, done: empty_set(), withheld: empty_set(), mismatched: empty_set())
   count(rows) == 2
     && any(rows, row => row.name == "Outcome" && row.total == 2 && map(row.ready, p => p.id as String) == ["base"])
     && any(rows, row => row.name == "Apart" && row.total == 1)
 }
 
 test fn a_piece_with_needs_still_requires_a_check() -> Bool {
-  !plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "g"), identity: minted(s: "rnfx_g"), owner: PlanningOwner, name: "G", produces: [], delivers: [], needs: [pid(s: "a")], checks: [] }, small(id: "a", name: "A", needs: [])] })
+  !gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "g"), identity: gunbc.planning.piece.minted(s: "rnfx_g"), owner: gunbc.planning.piece.PlanningOwner, name: "G", produces: [], delivers: [], needs: [gunbc.planning.piece.pid(s: "a")], checks: [] }, small(id: "a", name: "A", needs: [])] })
 }
 
-test fn the_whole_plan_is_admitted() -> Bool { plan_is_admitted(plan: plan) }
+test fn the_whole_plan_is_admitted() -> Bool { gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.plan.plan) }
 
 test fn the_roots_are_the_pieces_nothing_needs() -> Bool {
-  let roots = plan_roots(plan: Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: []), small(id: "c", name: "C", needs: [])] })
+  let roots = gunbc.planning.piece.plan_roots(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: []), small(id: "c", name: "C", needs: [])] })
   count(roots) == 2 && count(filter(roots, r => (r as String) == "b")) == 0
 }
 
 test fn an_approval_is_a_check() -> Bool {
-  plan_is_admitted(plan: Plan { pieces: [Piece { id: pid(s: "a"), identity: minted(s: "rnfx_a"), owner: PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")] }] })
+  gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: [gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: "a"), identity: gunbc.planning.piece.minted(s: "rnfx_a"), owner: gunbc.planning.piece.PlanningOwner, name: "A", produces: [], delivers: [], needs: [], checks: [gunbc.planning.piece.approval(module_path: "gunbc.workspace_allocation_policy", decl_name: "workspace_operator_principal")] }] })
 }
 
 test fn a_name_is_one_line() -> Bool {
-  refusal_count(plan: Plan { pieces: [small(id: "a", name: "a\nb", needs: [])] }) == 1 &&
-    refusal_count(plan: Plan { pieces: [small(id: "b", name: "a\rb", needs: [])] }) == 1
+  refusal_count(plan: gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "a\nb", needs: [])] }) == 1 &&
+    refusal_count(plan: gunbc.planning.piece.Plan { pieces: [small(id: "b", name: "a\rb", needs: [])] }) == 1
 }
 
 test fn a_shared_dependency_is_counted_once_and_a_hold_prevents_dispatch() -> Bool {
-  let given = Plan { pieces: [
+  let given = gunbc.planning.piece.Plan { pieces: [
     small(id: "top", name: "Top", needs: ["one", "two"]),
     small(id: "one", name: "One", needs: ["base"]),
     small(id: "two", name: "Two", needs: ["base"]),
     small(id: "base", name: "Base", needs: []),
   ] }
-  let rows = goal_ledger(given: given, results: [], done: set_insert(empty_set(), "base"), withheld: set_insert(empty_set(), "one"), mismatched: empty_set())
+  let rows = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: set_insert(empty_set(), "base"), withheld: set_insert(empty_set(), "one"), mismatched: empty_set())
   count(rows) == 1 && all(rows, row =>
     row.total == 4 && row.accepted == 1 && row.owed == 3 && count(row.ready) == 1 &&
       all(row.ready, p => (p.id as String) == "two"))
 }
 
 test fn the_native_seven_plan_is_admitted() -> Bool {
-  let reached = reached_from(index: plan_index(given: plan), piece: pid(s: "native-seven"))
-  let subset = filter(plan.pieces, p => set_contains(reached, p.id))
-  count(subset) == 7 && plan_is_admitted(plan: Plan { pieces: subset })
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.pid(s: "native-seven"))
+  let subset = filter(gunbc.planning.plan.plan.pieces, p => set_contains(reached, p.id))
+  count(subset) == 7 && gunbc.planning.piece.plan_is_admitted(plan: gunbc.planning.piece.Plan { pieces: subset })
 }
 
 test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Bool {
-  let given = Plan { pieces: [
+  let given = gunbc.planning.piece.Plan { pieces: [
     small(id: "top", name: "Top", needs: ["base"]),
     small(id: "base", name: "Base", needs: []),
   ] }
   let base = set_insert(empty_set(), "base")
-  let retired = goal_ledger(given: given, results: [], done: empty_set(), withheld: base, mismatched: empty_set())
-  let mismatch = goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: base)
+  let retired = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: empty_set(), withheld: base, mismatched: empty_set())
+  let mismatch = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: base)
   count(retired) == 1 && all(retired, row => map(row.ready, p => p.id as String) == ["top"])
     && count(mismatch) == 1 && all(mismatch, row => count(row.ready) == 0 && row.accepted == 0)
 }

@@ -1,62 +1,49 @@
 module extdeps.http.server
 
-import std.unicode.scalar { ascii_lowercase }
-import extdeps.uri_path { PathTemplate, PathParamBinding }
-import std.types { HttpStatus, Port, List, NonEmptyStr, Bool, String }
-import std.nat { Nat }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.uri_path {
-  PathTemplateMatch, PathMatched, PathNotMatched,
-  match_path_template,
-  ParsedPathTemplate, MalformedPathTemplate, parse_path_template,
-}
-import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.http.server",
       decl_name: "MediaType",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data media_type_grammar_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data media_type_grammar_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110#section-8.3.1"
   }
 }
 
-data media_top_level_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data media_top_level_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc6838#section-4.2"
   }
 }
 
-data media_type_registry_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data media_type_registry_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iana.org/assignments/media-types/media-types.xhtml"
   }
 }
 
-data charset_registry_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data charset_registry_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iana.org/assignments/character-sets/character-sets.xhtml"
   }
 }
@@ -98,7 +85,7 @@ data charset_utf8: MediaTypeParameter = MediaTypeParameter { name: "charset", va
 type MediaType {
   top_level: MediaTopLevel
   subtype: String
-  parameters: List<MediaTypeParameter>
+  parameters: std.types.List<MediaTypeParameter>
 }
 
 fn media_type_parameter_wire(p: MediaTypeParameter) -> String {
@@ -123,37 +110,37 @@ data text_css_utf8: MediaType = MediaType { top_level: TopLevelText, subtype: "c
 data font_woff2: MediaType = MediaType { top_level: TopLevelFont, subtype: "woff2", parameters: [] }
 
 type HttpMethodParse
-  = KnownMethod { method: HttpMethod }
+  = KnownMethod { method: extdeps.ietf.http_semantics.HttpMethod }
   | UnknownMethod { label: String }
 
-fn http_method_label(method: HttpMethod) -> String {
+fn http_method_label(method: extdeps.ietf.http_semantics.HttpMethod) -> String {
   match method {
-    GET => "GET"
-    POST => "POST"
-    PUT => "PUT"
-    PATCH => "PATCH"
-    DELETE => "DELETE"
-    HEAD => "HEAD"
-    OPTIONS => "OPTIONS"
-    CONNECT => "CONNECT"
-    TRACE => "TRACE"
+    extdeps.ietf.http_semantics.GET => "GET"
+    extdeps.ietf.http_semantics.POST => "POST"
+    extdeps.ietf.http_semantics.PUT => "PUT"
+    extdeps.ietf.http_semantics.PATCH => "PATCH"
+    extdeps.ietf.http_semantics.DELETE => "DELETE"
+    extdeps.ietf.http_semantics.HEAD => "HEAD"
+    extdeps.ietf.http_semantics.OPTIONS => "OPTIONS"
+    extdeps.ietf.http_semantics.CONNECT => "CONNECT"
+    extdeps.ietf.http_semantics.TRACE => "TRACE"
   }
 }
 
-fn http_method_label_join(methods: List<HttpMethod>) -> String {
+fn http_method_label_join(methods: std.types.List<extdeps.ietf.http_semantics.HttpMethod>) -> String {
   join(map(methods, m => http_method_label(method: m)), ", ")
 }
 
 fn parse_http_method_label(label: String) -> HttpMethodParse {
-  if label == "GET" { KnownMethod { method: GET } }
-  else if label == "POST" { KnownMethod { method: POST } }
-  else if label == "PUT" { KnownMethod { method: PUT } }
-  else if label == "PATCH" { KnownMethod { method: PATCH } }
-  else if label == "DELETE" { KnownMethod { method: DELETE } }
-  else if label == "HEAD" { KnownMethod { method: HEAD } }
-  else if label == "OPTIONS" { KnownMethod { method: OPTIONS } }
-  else if label == "CONNECT" { KnownMethod { method: CONNECT } }
-  else if label == "TRACE" { KnownMethod { method: TRACE } }
+  if label == "GET" { KnownMethod { method: extdeps.ietf.http_semantics.GET } }
+  else if label == "POST" { KnownMethod { method: extdeps.ietf.http_semantics.POST } }
+  else if label == "PUT" { KnownMethod { method: extdeps.ietf.http_semantics.PUT } }
+  else if label == "PATCH" { KnownMethod { method: extdeps.ietf.http_semantics.PATCH } }
+  else if label == "DELETE" { KnownMethod { method: extdeps.ietf.http_semantics.DELETE } }
+  else if label == "HEAD" { KnownMethod { method: extdeps.ietf.http_semantics.HEAD } }
+  else if label == "OPTIONS" { KnownMethod { method: extdeps.ietf.http_semantics.OPTIONS } }
+  else if label == "CONNECT" { KnownMethod { method: extdeps.ietf.http_semantics.CONNECT } }
+  else if label == "TRACE" { KnownMethod { method: extdeps.ietf.http_semantics.TRACE } }
   else { UnknownMethod { label: label } }
 }
 
@@ -177,22 +164,22 @@ type HttpServerParameter {
 }
 
 type HttpStatusResponse {
-  status: HttpStatus
+  status: std.types.HttpStatus
   body_kind: HttpRequestBodyKind
 }
 
 type HttpServerRoute {
   operation_name: String
-  method: HttpMethod
-  path_template: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod
+  path_template: extdeps.uri_path.PathTemplate
   request_body: HttpRequestBodyKind
-  parameters: List<HttpServerParameter>
-  responses: List<HttpStatusResponse>
+  parameters: std.types.List<HttpServerParameter>
+  responses: std.types.List<HttpStatusResponse>
 }
 
 type HttpServerEmissionTarget {
   service_name: String
-  routes: List<HttpServerRoute>
+  routes: std.types.List<HttpServerRoute>
 }
 
 type NodeHttpRequestListener {
@@ -201,7 +188,7 @@ type NodeHttpRequestListener {
 
 type HttpServerListenConfig {
   host: String
-  port: Port
+  port: std.types.Port
 }
 
 type NodeHttpServerRouteBinding {
@@ -210,7 +197,7 @@ type NodeHttpServerRouteBinding {
 }
 
 type NodeHttpCreateServerServe {
-  route_bindings: List<NodeHttpServerRouteBinding>
+  route_bindings: std.types.List<NodeHttpServerRouteBinding>
 }
 
 type NodeHttpCreateServerEffectChain {
@@ -224,15 +211,15 @@ type NodeHttpCreateServerEmissionTarget {
 }
 
 type ServedStaticRoute {
-  method: HttpMethod
-  path_pattern: PathTemplate
+  method: extdeps.ietf.http_semantics.HttpMethod
+  path_pattern: extdeps.uri_path.PathTemplate
   body: String
   content_type: MediaType
-  status_on_hit: HttpStatus
+  status_on_hit: std.types.HttpStatus
 }
 
 type ServedStaticRouteTable {
-  routes: List<ServedStaticRoute>
+  routes: std.types.List<ServedStaticRoute>
 }
 
 type RequestSecurityContext<AccessPath, Authentication> {
@@ -241,7 +228,7 @@ type RequestSecurityContext<AccessPath, Authentication> {
 }
 
 type ServeHttpRequest<AccessPath, Authentication> {
-  method: HttpMethod
+  method: extdeps.ietf.http_semantics.HttpMethod
   path: String
   body: String
   security: RequestSecurityContext<AccessPath, Authentication>
@@ -257,7 +244,7 @@ type ServeRequestHeaderReading
   | ServeRequestHeaderSingle { value: String }
   | ServeRequestHeaderRepeated { occurrences: Int }
 
-fn serve_request_header_reading(headers: List<ServeRequestHeader>, name: String) -> ServeRequestHeaderReading {
+fn serve_request_header_reading(headers: std.types.List<ServeRequestHeader>, name: String) -> ServeRequestHeaderReading {
   let values = headers |> flat_map(h => if h.name == name { [h.value] } else { [] })
   if count(values) > 1 {
     ServeRequestHeaderRepeated { occurrences: count(values) }
@@ -270,21 +257,21 @@ fn serve_request_header_reading(headers: List<ServeRequestHeader>, name: String)
 }
 
 type ServeHttpResponse {
-  status: HttpStatus
+  status: std.types.HttpStatus
   content_type: MediaType
   body: String
-  headers: List<ServeResponseHeader>
+  headers: std.types.List<ServeResponseHeader>
 }
 
 type ServeWireResponse {
   status: Int
   content_type_label: String
   body: String
-  headers: List<ServeWireHeader>
+  headers: std.types.List<ServeWireHeader>
 }
 
 type ServeResponseHeader
-  = ServeResponseHeaderLocation { location: NonEmptyStr }
+  = ServeResponseHeaderLocation { location: std.types.NonEmptyStr }
   | ServeResponseHeaderSetCookie { cookie: SetCookie }
   | ServeResponseHeaderNoStore
   | ServeResponseHeaderCacheImmutable { max_age_seconds: Int }
@@ -296,13 +283,13 @@ type CookieSameSite
   | CookieSameSiteNone
 
 type SetCookie {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   value: String
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   secure: Bool
   http_only: Bool
   same_site: CookieSameSite?
-  max_age_seconds: Nat
+  max_age_seconds: std.nat.Nat
 }
 
 fn cookie_same_site_wire(s: CookieSameSite) -> String {
@@ -345,7 +332,7 @@ fn header_field_name_code_point(c: Int) -> Bool {
     || c == 45 || c == 46 || c == 94 || c == 95 || c == 96 || c == 124 || c == 126
 }
 
-fn serve_framing_header_names() -> List<String> {
+fn serve_framing_header_names() -> std.types.List<String> {
   ["content-length", "content-type", "connection", "transfer-encoding"]
 }
 
@@ -353,8 +340,8 @@ data serve_location_field_name: String = "Location"
 data serve_set_cookie_field_name: String = "Set-Cookie"
 data serve_cache_control_field_name: String = "Cache-Control"
 
-fn serve_typed_arm_header_names() -> List<String> {
-  [ascii_lowercase(s: serve_location_field_name), ascii_lowercase(s: serve_set_cookie_field_name), ascii_lowercase(s: serve_cache_control_field_name)]
+fn serve_typed_arm_header_names() -> std.types.List<String> {
+  [std.unicode.scalar.ascii_lowercase(s: serve_location_field_name), std.unicode.scalar.ascii_lowercase(s: serve_set_cookie_field_name), std.unicode.scalar.ascii_lowercase(s: serve_cache_control_field_name)]
 }
 
 fn serve_header_name_is_token(name: String) -> Bool {
@@ -362,12 +349,12 @@ fn serve_header_name_is_token(name: String) -> Bool {
 }
 
 fn serve_header_name_is_framing(name: String) -> Bool {
-  let folded = ascii_lowercase(s: name)
+  let folded = std.unicode.scalar.ascii_lowercase(s: name)
   (serve_framing_header_names() |> filter(n => n == folded) |> count) > 0
 }
 
 fn serve_header_name_is_typed_arm(name: String) -> Bool {
-  let folded = ascii_lowercase(s: name)
+  let folded = std.unicode.scalar.ascii_lowercase(s: name)
   (serve_typed_arm_header_names() |> filter(n => n == folded) |> count) > 0
 }
 
@@ -402,7 +389,7 @@ fn serve_response_header_wire(header: ServeResponseHeader) -> ServeWireHeader {
   }
 }
 
-fn serve_response_headers_wire(headers: List<ServeResponseHeader>) -> List<ServeWireHeader> {
+fn serve_response_headers_wire(headers: std.types.List<ServeResponseHeader>) -> std.types.List<ServeWireHeader> {
   map(headers, h => serve_response_header_wire(header: h))
 }
 
@@ -410,7 +397,7 @@ fn serve_wire_response(r: ServeHttpResponse) -> ServeWireResponse {
   serve_wire_response_with_headers(r: r, headers: r.headers)
 }
 
-fn serve_wire_response_with_headers(r: ServeHttpResponse, headers: List<ServeResponseHeader>) -> ServeWireResponse {
+fn serve_wire_response_with_headers(r: ServeHttpResponse, headers: std.types.List<ServeResponseHeader>) -> ServeWireResponse {
   ServeWireResponse {
     status: r.status,
     content_type_label: media_type_wire_label(m: r.content_type),
@@ -421,39 +408,39 @@ fn serve_wire_response_with_headers(r: ServeHttpResponse, headers: List<ServeRes
 
 type ServedRoute<H>
   = StaticRoute { route: ServedStaticRoute }
-  | DynamicRoute { method: HttpMethod, path_pattern: PathTemplate, handler: H }
+  | DynamicRoute { method: extdeps.ietf.http_semantics.HttpMethod, path_pattern: extdeps.uri_path.PathTemplate, handler: H }
 
 type ServedRouteTable<H> {
-  routes: List<ServedRoute<H>>
+  routes: std.types.List<ServedRoute<H>>
 }
 
 type RouteSelection<H>
   = SelectedStatic { route: ServedStaticRoute }
-  | SelectedDynamic { handler: H, params: List<PathParamBinding> }
-  | MethodNotAllowed { allowed: List<HttpMethod> }
+  | SelectedDynamic { handler: H, params: std.types.List<extdeps.uri_path.PathParamBinding> }
+  | MethodNotAllowed { allowed: std.types.List<extdeps.ietf.http_semantics.HttpMethod> }
   | NoRouteMatched
 
-fn served_route_method<H>(r: ServedRoute<H>) -> HttpMethod {
+fn served_route_method<H>(r: ServedRoute<H>) -> extdeps.ietf.http_semantics.HttpMethod {
   match r {
     StaticRoute { route: s } => s.method
     DynamicRoute { method: m, path_pattern: _, handler: _ } => m
   }
 }
 
-fn served_route_pattern<H>(r: ServedRoute<H>) -> PathTemplate {
+fn served_route_pattern<H>(r: ServedRoute<H>) -> extdeps.uri_path.PathTemplate {
   match r {
     StaticRoute { route: s } => s.path_pattern
     DynamicRoute { method: _, path_pattern: p, handler: _ } => p
   }
 }
 
-fn serve_route_hit<H>(r: ServedRoute<H>, method: HttpMethod, path: String) -> RouteSelection<H> {
+fn serve_route_hit<H>(r: ServedRoute<H>, method: extdeps.ietf.http_semantics.HttpMethod, path: String) -> RouteSelection<H> {
   if !(served_route_method(r: r) == method) {
     NoRouteMatched
   } else {
-    match match_path_template(template: served_route_pattern(r: r), path: path) {
-      PathNotMatched => NoRouteMatched
-      PathMatched { params: ps } =>
+    match extdeps.uri_path.match_path_template(template: served_route_pattern(r: r), path: path) {
+      extdeps.uri_path.PathNotMatched => NoRouteMatched
+      extdeps.uri_path.PathMatched { params: ps } =>
         match r {
           StaticRoute { route: s } => SelectedStatic { route: s }
           DynamicRoute { method: _, path_pattern: _, handler: h } =>
@@ -463,16 +450,16 @@ fn serve_route_hit<H>(r: ServedRoute<H>, method: HttpMethod, path: String) -> Ro
   }
 }
 
-fn serve_allowed_methods<H>(table: ServedRouteTable<H>, path: String) -> List<HttpMethod> {
+fn serve_allowed_methods<H>(table: ServedRouteTable<H>, path: String) -> std.types.List<extdeps.ietf.http_semantics.HttpMethod> {
   table.routes
-    |> filter(r => match match_path_template(template: served_route_pattern(r: r), path: path) {
-      PathMatched { params: _ } => true
-      PathNotMatched => false
+    |> filter(r => match extdeps.uri_path.match_path_template(template: served_route_pattern(r: r), path: path) {
+      extdeps.uri_path.PathMatched { params: _ } => true
+      extdeps.uri_path.PathNotMatched => false
     })
     |> map(r => served_route_method(r: r))
 }
 
-fn serve_select_route<H>(table: ServedRouteTable<H>, method: HttpMethod, path: String) -> RouteSelection<H> {
+fn serve_select_route<H>(table: ServedRouteTable<H>, method: extdeps.ietf.http_semantics.HttpMethod, path: String) -> RouteSelection<H> {
   let hit = fold(table.routes, init: NoRouteMatched, f: (acc, r) =>
     match acc {
       SelectedStatic { route: _ } => acc
@@ -497,7 +484,7 @@ fn serve_select_route<H>(table: ServedRouteTable<H>, method: HttpMethod, path: S
 }
 
 type ServedRouteSpec<H> {
-  method: HttpMethod
+  method: extdeps.ietf.http_semantics.HttpMethod
   raw: String
   handler: H
 }
@@ -511,15 +498,15 @@ type ServedRouteBuildRow<H>
   | ServedRouteRowRefused { raw: String, segment: String, reason: String }
 
 fn served_route_build_row<H>(spec: ServedRouteSpec<H>) -> ServedRouteBuildRow<H> {
-  match parse_path_template(raw: spec.raw) {
-    MalformedPathTemplate { raw: r, segment: s, reason: why } =>
+  match extdeps.uri_path.parse_path_template(raw: spec.raw) {
+    extdeps.uri_path.MalformedPathTemplate { raw: r, segment: s, reason: why } =>
       ServedRouteRowRefused { raw: r, segment: s, reason: why }
-    ParsedPathTemplate { template: tpl } =>
+    extdeps.uri_path.ParsedPathTemplate { template: tpl } =>
       ServedRouteRowBuilt { route: DynamicRoute { method: spec.method, path_pattern: tpl, handler: spec.handler } }
   }
 }
 
-fn serve_build_route_table<H>(specs: List<ServedRouteSpec<H>>) -> ServedRouteTableBuild<H> {
+fn serve_build_route_table<H>(specs: std.types.List<ServedRouteSpec<H>>) -> ServedRouteTableBuild<H> {
   let rows = map(specs, spec => served_route_build_row(spec: spec))
   let first_refusal = fold(rows, init: none, f: (acc, r) =>
     match acc {

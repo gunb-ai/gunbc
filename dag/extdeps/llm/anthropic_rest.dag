@@ -1,26 +1,9 @@
 module extdeps.llm.anthropic_rest
 
-import extdeps.ietf.http_semantics { POST }
-import extdeps.llm.anthropic_messages_api {
-  AnthropicChatMessage,
-  AnthropicMessages200Body,
-  AnthropicStopReason,
-  current_api_version
-}
-import extdeps.llm.anthropic_errors { AnthropicErrorShape }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.types { NonEmptyStr, Unit, Secret }
-import std.optional { Present, Absent }
-import extdeps.api_rate_limit { UpstreamRateLimit, RateLimitPeriod, PerMinute }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { POST }
-import extdeps.transports.rest { RestResult, RestRefused, RestRefusal, rest_credential_absent }
-import extdeps.shell.credentials { env_credential }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.anthropic.com/en/docs/claude-code"
   }
 }
@@ -34,11 +17,11 @@ service llm.Anthropic {
   }
 
   operation Messages {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       model: String
-      messages: List<AnthropicChatMessage>
+      messages: List<extdeps.llm.anthropic_messages_api.AnthropicChatMessage>
       max_tokens: Int = 4096
       temperature: Float?
       system: String?
@@ -46,25 +29,25 @@ service llm.Anthropic {
     output {
       content: String from "content/0/text"
       model: String from "model"
-      stop_reason: AnthropicStopReason from "stop_reason"
+      stop_reason: extdeps.llm.anthropic_messages_api.AnthropicStopReason from "stop_reason"
       input_tokens: Int from "usage/input_tokens"
       output_tokens: Int from "usage/output_tokens"
     }
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/messages",
       body: { model: model, messages: messages, max_tokens: max_tokens, temperature: temperature, system: system },
-      headers: { "anthropic-version": current_api_version.version }
+      headers: { "anthropic-version": extdeps.llm.anthropic_messages_api.current_api_version.version }
     }
     response {
-      200 => AnthropicMessages200Body
-      400 => AnthropicErrorShape
-      401 => AnthropicErrorShape
-      403 => AnthropicErrorShape
-      404 => AnthropicErrorShape
-      429 => AnthropicErrorShape
-      529 => AnthropicErrorShape
-      5xx => AnthropicErrorShape
+      200 => extdeps.llm.anthropic_messages_api.AnthropicMessages200Body
+      400 => extdeps.llm.anthropic_errors.AnthropicErrorShape
+      401 => extdeps.llm.anthropic_errors.AnthropicErrorShape
+      403 => extdeps.llm.anthropic_errors.AnthropicErrorShape
+      404 => extdeps.llm.anthropic_errors.AnthropicErrorShape
+      429 => extdeps.llm.anthropic_errors.AnthropicErrorShape
+      529 => extdeps.llm.anthropic_errors.AnthropicErrorShape
+      5xx => extdeps.llm.anthropic_errors.AnthropicErrorShape
     }
   }
 
@@ -99,27 +82,27 @@ service llm.Anthropic {
   }
 }
 
-data anthropic_messages_rate_limit: UpstreamRateLimit = UpstreamRateLimit { upstream: "anthropic" as NonEmptyStr, scope: "messages" as NonEmptyStr, requests: 1000, period: PerMinute }
+data anthropic_messages_rate_limit: extdeps.api_rate_limit.UpstreamRateLimit = extdeps.api_rate_limit.UpstreamRateLimit { upstream: "anthropic" as std.types.NonEmptyStr, scope: "messages" as std.types.NonEmptyStr, requests: 1000, period: extdeps.api_rate_limit.PerMinute }
 
 
-data anthropic_api_key_env: NonEmptyStr = "ANTHROPIC_API_KEY" as NonEmptyStr
+data anthropic_api_key_env: std.types.NonEmptyStr = "ANTHROPIC_API_KEY" as std.types.NonEmptyStr
 
 type AnthropicApiKeyRead
   = AnthropicApiKeyObserved { key: Secret }
-  | AnthropicApiKeyUnavailable { refusal: RestRefusal }
+  | AnthropicApiKeyUnavailable { refusal: extdeps.transports.rest.RestRefusal }
 
 fn anthropic_api_key_from_environment() -> AnthropicApiKeyRead {
-  match env_credential(env_var: anthropic_api_key_env).token {
-    Present { value: key } => AnthropicApiKeyObserved { key: key }
-    Absent => AnthropicApiKeyUnavailable {
-      refusal: rest_credential_absent(evidence: anthropic_api_key_env, profile: "extdeps.llm.anthropic_rest", action: "present an Anthropic API key"),
+  match extdeps.shell.credentials.env_credential(env_var: anthropic_api_key_env).token {
+    std.optional.Present { value: key } => AnthropicApiKeyObserved { key: key }
+    std.optional.Absent => AnthropicApiKeyUnavailable {
+      refusal: extdeps.transports.rest.rest_credential_absent(evidence: anthropic_api_key_env, profile: "extdeps.llm.anthropic_rest", action: "present an Anthropic API key"),
     }
   }
 }
 
-fn anthropic_rest_with_environment_key<T>(call: fn(Secret) -> RestResult<T>) -> RestResult<T> {
+fn anthropic_rest_with_environment_key<T>(call: fn(Secret) -> extdeps.transports.rest.RestResult<T>) -> extdeps.transports.rest.RestResult<T> {
   match anthropic_api_key_from_environment() {
     AnthropicApiKeyObserved { key } => call(key)
-    AnthropicApiKeyUnavailable { refusal } => RestRefused { refusal: refusal }
+    AnthropicApiKeyUnavailable { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   }
 }

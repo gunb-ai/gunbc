@@ -1,93 +1,61 @@
 module v2.test.claim.tokenize.annotation_channel
 
-import std.live_tree { LiveTreeDisposition }
-import v2.std.node { symbol_lexeme }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { fold_list, length }
-import std.source_annotation { LeadingAfterLineIndent, TrailingAfterSemanticToken }
-import v2.std.compilers.lexing {
-  AnnotationRule,
-  TokenRule,
-  TriviaRule,
-  LexPattern,
-  LexRuleSet,
-  LexArtifact,
-  CharClassPattern,
-  LiteralPattern,
-  OneOrMorePattern,
-  RepeatPattern,
-  SequencePattern,
-  EmptyPattern,
-  IdentContinueChar,
-  LineCommentTextChar,
-  WhitespaceChar,
-  lex_artifact_annotations,
-  lex_artifact_semantic_tokens,
-  UnboundSourceAnnotation,
-  token_stream_all,
-}
-import v2.compiler.tokenize {
-  LexRuleAnnotation, LexRuleBeyond, LexRuleToken, LexRuleTrivia, LexRuleNoMatch,
-  lex_try_rule, lex_walk, lex_walk_artifact
-}
-import std.host_text { chars }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn annotation_pattern() -> LexPattern {
-  SequencePattern {
-    left: LiteralPattern { text: "//" },
-    right: RepeatPattern { element: CharClassPattern { class: LineCommentTextChar } }
+fn annotation_pattern() -> v2.std.compilers.lexing.LexPattern {
+  v2.std.compilers.lexing.SequencePattern {
+    left: v2.std.compilers.lexing.LiteralPattern { text: "//" },
+    right: v2.std.compilers.lexing.RepeatPattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.LineCommentTextChar } }
   }
 }
 
-fn test_rules() -> LexRuleSet {
-  LexRuleSet {
+fn test_rules() -> v2.std.compilers.lexing.LexRuleSet {
+  v2.std.compilers.lexing.LexRuleSet {
     rules: [
-      AnnotationRule { annotation_class: ^line_comment, pattern: annotation_pattern() },
-      TriviaRule { pattern: OneOrMorePattern { element: CharClassPattern { class: WhitespaceChar } } },
-      TokenRule { token_class: ^ident, pattern: OneOrMorePattern { element: CharClassPattern { class: IdentContinueChar } } }
+      v2.std.compilers.lexing.AnnotationRule { annotation_class: ^line_comment, pattern: annotation_pattern() },
+      v2.std.compilers.lexing.TriviaRule { pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.WhitespaceChar } } },
+      v2.std.compilers.lexing.TokenRule { token_class: ^ident, pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentContinueChar } } }
     ],
     modes: []
   }
 }
 
 fn annotation_count_rendered(source: String) -> String {
-  match lex_walk_artifact(source: source, file: ^probe, rules: test_rules()) {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^probe, rules: test_rules()) {
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
-      to_string(length(xs: lex_artifact_annotations(artifact: a)))
+      to_string(std.algebra.length(xs: v2.std.compilers.lexing.lex_artifact_annotations(artifact: a)))
     v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSED"
   }
 }
 
 fn token_identity(source: String) -> String {
-  match lex_walk_artifact(source: source, file: ^probe, rules: test_rules()) {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^probe, rules: test_rules()) {
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
-      fold_list(
-        xs: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: a)),
+      std.algebra.fold_list(
+        xs: v2.std.compilers.lexing.token_stream_all(stream: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: a)),
         empty: "",
-        cons: fn(acc, t) { concat(acc, concat("|", concat(symbol_lexeme(sym: t.class), concat(":", t.lexeme)))) }
+        cons: fn(acc, t) { concat(acc, concat("|", concat(v2.std.node.symbol_lexeme(sym: t.class), concat(":", t.lexeme)))) }
       )
     v2.std.diagnostic.Rejected { diagnostics: _ } => "REFUSED"
   }
 }
 
-fn annotations_of(source: String) -> List<UnboundSourceAnnotation> {
-  match lex_walk_artifact(source: source, file: ^probe, rules: test_rules()) {
-    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => lex_artifact_annotations(artifact: a)
+fn annotations_of(source: String) -> List<v2.std.compilers.lexing.UnboundSourceAnnotation> {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^probe, rules: test_rules()) {
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => v2.std.compilers.lexing.lex_artifact_annotations(artifact: a)
     v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
 test fn annotation_rule_routes_to_the_annotation_arm() -> Bool {
-  match lex_try_rule(rule: AnnotationRule { annotation_class: ^line_comment, pattern: annotation_pattern() }, source: "// hi") {
-    LexRuleAnnotation { class: c, lexeme: _, remaining: _ } => c == ^line_comment
-    LexRuleToken { class: _, lexeme: _, remaining: _ } => false
+  match v2.compiler.tokenize.lex_try_rule(rule: (v2.std.compilers.lexing.AnnotationRule { annotation_class: ^line_comment, pattern: annotation_pattern() }), source: "// hi") {
+    v2.compiler.tokenize.LexRuleAnnotation { class: c, lexeme: _, remaining: _ } => c == ^line_comment
+    v2.compiler.tokenize.LexRuleToken { class: _, lexeme: _, remaining: _ } => false
     LexRuleModalToken { class: _, lexeme: _, remaining: _, transition: _ } => false
-    LexRuleBeyond => false
-    LexRuleTrivia { lexeme: _, remaining: _ } => false
-    LexRuleNoMatch => false
+    v2.compiler.tokenize.LexRuleBeyond => false
+    v2.compiler.tokenize.LexRuleTrivia { lexeme: _, remaining: _ } => false
+    v2.compiler.tokenize.LexRuleNoMatch => false
   }
 }
 
@@ -109,7 +77,7 @@ test fn leading_and_trailing_placements_differ() -> Bool {
     Present { value: lv } =>
       match t {
         Present { value: tv } =>
-          lv.placement == LeadingAfterLineIndent && tv.placement == TrailingAfterSemanticToken
+          lv.placement == std.source_annotation.LeadingAfterLineIndent && tv.placement == std.source_annotation.TrailingAfterSemanticToken
         Absent => false
       }
     Absent => false
@@ -121,10 +89,10 @@ test fn annotation_at_eof_is_still_captured() -> Bool {
 }
 
 test fn zero_width_annotation_rule_refuses_rather_than_looping() -> Bool {
-  match lex_walk_artifact(
+  match v2.compiler.tokenize.lex_walk_artifact(
     source: "a",
     file: ^probe,
-    rules: LexRuleSet { rules: [ AnnotationRule { annotation_class: ^empty_ann, pattern: EmptyPattern } ], modes: [] }
+    rules: (v2.std.compilers.lexing.LexRuleSet { rules: [ (v2.std.compilers.lexing.AnnotationRule { annotation_class: ^empty_ann, pattern: v2.std.compilers.lexing.EmptyPattern }) ], modes: [] })
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -136,37 +104,37 @@ test fn source_without_annotations_captures_none() -> Bool {
 }
 
 test fn lex_walk_projection_drops_annotations_but_keeps_tokens() -> Bool {
-  match lex_walk(source: "a\n// note\nb\n", file: ^probe, rules: test_rules()) {
+  match v2.compiler.tokenize.lex_walk(source: "a\n// note\nb\n", file: ^probe, rules: test_rules()) {
     v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
-      fold_list(
-        xs: token_stream_all(stream: stream),
+      std.algebra.fold_list(
+        xs: v2.std.compilers.lexing.token_stream_all(stream: stream),
         empty: "",
-        cons: fn(acc, t) { concat(acc, concat("|", concat(symbol_lexeme(sym: t.class), concat(":", t.lexeme)))) }
+        cons: fn(acc, t) { concat(acc, concat("|", concat(v2.std.node.symbol_lexeme(sym: t.class), concat(":", t.lexeme)))) }
       ) == token_identity(source: "a\nb\n")
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn line_spanning_rules(token_text: String) -> LexRuleSet {
-  LexRuleSet {
+fn line_spanning_rules(token_text: String) -> v2.std.compilers.lexing.LexRuleSet {
+  v2.std.compilers.lexing.LexRuleSet {
     rules: [
-      AnnotationRule { annotation_class: ^line_comment, pattern: annotation_pattern() },
-      TokenRule { token_class: ^spanning, pattern: LiteralPattern { text: token_text } }
+      v2.std.compilers.lexing.AnnotationRule { annotation_class: ^line_comment, pattern: annotation_pattern() },
+      v2.std.compilers.lexing.TokenRule { token_class: ^spanning, pattern: v2.std.compilers.lexing.LiteralPattern { text: token_text } }
     ],
     modes: []
   }
 }
 
 fn placement_after_spanning_token(token_text: String) -> String {
-  match lex_walk_artifact(source: chars(text: concat(token_text, "// note")), file: ^probe, rules: line_spanning_rules(token_text: token_text)) {
+  match v2.compiler.tokenize.lex_walk_artifact(source: std.host_text.chars(text: concat(token_text, "// note")), file: ^probe, rules: line_spanning_rules(token_text: token_text)) {
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
-      fold_list(
-        xs: lex_artifact_annotations(artifact: a),
+      std.algebra.fold_list(
+        xs: v2.std.compilers.lexing.lex_artifact_annotations(artifact: a),
         empty: "",
         cons: fn(acc, ann) {
           concat(acc, match ann.placement {
-            LeadingAfterLineIndent => "LEADING"
-            TrailingAfterSemanticToken => "TRAILING"
+            std.source_annotation.LeadingAfterLineIndent => "LEADING"
+            std.source_annotation.TrailingAfterSemanticToken => "TRAILING"
           })
         }
       )

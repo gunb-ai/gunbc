@@ -1,11 +1,7 @@
 module v2.test.claim.enforcement.flat_namespace_receipt_imports
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.decl_ref { DeclarationRef }
-import gunbc.recurring_failure_mode.bare_name_resolved_only_by_the_flat_namespace { bare_name_resolved_only_by_the_flat_namespace }
-import v2.lens.module_graph { module_imports_module }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type ReceiptedCallEdge {
   caller_module: String
@@ -21,7 +17,7 @@ data receipted_call_edges: List<ReceiptedCallEdge> = [
 ]
 
 fn is_receipted(e: ReceiptedCallEdge) -> Bool {
-  bare_name_resolved_only_by_the_flat_namespace.evidence
+  gunbc.recurring_failure_mode.bare_name_resolved_only_by_the_flat_namespace.bare_name_resolved_only_by_the_flat_namespace.evidence
     |> any(d => d.module_path == e.caller_module && d.decl_name == e.caller_decl)
 }
 
@@ -30,7 +26,7 @@ fn refused_edges() -> FreeMonoid<String> {
     xs: receipted_call_edges,
     empty: [],
     cons: fn(acc, e) {
-      if is_receipted(e: e) && module_imports_module(module_name: e.caller_module, imported: e.owner_module) {
+      if is_receipted(e: e) && v2.lens.module_graph.module_imports_module(module_name: e.caller_module, imported: e.owner_module) {
         acc
       } else {
         list_snoc_item(xs: acc, item: concat(e.caller_module, concat(" -> ", e.owner_module)))

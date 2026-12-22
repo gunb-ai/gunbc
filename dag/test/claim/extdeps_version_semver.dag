@@ -1,19 +1,5 @@
 module test.claim.extdeps_version_semver
 
-import std.host_text { chars }
-import extdeps.version.semver { semver_compare, semver_compare_identifier, semver_numeric_field, semver_scheme, semver_to_version_identity, semver_version_label, semver_version_parse }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  row_count,
-  rows_all,
-  selector_classes,
-  severity_either,
-  single_module_fixture,
-  measure_occurrences
-}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -23,23 +9,23 @@ fn semver_identity_1_0_0() -> SemVerIdentity { "1.0.0" }
 fn semver_constraint_one() -> SemVerConstraint { "1" }
 
 fn semver_1_0_0() -> SemVerVersion? {
-  semver_version_parse(cps: chars(text: "1.0.0" as String))
+  extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0" as String))
 }
 
 fn semver_1_0_0_alpha() -> SemVerVersion? {
-  semver_version_parse(cps: chars(text: "1.0.0-alpha" as String))
+  extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0-alpha" as String))
 }
 
 fn semver_1_0_0_alpha_1() -> SemVerVersion? {
-  semver_version_parse(cps: chars(text: "1.0.0-alpha.1" as String))
+  extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0-alpha.1" as String))
 }
 
 fn semver_1_0_0_alpha_0() -> SemVerVersion? {
-  semver_version_parse(cps: chars(text: "1.0.0-0.alpha.1" as String))
+  extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0-0.alpha.1" as String))
 }
 
 fn semver_1_0_0_build_1() -> SemVerVersion? {
-  semver_version_parse(cps: chars(text: "1.0.0+1" as String))
+  extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0+1" as String))
 }
 
 test fn w_semver_identity_inhabits_version_identity() -> Bool {
@@ -55,24 +41,24 @@ test fn w_identity_distinct_from_constraint() -> Bool {
 }
 
 test fn w_semver_scheme_equality_compare() -> Bool {
-  match semver_scheme.compare("1.0.0", "1.0.0") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0", "1.0.0") {
     VersionCompared { ordering: v } => v == std.algebra.Equal
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_wire_label_ordering() -> Bool {
-  match semver_scheme.compare("1.0.0", "2.0.0") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0", "2.0.0") {
     VersionCompared { ordering: v } => v == std.algebra.Less
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_compare_identifier_numeric_less_than_alphanumeric() -> Bool {
-  match semver_numeric_field(cps: chars(text: "1" as String)) {
+  match extdeps.version.semver.semver_numeric_field(cps: std.host_text.chars(text: "1" as String)) {
     Absent => false
     Present { value: digits } =>
-      match semver_compare_identifier(
+      match extdeps.version.semver.semver_compare_identifier(
         a: SemVerNumericIdentifier { digits: digits },
         b: SemVerAlphanumericIdentifier { label: "alpha" }
       ) {
@@ -85,14 +71,14 @@ test fn w_semver_compare_identifier_numeric_less_than_alphanumeric() -> Bool {
 test fn w_semver_version_label_core() -> Bool {
   match semver_1_0_0() {
     Absent => false
-    Present { value: v } => semver_version_label(v: v) == "1.0.0"
+    Present { value: v } => extdeps.version.semver.semver_version_label(v: v) == "1.0.0"
   }
 }
 
 test fn w_semver_version_label_pre_release() -> Bool {
   match semver_1_0_0_alpha_0() {
     Absent => false
-    Present { value: v } => semver_version_label(v: v) == "1.0.0-0.alpha.1"
+    Present { value: v } => extdeps.version.semver.semver_version_label(v: v) == "1.0.0-0.alpha.1"
   }
 }
 
@@ -103,8 +89,8 @@ test fn w_semver_version_label_build_ignored_in_compare() -> Bool {
       match semver_1_0_0_build_1() {
         Absent => false
         Present { value: right } =>
-          semver_version_label(v: right) == "1.0.0+1"
-            && semver_compare(a: left, b: right) == std.algebra.Equal
+          extdeps.version.semver.semver_version_label(v: right) == "1.0.0+1"
+            && extdeps.version.semver.semver_compare(a: left, b: right) == std.algebra.Equal
       }
   }
 }
@@ -116,7 +102,7 @@ test fn w_semver_compare_pre_release_less_than_release() -> Bool {
       match semver_1_0_0() {
         Absent => false
         Present { value: rel } =>
-          match semver_compare(a: pre, b: rel) {
+          match extdeps.version.semver.semver_compare(a: pre, b: rel) {
             Less => true
             _ => false
           }
@@ -131,9 +117,9 @@ test fn w_semver_compare_pre_release_longer_set_greater() -> Bool {
       match semver_1_0_0_alpha_1() {
         Absent => false
         Present { value: longer } =>
-          match semver_compare(a: shorter, b: longer) {
+          match extdeps.version.semver.semver_compare(a: shorter, b: longer) {
             Less =>
-              match semver_compare(a: longer, b: shorter) {
+              match extdeps.version.semver.semver_compare(a: longer, b: shorter) {
                 Greater => true
                 _ => false
               }
@@ -144,15 +130,15 @@ test fn w_semver_compare_pre_release_longer_set_greater() -> Bool {
 }
 
 test fn w_semver_compare_major_minor_patch() -> Bool {
-  match semver_version_parse(cps: chars(text: "1.2.3" as String)) {
+  match extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.2.3" as String)) {
     Absent => false
     Present { value: older } =>
-      match semver_version_parse(cps: chars(text: "1.2.4" as String)) {
+      match extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.2.4" as String)) {
         Absent => false
         Present { value: newer } =>
-          match semver_compare(a: older, b: newer) {
+          match extdeps.version.semver.semver_compare(a: older, b: newer) {
             Less =>
-              match semver_compare(a: newer, b: older) {
+              match extdeps.version.semver.semver_compare(a: newer, b: older) {
                 Greater => true
                 _ => false
               }
@@ -165,54 +151,54 @@ test fn w_semver_compare_major_minor_patch() -> Bool {
 test fn w_semver_to_version_identity() -> Bool {
   match semver_1_0_0() {
     Absent => false
-    Present { value: v } => semver_to_version_identity(v: v) == "1.0.0"
+    Present { value: v } => extdeps.version.semver.semver_to_version_identity(v: v) == "1.0.0"
   }
 }
 
 test fn w_semver_scheme_minor_numeric_not_lexical() -> Bool {
-  match semver_scheme.compare("1.10.0", "1.9.0") {
+  match extdeps.version.semver.semver_scheme.compare("1.10.0", "1.9.0") {
     VersionCompared { ordering: v } => v == std.algebra.Greater
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_release_above_pre_release() -> Bool {
-  match semver_scheme.compare("1.0.0", "1.0.0-alpha") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0", "1.0.0-alpha") {
     VersionCompared { ordering: v } => v == std.algebra.Greater
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_numeric_identifier_lower_than_alphanumeric() -> Bool {
-  match semver_scheme.compare("1.0.0-9", "1.0.0-2x") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0-9", "1.0.0-2x") {
     VersionCompared { ordering: v } => v == std.algebra.Less
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_numeric_identifiers_compare_numerically() -> Bool {
-  match semver_scheme.compare("2.0.0-rc.10", "2.0.0-rc.2") {
+  match extdeps.version.semver.semver_scheme.compare("2.0.0-rc.10", "2.0.0-rc.2") {
     VersionCompared { ordering: v } => v == std.algebra.Greater
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_numeric_identifiers_compare_numerically_wide() -> Bool {
-  match semver_scheme.compare("1.0.0-2", "1.0.0-10") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0-2", "1.0.0-10") {
     VersionCompared { ordering: v } => v == std.algebra.Less
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_build_metadata_ignored() -> Bool {
-  match semver_scheme.compare("1.0.0+a", "1.0.0+b") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0+a", "1.0.0+b") {
     VersionCompared { ordering: v } => v == std.algebra.Equal
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_scheme_larger_pre_release_set_greater() -> Bool {
-  match semver_scheme.compare("1.0.0-alpha.1", "1.0.0-alpha") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0-alpha.1", "1.0.0-alpha") {
     VersionCompared { ordering: v } => v == std.algebra.Greater
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
@@ -225,11 +211,11 @@ test fn w_semver_scheme_identity_round_trip_label() -> Bool {
       match semver_1_0_0() {
         Absent => false
         Present { value: rel } =>
-          match semver_compare(a: pre, b: rel) {
+          match extdeps.version.semver.semver_compare(a: pre, b: rel) {
             Less =>
-              match semver_scheme.compare(
-                semver_to_version_identity(v: pre),
-                semver_to_version_identity(v: rel)
+              match extdeps.version.semver.semver_scheme.compare(
+                extdeps.version.semver.semver_to_version_identity(v: pre),
+                extdeps.version.semver.semver_to_version_identity(v: rel)
               ) {
                 VersionCompared { ordering: v } => v == std.algebra.Less
                 VersionComparisonRefused { side: _, identity: _, cause: _ } => false
@@ -241,7 +227,7 @@ test fn w_semver_scheme_identity_round_trip_label() -> Bool {
 }
 
 test fn w_semver_scheme_out_of_grammar_label_refuses_precedence() -> Bool {
-  match semver_scheme.compare("1.02.3", "1.2.3") {
+  match extdeps.version.semver.semver_scheme.compare("1.02.3", "1.2.3") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "1.02.3"
     VersionCompared { ordering: _ } => false
   }
@@ -249,14 +235,14 @@ test fn w_semver_scheme_out_of_grammar_label_refuses_precedence() -> Bool {
 
 
 test fn w_semver_pre_release_leading_zero_numeric_label_refuses() -> Bool {
-  match semver_scheme.compare("1.0.0-01", "1.0.0-1") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0-01", "1.0.0-1") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "1.0.0-01"
     VersionCompared { ordering: _ } => false
   }
 }
 
 test fn w_semver_refusal_cause_names_the_grammar_not_a_specific_defect() -> Bool {
-  match semver_scheme.compare("1.02.3", "1.2.3") {
+  match extdeps.version.semver.semver_scheme.compare("1.02.3", "1.2.3") {
     VersionComparisonRefused { side: _, identity: _, cause: c } =>
       c == "label does not satisfy the SemVer 2.0.0 version grammar, so section 11 precedence is undefined for it"
     VersionCompared { ordering: _ } => false
@@ -264,14 +250,14 @@ test fn w_semver_refusal_cause_names_the_grammar_not_a_specific_defect() -> Bool
 }
 
 test fn w_semver_build_leading_zero_identifier_still_parses() -> Bool {
-  match semver_scheme.compare("1.0.0+0130", "1.0.0") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0+0130", "1.0.0") {
     VersionCompared { ordering: v } => v == Equal
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
 
 test fn w_semver_core_refuses_trailing_delimiter_label() -> Bool {
-  match semver_scheme.compare("1.2.3.", "1.2.3") {
+  match extdeps.version.semver.semver_scheme.compare("1.2.3.", "1.2.3") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } =>
       side == LeftOperand && i == "1.2.3."
     VersionCompared { ordering: _ } => false
@@ -279,31 +265,31 @@ test fn w_semver_core_refuses_trailing_delimiter_label() -> Bool {
 }
 
 test fn w_semver_core_wide_numeric_field_compares_numerically() -> Bool {
-  match semver_scheme.compare("1.99999999999999999999.0", "1.2.0") {
+  match extdeps.version.semver.semver_scheme.compare("1.99999999999999999999.0", "1.2.0") {
     VersionCompared { ordering: Greater } => true
     _ => false
   }
 }
 
 test fn w_pre_release_wide_numeric_identifier_compares_numerically() -> Bool {
-  match semver_scheme.compare("1.0.0-99999999999999999999", "1.0.0-2") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0-99999999999999999999", "1.0.0-2") {
     VersionCompared { ordering: Greater } => true
     _ => false
   }
 }
 
 test fn w_build_wide_numeric_identifier_is_valid_and_ignored() -> Bool {
-  match semver_scheme.compare("1.0.0+99999999999999999999", "1.0.0") {
+  match extdeps.version.semver.semver_scheme.compare("1.0.0+99999999999999999999", "1.0.0") {
     VersionCompared { ordering: Equal } => true
     _ => false
   }
 }
 
 test fn w_numeric_field_constructor_refuses_forged_sequences() -> Bool {
-  match semver_numeric_field(cps: []) {
-    Absent => match semver_numeric_field(cps: chars(text: "A")) {
-      Absent => match semver_numeric_field(cps: chars(text: "01")) {
-        Absent => match semver_numeric_field(cps: chars(text: "0")) {
+  match extdeps.version.semver.semver_numeric_field(cps: []) {
+    Absent => match extdeps.version.semver.semver_numeric_field(cps: std.host_text.chars(text: "A")) {
+      Absent => match extdeps.version.semver.semver_numeric_field(cps: std.host_text.chars(text: "01")) {
+        Absent => match extdeps.version.semver.semver_numeric_field(cps: std.host_text.chars(text: "0")) {
           Present { value: _ } => true
           Absent => false
         }
@@ -321,16 +307,16 @@ data forged_non_digit_field_source: String = "module probe_forged_non_digit_fiel
 
 data forged_empty_field_source: String = "module probe_forged_empty_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [] } }\n"
 
-test fn w_semver_numeric_field_construction_is_sealed_outside_its_module() -> CompileFixtureRow {
-  rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_leading_zero_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_non_digit_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_empty_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn w_semver_numeric_field_construction_is_sealed_outside_its_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_leading_zero_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_non_digit_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_empty_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
 data admitted_field_source: String = "module probe_admitted_field\nimport extdeps.version.semver { SemVerNumericField, semver_numeric_field }\nfn admitted() -> SemVerNumericField? { semver_numeric_field(cps: [50]) }\n"
 
-test fn w_semver_numeric_field_admission_has_no_sole_constructor_refusal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: admitted_field_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_semver_numeric_field_admission_has_no_sole_constructor_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

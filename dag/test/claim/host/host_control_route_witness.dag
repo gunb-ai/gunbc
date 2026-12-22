@@ -1,133 +1,105 @@
 module test.claim.host.host_control_route_witness
 
-import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import extdeps.cloud.hetzner_cloud_api { HetznerServerResponse, HetznerServerObserved }
-import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
-import gunbc.fleet.hetzner_cloud_acquisition { hetzner_cax41_nbg1_1_acquisition, hetzner_cax41_hel1_1_acquisition }
-import gunbc.fleet.hetzner_cloud_server_reading { AcquiredServerRead, judge_acquired_server_read }
-import product.host_identity { HostIdentity }
-import product.supplier.hetzner { hetzner_helsinki_route }
-import extdeps.cloud.hetzner { cax41_catalog }
-import std.decl_ref { decl_ref }
-import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_3dde7f, operator_host_srv1 }
-import gunbc.fleet.fleet_host_backing {
-  ProviderGuest, ProviderResourceAwaited, OwnedMachine, OwnedProvisioning, Bmc, NoOutOfBand, InstalledViaVirtualMedia,
-  provisioning_over_bmc_via_virtual_media,
-  provisioning_self_installed_from_appliance_image, provisioning_self_booted_ram_image,
-  owned_provisioning_control, owned_provisioning_delivery,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.fleet.hetzner_cloud_guest { hetzner_cloud_guest_entitlement }
-import gunbc.fleet.fleet_enrollment {
-  HostEnrollmentIntent, enrollment_for_host, ci_runner_enrollment_participation, fleet_enrollments,
-  CiRunnerParticipation, hosts_enrolled_among,
-}
-import gunbc.runner.runner_host_deploy { runner_host_resolutions_among }
-import gunbc.host.host_control_route {
-  HostControlStanding, HostControlled, HostControlRefused, ProviderApiControlRoute, BmcControlRoute,
-  BmcHostNotManaged, NoOutOfBandRoute, ProviderResourceNotAcquired, ProviderControlUnobserved, enrolled_host_control,
-}
 
-fn read_of(acquisition: ProviderResourceAcquisition, answered_id: Int) -> AcquiredServerRead {
-  judge_acquired_server_read(
+fn read_of(acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, answered_id: Int) -> gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead {
+  gunbc.fleet.hetzner_cloud_server_reading.judge_acquired_server_read(
     acquisition: acquisition,
     id: match parse_int(s: acquisition.resource_id as String) { Present { value: i } => i  Absent => 0 },
-    read: HetznerServerObserved { server: HetznerServerResponse { id: answered_id, name: "ubuntu-32gb", status: "running" } },
+    read: extdeps.cloud.hetzner_cloud_api.HetznerServerObserved { server: extdeps.cloud.hetzner_cloud_api.HetznerServerResponse { id: answered_id, name: "ubuntu-32gb", status: "running" } },
   )
 }
 
-data both_read: List<AcquiredServerRead> = [
-  read_of(acquisition: hetzner_cax41_nbg1_1_acquisition, answered_id: 169308819),
-  read_of(acquisition: hetzner_cax41_hel1_1_acquisition, answered_id: 169308796),
+data both_read: std.types.List<gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead> = [
+  read_of(acquisition: gunbc.fleet.hetzner_cloud_acquisition.hetzner_cax41_nbg1_1_acquisition, answered_id: 169308819),
+  read_of(acquisition: gunbc.fleet.hetzner_cloud_acquisition.hetzner_cax41_hel1_1_acquisition, answered_id: 169308796),
 ]
 
-fn control_of_with(host: HostIdentity, reads: List<AcquiredServerRead>) -> HostControlStanding? {
-  match enrollment_for_host(host: host) {
+fn control_of_with(host: product.host_identity.HostIdentity, reads: std.types.List<gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead>) -> gunbc.host.host_control_route.HostControlStanding? {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: host) {
     Absent => none
-    Present { value: e } => Present { value: enrolled_host_control(intent: e, provider_reads: reads) }
+    Present { value: e } => Present { value: gunbc.host.host_control_route.enrolled_host_control(intent: e, provider_reads: reads) }
   }
 }
 
-fn control_of(host: HostIdentity) -> HostControlStanding? {
+fn control_of(host: product.host_identity.HostIdentity) -> gunbc.host.host_control_route.HostControlStanding? {
   control_of_with(host: host, reads: both_read)
 }
 
-fn guest_controlled_as(host: HostIdentity, resource_id: String) -> Bool {
+fn guest_controlled_as(host: product.host_identity.HostIdentity, resource_id: String) -> Bool {
   match control_of(host: host) {
-    Present { value: HostControlled { controlled: c } } =>
+    Present { value: gunbc.host.host_control_route.HostControlled { controlled: c } } =>
       (c.host as String) == (host as String) && match c.route {
-        ProviderApiControlRoute { route: _, acquisition: a, observed: s } =>
+        gunbc.host.host_control_route.ProviderApiControlRoute { route: _, acquisition: a, observed: s } =>
           (a.resource_id as String) == resource_id
             && to_string(s.id) == resource_id
             && (a.account.account as String) == "default"
             && (a.account.api_credential.secret as String) == "hetzner-cloud-default-api-key"
             && (a.account.api_credential.project as String) == "gunbai-secrets"
-        BmcControlRoute { route: _ } => false
+        gunbc.host.host_control_route.BmcControlRoute { route: _ } => false
       }
     _ => false
   }
 }
 
 test fn both_cax_guests_are_controlled_through_the_hetzner_project_account() -> Bool {
-  guest_controlled_as(host: operator_host_183527, resource_id: "169308819")
-    && guest_controlled_as(host: operator_host_3dde7f, resource_id: "169308796")
+  guest_controlled_as(host: gunbc.fleet.fleet_host_identity.operator_host_183527, resource_id: "169308819")
+    && guest_controlled_as(host: gunbc.fleet.fleet_host_identity.operator_host_3dde7f, resource_id: "169308796")
 }
 
 test fn an_owned_board_with_no_managed_host_row_is_not_controlled() -> Bool {
-  match control_of(host: operator_host_srv1) {
-    Present { value: HostControlRefused { refusal: BmcHostNotManaged { host: h } } } => (h as String) == (operator_host_srv1 as String)
+  match control_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    Present { value: gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.BmcHostNotManaged { host: h } } } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
     _ => false
   }
 }
 
 test fn a_guest_without_a_recorded_acquisition_is_not_controlled() -> Bool {
-  let intent = HostEnrollmentIntent {
-    host: operator_host_3dde7f,
-    participation: ci_runner_enrollment_participation,
-    backing: ProviderGuest {
-      route: hetzner_helsinki_route(),
-      entitlement: hetzner_cloud_guest_entitlement(row: cax41_catalog, offer: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "cax41_catalog")),
-      resource: ProviderResourceAwaited { read_obligation: "record the acquisition of ubuntu-32gb-hel1-1" },
+  let intent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_3dde7f,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+    backing: gunbc.fleet.fleet_host_backing.ProviderGuest {
+      route: product.supplier.hetzner.hetzner_helsinki_route(),
+      entitlement: gunbc.fleet.hetzner_cloud_guest.hetzner_cloud_guest_entitlement(row: extdeps.cloud.hetzner.cax41_catalog, offer: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "cax41_catalog")),
+      resource: gunbc.fleet.fleet_host_backing.ProviderResourceAwaited { read_obligation: "record the acquisition of ubuntu-32gb-hel1-1" },
     },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
-  match enrolled_host_control(intent: intent, provider_reads: both_read) {
-    HostControlRefused { refusal: ProviderResourceNotAcquired { host: _, read_obligation: o } } =>
+  match gunbc.host.host_control_route.enrolled_host_control(intent: intent, provider_reads: both_read) {
+    gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.ProviderResourceNotAcquired { host: _, read_obligation: o } } =>
       (o as String) == "record the acquisition of ubuntu-32gb-hel1-1"
     _ => false
   }
 }
 
 test fn a_guest_with_no_provider_read_is_not_controlled() -> Bool {
-  match control_of_with(host: operator_host_183527, reads: []) {
-    Present { value: HostControlRefused { refusal: ProviderControlUnobserved { host: _, resource_id: r, cause: _ } } } => (r as String) == "169308819"
+  match control_of_with(host: gunbc.fleet.fleet_host_identity.operator_host_183527, reads: []) {
+    Present { value: gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.ProviderControlUnobserved { host: _, resource_id: r, cause: _ } } } => (r as String) == "169308819"
     _ => false
   }
 }
 
 test fn a_read_answering_about_another_server_is_not_control() -> Bool {
-  match control_of_with(host: operator_host_183527, reads: [read_of(acquisition: hetzner_cax41_nbg1_1_acquisition, answered_id: 169308796)]) {
-    Present { value: HostControlRefused { refusal: ProviderControlUnobserved { host: _, resource_id: _, cause: c } } } => c.contains("answered about server 169308796")
+  match control_of_with(host: gunbc.fleet.fleet_host_identity.operator_host_183527, reads: [read_of(acquisition: gunbc.fleet.hetzner_cloud_acquisition.hetzner_cax41_nbg1_1_acquisition, answered_id: 169308796)]) {
+    Present { value: gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.ProviderControlUnobserved { host: _, resource_id: _, cause: c } } } => c.contains("answered about server 169308796")
     _ => false
   }
 }
 
 test fn a_ram_image_boot_host_cannot_refuse_no_out_of_band_control() -> Bool {
-  match control_of(host: operator_host_mtcollins1) {
-    Present { value: HostControlRefused { refusal: NoOutOfBandRoute { host: _ } } } => false
+  match control_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    Present { value: gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: _ } } } => false
     Present { value: _ } => true
     Absent => false
   }
 }
 
 test fn control_refusal_follows_the_control_route_whatever_the_delivery() -> Bool {
-  match enrolled_host_control(intent: owned_intent(provisioning: provisioning_self_booted_ram_image()), provider_reads: []) {
-    HostControlRefused { refusal: NoOutOfBandRoute { host: _ } } =>
-      match enrolled_host_control(intent: owned_intent(provisioning: provisioning_self_installed_from_appliance_image()), provider_reads: []) {
-        HostControlRefused { refusal: NoOutOfBandRoute { host: _ } } =>
-          match enrolled_host_control(intent: owned_intent(provisioning: provisioning_over_bmc_via_virtual_media()), provider_reads: []) {
-            HostControlRefused { refusal: NoOutOfBandRoute { host: _ } } => false
+  match gunbc.host.host_control_route.enrolled_host_control(intent: owned_intent(provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_booted_ram_image()), provider_reads: []) {
+    gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: _ } } =>
+      match gunbc.host.host_control_route.enrolled_host_control(intent: owned_intent(provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_installed_from_appliance_image()), provider_reads: []) {
+        gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: _ } } =>
+          match gunbc.host.host_control_route.enrolled_host_control(intent: owned_intent(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media()), provider_reads: []) {
+            gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: _ } } => false
             _ => true
           }
         _ => false
@@ -136,30 +108,30 @@ test fn control_refusal_follows_the_control_route_whatever_the_delivery() -> Boo
   }
 }
 
-fn owned_intent(provisioning: OwnedProvisioning) -> HostEnrollmentIntent {
-  HostEnrollmentIntent {
-    host: operator_host_mtcollins1,
-    participation: ci_runner_enrollment_participation,
-    backing: OwnedMachine { provisioning: provisioning },
-    apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+fn owned_intent(provisioning: gunbc.fleet.fleet_host_backing.OwnedProvisioning) -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: provisioning },
+    apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
   }
 }
 
 test fn a_virtual_media_install_over_a_bmc_is_enrolled_and_on_the_runner_roster() -> Bool {
-  let ok = owned_intent(provisioning: provisioning_over_bmc_via_virtual_media())
-  any(hosts_enrolled_among(intents: [ok], wanted: CiRunnerParticipation), h => (h as String) == (ok.host as String))
-    && runner_host_resolutions_among(intents: [ok]).length() == 1
+  let ok = owned_intent(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media())
+  any(gunbc.fleet.fleet_enrollment.hosts_enrolled_among(intents: [ok], wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation), h => (h as String) == (ok.host as String))
+    && gunbc.runner.runner_host_deploy.runner_host_resolutions_among(intents: [ok]).length() == 1
 }
 
 test fn every_enrolled_owned_board_carries_a_pairing_a_route_can_run() -> Bool {
-  !any(fleet_enrollments, e => match e.backing {
-    OwnedMachine { provisioning: p } => match owned_provisioning_control(provisioning: p) {
-      Bmc => false
-      NoOutOfBand => match owned_provisioning_delivery(provisioning: p) {
-        InstalledViaVirtualMedia => true
+  !any(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => match e.backing {
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: p } => match gunbc.fleet.fleet_host_backing.owned_provisioning_control(provisioning: p) {
+      gunbc.fleet.fleet_host_backing.Bmc => false
+      gunbc.fleet.fleet_host_backing.NoOutOfBand => match gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: p) {
+        gunbc.fleet.fleet_host_backing.InstalledViaVirtualMedia => true
         _ => false
       }
     }
-    ProviderGuest { route: _, entitlement: _, resource: _ } => false
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => false
   })
 }

@@ -1,23 +1,19 @@
 module test.claim.interpreted_shell_leg_deadline_control_wet_witness
 
-import std.types { Bool, Int, String, Unit }
-import std.measure { Second, second, second_count }
-import std.optional { Optional, Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = ReadsLiveTree
 
 service interpreted.shell.leg.deadline.control {
   operation ExecDetachedStreamHolder {
     readonly
-    input { wall_deadline: Optional<Second> }
+    input { wall_deadline: std.optional.Optional<std.measure.Second> }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
       stdout: String from "stdout"
       stderr: String from "stderr"
       overran: Bool from "overran"
-      wall_deadline_seconds: Optional<Second> from "wall_deadline_seconds"
+      wall_deadline_seconds: std.optional.Optional<std.measure.Second> from "wall_deadline_seconds"
     }
     transport shell {
       argv: ["/bin/sh", "-c", "setsid sh -c 'exec sleep 30' & sleep 30"]
@@ -32,11 +28,11 @@ service interpreted.shell.leg.deadline.control {
 
 test fn detached_stream_holder_over_its_ceiling_answers_the_typed_overrun() -> Bool {
   let r = interpreted.shell.leg.deadline.control.ExecDetachedStreamHolder(
-    wall_deadline: Present { value: second(count: 1) })
+    wall_deadline: std.optional.Present { value: std.measure.second(count: 1) })
   r.overran
     && !r.success
     && match r.wall_deadline_seconds {
-      Present { value: s } => second_count(s: s) == 1
-      Absent => false
+      std.optional.Present { value: s } => std.measure.second_count(s: s) == 1
+      std.optional.Absent => false
     }
 }

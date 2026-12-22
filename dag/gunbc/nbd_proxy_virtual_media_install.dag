@@ -1,110 +1,53 @@
 module gunbc.nbd_proxy_virtual_media_install
 
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.types { List, Int, String, NonEmptyStr }
-import std.algebra { list_head }
-import std.optional { Present, Absent }
-import gunbc.provisioning.nbd_boot_readback { NbdPostSetReading, NbdBootReadbackVerdict, NbdBootReadbackMatched, nbd_boot_readback_verdict, nbd_post_set_reading }
-import extdeps.bmc.access_profile { RedfishRoute }
-import gunbc.auth.netrc_binding { NetrcBinding }
-import std.measure { byte_size }
-import extdeps.bmc.virtual_media { NbdProxyWebsocatParams }
-import extdeps.bmc.webui.nbd_proxy { NbdProxyServeInterface }
-import gunbc.os_install_actuator_selection {
-  srv3_install_target_bmc_address, srv3_os_install_actuator_selection, OsInstallActuatorSelection,
-  ActuatorSelected, ActuatorUnsatisfiable,
-}
-import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget, NetworkAddressedTarget }
-import gunbc.provisioning.seeded_install_media_publish {
-  SeededImageResolution,
-  SeededImageResolved,
-  SeededImageNotBuilt,
-  SeededImageRecordedImageAbsent,
-  SeededImageRecordDiverged,
-  SeededImageUnobservable,
-}
-import gunbc.boot_artifact_delivery {
-  BootArtifactDelivery,
-  BootDeliveryPlanAdmitted,
-  BootDeliveryPlanIncoherence,
-  BootDeliveryPlanIncoherent,
-  BootDeliveryPlanned,
-  BootDeliveryRefusalCause,
-  BootDeliveryRefused,
-  BootDeliverySolution,
-  BootControlTarget, BootControlRouteBasis, BootDeliveryPlan, BootControlRouteOnController, BootFromRemovableMedia,
-  MegaRacRestRemoteMedia,
-  OpenBmcConfigfsUsbGadget,
-  OpenBmcNbdProxyWebsocket,
-  PxeChainBoot,
-  RedfishVirtualMediaPull,
-  UefiHttpBoot,
-  admit_boot_delivery_plan,
-}
-import gunbc.os_install_arm {
-  OsInstallArmNetworkBoot,
-  OsInstallArmNotRealizable,
-  OsInstallArmVirtualMediaIso,
-  os_install_arm_of,
-}
-import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
-import gunbc.host.host_effect {
-  HostOs,
-  Srv3NbdProxyServe,
-  host_effect_identity_evidence,
-  HostEffectIntent,
-  LocalShell,
-}
-import gunbc.srv3.srv3_nbd_proxy_serve_intent { srv3_nbd_proxy_lease_key, srv3_nbd_proxy_serve_transport_intent }
 
 type OsInstallActuatorStep
   = ActuatorNbdProxyServe {
-      recipient: BootDeliveryTarget
-      params: NbdProxyWebsocatParams
-      export: NbdProxyServeInterface
+      recipient: gunbc.machine_intake.access.BootDeliveryTarget
+      params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams
+      export: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface
     }
   | ActuatorRedfishInsertMedia
   | ActuatorPxeNetworkBootStaging
   | ActuatorFirmwareUpdate
-  | ActuatorBootOnce { recipient: BootDeliveryTarget, control: BootControlTarget, route: BootControlRouteBasis }
+  | ActuatorBootOnce { recipient: gunbc.machine_intake.access.BootDeliveryTarget, control: gunbc.boot_artifact_delivery.BootControlTarget, route: gunbc.boot_artifact_delivery.BootControlRouteBasis }
 
 type OsInstallActuatorArm
   = ActuatorArmRedfishVirtualMedia
-  | ActuatorArmNbdProxy { params: NbdProxyWebsocatParams }
+  | ActuatorArmNbdProxy { params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams }
   | ActuatorArmPxe
 
 type OsInstallActuatorArmStanding
   = ActuatorArmRealizable { arm: OsInstallActuatorArm }
-  | ActuatorArmNotRealizable { delivery: BootArtifactDelivery }
+  | ActuatorArmNotRealizable { delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery }
 
-fn os_install_actuator_arm_of(delivery: BootArtifactDelivery) -> OsInstallActuatorArmStanding {
-  match os_install_arm_of(delivery: delivery) {
-    OsInstallArmVirtualMediaIso =>
+fn os_install_actuator_arm_of(delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery) -> OsInstallActuatorArmStanding {
+  match gunbc.os_install_arm.os_install_arm_of(delivery: delivery) {
+    gunbc.os_install_arm.OsInstallArmVirtualMediaIso =>
       match delivery {
-        RedfishVirtualMediaPull { params: _ } => ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia }
-        OpenBmcNbdProxyWebsocket { params } => ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: params } }
-        PxeChainBoot { evidence: _ } => ActuatorArmNotRealizable { delivery: delivery }
-        MegaRacRestRemoteMedia { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
-        OpenBmcConfigfsUsbGadget { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
-        UefiHttpBoot { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
+        gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: _ } => ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia }
+        gunbc.boot_artifact_delivery.OpenBmcNbdProxyWebsocket { params } => ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: params } }
+        gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => ActuatorArmNotRealizable { delivery: delivery }
+        gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
+        gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
+        gunbc.boot_artifact_delivery.UefiHttpBoot { params: _ } => ActuatorArmNotRealizable { delivery: delivery }
       }
-    OsInstallArmNetworkBoot => ActuatorArmRealizable { arm: ActuatorArmPxe }
-    OsInstallArmNotRealizable { refusal: _ } => ActuatorArmNotRealizable { delivery: delivery }
+    gunbc.os_install_arm.OsInstallArmNetworkBoot => ActuatorArmRealizable { arm: ActuatorArmPxe }
+    gunbc.os_install_arm.OsInstallArmNotRealizable { refusal: _ } => ActuatorArmNotRealizable { delivery: delivery }
   }
 }
 
 type OsInstallActuatorPlan {
   arm: OsInstallActuatorArm
-  steps: List<OsInstallActuatorStep>
+  steps: std.types.List<OsInstallActuatorStep>
 }
 
-fn boot_once_step(plan: BootDeliveryPlan) -> OsInstallActuatorStep {
+fn boot_once_step(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan) -> OsInstallActuatorStep {
   ActuatorBootOnce { recipient: plan.target, control: plan.boot_control, route: plan.boot_control_route }
 }
 
-fn nbd_proxy_serve_step(recipient: BootDeliveryTarget, params: NbdProxyWebsocatParams, export: NbdProxyServeInterface) -> OsInstallActuatorStep {
+fn nbd_proxy_serve_step(recipient: gunbc.machine_intake.access.BootDeliveryTarget, params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams, export: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface) -> OsInstallActuatorStep {
   ActuatorNbdProxyServe {
     recipient: recipient,
     params: params,
@@ -112,7 +55,7 @@ fn nbd_proxy_serve_step(recipient: BootDeliveryTarget, params: NbdProxyWebsocatP
   }
 }
 
-fn os_install_actuator_steps(plan: BootDeliveryPlan, arm: OsInstallActuatorArm, export: NbdProxyServeInterface) -> List<OsInstallActuatorStep> admit_callers: [
+fn os_install_actuator_steps(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, arm: OsInstallActuatorArm, export: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface) -> std.types.List<OsInstallActuatorStep> admit_callers: [
   decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_plan"),
   decl_ref(module_path: "test.claim.nbd_proxy_virtual_media_install", decl_name: "actuator_steps_fixture"),
   decl_ref(module_path: "test.claim.os_install_actuator_selection", decl_name: "actuator_steps_fixture"),
@@ -125,7 +68,7 @@ fn os_install_actuator_steps(plan: BootDeliveryPlan, arm: OsInstallActuatorArm, 
   [delivery, boot_once_step(plan: plan)]
 }
 
-fn os_install_actuator_plan(plan: BootDeliveryPlan, arm: OsInstallActuatorArm, export: NbdProxyServeInterface) -> OsInstallActuatorPlan admit_callers: [
+fn os_install_actuator_plan(plan: gunbc.boot_artifact_delivery.BootDeliveryPlan, arm: OsInstallActuatorArm, export: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface) -> OsInstallActuatorPlan admit_callers: [
   decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_plan_standing_for")
 ] {
   OsInstallActuatorPlan {
@@ -134,49 +77,49 @@ fn os_install_actuator_plan(plan: BootDeliveryPlan, arm: OsInstallActuatorArm, e
   }
 }
 
-data srv3_nbd_proxy_export_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data srv3_nbd_proxy_export_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.nbd_proxy_virtual_media_install",
     decl_name: "srv3_nbd_proxy_export_placeholder",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data srv3_nbd_proxy_export_placeholder: NbdProxyServeInterface = NbdProxyServeInterface {
-  export_byte_count: byte_size(0),
+data srv3_nbd_proxy_export_placeholder: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface = extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface {
+  export_byte_count: std.measure.byte_size(0),
 }
 
 type OsInstallActuatorPlanRefusal
-  = ActuatorBootDeliveryRefused { cause: BootDeliveryRefusalCause }
-  | ActuatorBootDeliveryPlanIncoherent { cause: BootDeliveryPlanIncoherence }
-  | ActuatorArmRefused { delivery: BootArtifactDelivery }
-  | ActuatorStepsUnrealized { refusals: List<ActuatorStepRefusal> }
+  = ActuatorBootDeliveryRefused { cause: gunbc.boot_artifact_delivery.BootDeliveryRefusalCause }
+  | ActuatorBootDeliveryPlanIncoherent { cause: gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherence }
+  | ActuatorArmRefused { delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery }
+  | ActuatorStepsUnrealized { refusals: std.types.List<ActuatorStepRefusal> }
 
 type OsInstallActuatorPlanStanding
-  = ActuatorPlanReady { plan: OsInstallActuatorPlan, intents: List<HostEffectIntent> }
+  = ActuatorPlanReady { plan: OsInstallActuatorPlan, intents: std.types.List<gunbc.host.host_effect.HostEffectIntent> }
   | ActuatorPlanRefused { cause: OsInstallActuatorPlanRefusal }
-  | ActuatorBootOverrideVerified { plan: OsInstallActuatorPlan, reading: NbdPostSetReading }
+  | ActuatorBootOverrideVerified { plan: OsInstallActuatorPlan, reading: gunbc.provisioning.nbd_boot_readback.NbdPostSetReading }
 
 fn os_install_actuator_plan_standing_for(
-  solution: BootDeliverySolution,
-  export: NbdProxyServeInterface,
-  image: SeededImageResolution,
-  post_set_reading: NbdPostSetReading? = none,
+  solution: gunbc.boot_artifact_delivery.BootDeliverySolution,
+  export: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface,
+  image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution,
+  post_set_reading: gunbc.provisioning.nbd_boot_readback.NbdPostSetReading? = none,
 ) -> OsInstallActuatorPlanStanding {
   match solution {
-    BootDeliveryPlanned { plan: unadmitted } =>
-      match admit_boot_delivery_plan(plan: unadmitted) {
-        BootDeliveryPlanIncoherent { cause: x } =>
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: unadmitted } =>
+      match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: unadmitted) {
+        gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: x } =>
           ActuatorPlanRefused { cause: ActuatorBootDeliveryPlanIncoherent { cause: x } }
-        BootDeliveryPlanAdmitted { plan: bp } =>
+        gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: bp } =>
           match os_install_actuator_arm_of(delivery: bp.delivery) {
             ActuatorArmRealizable { arm: a } =>
               match os_install_actuator_plan(plan: bp, arm: a, export: export) {
                 p => match actuator_plan_realization(steps: p.steps, image: image, post_set_reading: post_set_reading) {
                   ActuatorPlanRealized { intents: xs } => match post_set_reading {
-                    Present { value: reading } => ActuatorBootOverrideVerified { plan: p, reading: reading }
-                    Absent => ActuatorPlanReady { plan: p, intents: xs }
+                    std.optional.Present { value: reading } => ActuatorBootOverrideVerified { plan: p, reading: reading }
+                    std.optional.Absent => ActuatorPlanReady { plan: p, intents: xs }
                   }
                   ActuatorPlanUnrealized { refusals: rs } =>
                     ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals: rs } }
@@ -186,14 +129,14 @@ fn os_install_actuator_plan_standing_for(
               ActuatorPlanRefused { cause: ActuatorArmRefused { delivery: d } }
           }
       }
-    BootDeliveryRefused { cause: c } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: c } =>
       ActuatorPlanRefused { cause: ActuatorBootDeliveryRefused { cause: c } }
   }
 }
 
-fn srv3_os_install_actuator_plan_standing(image: SeededImageResolution) -> OsInstallActuatorPlanStanding {
+fn srv3_os_install_actuator_plan_standing(image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution) -> OsInstallActuatorPlanStanding {
   os_install_actuator_plan_standing_for(
-    solution: srv3_boot_delivery_solution,
+    solution: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution,
     export: srv3_nbd_proxy_export_placeholder,
     image: image,
   )
@@ -203,17 +146,17 @@ type ActuatorStepRefusal
   = ActuatorStepRealizationAbsent { step: OsInstallActuatorStep }
   | ActuatorStepActuatorHostUnsatisfiable { step: OsInstallActuatorStep, reason: String }
   | ActuatorStepImageUnresolved { step: OsInstallActuatorStep, reason: String }
-  | ActuatorBootReadbackRefused { step: OsInstallActuatorStep, cause: NbdBootReadbackVerdict }
+  | ActuatorBootReadbackRefused { step: OsInstallActuatorStep, cause: gunbc.provisioning.nbd_boot_readback.NbdBootReadbackVerdict }
 
 type ActuatorStepRealization
-  = ActuatorStepReady { intent: HostEffectIntent }
+  = ActuatorStepReady { intent: gunbc.host.host_effect.HostEffectIntent }
   | ActuatorStepRefused { cause: ActuatorStepRefusal }
 
 type ActuatorPlanRealization
-  = ActuatorPlanRealized { intents: List<HostEffectIntent> }
-  | ActuatorPlanUnrealized { refusals: List<ActuatorStepRefusal> }
+  = ActuatorPlanRealized { intents: std.types.List<gunbc.host.host_effect.HostEffectIntent> }
+  | ActuatorPlanUnrealized { refusals: std.types.List<ActuatorStepRefusal> }
 
-fn actuator_plan_realization(steps: List<OsInstallActuatorStep>, image: SeededImageResolution, post_set_reading: NbdPostSetReading? = none) -> ActuatorPlanRealization {
+fn actuator_plan_realization(steps: std.types.List<OsInstallActuatorStep>, image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, post_set_reading: gunbc.provisioning.nbd_boot_readback.NbdPostSetReading? = none) -> ActuatorPlanRealization {
   fold(
     steps,
     init: ActuatorPlanRealized { intents: [] },
@@ -221,14 +164,14 @@ fn actuator_plan_realization(steps: List<OsInstallActuatorStep>, image: SeededIm
   )
 }
 
-fn actuator_fold_step(standing: ActuatorPlanRealization, step: OsInstallActuatorStep, image: SeededImageResolution, post_set_reading: NbdPostSetReading?) -> ActuatorPlanRealization {
+fn actuator_fold_step(standing: ActuatorPlanRealization, step: OsInstallActuatorStep, image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, post_set_reading: gunbc.provisioning.nbd_boot_readback.NbdPostSetReading?) -> ActuatorPlanRealization {
   match step {
     ActuatorBootOnce { recipient, control, route } => match post_set_reading {
-      Present { value: reading } => match nbd_boot_readback_verdict(recipient: recipient, control: control, route: route, observed: Present { value: reading }) {
-        NbdBootReadbackMatched => standing
+      std.optional.Present { value: reading } => match gunbc.provisioning.nbd_boot_readback.nbd_boot_readback_verdict(recipient: recipient, control: control, route: route, observed: (std.optional.Present { value: reading })) {
+        gunbc.provisioning.nbd_boot_readback.NbdBootReadbackMatched => standing
         other => actuator_append_refusal(standing: standing, cause: ActuatorBootReadbackRefused { step: step, cause: other })
       }
-      Absent => actuator_append_refusal(standing: standing, cause: ActuatorStepRealizationAbsent { step: step })
+      std.optional.Absent => actuator_append_refusal(standing: standing, cause: ActuatorStepRealizationAbsent { step: step })
     }
     _ => match actuator_step_realization(step: step, image: image) {
       ActuatorStepReady { intent: i } => match standing {
@@ -247,54 +190,54 @@ fn actuator_append_refusal(standing: ActuatorPlanRealization, cause: ActuatorSte
   }
 }
 
-fn actuator_step_realization(step: OsInstallActuatorStep, image: SeededImageResolution) -> ActuatorStepRealization {
-  actuator_step_realization_under(step: step, selection: srv3_os_install_actuator_selection, image: image)
+fn actuator_step_realization(step: OsInstallActuatorStep, image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution) -> ActuatorStepRealization {
+  actuator_step_realization_under(step: step, selection: gunbc.os_install_actuator_selection.srv3_os_install_actuator_selection, image: image)
 }
 
-fn actuator_image_unresolved_reason(image: SeededImageResolution) -> String {
+fn actuator_image_unresolved_reason(image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution) -> String {
   match image {
-    SeededImageResolved { built: _, path: p } => concat("resolved at ", p as String)
-    SeededImageNotBuilt { record_path: r } => concat("no derivation record at ", r as String)
-    SeededImageRecordedImageAbsent { path: p, recorded: r } =>
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: _, path: p } => concat("resolved at ", p as String)
+    gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: r } => concat("no derivation record at ", r as String)
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: r } =>
       concat("record names ", r as String, " but ", p as String, " is absent")
-    SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
       concat("record names ", r as String, " but ", p as String, " reads ", o as String)
-    SeededImageUnobservable { reason: r } => r
+    gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } => r
   }
 }
 
 fn actuator_nbd_serve_for_target(
   step: OsInstallActuatorStep,
-  recipient: BootDeliveryTarget,
-  params: NbdProxyWebsocatParams,
-  selection: OsInstallActuatorSelection,
-  image: SeededImageResolution,
+  recipient: gunbc.machine_intake.access.BootDeliveryTarget,
+  params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams,
+  selection: gunbc.os_install_actuator_selection.OsInstallActuatorSelection,
+  image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution,
 ) -> ActuatorStepRealization {
   match recipient {
-    NetworkAddressedTarget { subject: _, mac: _ } =>
+    gunbc.machine_intake.access.NetworkAddressedTarget { subject: _, mac: _ } =>
       return ActuatorStepRefused { cause: ActuatorStepRealizationAbsent { step: step } }
-    ControllerAddressedTarget { subject: _, endpoint: controller } =>
-      if controller.host != srv3_install_target_bmc_address {
+    gunbc.machine_intake.access.ControllerAddressedTarget { subject: _, endpoint: controller } =>
+      if controller.host != gunbc.os_install_actuator_selection.srv3_install_target_bmc_address {
         return ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable {
           step: step, reason: "the installed NBD proxy selection and session lease cover only the srv3 controller",
         } }
       }
   }
   match selection {
-    ActuatorUnsatisfiable { reason } =>
+    gunbc.os_install_actuator_selection.ActuatorUnsatisfiable { reason } =>
       ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable { step: step, reason: reason } }
-    ActuatorSelected { host: actuator_host } => match image {
-      SeededImageResolved { built: _, path } => {
-        let transport = srv3_nbd_proxy_serve_transport_intent(iso_path: path)
+    gunbc.os_install_actuator_selection.ActuatorSelected { host: actuator_host } => match image {
+      gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: _, path } => {
+        let transport = gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_transport_intent(iso_path: path)
         if params.local_nbd_port != transport.local_nbd_port || params.session_token != transport.session_token || params.ws_path != transport.ws_path {
           ActuatorStepRefused { cause: ActuatorStepActuatorHostUnsatisfiable {
             step: step, reason: "the selected NBD session, port or websocket path is outside the actuator grant",
           } }
         } else {
-          ActuatorStepReady { intent: HostEffectIntent {
-            target: HostOs { node: actuator_host },
-            effect: Srv3NbdProxyServe { intent: transport, lease_key: srv3_nbd_proxy_lease_key },
-            evidence: host_effect_identity_evidence, transport: LocalShell, privilege_denial: none,
+          ActuatorStepReady { intent: gunbc.host.host_effect.HostEffectIntent {
+            target: gunbc.host.host_effect.HostOs { node: actuator_host },
+            effect: gunbc.host.host_effect.Srv3NbdProxyServe { intent: transport, lease_key: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key },
+            evidence: gunbc.host.host_effect.host_effect_identity_evidence, transport: gunbc.host.host_effect.LocalShell, privilege_denial: none,
           } }
         }
       }
@@ -305,8 +248,8 @@ fn actuator_nbd_serve_for_target(
 
 fn actuator_step_realization_under(
   step: OsInstallActuatorStep,
-  selection: OsInstallActuatorSelection,
-  image: SeededImageResolution,
+  selection: gunbc.os_install_actuator_selection.OsInstallActuatorSelection,
+  image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution,
 ) -> ActuatorStepRealization {
   match step {
     ActuatorBootOnce { recipient: _, control: _, route: _ } =>
@@ -331,9 +274,9 @@ fn os_install_actuator_boot_pending(standing: OsInstallActuatorPlanStanding) -> 
   match standing {
     ActuatorPlanRefused { cause: ActuatorStepsUnrealized { refusals } } =>
       if length(xs: refusals) == 1 {
-        match list_head(xs: refusals) {
-          Present { value: ActuatorStepRealizationAbsent { step: ActuatorBootOnce { recipient, control, route } } } =>
-            Present { value: ActuatorBootOnce { recipient: recipient, control: control, route: route } }
+        match std.algebra.list_head(xs: refusals) {
+          std.optional.Present { value: ActuatorStepRealizationAbsent { step: ActuatorBootOnce { recipient, control, route } } } =>
+            std.optional.Present { value: ActuatorBootOnce { recipient: recipient, control: control, route: route } }
           _ => none
         }
       } else { none }
@@ -341,13 +284,13 @@ fn os_install_actuator_boot_pending(standing: OsInstallActuatorPlanStanding) -> 
   }
 }
 
-fn os_install_actuator_boot_step_reading(step: OsInstallActuatorStep, credential: NetrcBinding) -> NbdPostSetReading? admit_callers: [
+fn os_install_actuator_boot_step_reading(step: OsInstallActuatorStep, credential: gunbc.auth.netrc_binding.NetrcBinding) -> gunbc.provisioning.nbd_boot_readback.NbdPostSetReading? admit_callers: [
   decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_observe_nbd_boot"),
 ] {
   match step {
-    ActuatorBootOnce { recipient, control: BootFromRemovableMedia, route: BootControlRouteOnController { observation: o } } =>
+    ActuatorBootOnce { recipient, control: gunbc.boot_artifact_delivery.BootFromRemovableMedia, route: gunbc.boot_artifact_delivery.BootControlRouteOnController { observation: o } } =>
       match o.route {
-        RedfishRoute { system_locator } => nbd_post_set_reading(recipient: recipient, locator: system_locator, credential: credential)
+        extdeps.bmc.access_profile.RedfishRoute { system_locator } => gunbc.provisioning.nbd_boot_readback.nbd_post_set_reading(recipient: recipient, locator: system_locator, credential: credential)
         _ => none
       }
     _ => none
@@ -355,13 +298,13 @@ fn os_install_actuator_boot_step_reading(step: OsInstallActuatorStep, credential
 }
 
 fn os_install_actuator_observe_nbd_boot(
-  solution: BootDeliverySolution, export: NbdProxyServeInterface, image: SeededImageResolution, credential: NetrcBinding,
+  solution: gunbc.boot_artifact_delivery.BootDeliverySolution, export: extdeps.bmc.webui.nbd_proxy.NbdProxyServeInterface, image: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, credential: gunbc.auth.netrc_binding.NetrcBinding,
 ) -> OsInstallActuatorPlanStanding admit_callers: [
   decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_with_netrc"),
 ] {
   let pending = os_install_actuator_plan_standing_for(solution: solution, export: export, image: image)
   match os_install_actuator_boot_pending(standing: pending) {
-    Present { value: step } => os_install_actuator_plan_standing_for(
+    std.optional.Present { value: step } => os_install_actuator_plan_standing_for(
       solution: solution, export: export, image: image,
       post_set_reading: os_install_actuator_boot_step_reading(step: step, credential: credential),
     )

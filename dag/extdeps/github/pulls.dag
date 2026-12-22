@@ -1,46 +1,28 @@
 module extdeps.github.pulls
-import std.types { Bearer }
 
-import extdeps.github.github { GitHubUser, default_api_base, default_per_page }
-import std.types { CommitSha, EpochMs, FilePath, GitRef, NonEmptyStr, Timestamp, AuthScheme }
-import extdeps.github.errors { GitHubErrorShape }
-import std.serialization { WireFormat, Text }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.github.pulls_contracts {
-  pull_request_list_state_filter_wire_contract,
-  pull_request_state_wire_contract,
-  review_state_wire_contract,
-  review_event_wire_contract
-}
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/pulls/pulls"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.pulls",
       decl_name: "github.Pulls",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data github_cli_pull_merge_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data github_cli_pull_merge_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cli.github.com/manual/gh_pr_merge"
   }
 }
@@ -51,29 +33,29 @@ type PullRequestViewState
   = PullRequestViewOpen
   | PullRequestViewClosed
   | PullRequestViewMerged
-  | PullRequestViewUnknown { word: NonEmptyStr }
+  | PullRequestViewUnknown { word: std.types.NonEmptyStr }
 
-fn github_pull_request_view_state(word: NonEmptyStr) -> PullRequestViewState {
+fn github_pull_request_view_state(word: std.types.NonEmptyStr) -> PullRequestViewState {
   if word == "OPEN" || word == "open" { PullRequestViewOpen }
   else if word == "CLOSED" || word == "closed" { PullRequestViewClosed }
   else if word == "MERGED" { PullRequestViewMerged }
   else { PullRequestViewUnknown { word: word } }
 }
 
-fn github_pull_request_view_state_text(state: PullRequestViewState) -> NonEmptyStr {
+fn github_pull_request_view_state_text(state: PullRequestViewState) -> std.types.NonEmptyStr {
   match state {
-    PullRequestViewOpen => "OPEN" as NonEmptyStr
-    PullRequestViewClosed => "CLOSED" as NonEmptyStr
-    PullRequestViewMerged => "MERGED" as NonEmptyStr
+    PullRequestViewOpen => "OPEN" as std.types.NonEmptyStr
+    PullRequestViewClosed => "CLOSED" as std.types.NonEmptyStr
+    PullRequestViewMerged => "MERGED" as std.types.NonEmptyStr
     PullRequestViewUnknown { word: w } => w
   }
 }
 
 type PullRequestListStateFilter = ListStateOpen | ListStateClosed | ListStateAll
 
-data list_pull_requests_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data list_pull_requests_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/pulls/pulls#list-pull-requests"
   }
 }
@@ -83,8 +65,8 @@ type ReviewState = Pending | Commented | Approved | ChangesRequested | Dismissed
 type ReviewEvent = Approve | RequestChanges | Comment | PendingEvent
 
 type PullRequestRef {
-  ref: GitRef
-  sha: CommitSha
+  ref: std.types.GitRef
+  sha: std.types.CommitSha
   label: String
 }
 
@@ -93,30 +75,30 @@ type PullRequest {
   title: String
   body: String?
   state: PullRequestState
-  html_url: NonEmptyStr
-  user: GitHubUser
+  html_url: std.types.NonEmptyStr
+  user: extdeps.github.github.GitHubUser
   head: PullRequestRef
   base: PullRequestRef
-  created_at: Timestamp
-  updated_at: Timestamp
-  merged_at: Timestamp?
+  created_at: std.types.Timestamp
+  updated_at: std.types.Timestamp
+  merged_at: std.types.Timestamp?
   draft: Bool
-  merge_commit_sha: CommitSha?
+  merge_commit_sha: std.types.CommitSha?
 }
 
 type PullTimingObservation {
   pull_number: Int
-  opened_at: EpochMs
-  merged_at: EpochMs
-  source_url: NonEmptyStr
-  fetched_on: NonEmptyStr
+  opened_at: std.types.EpochMs
+  merged_at: std.types.EpochMs
+  source_url: std.types.NonEmptyStr
+  fetched_on: std.types.NonEmptyStr
 }
 
 fn pull_timing_observation(
   pull_number: Int,
-  opened_at: EpochMs,
-  merged_at: EpochMs,
-  source_url: NonEmptyStr,
+  opened_at: std.types.EpochMs,
+  merged_at: std.types.EpochMs,
+  source_url: std.types.NonEmptyStr,
 ) -> PullTimingObservation {
   PullTimingObservation {
     pull_number: pull_number,
@@ -171,8 +153,8 @@ data gunbc_pr_7542_timing: PullTimingObservation = pull_timing_observation(
 
 service github.CliPulls {
   operation ListOpenJson {
-    requires Network
-    input { repo: NonEmptyStr }
+    requires std.resources.Network
+    input { repo: std.types.NonEmptyStr }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"
@@ -191,9 +173,9 @@ service github.CliPulls {
   }
 
   operation ViewMergedJson {
-    requires Network
+    requires std.resources.Network
     input {
-      repo: NonEmptyStr
+      repo: std.types.NonEmptyStr
       pull_number: Int
     }
     output {
@@ -212,11 +194,11 @@ service github.CliPulls {
   }
 
   operation SquashMergeExactHead {
-    requires Network
+    requires std.resources.Network
     input {
-      repo: NonEmptyStr
+      repo: std.types.NonEmptyStr
       pull_number: Int
-      expected_head: CommitSha
+      expected_head: std.types.CommitSha
     }
     output {
       success: Bool from "exit_success"
@@ -237,19 +219,19 @@ service github.CliPulls {
 
 service github.Pulls {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation List {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       state: PullRequestListStateFilter = ListStateOpen
-      per_page: Int = default_per_page
+      per_page: Int = extdeps.github.github.default_per_page
     }
     output {
       pulls: List<PullRequest>
@@ -262,15 +244,15 @@ service github.Pulls {
     }
     response {
       200 => List<PullRequest>
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Get {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -287,14 +269,14 @@ service github.Pulls {
     }
     response {
       200 => PullRequest
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Diff {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -309,18 +291,18 @@ service github.Pulls {
       method: GET,
       path: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}",
       headers: { "Accept": "application/vnd.github.diff" },
-      response_format: Text
+      response_format: std.serialization.Text
     }
     response {
       200 => String
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListReviews {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -337,27 +319,27 @@ service github.Pulls {
     }
     response {
       200 => List<PullReview>
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateReview {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       pull_number: Int
-      commit_id: CommitSha
+      commit_id: std.types.CommitSha
       body: String
       event: ReviewEvent = Comment
       comments: Json
     }
     output {
       id: Int from "id"
-      html_url: NonEmptyStr from "html_url"
+      html_url: std.types.NonEmptyStr from "html_url"
     }
     transport rest {
       method: POST,
@@ -366,28 +348,28 @@ service github.Pulls {
     }
     response {
       200 => PullReview
-      401 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
-      title: NonEmptyStr
-      head: NonEmptyStr
-      base: NonEmptyStr
+      title: std.types.NonEmptyStr
+      head: std.types.NonEmptyStr
+      base: std.types.NonEmptyStr
       body: String
       draft: Bool
     }
     output {
       number: Int from "number"
-      html_url: NonEmptyStr from "html_url"
-      user: GitHubUser from "user"
+      html_url: std.types.NonEmptyStr from "html_url"
+      user: extdeps.github.github.GitHubUser from "user"
       head: PullRequestRef from "head"
       base: PullRequestRef from "base"
     }
@@ -398,14 +380,14 @@ service github.Pulls {
     }
     response {
       201 => PullRequest
-      401 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation SetState {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -424,16 +406,16 @@ service github.Pulls {
     }
     response {
       200 => PullRequest
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListComments {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -450,9 +432,9 @@ service github.Pulls {
     }
     response {
       200 => List<ReviewComment>
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }
@@ -461,11 +443,11 @@ type PullReview {
   id: Int
   body: String
   state: ReviewState
-  commit_id: CommitSha
-  html_url: NonEmptyStr
+  commit_id: std.types.CommitSha
+  html_url: std.types.NonEmptyStr
 }
 
-data structural_coverage_gap_github_pull_review_response_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_github_pull_review_response_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "PullReview" },
@@ -483,9 +465,9 @@ data structural_coverage_gap_github_pull_review_response_residual: List<Coverage
 type ReviewComment {
   id: Int
   node_id: String
-  path: FilePath
+  path: std.types.FilePath
   line: Int?
   original_line: Int?
   body: String
-  html_url: NonEmptyStr
+  html_url: std.types.NonEmptyStr
 }

@@ -1,21 +1,8 @@
 module gunbc.site.element.priority_mark
 
-import std.types { List, String }
-import std.markup { Fragment, Attribute, attr }
-import gunbc.site.markup { el_attrs, txt }
-import gunbc.roadmap.roadmap_priority { RoadmapPriority, PriorityP0, PriorityP1, PriorityP2, PriorityP3, roadmap_priority_label }
-import gunbc.design.material { BuildRule, StaticRule, CssDecl, decl }
-import gunbc.design.scale { scale_var, scale_pair, scale_border, space_0 }
-import gunbc.site.element.tokens { radius_element, height_chip, priority_mark_width, priority_mark_border, priority_mark_padding }
-import gunbc.site.element.palette { palette_var, SlotAction, SlotOnAction, SlotTextDim }
-import gunbc.site.element.text { element_text_decls, ElementBody }
-import extdeps.languages.css.selectors { ClassSelector, RawSelector }
-import extdeps.languages.css.properties {
-  AlignItems, Background, Border, BorderColor, BorderRadius, BoxSizing, Color, Display, Height, JustifyContent, MinWidth, Padding,
-}
 
 type PriorityMark {
-  priority: RoadmapPriority
+  priority: gunbc.roadmap.roadmap_priority.RoadmapPriority
   explanation: String?
 }
 
@@ -25,14 +12,14 @@ type PriorityMarkForm
   | PriorityMarkPlain
   | PriorityMarkQuiet
 
-data priority_mark_forms: List<PriorityMarkForm> = [PriorityMarkSolid, PriorityMarkRinged, PriorityMarkPlain, PriorityMarkQuiet]
+data priority_mark_forms: std.types.List<PriorityMarkForm> = [PriorityMarkSolid, PriorityMarkRinged, PriorityMarkPlain, PriorityMarkQuiet]
 
-fn priority_mark_form(priority: RoadmapPriority) -> PriorityMarkForm {
+fn priority_mark_form(priority: gunbc.roadmap.roadmap_priority.RoadmapPriority) -> PriorityMarkForm {
   match priority {
-    PriorityP0 => PriorityMarkSolid
-    PriorityP1 => PriorityMarkRinged
-    PriorityP2 => PriorityMarkPlain
-    PriorityP3 => PriorityMarkQuiet
+    gunbc.roadmap.roadmap_priority.PriorityP0 => PriorityMarkSolid
+    gunbc.roadmap.roadmap_priority.PriorityP1 => PriorityMarkRinged
+    gunbc.roadmap.roadmap_priority.PriorityP2 => PriorityMarkPlain
+    gunbc.roadmap.roadmap_priority.PriorityP3 => PriorityMarkQuiet
   }
 }
 
@@ -45,59 +32,59 @@ fn priority_mark_form_key(form: PriorityMarkForm) -> String {
   }
 }
 
-fn priority_mark_form_decls(form: PriorityMarkForm) -> List<CssDecl> {
+fn priority_mark_form_decls(form: PriorityMarkForm) -> std.types.List<gunbc.design.material.CssDecl> {
   match form {
     PriorityMarkSolid => [
-      decl(prop: BorderColor, value: palette_var(slot: SlotAction)),
-      decl(prop: Background, value: palette_var(slot: SlotAction)),
-      decl(prop: Color, value: palette_var(slot: SlotOnAction)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderColor, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotAction)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotAction)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotOnAction)),
     ]
-    PriorityMarkRinged => [decl(prop: BorderColor, value: palette_var(slot: SlotAction))]
+    PriorityMarkRinged => [gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderColor, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotAction))]
     PriorityMarkPlain => []
-    PriorityMarkQuiet => [decl(prop: Color, value: palette_var(slot: SlotTextDim))]
+    PriorityMarkQuiet => [gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim))]
   }
 }
 
 data priority_mark_class: String = "el-priority-mark"
 data priority_mark_form_attribute: String = "data-priority-form"
 
-fn priority_mark_title(explanation: String?) -> List<Attribute> {
+fn priority_mark_title(explanation: String?) -> std.types.List<std.markup.Attribute> {
   match explanation {
-    Present { value: e } => [attr(name: "title", value: e)]
+    Present { value: e } => [std.markup.attr(name: "title", value: e)]
     Absent => []
   }
 }
 
-fn priority_mark(input: PriorityMark) -> Fragment {
-  el_attrs("span", concat([
-    attr(name: "class", value: priority_mark_class),
-    attr(name: priority_mark_form_attribute, value: priority_mark_form_key(form: priority_mark_form(priority: input.priority))),
-  ], priority_mark_title(explanation: input.explanation)), [txt(roadmap_priority_label(priority: input.priority))])
+fn priority_mark(input: PriorityMark) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", concat([
+    std.markup.attr(name: "class", value: priority_mark_class),
+    std.markup.attr(name: priority_mark_form_attribute, value: priority_mark_form_key(form: priority_mark_form(priority: input.priority))),
+  ], priority_mark_title(explanation: input.explanation)), [gunbc.site.markup.txt(gunbc.roadmap.roadmap_priority.roadmap_priority_label(priority: input.priority))])
 }
 
 fn priority_mark_label_inset() -> String {
-  join(["calc(", scale_var(t: priority_mark_border), " + ", scale_var(t: priority_mark_padding), ")"], "")
+  join(["calc(", gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.priority_mark_border), " + ", gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.priority_mark_padding), ")"], "")
 }
 
 fn priority_mark_form_selector(form: PriorityMarkForm) -> String {
   join([".", priority_mark_class, "[", priority_mark_form_attribute, "=\"", priority_mark_form_key(form: form), "\"]"], "")
 }
 
-fn priority_mark_rules() -> List<BuildRule> {
+fn priority_mark_rules() -> std.types.List<gunbc.design.material.BuildRule> {
   concat([
-    StaticRule { selector: ClassSelector { name: priority_mark_class }, decls: concat([
-      decl(prop: Display, value: "inline-flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: JustifyContent, value: "flex-start"),
-      decl(prop: BoxSizing, value: "border-box"),
-      decl(prop: MinWidth, value: scale_var(t: priority_mark_width)),
-      decl(prop: Height, value: scale_var(t: height_chip)),
-      decl(prop: Padding, value: scale_pair(a: space_0, b: priority_mark_padding)),
-      decl(prop: Border, value: scale_border(w: priority_mark_border, color_var: "transparent")),
-      decl(prop: BorderRadius, value: scale_var(t: radius_element)),
-    ], element_text_decls(role: ElementBody)) },
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: priority_mark_class }, decls: concat([
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.JustifyContent, value: "flex-start"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BoxSizing, value: "border-box"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.priority_mark_width)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_chip)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.site.element.tokens.priority_mark_padding)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Border, value: gunbc.design.scale.scale_border(w: gunbc.site.element.tokens.priority_mark_border, color_var: "transparent")),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+    ], gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementBody)) },
   ], flat_map(priority_mark_forms, f => {
     let decls = priority_mark_form_decls(form: f)
-    if count(decls) == 0 { [] } else { [StaticRule { selector: RawSelector { text: priority_mark_form_selector(form: f) }, decls: decls }] }
+    if count(decls) == 0 { [] } else { [gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: priority_mark_form_selector(form: f) }, decls: decls }] }
   }))
 }

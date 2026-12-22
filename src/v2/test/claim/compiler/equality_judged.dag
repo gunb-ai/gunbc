@@ -1,37 +1,30 @@
 module v2.test.claim.compiler.equality_judged
 
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers }
-import v2.test.claim.compiler.literal_elaboration { lel_inferred }
-import v2.compiler.infer { infer }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason, diagnostics_has_reason }
-import v2.std.node { Symbol }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn eqj_src(body: String) -> String {
   join(["module p\n\n", body], "")
 }
 
-fn eqj_reason(body: String) -> Symbol {
-  match bla_assemble_with_peers(p_src: eqj_src(body: body), peers: []) {
-    Rejected { diagnostics: _ } => ^eqj_assembly_refused
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => ^accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn eqj_reason(body: String) -> v2.std.node.Symbol {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: eqj_src(body: body), peers: []) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^eqj_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }
 
-fn eqj_accepted_carries(body: String, reason: Symbol) -> Bool {
-  match bla_assemble_with_peers(p_src: eqj_src(body: body), peers: []) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: d } => diagnostics_has_reason(d: d, reason: reason)
+fn eqj_accepted_carries(body: String, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: eqj_src(body: body), peers: []) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: reason)
       }
   }
 }
@@ -76,10 +69,10 @@ test fn eqj_an_unjudged_operand_stays_on_the_frontier() -> Bool {
     && eqj_accepted_carries(body: "type T\n  = A\n  | B\n\nfn k(t: T) -> Bool {\n  t == A\n}\n", reason: ^infer_grounding_not_derived)
 }
 
-fn eqj_nat_reason(body: String) -> Symbol {
-  match lel_inferred(src: join(["module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body], "")) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn eqj_nat_reason(body: String) -> v2.std.node.Symbol {
+  match v2.test.claim.compiler.literal_elaboration.lel_inferred(src: join(["module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body], "")) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 

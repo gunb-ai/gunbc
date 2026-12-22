@@ -1,128 +1,66 @@
 module gunbc.harness.harness_cli
 
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
-import std.nat { Nat, nat_range_inclusive }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import product.capacity.event_chain { PartitionId }
-import extdeps.deepseek.deepseek_v4 { DeepseekV4ReasoningMode, DeepseekV4ThinkMax }
-import gunbc.harness.harness_reasoning_wire { HarnessReasoningLevel, ReasoningMaximum, harness_reasoning_level_wire }
-import gunbc.harness.harness_throughput { harness_round_budget_steps }
-import gunbc.harness.harness_wire { HarnessWireShape, OpenAiChatCompletionsShape }
-import std.measure { TokenCount, token_count, token_count_value, Second, second, second_count, money_amount_micro }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.filesystem { path_parent_directory }
-import gunbc.harness.harness_tool { harness_validate_worktree_call, HarnessToolEnvironment, harness_tool_environment, HarnessValidationRoute, ValidationNotOffered, ValidationRoutedRemote }
-import gunbc.harness.harness_turn {
-  HarnessTurnConfig, HarnessTurnOutcome, TurnProviderStopped, TurnCompletedByArtifact, TurnStoppedBySupervision, TurnSupervisionUnavailable, HarnessSupervision, Unsupervised, SupervisedRounds, harness_tool_contract_wire,
-  CompletesOnProviderStop, CompletesWhenEntryPresent, harness_run_turn, harness_resume_turn, TurnBackendRefusedUnexplained, TurnResumeRefused, TurnRequestPending, harness_outcome_label, TurnHostedQuotaFull, TurnHostedQuotaUnleasable, TurnHostedFailure,
-  harness_outcome_detail, harness_event_placement_waiting, harness_events_append, HarnessEventsUnwritable, HarnessEventsWritten,
-}
-import gunbc.harness.harness_guidance {
-  harness_worker_guidance_at, harness_guidance_prose, harness_probe_guidance,
-}
-import gunbc.compute.test_run {
-  test_process_receipt_path, test_process_pattern_placeholder,
-  compile_process_receipt_path, compile_process_entry_placeholder,
-}
-import gunbc.harness.harness_review_guidance { harness_reviewer_guidance_at, review_guidance_prose }
-import gunbc.harness.harness_goal_audit_guidance { harness_auditor_guidance_at, audit_guidance_prose }
-import gunbc.roadmap.roadmap_review_role { review_verdict_shape_text, review_verdict_invocation_instruction }
-import extdeps.shell
-import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
-import extdeps.systemd.service_exec { InvocationIdVariable, service_stop_variable_name }
-import gunbc.harness.harness_wire { harness_context_budget_for }
-import gunbc.harness.harness_reasoning_wire { HarnessServingUnit, NemotronUltraFreeOnOpenRouter }
-import gunbc.harness.harness_hosted_route { HarnessBackendAccess, BackendAdmittedBySeat, BackendAdmittedByOperatorEndpoint, harness_hosted_backend_access, harness_hosted_access_wire }
-import gunbc.serving.turn_admission {
-  ServingCoTenancyClass, InteractiveQualitySensitive, BatchQualityTolerant, serving_co_tenancy_class_wire,
-}
-import gunbc.harness.harness_seat_pointer { harness_seat_pointer_path, harness_seat_pointer_json }
-import gunbc.serving.caller_retry_contract { caller_backlog_wire, serving_route_caller_backlog }
-import gunbc.harness.harness_seat { harness_turn_request, harness_seat_pointer_of,
-  HarnessSeatBinding, HarnessSeatBound, HarnessSeatPending, HarnessSeatRefused, HarnessHostedBound, HarnessOperatorBound, harness_bind_seat, harness_bind_hosted,
-  HarnessCallerTurn, harness_caller_turn, HarnessCallerCompletion, HarnessCallerTurnCompleted, HarnessCallerCompletionRefused, harness_complete_caller_turn,
-  HarnessSeatRelease, HarnessSeatReleased, HarnessHostedCredentialRemoved, HarnessSeatReleaseRefused, harness_release_seat,
-  harness_seat_release_wire, harness_release_held, harness_release_capability,
-  HarnessReleaseCapability, harness_release_capability_wire,
-  ServingModelRequirement, AnyAdmittedModel,
-}
-import std.resource_release_law { QuiescenceRequired }
-import product.capacity.lease { LeasePolicy, LeaseGrant, GrantIdentity }
-import product.fabric.demand { AdmissionTerms, BuyTerms, DemandObjective, admission_terms, debt_payoff_objective }
-import extdeps.currency.currency { Usd }
-import gunbc.serving.serving_front_door {
-  ServingSeatPermit, SeatPermitMinted, SeatPermitNotMinted, serving_seat_permit_claims, mint_serving_seat_permit,
-}
-import gunbc.auth.request_authentication { fabric_service_principal }
-import gunbc.principal_projection { principal_ref_label }
-import gunbc.serving.replica_endpoint_launch { ReplicaEndpointLaunch }
-import extdeps.tools.hostname
-import extdeps.filesystem.filesystem_io
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 
-data harness_macbook_timeout_program: FilePath = "/opt/homebrew/bin/gtimeout" as FilePath
+data harness_macbook_timeout_program: std.types.FilePath = "/opt/homebrew/bin/gtimeout" as std.types.FilePath
 
-data harness_macbook_working_directory: FilePath = "/Users/briansrls/gunbc" as FilePath
+data harness_macbook_working_directory: std.types.FilePath = "/Users/briansrls/gunbc" as std.types.FilePath
 
-data harness_request_scratch_path: FilePath = "/tmp/gunbc-harness-request.json" as FilePath
+data harness_request_scratch_path: std.types.FilePath = "/tmp/gunbc-harness-request.json" as std.types.FilePath
 
-data harness_probe_events_path: FilePath = "/tmp/gunbc-harness-probe-events.jsonl" as FilePath
+data harness_probe_events_path: std.types.FilePath = "/tmp/gunbc-harness-probe-events.jsonl" as std.types.FilePath
 
 data harness_default_step_budget: Int = 8
 
-data harness_reasoning_mode: HarnessReasoningLevel = ReasoningMaximum
+data harness_reasoning_mode: gunbc.harness.harness_reasoning_wire.HarnessReasoningLevel = gunbc.harness.harness_reasoning_wire.ReasoningMaximum
 
-data harness_default_wire_shape: HarnessWireShape = OpenAiChatCompletionsShape
+data harness_default_wire_shape: gunbc.harness.harness_wire.HarnessWireShape = gunbc.harness.harness_wire.OpenAiChatCompletionsShape
 
-data harness_default_max_token_count: TokenCount = token_count(count: 16384)
+data harness_default_max_token_count: std.measure.TokenCount = std.measure.token_count(count: 16384)
 
-data harness_default_max_tokens: Int = token_count_value(t: harness_default_max_token_count)
+data harness_default_max_tokens: Int = std.measure.token_count_value(t: harness_default_max_token_count)
 
 data harness_decode_floor_tokens_per_second: Int = 8
 
 data harness_request_prefill_allowance_seconds: Int = 300
 
-data harness_request_deadline: Second = second(
+data harness_request_deadline: std.measure.Second = std.measure.second(
   count: (harness_default_max_tokens / harness_decode_floor_tokens_per_second)
     + harness_request_prefill_allowance_seconds,
 )
 
 data harness_seat_release_allowance_seconds: Int = 60
-data harness_seat_policy: LeasePolicy = LeasePolicy {
-  maximum_duration_seconds: second_count(s: harness_request_deadline) + harness_seat_release_allowance_seconds,
-  release_law: QuiescenceRequired,
+data harness_seat_policy: product.capacity.lease.LeasePolicy = product.capacity.lease.LeasePolicy {
+  maximum_duration_seconds: std.measure.second_count(s: harness_request_deadline) + harness_seat_release_allowance_seconds,
+  release_law: std.resource_release_law.QuiescenceRequired,
 }
 
 fn harness_executor_short_hostname() -> String {
-  let r = os.Hostname.ReadShort()
+  let r = extdeps.tools.hostname.os.Hostname.ReadShort()
   if r.success { r.value } else { "" }
 }
 
-fn harness_turn_exit_released(outcome: HarnessTurnOutcome, seat: HarnessSeatRelease) -> ProcessExit {
+fn harness_turn_exit_released(outcome: gunbc.harness.harness_turn.HarnessTurnOutcome, seat: gunbc.harness.harness_seat.HarnessSeatRelease) -> std.process.ProcessExit {
   match seat {
-    HarnessSeatReleased { partition: _ } => harness_turn_exit(outcome: outcome)
-    HarnessHostedCredentialRemoved => harness_turn_exit(outcome: outcome)
-    HarnessSeatReleaseRefused { detail: d } =>
-      ExitFailure { code: 1, reason: join([harness_outcome_label(outcome: outcome), "; seat ", harness_seat_release_wire(r: seat)], "") }
+    gunbc.harness.harness_seat.HarnessSeatReleased { partition: _ } => harness_turn_exit(outcome: outcome)
+    gunbc.harness.harness_seat.HarnessHostedCredentialRemoved => harness_turn_exit(outcome: outcome)
+    gunbc.harness.harness_seat.HarnessSeatReleaseRefused { detail: d } =>
+      std.process.ExitFailure { code: 1, reason: join([gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome), "; seat ", gunbc.harness.harness_seat.harness_seat_release_wire(r: seat)], "") }
   }
 }
 
-data harness_default_system_prompt: String = harness_guidance_prose(rows: harness_probe_guidance())
+data harness_default_system_prompt: String = gunbc.harness.harness_guidance.harness_guidance_prose(rows: gunbc.harness.harness_guidance.harness_probe_guidance())
 
-fn harness_macbook_environment() -> HarnessToolEnvironment {
-  harness_tool_environment(
+fn harness_macbook_environment() -> gunbc.harness.harness_tool.HarnessToolEnvironment {
+  gunbc.harness.harness_tool.harness_tool_environment(
     working_directory: harness_macbook_working_directory,
     timeout_program: harness_macbook_timeout_program,
-    job_output_directory: path_parent_directory(path: harness_request_scratch_path as String) as FilePath,
-    validation: ValidationNotOffered,
+    job_output_directory: std.filesystem.path_parent_directory(path: harness_request_scratch_path as String) as std.types.FilePath,
+    validation: gunbc.harness.harness_tool.ValidationNotOffered,
   )
 }
 
-fn harness_macbook_config(backend: HarnessBoundBackend) -> HarnessTurnConfig {
-  HarnessTurnConfig {
+fn harness_macbook_config(backend: HarnessBoundBackend) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  gunbc.harness.harness_turn.HarnessTurnConfig {
     backend_url: backend.url,
     model: backend.model as String,
     max_tokens: harness_default_max_tokens,
@@ -130,123 +68,123 @@ fn harness_macbook_config(backend: HarnessBoundBackend) -> HarnessTurnConfig {
     reasoning_mode: backend.reasoning,
     wire_shape: harness_default_wire_shape,
     system_prompt: harness_default_system_prompt,
-    supervision: Unsupervised,
+    supervision: gunbc.harness.harness_turn.Unsupervised,
     request_scratch_path: harness_request_scratch_path,
     events_path: harness_probe_events_path,
-    context_budget: harness_context_budget_for(unit: backend.unit),
+    context_budget: gunbc.harness.harness_wire.harness_context_budget_for(unit: backend.unit),
     request_deadline: harness_request_deadline,
     environment: harness_macbook_environment(),
-    completion: CompletesOnProviderStop,
+    completion: gunbc.harness.harness_turn.CompletesOnProviderStop,
     backend_access: backend.access,
   }
 }
 
 data harness_probe_prompt: String = "How many files in the dag/gunbc/harness directory of this repository end in .dag? Use run_command to find out, then state the number."
 
-fn harness_probe_outcome(backend: HarnessBoundBackend) -> HarnessTurnOutcome {
-  harness_run_turn(
+fn harness_probe_outcome(backend: HarnessBoundBackend) -> gunbc.harness.harness_turn.HarnessTurnOutcome {
+  gunbc.harness.harness_turn.harness_run_turn(
     config: harness_macbook_config(backend: backend),
     prompt: harness_probe_prompt,
     step_budget: harness_default_step_budget,
   )
 }
 
-fn harness_turn_exit(outcome: HarnessTurnOutcome) -> ProcessExit {
+fn harness_turn_exit(outcome: gunbc.harness.harness_turn.HarnessTurnOutcome) -> std.process.ProcessExit {
   match outcome {
-    TurnProviderStopped { wire_stop_reason: _, assistant_text: _, steps_taken: _, input_tokens: _, output_tokens: _ } =>
-      ExitSuccess
-    TurnCompletedByArtifact { path: _, steps_taken: _ } => ExitSuccess
+    gunbc.harness.harness_turn.TurnProviderStopped { wire_stop_reason: _, assistant_text: _, steps_taken: _, input_tokens: _, output_tokens: _ } =>
+      std.process.ExitSuccess
+    gunbc.harness.harness_turn.TurnCompletedByArtifact { path: _, steps_taken: _ } => std.process.ExitSuccess
     TurnStepBudgetExhausted { steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnRequestPending { re_deliveries: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnRequestPending { re_deliveries: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnTransportRefused { detail: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnResponseUnreadable { cause: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnBackendRefusedUnexplained { cause: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnResumeRefused { cause: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnBackendRefusedUnexplained { cause: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnResumeRefused { cause: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnRequestUnwritable { path: _, detail: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnContextWindowExhausted { input_tokens: _, budget: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnTruncatedMidToolCall { output_tokens: _, ceiling: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnThinkingFormatInvalid { cause: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnUsageUnavailable { cause: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
     TurnSubmissionUndecodable { reason: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnHostedQuotaFull { wire: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnHostedQuotaUnleasable { detail: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnHostedFailure { failure: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnStoppedBySupervision { verdict: _, detail: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
-    TurnSupervisionUnavailable { cause: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnHostedQuotaFull { wire: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnHostedQuotaUnleasable { detail: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnHostedFailure { failure: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnStoppedBySupervision { verdict: _, detail: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
+    gunbc.harness.harness_turn.TurnSupervisionUnavailable { cause: _, steps_taken: _ } => harness_turn_refusal_exit(outcome: outcome)
   }
 }
 
-fn harness_turn_refusal_exit(outcome: HarnessTurnOutcome) -> ProcessExit {
-  ExitFailure {
+fn harness_turn_refusal_exit(outcome: gunbc.harness.harness_turn.HarnessTurnOutcome) -> std.process.ProcessExit {
+  std.process.ExitFailure {
     code: 1,
     reason: join([
-      harness_outcome_label(outcome: outcome), ": ", harness_outcome_detail(outcome: outcome),
+      gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome), ": ", gunbc.harness.harness_turn.harness_outcome_detail(outcome: outcome),
     ], ""),
   }
 }
 
-fn harness_backend_refusal_exit(detail: String) -> ProcessExit {
-  ExitFailure { code: 1, reason: join(["harness backend: ", detail], "") }
+fn harness_backend_refusal_exit(detail: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["harness backend: ", detail], "") }
 }
 
-fn harness_placement_pending_exit(detail: String) -> ProcessExit {
-  ExitFailure { code: 1, reason: join(["harness placement pending: ", detail, " (", caller_backlog_wire(s: serving_route_caller_backlog()), ")"], "") }
+fn harness_placement_pending_exit(detail: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["harness placement pending: ", detail, " (", gunbc.serving.caller_retry_contract.caller_backlog_wire(s: gunbc.serving.caller_retry_contract.serving_route_caller_backlog()), ")"], "") }
 }
 
-data harness_seat_wait_interval: Second = second(count: 60)
+data harness_seat_wait_interval: std.measure.Second = std.measure.second(count: 60)
 
-data harness_seat_wait_cap: Nat = 1440
+data harness_seat_wait_cap: std.nat.Nat = 1440
 
 type HarnessSeatWait {
-  binding: HarnessSeatBinding
+  binding: gunbc.harness.harness_seat.HarnessSeatBinding
   waits: Int
 }
 
-data harness_cli_demand_objective: DemandObjective = debt_payoff_objective
+data harness_cli_demand_objective: product.fabric.demand.DemandObjective = product.fabric.demand.debt_payoff_objective
 
-fn harness_cli_admission() -> AdmissionTerms {
-  admission_terms(
-    buy: BuyTerms {
+fn harness_cli_admission() -> product.fabric.demand.AdmissionTerms {
+  product.fabric.demand.admission_terms(
+    buy: product.fabric.demand.BuyTerms {
       budget_account: "harness-cli",
-      currency: Usd,
-      reservation_price: money_amount_micro(count: 0),
-      maximum_buy_order: money_amount_micro(count: 0),
+      currency: extdeps.currency.currency.Usd,
+      reservation_price: std.measure.money_amount_micro(count: 0),
+      maximum_buy_order: std.measure.money_amount_micro(count: 0),
     },
     deadline: none,
     objective: harness_cli_demand_objective,
   )
 }
 
-fn harness_bind_belt_seat(role: String, system_prompt: String, brief: String, actor: NonEmptyStr, attempt: NonEmptyStr, turn: HarnessCallerTurn?, validation: HarnessValidationRoute) -> HarnessSeatBinding {
-  harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: BatchQualityTolerant, requirement: AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: role, shape: harness_default_wire_shape, system_prompt: system_prompt, user_input: brief, validation: validation), actor: actor, attempt: attempt, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: turn)
+fn harness_bind_belt_seat(role: String, system_prompt: String, brief: String, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, turn: gunbc.harness.harness_seat.HarnessCallerTurn?, validation: gunbc.harness.harness_tool.HarnessValidationRoute) -> gunbc.harness.harness_seat.HarnessSeatBinding {
+  gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: role, shape: harness_default_wire_shape, system_prompt: system_prompt, user_input: brief, validation: validation), actor: actor, attempt: attempt, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: turn)
 }
 
 fn harness_bind_seat_waiting(
   role: String,
   system_prompt: String,
   brief: String,
-  actor: NonEmptyStr,
-  attempt: NonEmptyStr,
+  actor: std.types.NonEmptyStr,
+  attempt: std.types.NonEmptyStr,
   events_path: String,
-  turn: HarnessCallerTurn?,
-  validation: HarnessValidationRoute,
-) -> HarnessSeatBinding {
+  turn: gunbc.harness.harness_seat.HarnessCallerTurn?,
+  validation: gunbc.harness.harness_tool.HarnessValidationRoute,
+) -> gunbc.harness.harness_seat.HarnessSeatBinding {
   let waited = fold(
-    nat_range_inclusive(lo: 1, hi: harness_seat_wait_cap),
+    std.nat.nat_range_inclusive(lo: 1, hi: harness_seat_wait_cap),
     init: HarnessSeatWait { binding: harness_bind_belt_seat(role: role, system_prompt: system_prompt, brief: brief, actor: actor, attempt: attempt, turn: turn, validation: validation), waits: 0 },
     f: (acc, _) =>
       match acc.binding {
-        HarnessSeatPending { detail } => {
+        gunbc.harness.harness_seat.HarnessSeatPending { detail } => {
           let wait = acc.waits + 1
           match harness_seat_wait_announce_and_sleep(wait: wait, detail: detail, events_path: events_path) {
-            Present { value: refusal } => HarnessSeatWait { binding: HarnessSeatRefused { detail: refusal }, waits: wait }
+            Present { value: refusal } => HarnessSeatWait { binding: gunbc.harness.harness_seat.HarnessSeatRefused { detail: refusal }, waits: wait }
             Absent => HarnessSeatWait { binding: harness_bind_belt_seat(role: role, system_prompt: system_prompt, brief: brief, actor: actor, attempt: attempt, turn: turn, validation: validation), waits: wait }
           }
         }
-        HarnessSeatRefused { detail: _ } => acc
-        HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => acc
-        HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => acc
-        HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } => acc
+        gunbc.harness.harness_seat.HarnessSeatRefused { detail: _ } => acc
+        gunbc.harness.harness_seat.HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => acc
+        gunbc.harness.harness_seat.HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => acc
+        gunbc.harness.harness_seat.HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } => acc
       },
   )
   waited.binding
@@ -256,7 +194,7 @@ fn harness_seat_wait_announce_and_sleep(wait: Int, detail: String, events_path: 
   match harness_seat_wait_announce(wait: wait, detail: detail, events_path: events_path) {
     Present { value: refusal } => Present { value: refusal }
     Absent =>
-      if !sleep_delay_seconds_second_carrier_projection(duration: harness_seat_wait_interval) {
+      if !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: harness_seat_wait_interval) {
         Present { value: join(["placement pending and the wait interval did not elapse (sleep failed); pending: ", detail], "") }
       } else {
         none
@@ -265,32 +203,32 @@ fn harness_seat_wait_announce_and_sleep(wait: Int, detail: String, events_path: 
 }
 
 fn harness_seat_wait_announce(wait: Int, detail: String, events_path: String) -> String? {
-  match harness_events_append(path: events_path, lines: [harness_event_placement_waiting(wait: wait, wait_cap: harness_seat_wait_cap as Int, reason: detail)]) {
-    HarnessEventsUnwritable { detail: why } =>
+  match gunbc.harness.harness_turn.harness_events_append(path: events_path, lines: [gunbc.harness.harness_turn.harness_event_placement_waiting(wait: wait, wait_cap: harness_seat_wait_cap as Int, reason: detail)]) {
+    gunbc.harness.harness_turn.HarnessEventsUnwritable { detail: why } =>
       Present { value: join(["placement pending and the wait could not be announced on ", events_path, ": ", why, "; pending: ", detail], "") }
-    HarnessEventsWritten => none
+    gunbc.harness.harness_turn.HarnessEventsWritten => none
   }
 }
 
-fn harness_probe_attempt(label: String) -> NonEmptyStr {
-  match now_epoch_seconds() {
-    Absent => label as NonEmptyStr
-    Present { value: now } => join([label, "@", to_string(now)], "") as NonEmptyStr
+fn harness_probe_attempt(label: String) -> std.types.NonEmptyStr {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    Absent => label as std.types.NonEmptyStr
+    Present { value: now } => join([label, "@", to_string(now)], "") as std.types.NonEmptyStr
   }
 }
 
-fn harness_model_request_inputs(role: String, shape: HarnessWireShape, system_prompt: String, user_input: String, validation: HarnessValidationRoute) -> List<String> {
+fn harness_model_request_inputs(role: String, shape: gunbc.harness.harness_wire.HarnessWireShape, system_prompt: String, user_input: String, validation: gunbc.harness.harness_tool.HarnessValidationRoute) -> std.types.List<String> {
   [
     role,
     system_prompt,
     user_input,
-    harness_tool_contract_wire(shape: shape, validation: validation),
+    gunbc.harness.harness_turn.harness_tool_contract_wire(shape: shape, validation: validation),
     to_string(harness_default_max_tokens),
-    harness_reasoning_level_wire(level: harness_reasoning_mode) as String,
+    gunbc.harness.harness_reasoning_wire.harness_reasoning_level_wire(level: harness_reasoning_mode) as String,
   ]
 }
 
-fn harness_place_cli(request: String, attempt: String, receipt: String) -> ProcessExit {
+fn harness_place_cli(request: String, attempt: String, receipt: String) -> std.process.ProcessExit {
   if request == "" {
     harness_backend_refusal_exit(detail: "place: the normalized request identity is empty; the router must normalize the request before asking for placement (gunbc.serving.router_realization NormaliseRequestToDemand)")
   } else {
@@ -298,28 +236,28 @@ fn harness_place_cli(request: String, attempt: String, receipt: String) -> Proce
   }
 }
 
-fn harness_place_for(request: String, attempt: String, receipt: String) -> ProcessExit {
-  let caller = fabric_service_principal()
-  let binding = harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: InteractiveQualitySensitive, requirement: AnyAdmittedModel, shape: harness_default_wire_shape, inputs: ["place", request], actor: principal_ref_label(p: caller) as NonEmptyStr, attempt: attempt as NonEmptyStr, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+fn harness_place_for(request: String, attempt: String, receipt: String) -> std.process.ProcessExit {
+  let caller = gunbc.auth.request_authentication.fabric_service_principal()
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.InteractiveQualitySensitive, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: ["place", request], actor: gunbc.principal_projection.principal_ref_label(p: caller) as std.types.NonEmptyStr, attempt: attempt as std.types.NonEmptyStr, policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
   match binding {
-    HarnessSeatRefused { detail } => harness_backend_refusal_exit(detail: detail)
-    HarnessSeatPending { detail } => harness_placement_pending_exit(detail: detail)
-    HarnessSeatBound { url, grant, partition, ceiling: bound_ceiling, replica_wire, launch, store: _, model: bound_model, unit: _, class: bound_class, seat: bound_seat } => {
-      let capability = harness_release_capability(partition: partition, ceiling: bound_ceiling, grant: grant)
-      let claims = serving_seat_permit_claims(replica_wire: replica_wire, partition: partition, class: bound_class, seat: bound_seat, grant: grant, caller: caller)
-      match mint_serving_seat_permit(claims: claims) {
-        SeatPermitNotMinted { detail: why } => harness_place_receipt_failed(binding: binding, cause: join(["the seat was granted but no front-door permit could be minted for it: ", why], ""))
-        SeatPermitMinted { permit: permit } => harness_place_receipt(binding: binding, url: url, replica_wire: replica_wire, bound_model: bound_model, launch: launch, capability: capability, grant: grant, permit: permit, receipt: receipt)
+    gunbc.harness.harness_seat.HarnessSeatRefused { detail } => harness_backend_refusal_exit(detail: detail)
+    gunbc.harness.harness_seat.HarnessSeatPending { detail } => harness_placement_pending_exit(detail: detail)
+    gunbc.harness.harness_seat.HarnessSeatBound { url, grant, partition, ceiling: bound_ceiling, replica_wire, launch, store: _, model: bound_model, unit: _, class: bound_class, seat: bound_seat } => {
+      let capability = gunbc.harness.harness_seat.harness_release_capability(partition: partition, ceiling: bound_ceiling, grant: grant)
+      let claims = gunbc.serving.serving_front_door.serving_seat_permit_claims(replica_wire: replica_wire, partition: partition, class: bound_class, seat: bound_seat, grant: grant, caller: caller)
+      match gunbc.serving.serving_front_door.mint_serving_seat_permit(claims: claims) {
+        gunbc.serving.serving_front_door.SeatPermitNotMinted { detail: why } => harness_place_receipt_failed(binding: binding, cause: join(["the seat was granted but no front-door permit could be minted for it: ", why], ""))
+        gunbc.serving.serving_front_door.SeatPermitMinted { permit: permit } => harness_place_receipt(binding: binding, url: url, replica_wire: replica_wire, bound_model: bound_model, launch: launch, capability: capability, grant: grant, permit: permit, receipt: receipt)
       }
     }
-    HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } =>
+    gunbc.harness.harness_seat.HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } =>
       harness_place_receipt_failed(binding: binding, cause: "an any-model placement answered with a hosted binding, which holds no seat a router can be handed")
-    HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } =>
+    gunbc.harness.harness_seat.HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } =>
       harness_place_receipt_failed(binding: binding, cause: "an any-model placement answered with the operator endpoint, which holds no seat a router can be handed")
   }
 }
 
-fn harness_place_receipt(binding: HarnessSeatBinding, url: String, replica_wire: String, bound_model: NonEmptyStr, launch: ReplicaEndpointLaunch, capability: HarnessReleaseCapability, grant: LeaseGrant, permit: ServingSeatPermit, receipt: String) -> ProcessExit {
+fn harness_place_receipt(binding: gunbc.harness.harness_seat.HarnessSeatBinding, url: String, replica_wire: String, bound_model: std.types.NonEmptyStr, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, capability: gunbc.harness.harness_seat.HarnessReleaseCapability, grant: product.capacity.lease.LeaseGrant, permit: gunbc.serving.serving_front_door.ServingSeatPermit, receipt: String) -> std.process.ProcessExit {
   let p = permit.claims
   let line = join([
     "url=", url,
@@ -329,11 +267,11 @@ fn harness_place_receipt(binding: HarnessSeatBinding, url: String, replica_wire:
     " endpoint_process=", launch.process_start_field as String,
     " reference=", capability.reference as String,
     " grant=", capability.grant as String,
-    " generation=", to_string(cas_generation_count(g: capability.generation)),
+    " generation=", to_string(std.durable_compare_and_set.cas_generation_count(g: capability.generation)),
     " ceiling=", to_string(capability.ceiling),
     " expires_at=", to_string(grant.expires_at),
-    " permit_class=", serving_co_tenancy_class_wire(c: p.class) as String,
-    " permit_caller=", principal_ref_label(p: p.caller),
+    " permit_class=", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: p.class) as String,
+    " permit_caller=", gunbc.principal_projection.principal_ref_label(p: p.caller),
     " permit_seat_attempt=", p.seat.attempt as String,
     " permit_seat_offer=", p.seat.offer_key as String,
     " permit_seat_stamped_at=", to_string(p.seat.stamped_at),
@@ -343,74 +281,74 @@ fn harness_place_receipt(binding: HarnessSeatBinding, url: String, replica_wire:
     " permit_key=", p.key_id as String,
     " permit_tag=", permit.tag_hex as String, "\n",
   ], "")
-  let w = Filesystem.Write(path: receipt, content: line)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: line)
   if w.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
     harness_place_receipt_failed(binding: binding, cause: w.error)
   }
 }
 
-fn harness_place_receipt_failed(binding: HarnessSeatBinding, cause: String) -> ProcessExit {
-  let released = harness_release_seat(binding: binding, reason: "the placement receipt could not be written" as NonEmptyStr)
-  ExitFailure {
+fn harness_place_receipt_failed(binding: gunbc.harness.harness_seat.HarnessSeatBinding, cause: String) -> std.process.ProcessExit {
+  let released = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: "the placement receipt could not be written" as std.types.NonEmptyStr)
+  std.process.ExitFailure {
     code: 1,
-    reason: join(["harness placement receipt write failed: ", cause, "; ", harness_seat_release_wire(r: released)], ""),
+    reason: join(["harness placement receipt write failed: ", cause, "; ", gunbc.harness.harness_seat.harness_seat_release_wire(r: released)], ""),
   }
 }
 
-fn harness_release_cli(partition: String, reference: String, grant: String, generation: Int, ceiling: Int, reason: String) -> ProcessExit {
-  match checked_int_to_nat(n: ceiling) {
-    Absent => ExitFailure { code: 2, reason: join(["harness release refused: ceiling ", to_string(ceiling), " is negative"], "") }
+fn harness_release_cli(partition: String, reference: String, grant: String, generation: Int, ceiling: Int, reason: String) -> std.process.ProcessExit {
+  match std.checked_arithmetic.checked_int_to_nat(n: ceiling) {
+    Absent => std.process.ExitFailure { code: 2, reason: join(["harness release refused: ceiling ", to_string(ceiling), " is negative"], "") }
     Present { value: ceiling_nat } =>
-      match cas_generation(n: generation) {
-        Absent => ExitFailure { code: 2, reason: join(["harness release refused: generation ", to_string(generation), " is not a granted fence"], "") }
+      match std.durable_compare_and_set.cas_generation(n: generation) {
+        Absent => std.process.ExitFailure { code: 2, reason: join(["harness release refused: generation ", to_string(generation), " is not a granted fence"], "") }
         Present { value: g } =>
           harness_release_admitted(partition: partition, reference: reference, grant: grant, generation: g, ceiling: ceiling_nat, reason: reason)
       }
   }
 }
 
-fn harness_release_admitted(partition: String, reference: String, grant: String, generation: CasGeneration, ceiling: Nat, reason: String) -> ProcessExit {
-  let capability = HarnessReleaseCapability {
-    partition: partition as PartitionId,
+fn harness_release_admitted(partition: String, reference: String, grant: String, generation: std.durable_compare_and_set.CasGeneration, ceiling: std.nat.Nat, reason: String) -> std.process.ProcessExit {
+  let capability = gunbc.harness.harness_seat.HarnessReleaseCapability {
+    partition: partition as product.capacity.event_chain.PartitionId,
     ceiling: ceiling,
-    reference: reference as NonEmptyStr,
-    grant: grant as GrantIdentity,
+    reference: reference as std.types.NonEmptyStr,
+    grant: grant as product.capacity.lease.GrantIdentity,
     generation: generation,
   }
-  match harness_release_held(short_hostname: harness_executor_short_hostname(), capability: capability, reason: reason as NonEmptyStr) {
-    HarnessSeatReleased { partition: _ } => ExitSuccess
-    HarnessHostedCredentialRemoved => ExitFailure { code: 1, reason: join(["harness seat release for ", harness_release_capability_wire(c: capability), " answered as a hosted credential removal; the seat may still be held"], "") }
-    HarnessSeatReleaseRefused { detail: d } =>
-      ExitFailure { code: 1, reason: join(["harness seat release refused for ", harness_release_capability_wire(c: capability), ": ", d], "") }
+  match gunbc.harness.harness_seat.harness_release_held(short_hostname: harness_executor_short_hostname(), capability: capability, reason: reason as std.types.NonEmptyStr) {
+    gunbc.harness.harness_seat.HarnessSeatReleased { partition: _ } => std.process.ExitSuccess
+    gunbc.harness.harness_seat.HarnessHostedCredentialRemoved => std.process.ExitFailure { code: 1, reason: join(["harness seat release for ", gunbc.harness.harness_seat.harness_release_capability_wire(c: capability), " answered as a hosted credential removal; the seat may still be held"], "") }
+    gunbc.harness.harness_seat.HarnessSeatReleaseRefused { detail: d } =>
+      std.process.ExitFailure { code: 1, reason: join(["harness seat release refused for ", gunbc.harness.harness_seat.harness_release_capability_wire(c: capability), ": ", d], "") }
   }
 }
 
-fn harness_probe_cli() -> ProcessExit {
-  let binding = harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: BatchQualityTolerant, requirement: AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: "probe", shape: harness_default_wire_shape, system_prompt: harness_default_system_prompt, user_input: harness_probe_prompt, validation: ValidationNotOffered), actor: "probe" as NonEmptyStr, attempt: harness_probe_attempt(label: "probe"), policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+fn harness_probe_cli() -> std.process.ProcessExit {
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: "probe", shape: harness_default_wire_shape, system_prompt: harness_default_system_prompt, user_input: harness_probe_prompt, validation: gunbc.harness.harness_tool.ValidationNotOffered), actor: "probe" as std.types.NonEmptyStr, attempt: harness_probe_attempt(label: "probe"), policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
     BindingReady { backend } => {
       let outcome = harness_probe_outcome(backend: backend)
-      let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
+      let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome) as std.types.NonEmptyStr)
       harness_turn_exit_released(outcome: outcome, seat: seat_release)
     }
   }
 }
 
 fn harness_worker_config(
-  validation: HarnessValidationRoute,
-  worktree: FilePath,
-  timeout_program: FilePath,
-  request_scratch_path: FilePath,
-  events_path: FilePath,
+  validation: gunbc.harness.harness_tool.HarnessValidationRoute,
+  worktree: std.types.FilePath,
+  timeout_program: std.types.FilePath,
+  request_scratch_path: std.types.FilePath,
+  events_path: std.types.FilePath,
   backend: HarnessBoundBackend,
   system_prompt: String,
-  supervision: HarnessSupervision,
-) -> HarnessTurnConfig {
-  HarnessTurnConfig {
+  supervision: gunbc.harness.harness_turn.HarnessSupervision,
+) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  gunbc.harness.harness_turn.HarnessTurnConfig {
     backend_url: backend.url,
     model: backend.model as String,
     max_tokens: harness_default_max_tokens,
@@ -421,48 +359,48 @@ fn harness_worker_config(
     supervision: supervision,
     request_scratch_path: request_scratch_path,
     events_path: events_path,
-    context_budget: harness_context_budget_for(unit: backend.unit),
+    context_budget: gunbc.harness.harness_wire.harness_context_budget_for(unit: backend.unit),
     request_deadline: harness_request_deadline,
-    environment: harness_tool_environment(
+    environment: gunbc.harness.harness_tool.harness_tool_environment(
       working_directory: worktree,
       timeout_program: timeout_program,
-      job_output_directory: path_parent_directory(path: request_scratch_path as String) as FilePath,
+      job_output_directory: std.filesystem.path_parent_directory(path: request_scratch_path as String) as std.types.FilePath,
       validation: validation,
     ),
-    completion: CompletesOnProviderStop,
+    completion: gunbc.harness.harness_turn.CompletesOnProviderStop,
     backend_access: backend.access,
   }
 }
 
 fn harness_worker_system_prompt_at(worktree: String) -> String {
-  harness_guidance_prose(rows: harness_worker_guidance_at(
+  gunbc.harness.harness_guidance.harness_guidance_prose(rows: gunbc.harness.harness_guidance.harness_worker_guidance_at(
     worktree: worktree,
-    test_command: harness_validate_worktree_call(kind: "test", target: test_process_pattern_placeholder),
-    test_receipt_path: test_process_receipt_path(worktree: worktree),
-    compile_command: harness_validate_worktree_call(kind: "compile", target: compile_process_entry_placeholder),
-    compile_receipt_path: compile_process_receipt_path(worktree: worktree),
+    test_command: gunbc.harness.harness_tool.harness_validate_worktree_call(kind: "test", target: gunbc.compute.test_run.test_process_pattern_placeholder),
+    test_receipt_path: gunbc.compute.test_run.test_process_receipt_path(worktree: worktree),
+    compile_command: gunbc.harness.harness_tool.harness_validate_worktree_call(kind: "compile", target: gunbc.compute.test_run.compile_process_entry_placeholder),
+    compile_receipt_path: gunbc.compute.test_run.compile_process_receipt_path(worktree: worktree),
   ))
 }
 
-data harness_worker_step_budget: Int = harness_round_budget_steps
+data harness_worker_step_budget: Int = gunbc.harness.harness_throughput.harness_round_budget_steps
 
 type HarnessSeatPointerWrite
   = HarnessSeatPointerWritten
   | HarnessSeatPointerNotApplicable { route: String }
   | HarnessSeatPointerUnwritten { detail: String }
 
-fn harness_seat_pointer_persist(events_path: String, binding: HarnessSeatBinding) -> HarnessSeatPointerWrite {
-  match harness_seat_pointer_of(binding: binding) {
+fn harness_seat_pointer_persist(events_path: String, binding: gunbc.harness.harness_seat.HarnessSeatBinding) -> HarnessSeatPointerWrite {
+  match gunbc.harness.harness_seat.harness_seat_pointer_of(binding: binding) {
     Present { value: p } => {
-      let written = Filesystem.Write(path: harness_seat_pointer_path(events_path: events_path), content: harness_seat_pointer_json(pointer: p))
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.harness.harness_seat_pointer.harness_seat_pointer_path(events_path: events_path), content: gunbc.harness.harness_seat_pointer.harness_seat_pointer_json(pointer: p))
       if written.success { HarnessSeatPointerWritten } else { HarnessSeatPointerUnwritten { detail: written.error } }
     }
     Absent => match binding {
-      HarnessOperatorBound { url: u, model: _, unit: _, header_dir: _, header_file: _ } => HarnessSeatPointerNotApplicable { route: u as String }
-      HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
-      HarnessSeatRefused { detail: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
-      HarnessSeatPending { detail: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
-      HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
+      gunbc.harness.harness_seat.HarnessOperatorBound { url: u, model: _, unit: _, header_dir: _, header_file: _ } => HarnessSeatPointerNotApplicable { route: u as String }
+      gunbc.harness.harness_seat.HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
+      gunbc.harness.harness_seat.HarnessSeatRefused { detail: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
+      gunbc.harness.harness_seat.HarnessSeatPending { detail: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
+      gunbc.harness.harness_seat.HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => HarnessSeatPointerUnwritten { detail: "the binding holds no seat to name" }
     }
   }
 }
@@ -475,17 +413,17 @@ fn harness_seat_pointer_refusal(write: HarnessSeatPointerWrite) -> String? {
   }
 }
 
-fn harness_seat_pointer_refused_exit(binding: HarnessSeatBinding, detail: String) -> ProcessExit {
-  let released = harness_release_seat(binding: binding, reason: "the seat pointer could not be written" as NonEmptyStr)
-  ExitFailure { code: 1, reason: join(["harness seat pointer write failed: ", detail, "; seat ", harness_seat_release_wire(r: released)], "") }
+fn harness_seat_pointer_refused_exit(binding: gunbc.harness.harness_seat.HarnessSeatBinding, detail: String) -> std.process.ProcessExit {
+  let released = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: "the seat pointer could not be written" as std.types.NonEmptyStr)
+  std.process.ExitFailure { code: 1, reason: join(["harness seat pointer write failed: ", detail, "; seat ", gunbc.harness.harness_seat.harness_seat_release_wire(r: released)], "") }
 }
 
-fn harness_worker_supervision(chain_fingerprint: String, check_prompt: String, check_directory: String) -> HarnessSupervision? {
+fn harness_worker_supervision(chain_fingerprint: String, check_prompt: String, check_directory: String) -> gunbc.harness.harness_turn.HarnessSupervision? {
   if chain_fingerprint == "" {
     none
   } else {
     Present {
-      value: SupervisedRounds {
+      value: gunbc.harness.harness_turn.SupervisedRounds {
         chain_fingerprint: chain_fingerprint,
         check_prompt: check_prompt,
         check_directory: check_directory,
@@ -495,21 +433,21 @@ fn harness_worker_supervision(chain_fingerprint: String, check_prompt: String, c
   }
 }
 
-fn harness_turn_completed(outcome: HarnessTurnOutcome) -> Bool {
+fn harness_turn_completed(outcome: gunbc.harness.harness_turn.HarnessTurnOutcome) -> Bool {
   match harness_turn_exit(outcome: outcome) {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
-fn harness_worker_completion(turn: HarnessCallerTurn?, binding: HarnessSeatBinding, outcome: HarnessTurnOutcome) -> String? {
+fn harness_worker_completion(turn: gunbc.harness.harness_seat.HarnessCallerTurn?, binding: gunbc.harness.harness_seat.HarnessSeatBinding, outcome: gunbc.harness.harness_turn.HarnessTurnOutcome) -> String? {
   match turn {
     Absent => none
     Present { value: t } =>
       if harness_turn_completed(outcome: outcome) {
-        match harness_complete_caller_turn(turn: t, binding: binding) {
-          HarnessCallerTurnCompleted { record: _ } => none
-          HarnessCallerCompletionRefused { detail: d } => Present { value: d }
+        match gunbc.harness.harness_seat.harness_complete_caller_turn(turn: t, binding: binding) {
+          gunbc.harness.harness_seat.HarnessCallerTurnCompleted { record: _ } => none
+          gunbc.harness.harness_seat.HarnessCallerCompletionRefused { detail: d } => Present { value: d }
         }
       } else {
         none
@@ -517,13 +455,13 @@ fn harness_worker_completion(turn: HarnessCallerTurn?, binding: HarnessSeatBindi
   }
 }
 
-fn harness_worker_exit_completed(outcome: HarnessTurnOutcome, seat: HarnessSeatRelease, completion: String?) -> ProcessExit {
+fn harness_worker_exit_completed(outcome: gunbc.harness.harness_turn.HarnessTurnOutcome, seat: gunbc.harness.harness_seat.HarnessSeatRelease, completion: String?) -> std.process.ProcessExit {
   match completion {
     Absent => harness_turn_exit_released(outcome: outcome, seat: seat)
-    Present { value: d } => ExitFailure { code: 1, reason: join([harness_outcome_label(outcome: outcome), "; the caller's durable record was not committed: ", d, match seat {
-      HarnessSeatReleased { partition: _ } => ""
-      HarnessHostedCredentialRemoved => ""
-      HarnessSeatReleaseRefused { detail: _ } => join(["; seat ", harness_seat_release_wire(r: seat)], "")
+    Present { value: d } => std.process.ExitFailure { code: 1, reason: join([gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome), "; the caller's durable record was not committed: ", d, match seat {
+      gunbc.harness.harness_seat.HarnessSeatReleased { partition: _ } => ""
+      gunbc.harness.harness_seat.HarnessHostedCredentialRemoved => ""
+      gunbc.harness.harness_seat.HarnessSeatReleaseRefused { detail: _ } => join(["; seat ", gunbc.harness.harness_seat.harness_seat_release_wire(r: seat)], "")
     }], "") }
   }
 }
@@ -540,7 +478,7 @@ fn harness_worker_cli(
   alignment_chain_fingerprint: String,
   supervision_prompt: String,
   supervision_dir: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   harness_worker_turn_cli(
     worktree: worktree, brief: brief, timeout_program: timeout_program, request_scratch_path: request_scratch_path,
     events_path: events_path, repo_root: repo_root, gunbc_program: gunbc_program, attempt_identity: attempt_identity,
@@ -560,7 +498,7 @@ fn harness_worker_resume_cli(
   alignment_chain_fingerprint: String,
   supervision_prompt: String,
   supervision_dir: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   harness_worker_turn_cli(
     worktree: worktree, brief: brief, timeout_program: timeout_program, request_scratch_path: request_scratch_path,
     events_path: events_path, repo_root: repo_root, gunbc_program: gunbc_program, attempt_identity: attempt_identity,
@@ -583,9 +521,9 @@ fn harness_durable_worker_cli(
   dispatch_node: String,
   turn_ordinal: Int,
   state_root: String,
-) -> ProcessExit {
-  match harness_caller_turn(dispatch_node: dispatch_node, turn_ordinal: turn_ordinal, state_root: state_root) {
-    Absent => ExitFailure { code: 2, reason: join(["harness worker refused: the belt's durable turn is malformed (dispatch node `", dispatch_node, "`, turn ordinal ", to_string(turn_ordinal), ", state root `", state_root, "`), so no work was offered"], "") }
+) -> std.process.ProcessExit {
+  match gunbc.harness.harness_seat.harness_caller_turn(dispatch_node: dispatch_node, turn_ordinal: turn_ordinal, state_root: state_root) {
+    Absent => std.process.ExitFailure { code: 2, reason: join(["harness worker refused: the belt's durable turn is malformed (dispatch node `", dispatch_node, "`, turn ordinal ", to_string(turn_ordinal), ", state root `", state_root, "`), so no work was offered"], "") }
     Present { value: turn } => harness_worker_turn_cli(
       worktree: worktree, brief: brief, timeout_program: timeout_program, request_scratch_path: request_scratch_path,
       events_path: events_path, repo_root: repo_root, gunbc_program: gunbc_program, attempt_identity: attempt_identity,
@@ -611,13 +549,13 @@ fn harness_worker_turn_cli(
   supervision_prompt: String,
   supervision_dir: String,
   run: HarnessWorkerRun,
-  turn: HarnessCallerTurn?,
-) -> ProcessExit {
+  turn: gunbc.harness.harness_seat.HarnessCallerTurn?,
+) -> std.process.ProcessExit {
   match harness_worker_supervision(chain_fingerprint: alignment_chain_fingerprint, check_prompt: supervision_prompt, check_directory: supervision_dir) {
-    none => ExitFailure { code: 2, reason: "harness worker refused: no alignment chain fingerprint was passed, and a dispatched worker is always supervised against its chain; a local probe runs harness_run_turn with Unsupervised instead" }
+    none => std.process.ExitFailure { code: 2, reason: "harness worker refused: no alignment chain fingerprint was passed, and a dispatched worker is always supervised against its chain; a local probe runs harness_run_turn with Unsupervised instead" }
     Present { value: supervision } => {
   let system_prompt = harness_worker_system_prompt_at(worktree: worktree)
-  let binding = harness_bind_seat_waiting(role: "worker", system_prompt: system_prompt, brief: brief, actor: join(["worker:", worktree], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: turn, validation: ValidationRoutedRemote)
+  let binding = harness_bind_seat_waiting(role: "worker", system_prompt: system_prompt, brief: brief, actor: join(["worker:", worktree], "") as std.types.NonEmptyStr, attempt: attempt_identity as std.types.NonEmptyStr, events_path: events_path, turn: turn, validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -626,21 +564,21 @@ fn harness_worker_turn_cli(
         Present { value: pointer_detail } => harness_seat_pointer_refused_exit(binding: binding, detail: pointer_detail)
         Absent => {
           let config = harness_worker_config(
-              validation: ValidationRoutedRemote,
-              worktree: worktree as FilePath,
-              timeout_program: timeout_program as FilePath,
-              request_scratch_path: request_scratch_path as FilePath,
-              events_path: events_path as FilePath,
+              validation: gunbc.harness.harness_tool.ValidationRoutedRemote,
+              worktree: worktree as std.types.FilePath,
+              timeout_program: timeout_program as std.types.FilePath,
+              request_scratch_path: request_scratch_path as std.types.FilePath,
+              events_path: events_path as std.types.FilePath,
               backend: backend,
               system_prompt: system_prompt,
               supervision: supervision,
             )
           let outcome = match run {
-            WorkerRunFresh => harness_run_turn(config: config, prompt: brief, step_budget: harness_worker_step_budget)
-            WorkerRunResume => harness_resume_turn(config: config, step_budget: harness_worker_step_budget)
+            WorkerRunFresh => gunbc.harness.harness_turn.harness_run_turn(config: config, prompt: brief, step_budget: harness_worker_step_budget)
+            WorkerRunResume => gunbc.harness.harness_turn.harness_resume_turn(config: config, step_budget: harness_worker_step_budget)
           }
           let completion = harness_worker_completion(turn: turn, binding: binding, outcome: outcome)
-          let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
+          let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome) as std.types.NonEmptyStr)
           harness_worker_exit_completed(outcome: outcome, seat: seat_release, completion: completion)
         }
       }
@@ -651,22 +589,22 @@ fn harness_worker_turn_cli(
 }
 
 fn harness_reviewer_system_prompt_at(worktree: String, verdict_path: String) -> String {
-  review_guidance_prose(rows: harness_reviewer_guidance_at(worktree: worktree, verdict_path: verdict_path, verdict_shape: review_verdict_shape_text()))
+  gunbc.harness.harness_review_guidance.review_guidance_prose(rows: gunbc.harness.harness_review_guidance.harness_reviewer_guidance_at(worktree: worktree, verdict_path: verdict_path, verdict_shape: gunbc.roadmap.roadmap_review_role.review_verdict_shape_text()))
 }
 
 data harness_reviewer_step_budget: Int = 20
 
 fn harness_reviewer_config(
-  worktree: FilePath,
-  timeout_program: FilePath,
-  request_scratch_path: FilePath,
-  events_path: FilePath,
+  worktree: std.types.FilePath,
+  timeout_program: std.types.FilePath,
+  request_scratch_path: std.types.FilePath,
+  events_path: std.types.FilePath,
   verdict_dir: String,
   verdict_name: String,
   backend: HarnessBoundBackend,
   system_prompt: String,
-) -> HarnessTurnConfig {
-  HarnessTurnConfig {
+) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  gunbc.harness.harness_turn.HarnessTurnConfig {
     backend_url: backend.url,
     model: backend.model as String,
     max_tokens: harness_default_max_tokens,
@@ -674,31 +612,31 @@ fn harness_reviewer_config(
     reasoning_mode: backend.reasoning,
     wire_shape: harness_default_wire_shape,
     system_prompt: system_prompt,
-    supervision: Unsupervised,
+    supervision: gunbc.harness.harness_turn.Unsupervised,
     request_scratch_path: request_scratch_path,
     events_path: events_path,
-    context_budget: harness_context_budget_for(unit: backend.unit),
+    context_budget: gunbc.harness.harness_wire.harness_context_budget_for(unit: backend.unit),
     request_deadline: harness_request_deadline,
-    environment: harness_tool_environment(
+    environment: gunbc.harness.harness_tool.harness_tool_environment(
       working_directory: worktree,
       timeout_program: timeout_program,
-      job_output_directory: path_parent_directory(path: request_scratch_path as String) as FilePath,
-      validation: ValidationNotOffered,
+      job_output_directory: std.filesystem.path_parent_directory(path: request_scratch_path as String) as std.types.FilePath,
+      validation: gunbc.harness.harness_tool.ValidationNotOffered,
     ),
-    completion: CompletesWhenEntryPresent { directory: verdict_dir, name: verdict_name },
+    completion: gunbc.harness.harness_turn.CompletesWhenEntryPresent { directory: verdict_dir, name: verdict_name },
     backend_access: backend.access,
   }
 }
 
-fn harness_unit_invocation_id() -> SystemdInvocationId? {
-  match shell.Env.Get(name: service_stop_variable_name(variable: InvocationIdVariable) as String).value {
-    Present { value: text } => systemd_invocation_id_of(text: text)
+fn harness_unit_invocation_id() -> extdeps.systemd.invocation_id.SystemdInvocationId? {
+  match extdeps.shell.shell.Env.Get(name: extdeps.systemd.service_exec.service_stop_variable_name(variable: extdeps.systemd.service_exec.InvocationIdVariable) as String).value {
+    Present { value: text } => extdeps.systemd.invocation_id.systemd_invocation_id_of(text: text)
     Absent => none
   }
 }
 
 fn harness_verdict_brief(brief: String) -> String {
-  join([brief, review_verdict_invocation_instruction(invocation: harness_unit_invocation_id())], "")
+  join([brief, gunbc.roadmap.roadmap_review_role.review_verdict_invocation_instruction(invocation: harness_unit_invocation_id())], "")
 }
 
 fn harness_reviewer_cli(
@@ -710,11 +648,11 @@ fn harness_reviewer_cli(
   verdict_dir: String,
   verdict_name: String,
   attempt_identity: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let verdict_path = join([verdict_dir, "/", verdict_name], "")
   let system_prompt = harness_reviewer_system_prompt_at(worktree: worktree, verdict_path: verdict_path)
   let briefed = harness_verdict_brief(brief: brief)
-  let binding = harness_bind_seat_waiting(role: "reviewer", system_prompt: system_prompt, brief: briefed, actor: join(["reviewer:", verdict_path], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: none, validation: ValidationNotOffered)
+  let binding = harness_bind_seat_waiting(role: "reviewer", system_prompt: system_prompt, brief: briefed, actor: join(["reviewer:", verdict_path], "") as std.types.NonEmptyStr, attempt: attempt_identity as std.types.NonEmptyStr, events_path: events_path, turn: none, validation: gunbc.harness.harness_tool.ValidationNotOffered)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -722,12 +660,12 @@ fn harness_reviewer_cli(
       match harness_seat_pointer_refusal(write: harness_seat_pointer_persist(events_path: events_path, binding: binding)) {
         Present { value: pointer_detail } => harness_seat_pointer_refused_exit(binding: binding, detail: pointer_detail)
         Absent => {
-          let outcome = harness_run_turn(
+          let outcome = gunbc.harness.harness_turn.harness_run_turn(
             config: harness_reviewer_config(
-              worktree: worktree as FilePath,
-              timeout_program: timeout_program as FilePath,
-              request_scratch_path: request_scratch_path as FilePath,
-              events_path: events_path as FilePath,
+              worktree: worktree as std.types.FilePath,
+              timeout_program: timeout_program as std.types.FilePath,
+              request_scratch_path: request_scratch_path as std.types.FilePath,
+              events_path: events_path as std.types.FilePath,
               verdict_dir: verdict_dir,
               verdict_name: verdict_name,
               backend: backend,
@@ -736,7 +674,7 @@ fn harness_reviewer_cli(
             prompt: briefed,
             step_budget: harness_reviewer_step_budget,
           )
-          let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
+          let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome) as std.types.NonEmptyStr)
           harness_turn_exit_released(outcome: outcome, seat: seat_release)
         }
       }
@@ -745,20 +683,20 @@ fn harness_reviewer_cli(
 }
 
 fn harness_auditor_system_prompt_at(worktree: String, verdict_path: String) -> String {
-  audit_guidance_prose(rows: harness_auditor_guidance_at(worktree: worktree, verdict_path: verdict_path, verdict_shape: review_verdict_shape_text()))
+  gunbc.harness.harness_goal_audit_guidance.audit_guidance_prose(rows: gunbc.harness.harness_goal_audit_guidance.harness_auditor_guidance_at(worktree: worktree, verdict_path: verdict_path, verdict_shape: gunbc.roadmap.roadmap_review_role.review_verdict_shape_text()))
 }
 
 fn harness_auditor_config(
-  worktree: FilePath,
-  timeout_program: FilePath,
-  request_scratch_path: FilePath,
-  events_path: FilePath,
+  worktree: std.types.FilePath,
+  timeout_program: std.types.FilePath,
+  request_scratch_path: std.types.FilePath,
+  events_path: std.types.FilePath,
   verdict_dir: String,
   verdict_name: String,
   backend: HarnessBoundBackend,
   system_prompt: String,
-) -> HarnessTurnConfig {
-  HarnessTurnConfig {
+) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+  gunbc.harness.harness_turn.HarnessTurnConfig {
     backend_url: backend.url,
     model: backend.model as String,
     max_tokens: harness_default_max_tokens,
@@ -766,18 +704,18 @@ fn harness_auditor_config(
     reasoning_mode: backend.reasoning,
     wire_shape: harness_default_wire_shape,
     system_prompt: system_prompt,
-    supervision: Unsupervised,
+    supervision: gunbc.harness.harness_turn.Unsupervised,
     request_scratch_path: request_scratch_path,
     events_path: events_path,
-    context_budget: harness_context_budget_for(unit: backend.unit),
+    context_budget: gunbc.harness.harness_wire.harness_context_budget_for(unit: backend.unit),
     request_deadline: harness_request_deadline,
-    environment: harness_tool_environment(
+    environment: gunbc.harness.harness_tool.harness_tool_environment(
       working_directory: worktree,
       timeout_program: timeout_program,
-      job_output_directory: path_parent_directory(path: request_scratch_path as String) as FilePath,
-      validation: ValidationNotOffered,
+      job_output_directory: std.filesystem.path_parent_directory(path: request_scratch_path as String) as std.types.FilePath,
+      validation: gunbc.harness.harness_tool.ValidationNotOffered,
     ),
-    completion: CompletesWhenEntryPresent { directory: verdict_dir, name: verdict_name },
+    completion: gunbc.harness.harness_turn.CompletesWhenEntryPresent { directory: verdict_dir, name: verdict_name },
     backend_access: backend.access,
   }
 }
@@ -791,11 +729,11 @@ fn harness_auditor_cli(
   verdict_dir: String,
   verdict_name: String,
   attempt_identity: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let verdict_path = join([verdict_dir, "/", verdict_name], "")
   let system_prompt = harness_auditor_system_prompt_at(worktree: worktree, verdict_path: verdict_path)
   let briefed = harness_verdict_brief(brief: brief)
-  let binding = harness_bind_seat_waiting(role: "auditor", system_prompt: system_prompt, brief: briefed, actor: join(["auditor:", verdict_path], "") as NonEmptyStr, attempt: attempt_identity as NonEmptyStr, events_path: events_path, turn: none, validation: ValidationNotOffered)
+  let binding = harness_bind_seat_waiting(role: "auditor", system_prompt: system_prompt, brief: briefed, actor: join(["auditor:", verdict_path], "") as std.types.NonEmptyStr, attempt: attempt_identity as std.types.NonEmptyStr, events_path: events_path, turn: none, validation: gunbc.harness.harness_tool.ValidationNotOffered)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
@@ -803,12 +741,12 @@ fn harness_auditor_cli(
       match harness_seat_pointer_refusal(write: harness_seat_pointer_persist(events_path: events_path, binding: binding)) {
         Present { value: pointer_detail } => harness_seat_pointer_refused_exit(binding: binding, detail: pointer_detail)
         Absent => {
-          let outcome = harness_run_turn(
+          let outcome = gunbc.harness.harness_turn.harness_run_turn(
             config: harness_auditor_config(
-              worktree: worktree as FilePath,
-              timeout_program: timeout_program as FilePath,
-              request_scratch_path: request_scratch_path as FilePath,
-              events_path: events_path as FilePath,
+              worktree: worktree as std.types.FilePath,
+              timeout_program: timeout_program as std.types.FilePath,
+              request_scratch_path: request_scratch_path as std.types.FilePath,
+              events_path: events_path as std.types.FilePath,
               verdict_dir: verdict_dir,
               verdict_name: verdict_name,
               backend: backend,
@@ -817,7 +755,7 @@ fn harness_auditor_cli(
             prompt: briefed,
             step_budget: harness_reviewer_step_budget,
           )
-          let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
+          let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome) as std.types.NonEmptyStr)
           harness_turn_exit_released(outcome: outcome, seat: seat_release)
         }
       }
@@ -826,17 +764,17 @@ fn harness_auditor_cli(
 }
 
 fn harness_probe_report() -> String {
-  let binding = harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: BatchQualityTolerant, requirement: AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: "probe", shape: harness_default_wire_shape, system_prompt: harness_default_system_prompt, user_input: harness_probe_prompt, validation: ValidationNotOffered), actor: "probe-report" as NonEmptyStr, attempt: harness_probe_attempt(label: "probe-report"), policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
+  let binding = gunbc.harness.harness_seat.harness_bind_seat(short_hostname: harness_executor_short_hostname(), class: gunbc.serving.turn_admission.BatchQualityTolerant, requirement: gunbc.harness.harness_seat.AnyAdmittedModel, shape: harness_default_wire_shape, inputs: harness_model_request_inputs(role: "probe", shape: harness_default_wire_shape, system_prompt: harness_default_system_prompt, user_input: harness_probe_prompt, validation: gunbc.harness.harness_tool.ValidationNotOffered), actor: "probe-report" as std.types.NonEmptyStr, attempt: harness_probe_attempt(label: "probe-report"), policy: harness_seat_policy, session: none, admission: harness_cli_admission(), turn: none)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => join(["harness probe refused before the turn: ", detail, "\n"], "")
     BindingPending { detail } => join(["harness probe is pending placement: ", detail, "\n"], "")
     BindingReady { backend } => {
       let outcome = harness_probe_outcome(backend: backend)
-      let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
+      let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome) as std.types.NonEmptyStr)
       join([
-        "harness probe outcome: ", harness_outcome_label(outcome: outcome), "\n",
-        harness_outcome_detail(outcome: outcome), "\n",
-        "seat: ", harness_seat_release_wire(r: seat_release), "\n",
+        "harness probe outcome: ", gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome), "\n",
+        gunbc.harness.harness_turn.harness_outcome_detail(outcome: outcome), "\n",
+        "seat: ", gunbc.harness.harness_seat.harness_seat_release_wire(r: seat_release), "\n",
       ], "")
     }
   }
@@ -844,10 +782,10 @@ fn harness_probe_report() -> String {
 
 type HarnessBoundBackend {
   url: String
-  model: NonEmptyStr
-  unit: HarnessServingUnit
-  reasoning: HarnessReasoningLevel
-  access: HarnessBackendAccess
+  model: std.types.NonEmptyStr
+  unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit
+  reasoning: gunbc.harness.harness_reasoning_wire.HarnessReasoningLevel
+  access: gunbc.harness.harness_hosted_route.HarnessBackendAccess
 }
 
 type HarnessBindingAnswer
@@ -855,61 +793,61 @@ type HarnessBindingAnswer
   | BindingPending { detail: String }
   | BindingReady { backend: HarnessBoundBackend }
 
-fn harness_binding_answer(binding: HarnessSeatBinding) -> HarnessBindingAnswer {
+fn harness_binding_answer(binding: gunbc.harness.harness_seat.HarnessSeatBinding) -> HarnessBindingAnswer {
   match binding {
-    HarnessSeatRefused { detail: d } => BindingRefused { detail: d }
-    HarnessSeatPending { detail: d } => BindingPending { detail: d }
-    HarnessSeatBound { url: u, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: m, unit: un, class: _, seat: _ } =>
-      BindingReady { backend: HarnessBoundBackend { url: u, model: m, unit: un, reasoning: harness_reasoning_mode, access: BackendAdmittedBySeat } }
-    HarnessHostedBound { url: u, model: m, unit: un, level: l, access: a } =>
-      BindingReady { backend: HarnessBoundBackend { url: u, model: m, unit: un, reasoning: l, access: harness_hosted_backend_access(access: a) } }
-    HarnessOperatorBound { url: u, model: m, unit: un, header_dir: _, header_file: hf } =>
-      BindingReady { backend: HarnessBoundBackend { url: u, model: m, unit: un, reasoning: harness_reasoning_mode, access: BackendAdmittedByOperatorEndpoint { header_file: hf } } }
+    gunbc.harness.harness_seat.HarnessSeatRefused { detail: d } => BindingRefused { detail: d }
+    gunbc.harness.harness_seat.HarnessSeatPending { detail: d } => BindingPending { detail: d }
+    gunbc.harness.harness_seat.HarnessSeatBound { url: u, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: m, unit: un, class: _, seat: _ } =>
+      BindingReady { backend: HarnessBoundBackend { url: u, model: m, unit: un, reasoning: harness_reasoning_mode, access: gunbc.harness.harness_hosted_route.BackendAdmittedBySeat } }
+    gunbc.harness.harness_seat.HarnessHostedBound { url: u, model: m, unit: un, level: l, access: a } =>
+      BindingReady { backend: HarnessBoundBackend { url: u, model: m, unit: un, reasoning: l, access: gunbc.harness.harness_hosted_route.harness_hosted_backend_access(access: a) } }
+    gunbc.harness.harness_seat.HarnessOperatorBound { url: u, model: m, unit: un, header_dir: _, header_file: hf } =>
+      BindingReady { backend: HarnessBoundBackend { url: u, model: m, unit: un, reasoning: harness_reasoning_mode, access: gunbc.harness.harness_hosted_route.BackendAdmittedByOperatorEndpoint { header_file: hf } } }
   }
 }
 
-fn harness_hosted_route_receipt(binding: HarnessSeatBinding) -> String? {
+fn harness_hosted_route_receipt(binding: gunbc.harness.harness_seat.HarnessSeatBinding) -> String? {
   match binding {
-    HarnessHostedBound { url: _, model: _, unit: _, level: _, access: a } => Present { value: harness_hosted_access_wire(access: a) }
-    HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => none
-    HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } => none
-    HarnessSeatPending { detail: _ } => none
-    HarnessSeatRefused { detail: _ } => none
+    gunbc.harness.harness_seat.HarnessHostedBound { url: _, model: _, unit: _, level: _, access: a } => Present { value: gunbc.harness.harness_hosted_route.harness_hosted_access_wire(access: a) }
+    gunbc.harness.harness_seat.HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => none
+    gunbc.harness.harness_seat.HarnessOperatorBound { url: _, model: _, unit: _, header_dir: _, header_file: _ } => none
+    gunbc.harness.harness_seat.HarnessSeatPending { detail: _ } => none
+    gunbc.harness.harness_seat.HarnessSeatRefused { detail: _ } => none
   }
 }
 
-fn harness_hosted_probe_cli(worktree: String, timeout_program: String, request_scratch_path: String, events_path: String) -> ProcessExit {
-  let binding = harness_bind_hosted(short_hostname: harness_executor_short_hostname(), unit: NemotronUltraFreeOnOpenRouter, actor: join(["hosted-probe:", worktree], "") as NonEmptyStr, max_tokens: harness_default_max_token_count)
+fn harness_hosted_probe_cli(worktree: String, timeout_program: String, request_scratch_path: String, events_path: String) -> std.process.ProcessExit {
+  let binding = gunbc.harness.harness_seat.harness_bind_hosted(short_hostname: harness_executor_short_hostname(), unit: gunbc.harness.harness_reasoning_wire.NemotronUltraFreeOnOpenRouter, actor: join(["hosted-probe:", worktree], "") as std.types.NonEmptyStr, max_tokens: harness_default_max_token_count)
   match harness_binding_answer(binding: binding) {
     BindingRefused { detail } => harness_backend_refusal_exit(detail: detail)
     BindingPending { detail } => harness_placement_pending_exit(detail: detail)
     BindingReady { backend } => {
       match harness_hosted_route_receipt(binding: binding) {
         Absent => {
-          let seat_release = harness_release_seat(binding: binding, reason: "the hosted route receipt could not be derived" as NonEmptyStr)
-          ExitFailure { code: 1, reason: join(["hosted probe: the binding carries no hosted access to describe; ", harness_seat_release_wire(r: seat_release)], "") }
+          let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: "the hosted route receipt could not be derived" as std.types.NonEmptyStr)
+          std.process.ExitFailure { code: 1, reason: join(["hosted probe: the binding carries no hosted access to describe; ", gunbc.harness.harness_seat.harness_seat_release_wire(r: seat_release)], "") }
         }
         Present { value: receipt } => {
-          let written = Filesystem.Write(path: join([events_path, ".route"], ""), content: concat(receipt, "\n"))
+          let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([events_path, ".route"], ""), content: concat(receipt, "\n"))
           if !written.success {
-            let seat_release = harness_release_seat(binding: binding, reason: "the hosted route receipt could not be written" as NonEmptyStr)
-            ExitFailure { code: 1, reason: join(["hosted probe: the route receipt could not be written to ", events_path, ".route: ", written.error, "; ", harness_seat_release_wire(r: seat_release)], "") }
+            let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: "the hosted route receipt could not be written" as std.types.NonEmptyStr)
+            std.process.ExitFailure { code: 1, reason: join(["hosted probe: the route receipt could not be written to ", events_path, ".route: ", written.error, "; ", gunbc.harness.harness_seat.harness_seat_release_wire(r: seat_release)], "") }
           } else {
-            let outcome = harness_run_turn(
+            let outcome = gunbc.harness.harness_turn.harness_run_turn(
               config: harness_worker_config(
-                validation: ValidationNotOffered,
-                worktree: worktree as FilePath,
-                timeout_program: timeout_program as FilePath,
-                request_scratch_path: request_scratch_path as FilePath,
-                events_path: events_path as FilePath,
+                validation: gunbc.harness.harness_tool.ValidationNotOffered,
+                worktree: worktree as std.types.FilePath,
+                timeout_program: timeout_program as std.types.FilePath,
+                request_scratch_path: request_scratch_path as std.types.FilePath,
+                events_path: events_path as std.types.FilePath,
                 backend: backend,
                 system_prompt: harness_default_system_prompt,
-                supervision: Unsupervised,
+                supervision: gunbc.harness.harness_turn.Unsupervised,
               ),
               prompt: harness_probe_prompt,
               step_budget: harness_default_step_budget,
             )
-            let seat_release = harness_release_seat(binding: binding, reason: harness_outcome_label(outcome: outcome) as NonEmptyStr)
+            let seat_release = gunbc.harness.harness_seat.harness_release_seat(binding: binding, reason: gunbc.harness.harness_turn.harness_outcome_label(outcome: outcome) as std.types.NonEmptyStr)
             harness_turn_exit_released(outcome: outcome, seat: seat_release)
           }
         }
