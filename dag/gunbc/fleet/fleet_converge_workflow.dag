@@ -959,7 +959,9 @@ data fleet_converge_reset_subject_mutation_concurrency_group_expression: String 
   "')[github.event.inputs.reset_observer] }}",
 ], "")
 
-data fleet_converge_reset_observer_runner_expression: String = "${{ fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', github.event.inputs.reset_observer)) }}"
+data fleet_converge_reset_observer_runner_expression: String = join([
+  "${{ ", fleet_runner_expression_body(input: "github.event.inputs.reset_observer"), " }}",
+], "")
 
 fn fleet_converge_reset_observer_runner_spec() -> RunnerSpec {
   RunsOnExpression { expression: fleet_converge_reset_observer_runner_expression }
@@ -1049,11 +1051,15 @@ fn fleet_converge_host_reset_return_receipt_upload_step() -> Step {
   }
 }
 
-data fleet_converge_host_runner_expression_body: String = join([
-  "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ",
-  runner_dispatch_selector(hosts: fleet_hosts(), input: "github.event.inputs.host"),
-  "))",
-], "")
+fn fleet_runner_expression_body(input: String) -> String {
+  join([
+    "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ",
+    runner_dispatch_selector(hosts: fleet_hosts(), input: input),
+    "))",
+  ], "")
+}
+
+data fleet_converge_host_runner_expression_body: String = fleet_runner_expression_body(input: "github.event.inputs.host")
 
 data fleet_converge_host_runner_expression: String = join(["${{ ", fleet_converge_host_runner_expression_body, " }}"], "")
 
@@ -8021,27 +8027,8 @@ data fleet_converge_hostname_converge_readopt_step_if: String = serialize_expres
   },
 )
 
-data fleet_converge_hostname_converge_peer_runner_expression_body: String = serialize_expression(
-  expression: FunctionCall {
-    function: FromJSON,
-    args: [
-      FunctionCall {
-        function: Format,
-        args: [
-          StringLiteral { value: "[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]" },
-          ContextAccess {
-            context: Github,
-            path: ["event", "inputs", hostname_converge_peer_input_name as String],
-          },
-        ],
-      },
-    ],
-  },
-)
-data fleet_converge_hostname_converge_peer_runner_expression: String = join(["${{ ", fleet_converge_hostname_converge_peer_runner_expression_body, " }}"], "")
-
 fn fleet_converge_hostname_converge_runner_spec() -> RunnerSpec {
-  RunsOnExpression { expression: fleet_converge_hostname_converge_peer_runner_expression }
+  fleet_converge_host_pinned_runner_spec()
 }
 
 fn fleet_converge_hostname_converge_step_env() -> List<YamlKeyValue> {

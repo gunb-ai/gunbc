@@ -1,5 +1,6 @@
 module test.claim.runner.runner_microvm_host_ready_witness
 
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa }
 import gunbc.executor_privileged_operation { EnsureSupplementaryGroupMembership, executor_privileged_operation_argv, executor_privileged_operation_sudoers_line }
 import gunbc.runner.runner_host_grants { runner_host_privileged_operations }
 import gunbc.runner.runner_host_deploy { fleet_runner_host_deploys }
@@ -186,9 +187,9 @@ test fn a_rostered_machine_with_no_runner_row_refuses_as_not_rostered() -> Bool 
 }
 
 test fn a_machine_answering_its_drawn_name_binds_its_own_row() -> Bool {
-  match microvm_host_binding_of(expected: "srv14", observed: "butch") {
+  match microvm_host_binding_of(expected: (operator_host_3598aa as String), observed: "butch") {
     MicrovmHostBound { spec: sp, host: h } =>
-      (h as String) == "srv14"
+      (h as String) == (operator_host_3598aa as String)
         && sp.unit_user == fleet_posix_runner_listener_login
         && sp.job_user == fleet_posix_ci_runner_user.name
     MicrovmHostBindingRefused { cause: _ } => false
