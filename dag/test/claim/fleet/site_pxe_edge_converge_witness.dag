@@ -33,7 +33,7 @@ import gunbc.provisioning.install_target_disk {
   TargetDiskReadingStale,
   TargetDiskSerialNotReported,
 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14, operator_host_021171 }
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa, operator_host_021171 }
 import product.host_identity { HostIdentity }
 import extdeps.os.ubuntu_autoinstall {
   UbuntuAutoinstallPayload,
@@ -1294,7 +1294,7 @@ fn host_021171_request() -> SitePxeEdgeInstallRequest {
 fn srv14_request() -> SitePxeEdgeInstallRequest {
   SitePxeEdgeInstallRequest {
     client: srv14_install_client,
-    target_disk: target_disk_reading_for(host: operator_host_srv14),
+    target_disk: target_disk_reading_for(host: operator_host_3598aa),
     disk_admission_window: site_pxe_edge_disk_identity_admission_window,
     architecture: Aarch64,
   }
@@ -1423,7 +1423,7 @@ test fn a_reading_that_names_no_single_disk_is_withheld_with_a_typed_cause() -> 
           Present { value: refusal } => match site_pxe_edge_refusal_target_disk_cause(refusal: refusal) {
             Absent => false
             Present { value: cause } => match cause {
-              TargetDiskSerialNotReported { host: h, source: _, reported: _ } => h == operator_host_srv14
+              TargetDiskSerialNotReported { host: h, source: _, reported: _ } => h == operator_host_3598aa
               _ => false
             }
           }
@@ -1436,7 +1436,7 @@ test fn a_disk_nobody_read_is_withheld_with_a_typed_cause() -> Bool {
   let never_read = request_with_disk(
     client: srv14_install_client,
     disk: NotRead {
-      host: operator_host_srv14,
+      host: operator_host_3598aa,
       why: "no capture has read this machine's storage" as NonEmptyStr,
     },
     admission_window: site_pxe_edge_disk_identity_admission_window,
@@ -1449,7 +1449,7 @@ test fn a_disk_nobody_read_is_withheld_with_a_typed_cause() -> Bool {
           Present { value: refusal } => match site_pxe_edge_refusal_target_disk_cause(refusal: refusal) {
             Absent => false
             Present { value: cause } => match cause {
-              TargetDiskNeverRead { host: h, why: _ } => h == operator_host_srv14
+              TargetDiskNeverRead { host: h, why: _ } => h == operator_host_3598aa
               _ => false
             }
           }
