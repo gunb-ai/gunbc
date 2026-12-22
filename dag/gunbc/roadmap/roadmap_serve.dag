@@ -2013,6 +2013,14 @@ fn interpreted_serve_probe_stage_receipts(instance_root: String, observed_at: St
   }
 }
 
+fn interpreted_serve_probe_listing_refused_phrase() -> String {
+  " could not be listed; it read nothing: "
+}
+
+fn interpreted_serve_probe_subject_refused_phrase() -> String {
+  " was refused; it read nothing: "
+}
+
 fn roadmap_serve_handle_staged(
   method: String,
   path: String,
@@ -2045,11 +2053,11 @@ fn roadmap_serve_handle_staged(
     match observed {
       FilesystemDirectoryListingRefused { directory: d, error: e } => serve_wire_response(r: serve_text_response(
         status: 503, content_type: text_plain_utf8,
-        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", d as String, " could not be listed; it read nothing: ", e, "\n"], ""),
+        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", d as String, interpreted_serve_probe_listing_refused_phrase(), e, "\n"], ""),
       ))
       FilesystemDirectorySubjectRefused { directory: d, cause: c } => serve_wire_response(r: serve_text_response(
         status: 503, content_type: text_plain_utf8,
-        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", d, " was refused; it read nothing: ", c, "\n"], ""),
+        body: join(["interpreted-serve-parity: this arm's probe staged instance root ", d, interpreted_serve_probe_subject_refused_phrase(), c, "\n"], ""),
       ))
       FilesystemDirectoryListed(_) => {
       let instance = interpreted_serve_probe_staged_instance(instance_root: probe_instance_root)

@@ -8,7 +8,12 @@ import std.host_text { chars, replace, starts_with, string_split_on, substring }
 import std.bytes { bytes_octets, utf8_encode_bytes }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.live_deploy.spec { deployment_serve_source_roots }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHandler }
+import gunbc.roadmap.roadmap_serve {
+  roadmap_serve_route_specs,
+  RoadmapServeHandler,
+  interpreted_serve_probe_listing_refused_phrase,
+  interpreted_serve_probe_subject_refused_phrase,
+}
 import gunbc.auth.approval_broker_serve { ApprovalBrokerHandler }
 import extdeps.http.server { ServedRouteSpec }
 import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
@@ -955,7 +960,8 @@ fn parity_verdict(
               code: 2,
               reason: "interpreted-serve-parity: SUBJECT-UNREACHED the restart never announced the listener the probe armed it with",
             }
-          } else if ! answered_without_server_error(entry: entry, statuses: boot1_statuses, requests: requests) {
+          } else if ! answered_without_server_error(entry: entry, statuses: boot1_statuses, requests: requests)
+            && ! listing_refusal_answered(arms: arms, statuses: boot1_statuses, bodies: boot1_bodies) {
             ExitFailure {
               code: 1,
               reason: concat(
@@ -964,7 +970,8 @@ fn parity_verdict(
                 ")",
               ),
             }
-          } else if ! answered_without_server_error(entry: entry, statuses: boot2_statuses, requests: requests) {
+          } else if ! answered_without_server_error(entry: entry, statuses: boot2_statuses, requests: requests)
+            && ! listing_refusal_answered(arms: arms, statuses: boot2_statuses, bodies: boot2_bodies) {
             ExitFailure {
               code: 1,
               reason: concat(
@@ -1047,6 +1054,28 @@ fn answered_without_server_error(entry: String, statuses: List<Int>, requests: L
   } else {
     statuses |> all(s => ! is_server_error(status: s))
   }
+}
+
+fn all_bodies_name_listing_refusal(statuses: List<Int>, bodies: List<String>, at: Int) -> Bool {
+  if at >= statuses |> length {
+    true
+  } else {
+    let status = status_at(statuses: statuses, index: at)
+    let body = match list_at_optional(xs: bodies, index: at) {
+      Absent => ""
+      Present { value: b } => b
+    }
+    status == 503
+      && (string_contains(s: body, pattern: interpreted_serve_probe_listing_refused_phrase())
+        || string_contains(s: body, pattern: interpreted_serve_probe_subject_refused_phrase()))
+      && all_bodies_name_listing_refusal(statuses: statuses, bodies: bodies, at: at + 1)
+  }
+}
+
+fn listing_refusal_answered(arms: String, statuses: List<Int>, bodies: List<String>) -> Bool {
+  statuses |> length > 0
+    && string_contains(s: arms, pattern: "planted a non-directory in place of the staged instance root")
+    && all_bodies_name_listing_refusal(statuses: statuses, bodies: bodies, at: 0)
 }
 
 fn first_unanswered_path(statuses: List<Int>, requests: List<String>, at: Int) -> String {

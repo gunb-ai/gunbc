@@ -2224,6 +2224,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     // BEFORE READING ANYTHING, an arm booted without a root or whose root is not there. A staging
     // failure refuses the run loudly -- it never degrades into serving from state nobody staged.
     let mut probe_root_guard = ProbeStagedRootGuard(None);
+    let mut staged_root_planted = false;
     if handler.ends_with("roadmap_serve_handle_staged") {
         let refuse_stage_fold = |cause: String| InvocationOutcome {
             termination: InvocationTermination::InvocationSubjectUnreached,
@@ -2285,6 +2286,15 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                 Some(outcome) if outcome == "staged" => {
                     argv.push("--arg".to_string());
                     argv.push(format!("probe_instance_root={minted}"));
+                    if case == "root-listing-refused" {
+                        // THE LIST-FIX RED (node://demand-serve-program-image, R5): a file stands where
+                        // the probe staged its instance root, so every request meets a REFUSED listing.
+                        // The carrier must answer with the typed listing outcome named and cause-carrying,
+                        // and never conclude an absence from the failed listing.
+                        let _ = std::fs::remove_dir_all(&minted);
+                        let _ = std::fs::write(&minted, "planted: a file where the probe staged root was\n");
+                        staged_root_planted = true;
+                    }
                 }
                 Some(reason) => {
                     let _ = std::fs::remove_dir_all(&stage_dir);
@@ -2528,6 +2538,14 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             "both arms ran the staged door {} (its store has no parent directory)",
             staged_exe.display()
         ),
+    };
+    let arms = if staged_root_planted {
+        format!(
+            "{arms}; the host planted a non-directory in place of the staged instance root",
+            arms = arms
+        )
+    } else {
+        arms
     };
     let corpus = interpreted_serve_reader_corpus(
         kind,
@@ -2933,7 +2951,13 @@ fn run_interpreted_serve_parity_witness(
             .iter()
             .position(|line| line == "P")
             .unwrap_or(lines.len());
-        let (pass1, pass2) = lines.split_at(split);
+        // The `P` line is the separator itself, not a line of either pass: pass 2 begins AFTER it.
+        // A fixture that states no second pass (no `P`) keeps the replay default below.
+        let (pass1, pass2) = if split == lines.len() {
+            (lines.as_slice(), [].as_slice())
+        } else {
+            lines.split_at(split + 1)
+        };
         let ask_pass = |pass: &[String],
                         second: bool|
          -> Result<
