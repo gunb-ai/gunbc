@@ -4306,8 +4306,9 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
     )
     let surface_names = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates)
     let qualified_leaves = surface_names |> filter(n => contains(n, ".")) |> map(n => v1.std.core.qualified_last_segment(name: n))
-    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, qualified_leaves))
-      |> filter(name => !reference_is_host_realized_builtin(name: name))
+    let witness_names = emitted_source_tokens |> filter(token => rust_witness_parent_leaf(parent: token))
+    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, concat(qualified_leaves, witness_names)))
+      |> filter(name => rust_witness_parent_leaf(parent: name) || !reference_is_host_realized_builtin(name: name))
       |> filter(name => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: name))
     let local_decl_names = items |> flat_map(item =>
       let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
@@ -4317,7 +4318,7 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let rows = candidates |> flat_map(name =>
-      if v1.compiler.infer_types.emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+      if v1.compiler.infer_types.emit_map_has(m: already, key: name) || (!rust_witness_parent_leaf(parent: name) && candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)) {
         []
       } else {
         [gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow {
