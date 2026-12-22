@@ -266,26 +266,9 @@ fn pick_eval_tree_root(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2
   }
 }
 
-fn pick_eval_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: pick_eval_int_type_node(),
-      descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn pick_eval_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: pick_eval_facts_lookup
-    }
-  }
-}
-
-fn pick_eval_inferred_run_tree(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn pick_eval_run_program(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   let root = pick_eval_tree_root(call: call, expected: expected)
-  v2.std.diagnostic.outcome_accepted(value: pick_eval_admitted_tree(root: root))
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root)
 }
 
 fn pick_eval_claim(input: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.verification.TestClaim {
@@ -299,14 +282,14 @@ fn pick_eval_claim(input: v2.std.node.Node, expected: v2.std.node.Node) -> v2.st
 }
 
 fn pick_eval_subject(
-  tree: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   input: v2.std.node.Node,
   expected: v2.std.node.Node
 ) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
   v2.compiler.eval.TestClaimEvalSubject {
     claim: pick_eval_claim(input: input, expected: expected),
     context: v2.compiler.eval.eval_context_v4_evaluator(),
-    tree: tree,
+    admitted: v2.std.diagnostic.outcome_accepted(value: program),
     input: v2.compiler.eval.test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: ^pick_eval_pick_call_pin
@@ -322,11 +305,11 @@ fn pick_eval_run(
     std.optional.Present { value: expected } => {
       let call_node = pick_eval_pick_call(callee: callee)
       v2.std.diagnostic.bind_outcome(
-        o: pick_eval_inferred_run_tree(call: call_node, expected: expected),
-        f: fn(tree) {
+        o: pick_eval_run_program(call: call_node, expected: expected),
+        f: fn(program) {
           v2.std.diagnostic.outcome_accepted(
             value: v2.compiler.eval.run_test_claim(
-              subject: pick_eval_subject(tree: tree, input: call_node, expected: expected)
+              subject: pick_eval_subject(program: program, input: call_node, expected: expected)
             )
           )
         }

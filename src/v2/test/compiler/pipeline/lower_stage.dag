@@ -4,8 +4,13 @@ module v2.test.compiler.pipeline.lower_stage
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn pipeline_lower_add_fixture_relationship_green() -> Bool {
-  match v2.compiler.translate.translate(tree: v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_tree, target: v2.extdeps.languages.rust_emit_small.rust_emit_small_add_translate_target()) {
-    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => v2.std.node.well_formed(n: emitted)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.manual.rust_add_emit_translate.rust_add_checked_program(),
+    f: fn(program) {
+      match v2.compiler.translate.translate(program: program, target: v2.extdeps.languages.rust_emit_small.rust_emit_small_add_translate_target()) {
+        v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => v2.std.node.well_formed(n: emitted)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    }
+  )
 }

@@ -98,12 +98,12 @@ test fn gate_refusal_ledger_counted_not_gating() -> Bool {
   }
 }
 
-test fn door_root_roster_accepts_clean_inferred_tree() -> Bool {
+test fn door_root_roster_accepts_a_checked_program() -> Bool {
   match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.claim.manual.infer_ground_add.fixture_add_resolved_tree()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       match v2.compiler.compile.run_required_lens_gates(
-        inferred: inferred,
+        program: program,
         lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensRoot)
       ) {
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true

@@ -10,21 +10,19 @@ data hollow_alias_ar_root: v2.std.node.Node = v2.std.node.Node {
 
 data hollow_alias_ar_authority: v2.std.node.Node = v2.test.lens_common.infer_fixture.claim_atom_node(s: ^hollow_alias_ar_symbol)
 
-fn hollow_alias_ar_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.lens_common.infer_fixture.claim_inferred_tree(
-    root: hollow_alias_ar_root,
-    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
-      type_symbol: ^hollow_alias_ar_type_sym,
-      algebra_symbol: ^hollow_alias_ar_algebra_sym,
-      descent_symbol: ^hollow_alias_ar_descent_sym
-    )
-  )
+fn hollow_alias_ar_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: hollow_alias_ar_root)
 }
 
 test fn hollow_alias_blocked_via_always_required_lenses_holds() -> Bool {
-  match v2.compiler.compile.run_required_lens_gates(
-    inferred: hollow_alias_ar_tree(),
-    lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
+  match v2.std.diagnostic.bind_outcome(
+    o: hollow_alias_ar_program(),
+    f: fn(program) {
+      v2.compiler.compile.run_required_lens_gates(
+        program: program,
+        lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
+      )
+    }
   ) {
     v2.std.diagnostic.Rejected { diagnostics: r } => r.head.reason == ^fact_density_hollow_alias_locus
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false

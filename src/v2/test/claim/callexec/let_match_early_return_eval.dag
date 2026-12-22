@@ -66,13 +66,17 @@ fn lmee_result(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, n
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.infer.infer(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: d } => LmeeRefusedAt { stage: ^lmee_infer, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
-        v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
-          match v2.compiler.refinement_discharge.discharge_refinement_obligations(t: obligated) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+          match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
             v2.std.diagnostic.Rejected { diagnostics: d } => LmeeRefusedAt { stage: ^lmee_discharge, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
-            v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-              match lmee_calls_to(root: inferred.root, name: name) {
+            v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+              match lmee_calls_to(root: v2.compiler.checked_program.checked_program_root(program: program), name: name) {
                 std.algebra.Cons { head: call, tail: std.algebra.Empty } =>
-                  match v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: call)) {
+                  match v2.compiler.eval.eval(
+                    program: program,
+                    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+                    inputs: v2.compiler.eval.inputs_root_only(root: call)
+                  ) {
                     v2.std.diagnostic.Rejected { diagnostics: d } => LmeeRefusedAt { stage: ^lmee_eval, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
                     v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
                       match lmee_int_of(v: v) {

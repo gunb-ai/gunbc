@@ -22,22 +22,16 @@ fn sg2_mode2_target() -> v2.std.compilers.target_model.TargetModel {
   v2.extdeps.languages.rust_sg2_mode2.rust_sg2_mode2_shared_target_model()
 }
 
-fn sg2_mode2_facts_lookup(_key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
+fn sg2_mode2_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.languages.rust.rust_sg2_instantiation_source_type_node())
+  )
 }
 
-data sg2_mode2_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: v2.extdeps.languages.rust.rust_sg2_instantiation_source_type_node(),
-  facts: PartialFunction {
-    lookup: sg2_mode2_facts_lookup
-  }
-}
-
-data sg2_mode2_perturbed_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: v2.extdeps.languages.rust.rust_sg2_foobar_xy_no_rc_source_type_node(),
-  facts: PartialFunction {
-    lookup: sg2_mode2_facts_lookup
-  }
+fn sg2_mode2_perturbed_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.languages.rust.rust_sg2_foobar_xy_no_rc_source_type_node())
+  )
 }
 
 test fn sg2_mode2_translation_rules_empty() -> Bool {
@@ -91,9 +85,13 @@ fn sg2_mode2_serialized_text(emitted: v2.std.node.Node) -> String {
 }
 
 fn sg2_mode2_translate_emitted() -> v2.std.node.Node {
-  match v2.compiler.translate.translate(tree: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
+  match sg2_mode2_program() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_node()
+    v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
+  match v2.compiler.translate.translate(program: admitted_program, target: sg2_mode2_target()) {
     v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => emitted
     v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_node()
+    }
   }
 }
 
@@ -103,23 +101,35 @@ test fn sg2_mode2_translate_matches_golden() -> Bool {
 }
 
 test fn sg2_mode2_emit_accepts() -> Bool {
-  match v2.compiler.emit.emit(tree: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
+  match sg2_mode2_program() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
+  match v2.compiler.emit.emit(program: admitted_program, target: sg2_mode2_target()) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    }
   }
 }
 
 fn sg2_mode2_emit_text() -> String {
-  match v2.compiler.emit.emit(tree: sg2_mode2_inferred_tree, target: sg2_mode2_target()) {
-    v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried
+  match sg2_mode2_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: sg2_mode2_target()) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried
+        v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
+      }
     v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
   }
 }
 
 fn sg2_mode2_perturbed_emit_text() -> String {
-  match v2.compiler.emit.emit(tree: sg2_mode2_perturbed_inferred_tree, target: sg2_mode2_target()) {
+  match sg2_mode2_perturbed_program() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
+    v2.std.diagnostic.Accepted { value: admitted_program, diagnostics: _ } =>
+  match v2.compiler.emit.emit(program: admitted_program, target: sg2_mode2_target()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried
     v2.std.diagnostic.Rejected { diagnostics: _ } => sg2_mode2_fail_text
+    }
   }
 }
 

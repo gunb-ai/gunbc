@@ -2,6 +2,7 @@ module v2.test.claim.manual.record_construct_emit
 
 
 
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data record_construct_emitted_root: v2.std.node.Node = v2.extdeps.languages.dag.dag_fixture_emitted_rec_fn
@@ -81,13 +82,22 @@ fn record_construct_inferred_facts_for(node: v2.std.node.Node) -> std.optional.O
   }
 }
 
-fn record_construct_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  record_construct_inferred_facts_for(node: key)
+fn record_construct_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: record_construct_emitted_root)
+  )
 }
 
-data record_construct_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: record_construct_emitted_root,
-  facts: PartialFunction { lookup: record_construct_facts_lookup }
+fn record_construct_coerce_from_checked_program(source: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
+  match record_construct_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      v2.compiler.translate.coerce_grounded_node(
+        source: source,
+        node_facts: v2.compiler.checked_program.checked_program_facts(program: program),
+        target: target
+      )
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.diagnostics_fatal(d: d))
+  }
 }
 
 test fn record_construct_emit_holds() -> Bool {
@@ -96,9 +106,13 @@ test fn record_construct_emit_holds() -> Bool {
     emitted: record_construct_emitted_root
   ) {
     v2.std.diagnostic.Accepted { value: authority, diagnostics: ad } =>
-      match v2.compiler.emit.emit(tree: record_construct_inferred_tree, target: record_construct_target_model) {
-        v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
-          (source == authority) && (d == v2.std.diagnostic.None) && (ad == v2.std.diagnostic.None)
+      match record_construct_program() {
+        v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+          match v2.compiler.emit.emit(program: program, target: record_construct_target_model) {
+            v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
+              (source == authority) && (d == v2.std.diagnostic.None) && (ad == v2.std.diagnostic.None)
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+          }
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -114,11 +128,7 @@ fn record_construct_coercion_quality_is_faithful(q: v2.std.coercion.CoercionQual
 }
 
 test fn record_construct_ingest_via_coerce_matches_canonical() -> Bool {
-  match v2.compiler.translate.coerce_grounded_node(
-    source: record_construct_emitted_root,
-    node_facts: record_construct_inferred_tree.facts,
-    target: record_construct_target_model
-  ) {
+  match record_construct_coerce_from_checked_program(source: record_construct_emitted_root, target: record_construct_target_model) {
     v2.std.diagnostic.Accepted { value: result, diagnostics: d } =>
       (v2.std.node.node_same_occurrence(a: result.target, b: v2.extdeps.languages.dag.dag_fixture_emitted_rec_fn))
         && record_construct_coercion_quality_is_faithful(q: result.quality)

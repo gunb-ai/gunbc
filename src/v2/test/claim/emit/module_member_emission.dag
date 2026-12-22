@@ -145,14 +145,19 @@ fn member_emission_supplied_refinement() -> String {
     ),
     declaration: v2.std.node.NotADeclaration
   }
-  match v2.compiler.emit_produced.emit_module_member(
-    edge: member,
-    target: v2.extdeps.languages.rust.rust_target_model(),
-    realization_host: v2.extdeps.languages.rust.rust_target_model(),
-    kinds: [(v2.compiler.body_lowering_fold.DeclaredRefinement { name: ^Pos })],
-    tree: (v2.compiler.inferred_tree.InferredTree { root: member.target, facts: (std.algebra.PartialFunction { lookup: fn(n) { std.optional.Absent } }) }),
-    declarations: v2.std.symbol_index.empty_symbol_index(),
-    resolved_declarations: std.optional.optional_absent()
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: member.target),
+    f: fn(program) {
+      v2.compiler.emit_produced.emit_module_member(
+        edge: member,
+        target: v2.extdeps.languages.rust.rust_target_model(),
+        realization_host: v2.extdeps.languages.rust.rust_target_model(),
+        kinds: [(v2.compiler.body_lowering_fold.DeclaredRefinement { name: ^Pos })],
+        tree: v2.compiler.checked_program.checked_program_carrier(program: program),
+        declarations: v2.std.symbol_index.empty_symbol_index(),
+        resolved_declarations: std.optional.optional_absent()
+      )
+    }
   ) {
     v2.std.diagnostic.Accepted { value: m, diagnostics: _ } => m.carried
     v2.std.diagnostic.Rejected { diagnostics: d } => concat("REFUSED ", v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)))

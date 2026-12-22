@@ -1,25 +1,34 @@
 module v2.compiler.refinement_discharge
 
 
-fn discharge_refinement_obligations(t: v2.compiler.inferred_tree.ObligatedInferredTree) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  let tree = v2.compiler.inferred_tree.InferredTree { root: t.root, facts: t.facts }
-  discharge_each(tree: tree, remaining: t.obligations)
+fn discharge_refinement_obligations(t: v2.compiler.inferred_tree.ObligatedInferredTree, grounded: v2.compiler.checked_program.GroundedProgram) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.DischargeComplete> {
+  discharge_each(grounded: grounded, remaining: t.obligations, discharged: [])
 }
 
-fn discharge_each(tree: v2.compiler.inferred_tree.InferredTree, remaining: std.types.List<v2.compiler.inferred_tree.RefinementObligation>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn discharge_each(
+  grounded: v2.compiler.checked_program.GroundedProgram,
+  remaining: std.types.List<v2.compiler.inferred_tree.RefinementObligation>,
+  discharged: std.types.List<v2.compiler.inferred_tree.RefinementObligation>
+) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.DischargeComplete> {
   match remaining {
-    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(tree)
+    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: v2.compiler.checked_program.discharge_complete_mint(discharged: discharged))
     std.algebra.Cons { head: o, tail: rest } =>
       v2.std.diagnostic.bind_outcome(
-        o: discharge_one(tree: tree, obligation: o),
-        f: fn(_) { discharge_each(tree: tree, remaining: rest) }
+        o: discharge_one(grounded: grounded, obligation: o),
+        f: fn(_) {
+          discharge_each(
+            grounded: grounded,
+            remaining: rest,
+            discharged: std.algebra.list_snoc_item(xs: discharged, item: o)
+          )
+        }
       )
   }
 }
 
-fn discharge_one(tree: v2.compiler.inferred_tree.InferredTree, obligation: v2.compiler.inferred_tree.RefinementObligation) -> v2.std.diagnostic.Outcome<Bool> {
-  match v2.compiler.eval.eval(
-    tree: tree,
+fn discharge_one(grounded: v2.compiler.checked_program.GroundedProgram, obligation: v2.compiler.inferred_tree.RefinementObligation) -> v2.std.diagnostic.Outcome<Bool> {
+  match v2.compiler.eval.eval_grounded(
+    program: grounded,
     interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
     inputs: v2.compiler.eval.inputs_root_only(root: obligation.application)
   ) {
@@ -55,15 +64,29 @@ fn refinement_obligation_undischargeable_diagnostic(site: v2.std.node.Node) -> v
   }
 }
 
-fn infer_and_discharge(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn infer_and_discharge(tree: v2.compiler.resolve.ResolvedTree) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.infer.infer(tree: tree),
     f: fn(obligated) {
       v2.std.diagnostic.bind_outcome(
-        o: discharge_refinement_obligations(t: obligated),
-        f: fn(inferred) {
-          v2.std.diagnostic.outcome_accepted(
-            value: v2.compiler.infer.infer_record_refinement_carriers(index: tree.resolved_declarations, tree: inferred)
+        o: v2.compiler.checked_program.admit_grounded_program(root: obligated.root, facts: obligated.facts),
+        f: fn(grounded) {
+          v2.std.diagnostic.bind_outcome(
+            o: discharge_refinement_obligations(t: obligated, grounded: grounded),
+            f: fn(complete) {
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.checked_program.admit_checked_program(grounded: grounded, discharged: complete),
+                f: fn(checked) {
+                  v2.compiler.checked_program.checked_program_enriched(
+                    program: checked,
+                    facts: v2.compiler.infer.infer_record_refinement_carriers(
+                      index: tree.resolved_declarations,
+                      tree: v2.compiler.checked_program.checked_program_carrier(program: checked)
+                    ).facts
+                  )
+                }
+              )
+            }
           )
         }
       )

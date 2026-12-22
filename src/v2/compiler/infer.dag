@@ -7413,6 +7413,45 @@ fn infer_where_predicate_calls_unjudged(set: v2.std.node.Node) -> v2.std.diagnos
   })
 }
 
+type InferFactsEntryEdgeClass
+  = DroppedByArrowSignatureOrder
+  | DroppedByArrowMetadata
+  | DroppedByDeclarationBinder
+  | DroppedByMatchArmPattern
+  | DroppedByBindKey
+  | DroppedByMarkedReferenceBody
+  | RecordedByJudgingEdge
+
+fn infer_facts_entry_edge_class(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> InferFactsEntryEdgeClass {
+  if v2.std.node.arrow_signature_order_edge(parent: parent, edge: edge) {
+    DroppedByArrowSignatureOrder
+  } else if v2.std.node.arrow_named_edge_is_metadata(e: edge) {
+    DroppedByArrowMetadata
+  } else if infer_declaration_binder_edge(parent: parent, edge: edge) {
+    DroppedByDeclarationBinder
+  } else if v2.std.node.match_arm_pattern_edge(parent: parent, edge: edge) {
+    DroppedByMatchArmPattern
+  } else if v2.std.node.bind_key_edge(parent: parent, edge: edge) {
+    DroppedByBindKey
+  } else if v2.std.node.resolved_reference_body_kind(target: parent) != v2.std.node.NotMarkedReference {
+    DroppedByMarkedReferenceBody
+  } else {
+    RecordedByJudgingEdge
+  }
+}
+
+fn infer_subtree_owes_facts_entries(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
+  match infer_facts_entry_edge_class(parent: parent, edge: edge) {
+    DroppedByArrowSignatureOrder => false
+    DroppedByArrowMetadata => false
+    DroppedByDeclarationBinder => false
+    DroppedByMatchArmPattern => false
+    DroppedByBindKey => false
+    DroppedByMarkedReferenceBody => false
+    RecordedByJudgingEdge => true
+  }
+}
+
 fn infer_gather_fold_step(
   acc: InferGatherFoldAcc,
   edge: v2.std.node.Edge,
@@ -7423,12 +7462,7 @@ fn infer_gather_fold_step(
 ) -> InferGatherFoldAcc {
   if acc.failed {
     acc
-  } else if v2.std.node.arrow_signature_order_edge(parent: acc.node, edge: edge)
-    || v2.std.node.arrow_named_edge_is_metadata(e: edge)
-    || infer_declaration_binder_edge(parent: acc.node, edge: edge)
-    || v2.std.node.match_arm_pattern_edge(parent: acc.node, edge: edge)
-    || v2.std.node.bind_key_edge(parent: acc.node, edge: edge)
-    || (v2.std.node.resolved_reference_body_kind(target: acc.node) != v2.std.node.NotMarkedReference) {
+  } else if !infer_subtree_owes_facts_entries(parent: acc.node, edge: edge) {
     infer_gather_fold_step_merged(
       acc: acc,
       merged_entries: acc.entries,

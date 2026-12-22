@@ -1,0 +1,90 @@
+module v2.test.lens_common.checked_program_fixture
+
+
+type ClaimSourceFixture {
+  source_text: String
+  file_path: String
+  compilation_unit: v2.std.node.Symbol
+  subject_name: v2.std.node.Symbol
+}
+
+fn claim_source_fixture(
+  source_text: String,
+  file_path: String,
+  compilation_unit: v2.std.node.Symbol,
+  subject_name: v2.std.node.Symbol
+) -> ClaimSourceFixture {
+  ClaimSourceFixture {
+    source_text: source_text,
+    file_path: file_path,
+    compilation_unit: compilation_unit,
+    subject_name: subject_name
+  }
+}
+
+fn claim_source_read(fixture: ClaimSourceFixture) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: fixture.source_text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact {
+      kind: v2.std.artifact.SourceFile,
+      id: fixture.compilation_unit,
+      file_path: fixture.file_path
+    },
+    compilation_unit: fixture.compilation_unit,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn claim_ingest(fixture: ClaimSourceFixture) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons { head: claim_source_read(fixture: fixture), tail: std.algebra.Empty }
+}
+
+fn claim_admission(fixture: ClaimSourceFixture) -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject {
+      name: std.algebra.Cons { head: fixture.subject_name, tail: std.algebra.Empty }
+    },
+    imports: std.algebra.Empty
+  }
+}
+
+fn claim_resolved(fixture: ClaimSourceFixture) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: claim_ingest(fixture: fixture),
+    admission: claim_admission(fixture: fixture),
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn claim_checked_program(fixture: ClaimSourceFixture) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.std.diagnostic.bind_outcome(
+    o: claim_resolved(fixture: fixture),
+    f: fn(resolved) {
+      v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved)
+    }
+  )
+}
+
+fn checked_program_from_root(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root))
+}
+
+fn checked_program_from_resolved(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.std.diagnostic.bind_outcome(
+    o: resolved,
+    f: fn(tree) {
+      v2.compiler.refinement_discharge.infer_and_discharge(tree: tree)
+    }
+  )
+}
+
+fn emit_program(program: v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: program,
+    f: fn(carrier) { v2.compiler.emit.emit(program: carrier, target: target) }
+  )
+}
+
+fn emit_from_fixture_root(root: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  emit_program(program: checked_program_from_root(root: root), target: target)
+}

@@ -229,42 +229,40 @@ data coverage_join_root: v2.std.node.Node = v2.std.node.Node {
   occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-fn coverage_join_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.lens_common.infer_fixture.claim_inferred_tree(
-    root: coverage_join_root,
-    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
-      type_symbol: ^required_lens_coverage_join_type,
-      algebra_symbol: ^required_lens_coverage_join_algebra,
-      descent_symbol: ^required_lens_coverage_join_descent,
-    )
-  )
+fn coverage_join_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: coverage_join_root)
 }
 
 test fn required_lens_coverage_closes_over_executed_gates_holds() -> Bool {
-  match v2.compiler.compile.run_required_lens_gates_on_subtree(
-    inferred: coverage_join_tree(),
-    lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
-  ) {
+  match coverage_join_program() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: subtree_witnesses, diagnostics: _ } =>
-      match v2.compiler.compile.run_required_lens_gates(
-        inferred: coverage_join_tree(),
-        lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensRoot)
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.compile.run_required_lens_gates_on_subtree(
+        program: program,
+        lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensSubtree)
       ) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
-        v2.std.diagnostic.Accepted { value: root_witnesses, diagnostics: _ } =>
-          match v2.compiler.compile.join_required_lens_coverage(
-            lenses: v2.compiler.compile.required_compile_lens_roster(),
-            witnesses: std.algebra.list_append(left: subtree_witnesses, right: root_witnesses)
+        v2.std.diagnostic.Accepted { value: subtree_witnesses, diagnostics: _ } =>
+          match v2.compiler.compile.run_required_lens_gates(
+            program: program,
+            lenses: v2.compiler.compile.required_lenses_at_grain(grain: v2.compiler.compile.CompileLensRoot)
           ) {
-            v2.compiler.compile.RequiredLensCoverageClosed { roster_digest: d, rows: rows } =>
-              d == v2.compiler.compile.required_lens_roster_digest()
-                && rows_join_the_roster_exactly(rows: rows)
-            v2.compiler.compile.RequiredLensCoverageRefused { cause: _ } => false
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: root_witnesses, diagnostics: _ } =>
+              match v2.compiler.compile.join_required_lens_coverage(
+                lenses: v2.compiler.compile.required_compile_lens_roster(),
+                witnesses: std.algebra.list_append(left: subtree_witnesses, right: root_witnesses)
+              ) {
+                v2.compiler.compile.RequiredLensCoverageClosed { roster_digest: d, rows: rows } =>
+                  d == v2.compiler.compile.required_lens_roster_digest()
+                    && rows_join_the_roster_exactly(rows: rows)
+                v2.compiler.compile.RequiredLensCoverageRefused { cause: _ } => false
+              }
           }
       }
   }
 }
+
 
 
 test fn required_lens_coverage_refuses_duplicate_registration_holds() -> Bool {

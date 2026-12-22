@@ -181,27 +181,10 @@ fn bind_tree_root(call: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.
   }
 }
 
-fn bind_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
-      resolved: key,
-      algebra: bind_i64_node(),
-      descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
-    ))
-}
-
-fn bind_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction {
-      lookup: bind_facts_lookup
-    }
-  }
-}
-
-fn bind_inferred_run_tree(callee: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn bind_run_program(callee: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   let call = bind_pick_call(callee: callee)
   let root = bind_tree_root(call: call, expected: expected)
-  v2.std.diagnostic.outcome_accepted(value: bind_admitted_tree(root: root))
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root)
 }
 
 fn bind_claim(input: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.verification.TestClaim {
@@ -215,14 +198,14 @@ fn bind_claim(input: v2.std.node.Node, expected: v2.std.node.Node) -> v2.std.ver
 }
 
 fn bind_subject(
-  tree: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   input: v2.std.node.Node,
   expected: v2.std.node.Node
 ) -> v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> {
   v2.compiler.eval.TestClaimEvalSubject {
     claim: bind_claim(input: input, expected: expected),
     context: bind_context(),
-    tree: tree,
+    admitted: v2.std.diagnostic.outcome_accepted(value: program),
     input: v2.compiler.eval.test_claim_typed_input_node(
       evaluator_input: input,
       evaluator_pin: ^bind_pick_call_pin
@@ -236,11 +219,11 @@ fn bind_run(
 ) -> v2.std.diagnostic.Outcome<v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue>> {
   let input = bind_pick_call(callee: callee)
   v2.std.diagnostic.bind_outcome(
-    o: bind_inferred_run_tree(callee: callee, expected: expected),
-    f: fn(tree) {
+    o: bind_run_program(callee: callee, expected: expected),
+    f: fn(program) {
       v2.std.diagnostic.outcome_accepted(
         value: v2.compiler.eval.run_test_claim(
-          subject: bind_subject(tree: tree, input: input, expected: expected)
+          subject: bind_subject(program: program, input: input, expected: expected)
         )
       )
     }
@@ -282,13 +265,13 @@ test fn bind_direct_runtime_holds() -> Bool {
   match v2.test.claim.complexity_gate.table_fixture_bind_subject_producer.table_fixture_bind_arrow_with_body() {
     v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } => {
       let input = bind_pick_call(callee: arrow)
-      match bind_inferred_run_tree(
+      match bind_run_program(
         callee: arrow,
         expected: bind_literal_one_node()
       ) {
-        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
           match v2.compiler.eval.eval(
-            tree: tree,
+            program: program,
             interpretation: bind_interpretation(),
             inputs: v2.compiler.eval.inputs_root_only(root: input)
           ) {

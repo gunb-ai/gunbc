@@ -3,16 +3,25 @@ module v2.test.claim.emit.emit_module_contribution
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emc_decls(n: Int) -> std.types.List<v2.compiler.inferred_tree.InferredTree> {
-  if n <= 0 {
+fn emc_repeat(count: Int, program: v2.compiler.checked_program.CheckedProgram) -> std.types.List<v2.compiler.checked_program.CheckedProgram> {
+  if count <= 0 {
     []
-  } else if n == 1 {
-    [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
-  } else if n == 2 {
-    [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
+  } else if count == 1 {
+    [program]
+  } else if count == 2 {
+    [program, program]
   } else {
-    [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()]
+    [program, program, program]
   }
+}
+
+fn emc_programs(n: Int) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.checked_program.CheckedProgram>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program(),
+    f: fn(program) {
+      v2.std.diagnostic.outcome_accepted(value: emc_repeat(count: n, program: program))
+    }
+  )
 }
 
 fn emc_target() -> v2.std.compilers.target_model.TargetModel {
@@ -20,18 +29,28 @@ fn emc_target() -> v2.std.compilers.target_model.TargetModel {
 }
 
 fn emc_text(n: Int) -> v2.std.diagnostic.Outcome<String> {
-  v2.compiler.emit_module.emit_module_text(decls: emc_decls(n: n), target: emc_target())
+  v2.std.diagnostic.bind_outcome(
+    o: emc_programs(n: n),
+    f: fn(decls) {
+      v2.compiler.emit_module.emit_module_text(decls: decls, target: emc_target())
+    }
+  )
 }
 
 fn emc_contribution(n: Int) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
-  v2.compiler.emit_module.emit_module_contribution(decls: emc_decls(n: n), target: emc_target())
+  v2.std.diagnostic.bind_outcome(
+    o: emc_programs(n: n),
+    f: fn(decls) {
+      v2.compiler.emit_module.emit_module_contribution(decls: decls, target: emc_target())
+    }
+  )
 }
 
-fn emc_reference_step(acc: v2.std.diagnostic.Outcome<String>, tree: v2.compiler.inferred_tree.InferredTree) -> v2.std.diagnostic.Outcome<String> {
+fn emc_reference_step(acc: v2.std.diagnostic.Outcome<String>, program: v2.compiler.checked_program.CheckedProgram) -> v2.std.diagnostic.Outcome<String> {
   match acc {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     v2.std.diagnostic.Accepted { value: partial, diagnostics: _ } =>
-      match v2.compiler.emit.emit(tree: tree, target: emc_target()) {
+      match v2.compiler.emit.emit(program: program, target: emc_target()) {
         v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
           v2.std.diagnostic.Accepted {
             value: std.algebra.list_append(
@@ -46,11 +65,16 @@ fn emc_reference_step(acc: v2.std.diagnostic.Outcome<String>, tree: v2.compiler.
 }
 
 fn emc_reference_text(n: Int) -> v2.std.diagnostic.Outcome<String> {
-  std.algebra.fold_list(
-    xs: emc_decls(n: n),
-    empty: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
-    cons: fn(acc, tree) {
-      emc_reference_step(acc: acc, tree: tree)
+  v2.std.diagnostic.bind_outcome(
+    o: emc_programs(n: n),
+    f: fn(decls) {
+      std.algebra.fold_list(
+        xs: decls,
+        empty: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
+        cons: fn(acc, program) {
+          emc_reference_step(acc: acc, program: program)
+        }
+      )
     }
   )
 }

@@ -19,11 +19,11 @@ fn emit_module_separator_fragment() -> std.emission_provenance.EmissionContribut
 }
 
 fn emit_module_decl_contribution(
-  tree: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
   v2.std.diagnostic.bind_outcome(
-    o: v2.compiler.emit.emit(tree: tree, target: target),
+    o: v2.compiler.emit.emit(program: program, target: target),
     f: fn(medium) {
       v2.std.diagnostic.outcome_accepted(
         value: std.emission_provenance.EmissionSourceComposition {
@@ -79,7 +79,7 @@ fn emit_contribution_composition<T>(
 }
 
 fn emit_module_contribution(
-  decls: std.types.List<v2.compiler.inferred_tree.InferredTree>,
+  decls: std.types.List<v2.compiler.checked_program.CheckedProgram>,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
   emit_contribution_composition(
@@ -88,11 +88,13 @@ fn emit_module_contribution(
       module_path: "v2.compiler.emit_module",
       decl_name: "emit_module_contribution"
     ),
-    contribution_of: fn(tree) { emit_module_decl_contribution(tree: tree, target: target) }
+    contribution_of: fn(program) {
+      emit_module_decl_contribution(program: program, target: target)
+    }
   )
 }
 
-fn emit_module_text(decls: std.types.List<v2.compiler.inferred_tree.InferredTree>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
+fn emit_module_text(decls: std.types.List<v2.compiler.checked_program.CheckedProgram>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
     o: emit_module_contribution(decls: decls, target: target),
     f: fn(contribution) {
@@ -101,7 +103,7 @@ fn emit_module_text(decls: std.types.List<v2.compiler.inferred_tree.InferredTree
   )
 }
 
-fn emit_module(decls: std.types.List<v2.compiler.inferred_tree.InferredTree>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn emit_module(decls: std.types.List<v2.compiler.checked_program.CheckedProgram>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
     o: emit_module_text(decls: decls, target: target),
     f: fn(joined) {
@@ -111,7 +113,7 @@ fn emit_module(decls: std.types.List<v2.compiler.inferred_tree.InferredTree>, ta
 }
 
 type EmitFamilyMember {
-  tree: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   target: v2.std.compilers.target_model.TargetModel
 }
 
@@ -123,7 +125,7 @@ fn emit_family_contribution(members: std.types.List<EmitFamilyMember>) -> v2.std
       decl_name: "emit_family_contribution"
     ),
     contribution_of: fn(member) {
-      emit_module_decl_contribution(tree: member.tree, target: member.target)
+      emit_module_decl_contribution(program: member.program, target: member.target)
     }
   )
 }

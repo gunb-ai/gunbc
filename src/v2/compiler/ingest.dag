@@ -1,7 +1,5 @@
 module v2.compiler.ingest
 
-
-
 fn parse_atom_frontier_class_unrecoverable(atom: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
   v2.std.diagnostic.outcome_rejected(
     v2.std.diagnostic.Diagnostic {
@@ -282,9 +280,13 @@ fn parse_tree_to_target_model_bridge(parse_tree: v2.std.grammar.ParseTree, sourc
     f: fn(emitted) {
       v2.std.diagnostic.bind_outcome(
         o: v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.compiler.resolve.ResolvedTree { root: emitted, symbol_index: v2.std.symbol_index.empty_symbol_index(), resolved_declarations: v2.std.symbol_index.empty_symbol_index(), occurrence_resolutions: std.algebra.empty_map(), duplicate_binding_records: [], module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(), member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(), constructing_module: std.optional.optional_absent() }),
-        f: fn(inferred) {
+        f: fn(checked) {
           v2.std.diagnostic.bind_outcome(
-            o: v2.compiler.translate.coerce_grounded_node(source: emitted, node_facts: inferred.facts, target: source_model),
+            o: v2.compiler.translate.coerce_grounded_node(
+              source: emitted,
+              node_facts: v2.compiler.checked_program.checked_program_facts(program: checked),
+              target: source_model
+            ),
             f: fn(result) { v2.std.diagnostic.outcome_accepted(value: result.target) }
           )
         }
@@ -306,8 +308,8 @@ fn cross_language_compile(
         f: fn(neutralized) {
           v2.std.diagnostic.bind_outcome(
             o: v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.compiler.resolve.ResolvedTree { root: neutralized, symbol_index: v2.std.symbol_index.empty_symbol_index(), resolved_declarations: v2.std.symbol_index.empty_symbol_index(), occurrence_resolutions: std.algebra.empty_map(), duplicate_binding_records: [], module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(), member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(), constructing_module: std.optional.optional_absent() }),
-            f: fn(inferred) {
-              v2.compiler.emit.emit(tree: inferred, target: target_model)
+            f: fn(checked) {
+              v2.compiler.emit.emit(program: checked, target: target_model)
             }
           )
         }

@@ -4,10 +4,6 @@ module v2.test.claim.manual.emit_directive_bash
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emit_directive_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
-
 data emit_directive_error_example: v2.std.diagnostic.EmitDirective = v2.std.diagnostic.EmitDirective {
   severity: v2.std.diagnostic.SeverityError,
   message: "build verification failed"
@@ -29,12 +25,9 @@ data emit_directive_other_expected: String = "'echo' 'cache corruption' >&2"
 data emit_directive_error_to_stdout_wrong_expected: String = "'echo' 'build verification failed'"
 
 fn emit_directive_bash_emit(d: v2.std.diagnostic.EmitDirective) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(
-    tree: v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.bash.emit_directive_bash_emitted_command,
-      facts: PartialFunction { lookup: emit_directive_facts_lookup }
-    },
-    target: v2.extdeps.languages.bash.emit_directive_bash_target_model(d: d)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.bash.emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { v2.compiler.emit.emit(program: admitted_program, target: v2.extdeps.languages.bash.emit_directive_bash_target_model(d: d)) }
   )
 }
 
@@ -70,12 +63,9 @@ test fn emit_directive_bash_message_flows_holds() -> Bool {
 }
 
 fn emit_directive_bash_emit_to_stdout_wrong(d: v2.std.diagnostic.EmitDirective) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(
-    tree: v2.compiler.inferred_tree.InferredTree {
-      root: v2.extdeps.languages.bash.emit_directive_bash_emitted_command,
-      facts: PartialFunction { lookup: emit_directive_facts_lookup }
-    },
-    target: v2.extdeps.languages.bash.emit_directive_bash_to_stdout_wrong_target_model(d: d)
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.bash.emit_directive_bash_emitted_command),
+    f: fn(admitted_program) { v2.compiler.emit.emit(program: admitted_program, target: v2.extdeps.languages.bash.emit_directive_bash_to_stdout_wrong_target_model(d: d)) }
   )
 }
 

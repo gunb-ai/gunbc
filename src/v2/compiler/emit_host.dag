@@ -649,23 +649,40 @@ fn run_test_claim_emit_vs_eval_for_claim(
   claim_input_root: v2.std.node.Node,
   expected_eval_root: v2.std.node.Node
 ) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  match subject.admitted {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.verdict_fail(actual: v2.std.diagnostic.Rejected { diagnostics: ds })
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      run_test_claim_emit_vs_eval_for_claim_admitted(subject: subject, target: target, claim_input_root: claim_input_root, expected_eval_root: expected_eval_root, program: program)
+  }
+}
+
+fn run_test_claim_emit_vs_eval_for_claim_admitted(
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node,
+  program: v2.compiler.checked_program.CheckedProgram
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+
   let at = v2.std.verification.test_claim_input(c: subject.claim)
   let interpretation = v2.compiler.eval.eval_context_interpretation(context: subject.context)
   let expected = v2.compiler.eval.eval(
-    tree: subject.tree,
+    program: program,
     interpretation: interpretation,
     inputs: v2.compiler.eval.inputs_root_only(root: expected_eval_root)
   )
   run_test_claim_emit_vs_eval_verdict_from_source(
     subject: subject,
     target: target,
-    source_outcome: v2.compiler.emit.emit(tree: subject.tree, target: target),
+    source_outcome: v2.compiler.emit.emit(program: program, target: target),
     claim_input_root: claim_input_root,
     expected_eval_root: expected_eval_root,
     expected: expected,
     at: at
   )
 }
+
 
 fn run_test_claim_from_source_emit_vs_eval_for_claim(
   subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
@@ -674,10 +691,27 @@ fn run_test_claim_from_source_emit_vs_eval_for_claim(
   claim_input_root: v2.std.node.Node,
   expected_eval_root: v2.std.node.Node
 ) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  match subject.admitted {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.verdict_fail(actual: v2.std.diagnostic.Rejected { diagnostics: ds })
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      run_test_claim_from_source_emit_vs_eval_for_claim_admitted(subject: subject, source_outcome: source_outcome, target: target, claim_input_root: claim_input_root, expected_eval_root: expected_eval_root, program: program)
+  }
+}
+
+fn run_test_claim_from_source_emit_vs_eval_for_claim_admitted(
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  target: v2.std.compilers.target_model.TargetModel,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node,
+  program: v2.compiler.checked_program.CheckedProgram
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+
   let at = v2.std.verification.test_claim_input(c: subject.claim)
   let interpretation = v2.compiler.eval.eval_context_interpretation(context: subject.context)
   let expected = v2.compiler.eval.eval(
-    tree: subject.tree,
+    program: program,
     interpretation: interpretation,
     inputs: v2.compiler.eval.inputs_root_only(root: expected_eval_root)
   )
@@ -691,6 +725,7 @@ fn run_test_claim_from_source_emit_vs_eval_for_claim(
     at: at
   )
 }
+
 
 fn run_test_claim_emit_vs_eval_run(
   subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
@@ -781,10 +816,29 @@ fn run_test_claim_from_source_emit_vs_eval_cached_for_claim(
   claim_input_root: v2.std.node.Node,
   expected_eval_root: v2.std.node.Node
 ) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  match subject.admitted {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.verdict_fail(actual: v2.std.diagnostic.Rejected { diagnostics: ds })
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      run_test_claim_from_source_emit_vs_eval_cached_for_claim_admitted(subject: subject, source_outcome: source_outcome, target: target, workspace_dir: workspace_dir, run_args: run_args, claim_input_root: claim_input_root, expected_eval_root: expected_eval_root, program: program)
+  }
+}
+
+fn run_test_claim_from_source_emit_vs_eval_cached_for_claim_admitted(
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  target: v2.std.compilers.target_model.TargetModel,
+  workspace_dir: String,
+  run_args: std.types.List<String>,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node,
+  program: v2.compiler.checked_program.CheckedProgram
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+
   let at = v2.std.verification.test_claim_input(c: subject.claim)
   let interpretation = v2.compiler.eval.eval_context_interpretation(context: subject.context)
   let expected = v2.compiler.eval.eval(
-    tree: subject.tree,
+    program: program,
     interpretation: interpretation,
     inputs: v2.compiler.eval.inputs_root_only(root: expected_eval_root)
   )
@@ -800,6 +854,7 @@ fn run_test_claim_from_source_emit_vs_eval_cached_for_claim(
     at: at
   )
 }
+
 
 fn run_test_claim_from_source_emit_vs_eval_cached(
   subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
@@ -845,7 +900,7 @@ fn run_test_claim_from_source_emit_vs_eval_cached(
 
 fn run_test_claim_module_emit_vs_eval(
   subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
-  module_decls: std.types.List<v2.compiler.inferred_tree.InferredTree>,
+  module_decls: std.types.List<v2.compiler.checked_program.CheckedProgram>,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   run_test_claim_from_source_emit_vs_eval(

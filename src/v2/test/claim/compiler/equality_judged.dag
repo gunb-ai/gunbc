@@ -70,9 +70,13 @@ test fn eqj_an_unjudged_operand_stays_on_the_frontier() -> Bool {
 }
 
 fn eqj_nat_reason(body: String) -> v2.std.node.Symbol {
-  match v2.test.claim.compiler.literal_elaboration.lel_inferred(src: join(["module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body], "")) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+  match v2.test.claim.compiler.literal_elaboration.lel_assemble(src: join(["module p\n\nimport std.nat { Nat, Zero, Succ }\n\n", body], "")) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+      }
   }
 }
 

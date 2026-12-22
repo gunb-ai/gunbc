@@ -105,32 +105,17 @@ fn bsr_env() -> v2.std.runtime.EvaluationEnvironment {
   v2.compiler.eval.empty_evaluation_environment()
 }
 
-fn bsr_facts_int(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: bsr_facts_of(node: node, algebra: v2.program.program_i64_type()))
-}
-
-fn bsr_facts_bool(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_present(value: bsr_facts_of(node: node, algebra: v2.program.program_bool_type()))
-}
-
-fn bsr_facts_of(node: v2.std.node.Node, algebra: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
-  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(resolved: node, algebra: algebra, descent: v2.std.witness.Holds { value: v2.program.program_termination_proof() })
-}
-
-fn bsr_eval_with(root: v2.std.node.Node, facts: fn(v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts>) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  v2.compiler.eval.eval_with_context(
-    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: std.algebra.PartialFunction { lookup: facts } },
-    context: v2.program.program_context_with_effect_io(),
-    inputs: v2.compiler.eval.inputs_root_only(root: root)
+fn bsr_eval(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+    f: fn(program) {
+      v2.compiler.eval.eval_with_context(
+        program: program,
+        context: v2.program.program_context_with_effect_io(),
+        inputs: v2.compiler.eval.inputs_root_only(root: root)
+      )
+    }
   )
-}
-
-fn bsr_eval_int(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  bsr_eval_with(root: root, facts: bsr_facts_int)
-}
-
-fn bsr_eval_bool(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  bsr_eval_with(root: root, facts: bsr_facts_bool)
 }
 
 fn bsr_same_value(a: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, b: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>) -> Bool {
@@ -150,28 +135,28 @@ fn bsr_same_value(a: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>, b: 
 
 test fn bsr_eval_of_a_true_branch_is_the_then_arm_and_of_a_false_branch_the_else_arm() -> Bool {
   bsr_same_value(
-    a: bsr_eval_int(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())),
-    b: bsr_eval_int(root: v2.program.program_literal_one())
+    a: bsr_eval(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())),
+    b: bsr_eval(root: v2.program.program_literal_one())
   )
     && bsr_same_value(
-      a: bsr_eval_int(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())),
-      b: bsr_eval_int(root: v2.program.program_literal_two())
+      a: bsr_eval(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_literal_one(), else_arm: v2.program.program_literal_two())),
+      b: bsr_eval(root: v2.program.program_literal_two())
     )
-    && !bsr_same_value(a: bsr_eval_int(root: v2.program.program_literal_one()), b: bsr_eval_int(root: v2.program.program_literal_two()))
+    && !bsr_same_value(a: bsr_eval(root: v2.program.program_literal_one()), b: bsr_eval(root: v2.program.program_literal_two()))
 }
 
 test fn bsr_eval_with_the_condition_equal_to_the_else_arm_reads_each_slot_once() -> Bool {
   bsr_same_value(
-    a: bsr_eval_bool(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false())),
-    b: bsr_eval_bool(root: v2.program.program_kw_false())
+    a: bsr_eval(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_false(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false())),
+    b: bsr_eval(root: v2.program.program_kw_false())
   )
-    && !bsr_same_value(a: bsr_eval_bool(root: v2.program.program_kw_true()), b: bsr_eval_bool(root: v2.program.program_kw_false()))
+    && !bsr_same_value(a: bsr_eval(root: v2.program.program_kw_true()), b: bsr_eval(root: v2.program.program_kw_false()))
 }
 
 test fn bsr_eval_with_the_condition_equal_to_the_then_arm_reads_each_slot_once() -> Bool {
   bsr_same_value(
-    a: bsr_eval_bool(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false())),
-    b: bsr_eval_bool(root: v2.program.program_kw_true())
+    a: bsr_eval(root: v2.std.compilers.body_lowering.lower_branch(condition: v2.program.program_kw_true(), then_arm: v2.program.program_kw_true(), else_arm: v2.program.program_kw_false())),
+    b: bsr_eval(root: v2.program.program_kw_true())
   )
 }
 

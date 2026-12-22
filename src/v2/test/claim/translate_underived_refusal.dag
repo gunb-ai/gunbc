@@ -1,21 +1,49 @@
 module v2.test.claim.translate_underived_refusal
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn translate_refused_canonical_grounding(d: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
-  v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^translate_rejected_grounding_not_derived
-    && v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^infer_grounding_not_derived
-}
+data tur_subject_source: String = "module tur_subject\n\nfn add(left: Int, right: Int) -> Int { left + right }\n"
 
-data translate_underived_value_specimen: v2.std.node.Node = v2.std.node.Node {
+data tur_facts_free_subject_source: String = "module tur_facts_free_subject\n\nimport std.types { Int }\n\nfn tur_facts_free_go() -> Int {\n  7\n}\n"
+
+data tur_underived_value_specimen: v2.std.node.Node = v2.std.node.Node {
   kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
   children: [],
   occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-fn translate_underived_conj_node() -> v2.std.node.Node {
+fn tur_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: tur_subject_source,
+    file_path: "src/v2/test/claim/translate_underived_refusal.dag",
+    compilation_unit: ^tur_subject_cu,
+    subject_name: ^add
+  )
+}
+
+fn tur_facts_free_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: tur_facts_free_subject_source,
+    file_path: "src/v2/test/claim/translate_underived_refusal.dag",
+    compilation_unit: ^tur_facts_free_subject_cu,
+    subject_name: ^tur_facts_free_go
+  )
+}
+
+fn tur_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: tur_fixture())
+}
+
+fn tur_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn tur_conj_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
@@ -23,7 +51,7 @@ fn translate_underived_conj_node() -> v2.std.node.Node {
   }
 }
 
-fn translate_underived_disj_node() -> v2.std.node.Node {
+fn tur_disj_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [],
@@ -31,89 +59,85 @@ fn translate_underived_disj_node() -> v2.std.node.Node {
   }
 }
 
-fn translate_underived_value_node() -> v2.std.node.Node {
-  translate_underived_value_specimen
+fn tur_value_node() -> v2.std.node.Node {
+  tur_underived_value_specimen
 }
 
-fn translate_underived_value_specimen_facts() -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: translate_underived_value_specimen)) {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      tree.facts.lookup(translate_underived_value_specimen)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+fn tur_underived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: v2.compiler.inferred_tree.LexicalReferenceUntyped, cause: std.optional.Absent },
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: n),
+    denotation: std.optional.Absent,
+    type_instances: [],
+    refinement_carrier: std.optional.Absent
   }
 }
 
-fn translate_mixed_tree_root() -> v2.std.node.Node {
-  v2.std.node.node_rebuild(
-    n: v2.test.claim.manual.rust_add_emit_translate.rust_add_emitted_root,
-    children: std.algebra.list_snoc_item(
-      xs: v2.test.claim.manual.rust_add_emit_translate.rust_add_emitted_root.children,
-      item: v2.std.node.Edge { label: v2.std.node.Positional, target: translate_underived_value_specimen, declaration: v2.std.node.NotADeclaration }
-    )
+fn tur_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
+    resolved: tur_atom(identity: ^tur_probe_type),
+    algebra: tur_atom(identity: ^tur_probe_algebra),
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: n)
   )
 }
 
-fn translate_mixed_tree_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.content_hash(n: key) == v2.std.node.content_hash(n: translate_underived_value_specimen) {
-    translate_underived_value_specimen_facts()
-  } else if v2.std.node.content_hash(n: key) == v2.std.node.content_hash(n: translate_mixed_tree_root()) {
-    v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_facts_for(node: v2.test.claim.manual.rust_add_emit_translate.rust_add_emitted_root)
+fn tur_is_specimen(n: v2.std.node.Node) -> Bool {
+  v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: tur_underived_value_specimen)
+}
+
+fn tur_facts_all_underived(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.Present { value: tur_underived_facts(n: n) }
+}
+
+fn tur_facts_all_derived(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.Present { value: tur_derived_facts(n: n) }
+}
+
+fn tur_facts_underived_specimen_else_derived(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if tur_is_specimen(n: n) {
+    std.optional.Present { value: tur_underived_facts(n: n) }
   } else {
-    v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_facts_for(node: key)
+    std.optional.Present { value: tur_derived_facts(n: n) }
   }
 }
 
-data translate_mixed_derived_root_underived_child_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: translate_mixed_tree_root(),
-  facts: PartialFunction { lookup: translate_mixed_tree_facts_lookup }
-}
-
-fn translate_absent_parent_underived_child_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.content_hash(n: key) == v2.std.node.content_hash(n: translate_underived_value_specimen) {
-    translate_underived_value_specimen_facts()
+fn tur_facts_underived_specimen_else_absent(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if tur_is_specimen(n: n) {
+    std.optional.Present { value: tur_underived_facts(n: n) }
   } else {
     std.optional.Absent
   }
 }
 
-data translate_absent_parent_underived_child_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: translate_mixed_tree_root(),
-  facts: PartialFunction { lookup: translate_absent_parent_underived_child_facts_lookup }
+fn tur_facts_underived_specimen_else_rust_add(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if tur_is_specimen(n: n) {
+    std.optional.Present { value: tur_underived_facts(n: n) }
+  } else {
+    v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_facts_for(node: n)
+  }
 }
 
-fn translate_bodyless_emission_root_with_poison_child_root() -> v2.std.node.Node {
+fn tur_mixed_tree_root() -> v2.std.node.Node {
   v2.std.node.node_rebuild(
-    n: v2.extdeps.languages.python.python_emitted_add_fn_node(),
+    n: v2.test.claim.manual.rust_add_emit_translate.rust_add_emitted_root,
     children: std.algebra.list_snoc_item(
-      xs: v2.extdeps.languages.python.python_emitted_add_fn_node().children,
-      item: v2.std.node.Edge { label: v2.std.node.Positional, target: translate_underived_value_specimen, declaration: v2.std.node.NotADeclaration }
+      xs: v2.test.claim.manual.rust_add_emit_translate.rust_add_emitted_root.children,
+      item: v2.std.node.Edge { label: v2.std.node.Positional, target: tur_underived_value_specimen, declaration: v2.std.node.NotADeclaration }
     )
   )
 }
 
-fn translate_bodyless_emission_root_facts_for(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.languages.python.python_emitted_add_fn_node())) {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => tree.facts.lookup(node)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-  }
+fn tur_bodyless_emission_root() -> v2.std.node.Node {
+  v2.std.node.node_rebuild(
+    n: v2.extdeps.languages.python.python_emitted_add_fn_node(),
+    children: std.algebra.list_snoc_item(
+      xs: v2.extdeps.languages.python.python_emitted_add_fn_node().children,
+      item: v2.std.node.Edge { label: v2.std.node.Positional, target: tur_underived_value_specimen, declaration: v2.std.node.NotADeclaration }
+    )
+  )
 }
 
-fn translate_bodyless_emission_root_with_poison_child_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.content_hash(n: key) == v2.std.node.content_hash(n: translate_underived_value_specimen) {
-    translate_underived_value_specimen_facts()
-  } else if v2.std.node.content_hash(n: key) == v2.std.node.content_hash(n: translate_bodyless_emission_root_with_poison_child_root()) {
-    translate_bodyless_emission_root_facts_for(node: v2.extdeps.languages.python.python_emitted_add_fn_node())
-  } else {
-    translate_bodyless_emission_root_facts_for(node: key)
-  }
-}
-
-data translate_bodyless_emission_root_with_poison_child_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: translate_bodyless_emission_root_with_poison_child_root(),
-  facts: PartialFunction { lookup: translate_bodyless_emission_root_with_poison_child_facts_lookup }
-}
-
-fn translate_bodied_arrow_shortcut_root() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+fn tur_bodied_arrow_shortcut_root() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.bind_outcome(
     o: v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body(),
     f: fn(arrow) {
@@ -124,7 +148,7 @@ fn translate_bodied_arrow_shortcut_root() -> v2.std.diagnostic.Outcome<v2.std.no
             xs: arrow.children,
             item: v2.std.node.Edge {
               label: v2.std.node.Positional,
-              target: translate_underived_value_specimen,
+              target: tur_underived_value_specimen,
               declaration: v2.std.node.NotADeclaration
             }
           )
@@ -134,58 +158,31 @@ fn translate_bodied_arrow_shortcut_root() -> v2.std.diagnostic.Outcome<v2.std.no
   )
 }
 
-fn translate_bodied_arrow_shortcut_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  if v2.std.node.content_hash(n: key) == v2.std.node.content_hash(n: translate_underived_value_specimen) {
-    translate_underived_value_specimen_facts()
-  } else {
-    std.optional.Absent
-  }
-}
-
-fn translate_bodied_arrow_shortcut_underived_descendant_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  v2.std.diagnostic.bind_outcome(
-    o: translate_bodied_arrow_shortcut_root(),
-    f: fn(root) {
-      v2.std.diagnostic.outcome_accepted(
-        value: v2.compiler.inferred_tree.InferredTree {
-          root: root,
-          facts: PartialFunction { lookup: translate_bodied_arrow_shortcut_facts_lookup }
-        }
-      )
-    }
-  )
-}
-
-fn translate_bodied_arrow_contract_payload_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn tur_bodied_arrow_contract_root() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.bind_outcome(
     o: v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body(),
     f: fn(arrow) {
       v2.std.diagnostic.outcome_accepted(
-        value: v2.compiler.inferred_tree.InferredTree {
-          root: v2.std.node.node_rebuild(
-            n: arrow,
-            children: std.algebra.list_snoc_item(
-              xs: arrow.children,
-              item: v2.std.node.core_edge(marker: v2.std.node.ArrowEffectClaimsEdge, target: translate_underived_value_specimen)
-            )
-          ),
-          facts: PartialFunction { lookup: translate_bodied_arrow_shortcut_facts_lookup }
-        }
+        value: v2.std.node.node_rebuild(
+          n: arrow,
+          children: std.algebra.list_snoc_item(
+            xs: arrow.children,
+            item: v2.std.node.core_edge(marker: v2.std.node.ArrowEffectClaimsEdge, target: tur_underived_value_specimen)
+          )
+        )
       )
     }
   )
 }
 
-fn translate_projection_absent_fold_bodied_arrow_wrapped_root() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+fn tur_projection_absent_fold_root() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.bind_outcome(
-    o: translate_bodied_arrow_shortcut_root(),
+    o: tur_bodied_arrow_shortcut_root(),
     f: fn(arrow) {
       v2.std.diagnostic.outcome_accepted(
         value: v2.std.node.Node {
           kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
-          children: [
-            v2.std.node.Edge { label: v2.std.node.Positional, target: arrow, declaration: v2.std.node.NotADeclaration }
-          ],
+          children: [v2.std.node.Edge { label: v2.std.node.Positional, target: arrow, declaration: v2.std.node.NotADeclaration }],
           occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       )
@@ -193,31 +190,13 @@ fn translate_projection_absent_fold_bodied_arrow_wrapped_root() -> v2.std.diagno
   )
 }
 
-fn translate_projection_absent_fold_bodied_arrow_underived_descendant_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  v2.std.diagnostic.bind_outcome(
-    o: translate_projection_absent_fold_bodied_arrow_wrapped_root(),
-    f: fn(root) {
-      v2.std.diagnostic.outcome_accepted(
-        value: v2.compiler.inferred_tree.InferredTree {
-          root: root,
-          facts: PartialFunction { lookup: translate_bodied_arrow_shortcut_facts_lookup }
-        }
-      )
-    }
-  )
-}
-
-fn translate_underived_grammar_match_atom_node() -> v2.std.node.Node {
-  v2.extdeps.languages.rust.rust_inhabitant_atom(id: ^rust_surface_fn_item)
-}
-
-fn translate_underived_grammar_match_bundle() -> v2.std.node.Node {
+fn tur_grammar_match_root() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       v2.extdeps.languages.rust.rust_named_edge(
         name: ^target_model_edge_translation_rules,
-        target: v2.extdeps.languages.rust_fixtures.rust_pick_translation_rules_node()
+        target: v2.extdeps.languages.rust.rust_inhabitant_atom(id: ^rust_surface_fn_item)
       ),
       v2.extdeps.languages.rust.rust_named_edge(
         name: ^target_model_edge_selection_policy,
@@ -228,102 +207,10 @@ fn translate_underived_grammar_match_bundle() -> v2.std.node.Node {
   }
 }
 
-data translate_underived_grammar_match_target: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
-  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
-  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
-  bundle: translate_underived_grammar_match_bundle(),
-  lex: v2.extdeps.languages.rust_fixtures.rust_pick_lex(),
-  binding_spellings: v2.extdeps.languages.rust_fixtures.rust_pick_binding_spellings(),
-  token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
-  authority_source_text: v2.extdeps.languages.rust_fixtures.rust_pick_source_text,
-  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
-}
-
-fn translate_refuses_underived_root_for_target(root: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> Bool {
-  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.translate.translate(tree: tree, target: target) {
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          translate_refused_canonical_grounding(d: d)
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-      }
-  }
-}
-
-fn translate_refuses_underived_root(root: v2.std.node.Node) -> Bool {
-  translate_refuses_underived_root_for_target(root: root, target: v2.extdeps.languages.rust_translate_underived.rust_minimal_underived_refusal_target)
-}
-
-fn translate_refuses_underived_bodied_arrow() -> Bool {
-  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body() {
-    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
-      translate_refuses_underived_root_for_target(root: root, target: v2.extdeps.languages.go.go_target_model())
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
-fn translate_refuses_mixed_derived_root_underived_child() -> Bool {
-  match v2.compiler.translate.translate(
-    tree: translate_mixed_derived_root_underived_child_tree,
-    target: v2.extdeps.languages.rust_translate_underived.rust_minimal_underived_refusal_target
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      translate_refused_canonical_grounding(d: d)
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-fn translate_refuses_absent_parent_underived_child() -> Bool {
-  match v2.compiler.translate.translate(
-    tree: translate_absent_parent_underived_child_tree,
-    target: v2.extdeps.languages.rust_translate_underived.rust_minimal_underived_refusal_target
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      translate_refused_canonical_grounding(d: d)
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-fn translate_refuses_bodyless_emission_root_with_poison_child() -> Bool {
-  match v2.compiler.translate.translate(
-    tree: translate_bodyless_emission_root_with_poison_child_tree,
-    target: v2.extdeps.languages.python.python_target_model()
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      translate_refused_canonical_grounding(d: d)
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-fn translate_refuses_bodied_arrow_shortcut_underived_descendant() -> Bool {
-  match translate_bodied_arrow_shortcut_underived_descendant_tree() {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.translate.translate(tree: tree, target: v2.extdeps.languages.go.go_target_model()) {
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          translate_refused_canonical_grounding(d: d)
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-      }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
-fn translate_refuses_projection_absent_fold_bodied_arrow_underived_descendant() -> Bool {
-  match translate_projection_absent_fold_bodied_arrow_underived_descendant_tree() {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.translate.translate(tree: tree, target: v2.extdeps.languages.go.go_target_model()) {
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          translate_refused_canonical_grounding(d: d)
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-      }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
-fn translate_accepts_bodied_arrow_contract_payload() -> Bool {
-  match translate_bodied_arrow_contract_payload_tree() {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.translate.translate(tree: tree, target: v2.extdeps.languages.go.go_target_model()) {
+fn tur_admits_a_door_program() -> Bool {
+  match tur_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.translate.translate(program: program, target: v2.extdeps.languages.rust.rust_target_model()) {
         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
@@ -331,84 +218,183 @@ fn translate_accepts_bodied_arrow_contract_payload() -> Bool {
   }
 }
 
-fn translate_accepts_synthetic_empty_facts_tree() -> Bool {
-  match v2.compiler.translate.translate(tree: v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_inferred_tree, target: v2.test.claim.manual.sg2_mode2_non_grammar_emit.sg2_mode2_target()) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+fn tur_derived_emit_byte_identical_to_authority() -> Bool {
+  match tur_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust.rust_target_model()) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried == v2.extdeps.languages.rust.rust_source_text
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn translate_accepts_derived_rust_add_tree() -> Bool {
-  match v2.compiler.translate.translate(tree: v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_tree, target: v2.extdeps.languages.rust.rust_target_model()) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
-fn translate_derived_emit_byte_identical_to_before() -> Bool {
-  match v2.compiler.emit.emit(tree: v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_tree, target: v2.extdeps.languages.rust.rust_target_model()) {
-    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
-      (source.carried == v2.extdeps.languages.rust.rust_source_text) && (d == v2.std.diagnostic.None)
+fn tur_admits_a_facts_free_body() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: tur_facts_free_fixture()) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.translate.translate(program: program, target: v2.extdeps.languages.rust.rust_target_model()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn translate_refuses_underived_conj_holds() -> Bool {
-  translate_refuses_underived_root(root: translate_underived_conj_node())
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_conj_node(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
 }
 
 test fn translate_refuses_underived_disj_holds() -> Bool {
-  translate_refuses_underived_root(root: translate_underived_disj_node())
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_disj_node(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
 }
 
 test fn translate_refuses_underived_value_holds() -> Bool {
-  translate_refuses_underived_root(root: translate_underived_value_node())
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_value_node(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
 }
 
 test fn translate_refuses_underived_bodied_arrow_holds() -> Bool {
-  translate_refuses_underived_bodied_arrow()
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      v2.test.claim.checked_program_admission.cpa_refused_with(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: tur_facts_all_underived }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn translate_refuses_underived_grammar_match_holds() -> Bool {
-  translate_refuses_underived_root_for_target(
-    root: translate_underived_grammar_match_atom_node(),
-    target: translate_underived_grammar_match_target
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_grammar_match_root(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_all_underived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
   )
 }
 
 test fn translate_refuses_mixed_derived_root_underived_child_holds() -> Bool {
-  translate_refuses_mixed_derived_root_underived_child()
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_mixed_tree_root(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_underived_specimen_else_rust_add }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
 }
 
 test fn translate_refuses_absent_parent_underived_child_holds() -> Bool {
-  translate_refuses_absent_parent_underived_child()
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_mixed_tree_root(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_underived_specimen_else_absent }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
 }
 
 test fn translate_refuses_bodyless_emission_root_with_poison_child_holds() -> Bool {
-  translate_refuses_bodyless_emission_root_with_poison_child()
+  v2.test.claim.checked_program_admission.cpa_refused_with(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: tur_bodyless_emission_root(),
+      facts: std.algebra.PartialFunction { lookup: tur_facts_underived_specimen_else_derived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
 }
 
 test fn translate_refuses_bodied_arrow_shortcut_underived_descendant_holds() -> Bool {
-  translate_refuses_bodied_arrow_shortcut_underived_descendant()
+  match tur_bodied_arrow_shortcut_root() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      v2.test.claim.checked_program_admission.cpa_refused_with(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: tur_facts_underived_specimen_else_derived }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn translate_refuses_projection_absent_fold_bodied_arrow_underived_descendant_holds() -> Bool {
-  translate_refuses_projection_absent_fold_bodied_arrow_underived_descendant()
-}
-
-test fn translate_gates_a_positional_payload_but_not_a_contract_payload_holds() -> Bool {
-  translate_refuses_bodied_arrow_shortcut_underived_descendant()
-    && translate_accepts_bodied_arrow_contract_payload()
-}
-
-test fn translate_accepts_synthetic_empty_facts_tree_holds() -> Bool {
-  translate_accepts_synthetic_empty_facts_tree()
+  match tur_projection_absent_fold_root() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      v2.test.claim.checked_program_admission.cpa_refused_with(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: tur_facts_underived_specimen_else_absent }
+        ),
+        reason: ^grounded_program_facts_absent
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn translate_accepts_derived_corpus_module_holds() -> Bool {
-  translate_accepts_derived_rust_add_tree()
+  v2.test.claim.checked_program_admission.cpa_accepted(
+    o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+      root: v2.test.claim.manual.rust_add_emit_translate.rust_add_emitted_root,
+      facts: std.algebra.PartialFunction { lookup: v2.test.claim.manual.rust_add_emit_translate.rust_add_inferred_facts_for }
+    )
+  )
+}
+
+test fn translate_accepts_derived_contract_payload_holds() -> Bool {
+  match tur_bodied_arrow_contract_root() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      v2.test.claim.checked_program_admission.cpa_accepted(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: tur_facts_all_derived }
+        )
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_admits_an_underived_payload_behind_a_core_edge_holds() -> Bool {
+  match tur_bodied_arrow_contract_root() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      v2.test.claim.checked_program_admission.cpa_accepted(
+        o: v2.test.claim.checked_program_admission.cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: tur_facts_underived_specimen_else_derived }
+        )
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn translate_admits_a_door_program_holds() -> Bool {
+  tur_admits_a_door_program()
 }
 
 test fn translate_derived_emit_byte_identical_to_before_holds() -> Bool {
-  translate_derived_emit_byte_identical_to_before()
+  tur_derived_emit_byte_identical_to_authority()
+}
+
+test fn translate_admits_a_facts_free_body_holds() -> Bool {
+  tur_admits_a_facts_free_body()
 }

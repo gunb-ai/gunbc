@@ -1683,6 +1683,23 @@ test fn the_refusal_tally_counts_each_refusal_once_at_fatal_grain() -> Bool {
   && (std.algebra.fold_list(xs: rows, empty: 0, cons: fn(acc, row) { acc + row.file_refusals }) == 3)
 }
 
+data frontier_probe_frontier_caused_rows: std.types.List<v2.std.node.Symbol> = [
+  ^eval_rejected_grounding_not_derived,
+  ^grounded_program_grounding_not_derived
+]
+
+data frontier_probe_rows_outside_the_frontier: std.types.List<v2.std.node.Symbol> = [
+  ^resolve_reason_unbound_symbol
+]
+
+data frontier_probe_head_grain_reasons: std.types.List<v2.std.node.Symbol> = [
+  ^infer_grounding_not_derived
+]
+
+fn frontier_probe_symbol_in_the_frontier(reason: v2.std.node.Symbol) -> Bool {
+  any(xs: v2.workflow.compile_door_cause_ownership.node_grounding_frontier_retirement.causes, predicate: fn(c) { c == reason })
+}
+
 fn grounding_frontier_probe_receipt() -> v2.workflow.v2_native_route.NativeRouteReceipt {
   receipt_over(
     universe: [],
@@ -1702,17 +1719,22 @@ fn grounding_frontier_probe_receipt() -> v2.workflow.v2_native_route.NativeRoute
       )
     ],
     file_refusals: [
-      file_refusal_row(path: ^frontier_a, head: ^infer_grounding_not_derived, fatal: ^translate_rejected_grounding_not_derived)
+      file_refusal_row(path: ^frontier_a, head: ^infer_grounding_not_derived, fatal: ^grounded_program_grounding_not_derived)
     ]
   )
 }
 
 test fn the_grounding_frontier_is_open_over_both_populations() -> Bool {
+  let every_probe_row_is_classified =
+    !any(xs: frontier_probe_frontier_caused_rows, predicate: fn(c) { !frontier_probe_symbol_in_the_frontier(reason: c) })
+    && !any(xs: frontier_probe_rows_outside_the_frontier, predicate: fn(c) { frontier_probe_symbol_in_the_frontier(reason: c) })
+    && !any(xs: frontier_probe_head_grain_reasons, predicate: fn(c) { !frontier_probe_symbol_in_the_frontier(reason: c) })
   match v2.workflow.v2_native_route.native_route_frontier_retirement_standing(
     retirement: v2.workflow.compile_door_cause_ownership.node_grounding_frontier_retirement,
     receipt: grounding_frontier_probe_receipt()
   ) {
-    v2.workflow.v2_native_route.FrontierOpen { remaining: n } => n == 2
+    v2.workflow.v2_native_route.FrontierOpen { remaining: n } =>
+      every_probe_row_is_classified && n == std.algebra.length(xs: frontier_probe_frontier_caused_rows)
     v2.workflow.v2_native_route.FrontierRetired => false
     v2.workflow.v2_native_route.FrontierRetirementCauseUnowned { cause: _ } => false
   }

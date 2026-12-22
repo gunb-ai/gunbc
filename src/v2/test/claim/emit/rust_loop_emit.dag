@@ -1,62 +1,54 @@
 module v2.test.claim.emit.rust_loop_emit
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rust_loop_emit_facts_miss(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
-
-fn rust_loop_emit_inferred_tree_for(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_loop_emit_facts_miss }
-  }
-}
-
-fn rust_loop_emit_producer_inferred_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  match v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_arrow_with_body() {
-    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
-      v2.std.diagnostic.Accepted {
-        value: rust_loop_emit_inferred_tree_for(root: root),
-        diagnostics: d
-      }
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-
-fn rust_loop_emit_wrong_value_producer_inferred_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  match v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_wrong_value_arrow_with_body() {
-    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
-      v2.std.diagnostic.Accepted {
-        value: rust_loop_emit_inferred_tree_for(root: root),
-        diagnostics: d
-      }
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-
-fn rust_loop_emit_from_tree(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn rust_loop_emit_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   v2.std.diagnostic.bind_outcome(
-    o: rust_loop_emit_producer_inferred_tree(),
-    f: fn(tree) {
-      v2.compiler.emit.emit(tree: tree, target: target)
+    o: v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_arrow_with_body(),
+    f: fn(root) {
+      v2.compiler.refinement_discharge.infer_and_discharge(
+        tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)
+      )
     }
   )
 }
 
-fn rust_loop_emit_from_wrong_value_tree(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+
+
+fn rust_loop_emit_wrong_value_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_wrong_value_arrow_with_body(),
+    f: fn(root) {
+      v2.compiler.refinement_discharge.infer_and_discharge(
+        tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)
+      )
+    }
+  )
+}
+
+
+
+fn rust_loop_emit_from_program(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: rust_loop_emit_producer_program(),
+    f: fn(program) {
+      v2.compiler.emit.emit(program: program, target: target)
+    }
+  )
+}
+
+fn rust_loop_emit_from_wrong_value_program(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
     o: rust_loop_emit_wrong_value_producer_inferred_tree(),
-    f: fn(tree) {
-      v2.compiler.emit.emit(tree: tree, target: target)
+    f: fn(program) {
+      v2.compiler.emit.emit(program: program, target: target)
     }
   )
 }
 
 test fn rust_loop_emit_one_accepts() -> Bool {
-  match rust_loop_emit_from_tree(target: v2.extdeps.languages.rust_fixtures.rust_loop_target_model_staging()) {
+  match rust_loop_emit_from_program(target: v2.extdeps.languages.rust_fixtures.rust_loop_target_model_staging()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == v2.extdeps.languages.rust_fixtures.rust_loop_source_text) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -64,7 +56,7 @@ test fn rust_loop_emit_one_accepts() -> Bool {
 }
 
 test fn rust_loop_emit_wrong_value_discriminates() -> Bool {
-  match rust_loop_emit_from_wrong_value_tree(target: v2.extdeps.languages.rust_fixtures.rust_loop_target_model_staging()) {
+  match rust_loop_emit_from_wrong_value_program(target: v2.extdeps.languages.rust_fixtures.rust_loop_target_model_staging()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == v2.extdeps.languages.rust_fixtures.rust_loop_wrong_value_source_text) &&
       (source.carried != v2.extdeps.languages.rust_fixtures.rust_loop_source_text) &&
@@ -73,3 +65,22 @@ test fn rust_loop_emit_wrong_value_discriminates() -> Bool {
   }
 }
 
+fn rust_loop_emit_producer_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  match v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+        f: fn(program) { v2.std.diagnostic.Accepted { value: program, diagnostics: d } }
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }}
+
+fn rust_loop_emit_wrong_value_producer_inferred_tree() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  match v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_wrong_value_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+        f: fn(program) { v2.std.diagnostic.Accepted { value: program, diagnostics: d } }
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }}

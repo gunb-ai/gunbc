@@ -1,7 +1,6 @@
 module v2.test.claim.manual.add_body_emit_typescript
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data add_body_ts_emit_operand_swap_source_text: String = "function add(x: number, y: number): number { return y + x; }"
@@ -9,7 +8,7 @@ data add_body_ts_emit_operand_swap_source_text: String = "function add(x: number
 data add_body_ts_emit_catalog_minus_source_text: String = "function add(x: number, y: number): number { return x - y; }"
 
 fn add_body_ts_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
-  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: NotADeclaration }
 }
 
 fn add_body_ts_add_operator_row_minus() -> v2.std.node.Node {
@@ -296,55 +295,50 @@ fn add_body_ts_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.c
   add_body_ts_inferred_facts_for(node: key)
 }
 
-fn add_body_ts_inferred_tree_for(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: add_body_ts_facts_lookup }
-  }
-}
-
-fn add_body_ts_producer_inferred_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body() {
-    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
-      v2.std.diagnostic.Accepted {
-        value: add_body_ts_inferred_tree_for(root: root),
-        diagnostics: d
-      }
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-
-fn add_body_ts_producer_swapped_inferred_tree() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
-  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body_swapped_operands() {
-    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
-      v2.std.diagnostic.Accepted {
-        value: add_body_ts_inferred_tree_for(root: root),
-        diagnostics: d
-      }
-    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-  }
-}
-
-fn add_body_ts_emit_from_producer_tree(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn add_body_ts_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   v2.std.diagnostic.bind_outcome(
-    o: add_body_ts_producer_inferred_tree(),
-    f: fn(tree) {
-      v2.compiler.emit.emit(tree: tree, target: target)
+    o: v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body(),
+    f: fn(root) {
+      v2.compiler.refinement_discharge.infer_and_discharge(
+        tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: root)
+      )
     }
   )
 }
 
-fn add_body_ts_emit_from_producer_swapped_tree(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+
+
+fn add_body_ts_producer_swapped_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body_swapped_operands() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+        f: fn(program) { v2.std.diagnostic.Accepted { value: program, diagnostics: d } }
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }
+}
+
+fn add_body_ts_emit_from_producer_program(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
-    o: add_body_ts_producer_swapped_inferred_tree(),
-    f: fn(tree) {
-      v2.compiler.emit.emit(tree: tree, target: target)
+    o: add_body_ts_producer_inferred_tree(),
+    f: fn(program) {
+      v2.compiler.emit.emit(program: program, target: target)
+    }
+  )
+}
+
+fn add_body_ts_emit_from_producer_swapped_program(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: add_body_ts_producer_swapped_program(),
+    f: fn(program) {
+      v2.compiler.emit.emit(program: program, target: target)
     }
   )
 }
 
 test fn add_body_ts_emit_add_fn_accepts_holds() -> Bool {
-  match add_body_ts_emit_from_producer_tree(target: v2.extdeps.languages.typescript.ts_target_model()) {
+  match add_body_ts_emit_from_producer_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == v2.extdeps.languages.typescript.ts_source_text) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -352,7 +346,7 @@ test fn add_body_ts_emit_add_fn_accepts_holds() -> Bool {
 }
 
 test fn add_body_ts_emit_operand_swap_discriminates() -> Bool {
-  match add_body_ts_emit_from_producer_swapped_tree(target: v2.extdeps.languages.typescript.ts_target_model()) {
+  match add_body_ts_emit_from_producer_swapped_program(target: v2.extdeps.languages.typescript.ts_target_model()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == add_body_ts_emit_operand_swap_source_text) &&
       (source.carried != v2.extdeps.languages.typescript.ts_source_text) &&
@@ -362,7 +356,7 @@ test fn add_body_ts_emit_operand_swap_discriminates() -> Bool {
 }
 
 test fn add_body_ts_emit_catalog_minus_discriminates() -> Bool {
-  match add_body_ts_emit_from_producer_tree(target: add_body_ts_target_model_minus_catalog()) {
+  match add_body_ts_emit_from_producer_program(target: add_body_ts_target_model_minus_catalog()) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried == add_body_ts_emit_catalog_minus_source_text) &&
       (source.carried != v2.extdeps.languages.typescript.ts_source_text) &&
@@ -372,10 +366,20 @@ test fn add_body_ts_emit_catalog_minus_discriminates() -> Bool {
 }
 
 test fn add_body_ts_emit_missing_catalog_rejects() -> Bool {
-  match add_body_ts_emit_from_producer_tree(
+  match add_body_ts_emit_from_producer_program(
     target: add_body_ts_target_model_missing_operator_catalog()
   ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
+
+fn add_body_ts_producer_inferred_tree() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body() {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: d } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: root),
+        f: fn(program) { v2.std.diagnostic.Accepted { value: program, diagnostics: d } }
+      )
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }}

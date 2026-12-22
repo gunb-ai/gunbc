@@ -24,9 +24,9 @@ fn generate_translate_self_emit_candidate(
 ) -> v2.std.diagnostic.Outcome<StageEmissionCandidate> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved_module),
-    f: fn(inferred) {
+    f: fn(program) {
       v2.std.diagnostic.bind_outcome(
-        o: v2.compiler.translate.translate(tree: inferred, target: dag_target),
+        o: v2.compiler.translate.translate(program: program, target: dag_target),
         f: fn(emitted) {
           v2.std.diagnostic.outcome_accepted(
             value: StageEmissionCandidate { emitted: emitted }
@@ -38,18 +38,18 @@ fn generate_translate_self_emit_candidate(
 }
 
 fn generate_rust_module_emission_candidate(
-  inferred: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   target: v2.std.compilers.target_model.TargetModel,
   declarations: v2.std.symbol_index.SymbolIndex
 ) -> v2.std.diagnostic.Outcome<RustEmissionCandidate> {
-  if v2.compiler.emit_produced.produced_module_bodies_declare_members(root: inferred.root) {
+  if v2.compiler.emit_produced.produced_module_bodies_declare_members(root: v2.compiler.checked_program.checked_program_root(program: program)) {
     v2.std.diagnostic.bind_outcome(
-      o: v2.compiler.emit_produced.emit_module_body_members(tree: inferred, target: target, realization_host: target, kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), declarations: declarations, resolved_declarations: std.optional.optional_absent()),
+      o: v2.compiler.emit_produced.emit_module_body_members(tree: v2.compiler.checked_program.checked_program_carrier(program: program), target: target, realization_host: target, kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), declarations: declarations, resolved_declarations: std.optional.optional_absent()),
       f: fn(source) {
         v2.std.diagnostic.outcome_accepted(
           value: RustEmissionCandidate {
             source: source,
-            emitted: inferred.root
+            emitted: v2.compiler.checked_program.checked_program_root(program: program)
           }
         )
       }
@@ -58,7 +58,7 @@ fn generate_rust_module_emission_candidate(
     v2.std.diagnostic.outcome_rejected(
       d: v2.std.diagnostic.Diagnostic {
         reason: ^rust_module_emission_decl_absent,
-        at: v2.std.diagnostic.node_locus(node: inferred.root),
+        at: v2.std.diagnostic.node_locus(node: v2.compiler.checked_program.checked_program_root(program: program)),
         correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     )
@@ -116,8 +116,12 @@ fn observe_provenanced_rust_emission_from_ingest(
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
         v2.std.diagnostic.Rejected { diagnostics: d } => InferenceRejected { diagnostics: d }
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          match generate_rust_module_emission_candidate(inferred: inferred, target: target, declarations: resolved.resolved_declarations) {
+        v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+          match generate_rust_module_emission_candidate(
+            program: program,
+            target: target,
+            declarations: resolved.resolved_declarations
+          ) {
             v2.std.diagnostic.Rejected { diagnostics: d } => EmissionRejected { diagnostics: d }
             v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
               match mint_artifact_from_rust_emission_candidate(

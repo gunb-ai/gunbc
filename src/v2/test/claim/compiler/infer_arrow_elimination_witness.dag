@@ -63,14 +63,14 @@ fn ae_refuses_body_return(tree: v2.std.node.Node) -> Bool {
 }
 
 fn ae_eval(tree: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
-  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
     v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-    v2.std.diagnostic.Accepted { value: obligated, diagnostics: _ } =>
-      match v2.compiler.refinement_discharge.discharge_refinement_obligations(t: obligated) {
-        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: tree))
-      }
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      v2.compiler.eval.eval(
+        program: program,
+        interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+        inputs: v2.compiler.eval.inputs_root_only(root: tree)
+      )
   }
 }
 

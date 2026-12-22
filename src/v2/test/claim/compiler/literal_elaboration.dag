@@ -23,15 +23,15 @@ fn lel_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.Re
   )
 }
 
-fn lel_inferred(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+fn lel_program(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
   match lel_assemble(src: src) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => v2.compiler.infer.infer(tree: resolved)
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved)
   }
 }
 
 fn lel_reason(src: String) -> v2.std.node.Symbol {
-  match lel_inferred(src: src) {
+  match lel_program(src: src) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
@@ -61,10 +61,14 @@ fn lel_calls_to(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.types.L
   )
 }
 
-fn lel_eval_call_bool(inferred: v2.compiler.inferred_tree.InferredTree, name: v2.std.node.Symbol) -> std.optional.Optional<Bool> {
-  match lel_calls_to(root: inferred.root, name: name) {
+fn lel_eval_call_bool(program: v2.compiler.checked_program.CheckedProgram, name: v2.std.node.Symbol) -> std.optional.Optional<Bool> {
+  match lel_calls_to(root: v2.compiler.checked_program.checked_program_root(program: program), name: name) {
     std.algebra.Cons { head: call, tail: std.algebra.Empty } =>
-      match v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: call)) {
+      match v2.compiler.eval.eval(
+        program: program,
+        interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+        inputs: v2.compiler.eval.inputs_root_only(root: call)
+      ) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
         v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
           if (v2.std.runtime.runtime_value_equality(a: v, b: v2.extdeps.runtimes.v2_evaluator.v2_eval_bool_runtime_value(is_true: true)) == v2.std.runtime.RuntimeValuesEqual) {
@@ -87,10 +91,14 @@ type LelRouteReading {
 }
 
 fn lel_route_reading() -> LelRouteReading {
-  match lel_inferred(src: lel_route_source) {
+  match lel_program(src: lel_route_source) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => LelRouteReading { infer_accepted: false, zero_answer: std.optional.optional_absent(), one_answer: std.optional.optional_absent() }
-    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-      LelRouteReading { infer_accepted: true, zero_answer: lel_eval_call_bool(inferred: inferred, name: ^zz), one_answer: lel_eval_call_bool(inferred: inferred, name: ^zo) }
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      LelRouteReading {
+        infer_accepted: true,
+        zero_answer: lel_eval_call_bool(program: program, name: ^zz),
+        one_answer: lel_eval_call_bool(program: program, name: ^zo)
+      }
   }
 }
 

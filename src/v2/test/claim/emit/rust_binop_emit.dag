@@ -14,12 +14,6 @@ fn rust_binop_facts_miss(key: v2.std.node.Node) -> std.optional.Optional<v2.comp
   std.optional.optional_absent()
 }
 
-fn rust_binop_inferred_tree_for(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: root,
-    facts: PartialFunction { lookup: rust_binop_facts_miss }
-  }
-}
 
 fn rust_binop_operator_atom(token: v2.std.node.Symbol) -> v2.std.node.Node {
   v2.extdeps.languages.dag.dag_type_atom_node(identity: token)
@@ -38,8 +32,9 @@ fn rust_binop_arrow_with_operator(operator_token: v2.std.node.Symbol) -> v2.std.
 }
 
 fn rust_binop_producer_emit(operator_token: v2.std.node.Symbol, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(
-    tree: rust_binop_inferred_tree_for(root: rust_binop_arrow_with_operator(operator_token: operator_token)),
+  v2.test.lens_common.checked_program_fixture.emit_program(
+
+    program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: rust_binop_arrow_with_operator(operator_token: operator_token)),
     target: target
   )
 }

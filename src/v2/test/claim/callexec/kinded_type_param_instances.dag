@@ -1,8 +1,19 @@
 module v2.test.claim.callexec.kinded_type_param_instances
 
 
+fn kti_inferred(src: String) -> std.optional.Optional<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  match v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: tree }
+      }
+  }
+}
+
 fn kti_instance_of(src: String, name: Symbol, binder: Symbol) -> std.optional.Optional<Node> {
-  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: src)) {
+  match kti_inferred(src: src) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: tree } =>
       match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: tree.root, name: name) {
@@ -35,7 +46,7 @@ test fn kti_forwarded_binder_is_a_non_literal_instance() -> Bool {
 }
 
 test fn kti_non_generic_call_carries_no_instances() -> Bool {
-  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n")) {
+  match kti_inferred(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n") {
     std.optional.Absent => false
     std.optional.Present { value: inferred } =>
       match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: inferred.root, name: ^callee) {
@@ -50,7 +61,7 @@ test fn kti_non_generic_call_carries_no_instances() -> Bool {
 }
 
 test fn kti_kinded_read_inhabits_its_kind() -> Bool {
-  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: kti_prelude())) {
+  match kti_inferred(src: kti_prelude()) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
@@ -61,14 +72,14 @@ fn kti_return_pair_src(ret: String) -> String {
 }
 
 test fn kti_kinded_read_accepted_at_its_kind_in_the_minimal_pair() -> Bool {
-  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: kti_return_pair_src(ret: "Resolution"))) {
+  match kti_inferred(src: kti_return_pair_src(ret: "Resolution")) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
 }
 
 test fn kti_kinded_read_where_int_is_required_refuses() -> Bool {
-  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: kti_return_pair_src(ret: "Int"))) {
+  match kti_inferred(src: kti_return_pair_src(ret: "Int")) {
     std.optional.Present { value: _ } => false
     std.optional.Absent => true
   }

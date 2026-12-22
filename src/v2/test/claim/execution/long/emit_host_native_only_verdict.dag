@@ -8,19 +8,20 @@ fn native_only_stdout_matches(stdout: v2.std.host_run.HostRunStdout, expected_oc
 }
 
 fn native_only_matches_expected(source: String, expected_octet: Int) -> Bool {
-  match v2.test.claim.execution.long.emit_host_classical_not_ingested_equals_eval.ingested_wet_emit_eval_composed_tree_from_source(source: source) {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
+  match v2.test.claim.execution.long.emit_host_classical_not_ingested_equals_eval.ingested_checked_program_from_source(source: source) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging()) {
         v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+          let carrier = v2.compiler.checked_program.checked_program_carrier(program: program)
           let workspace = extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
             cache_root: test.claim.native_cache_measurement_preconditions_witness.classical_not_family_cache_root_for(test_id: "native_one_build"),
-            key: test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(tree: tree)
+            key: test.claim.native_cache_measurement_preconditions_witness.classical_not_family_native_key_for(program: program)
           )
           match v2.compiler.emit_host.run_emit_host_cached(
             workspace_dir: workspace,
             target: v2.extdeps.languages.rust_fixtures.rust_classical_not_ingested_target_model_staging(),
             source: emitted,
-            fixture_inputs: v2.compiler.eval.inputs_root_only(root: tree.root)
+            fixture_inputs: v2.compiler.eval.inputs_root_only(root: carrier.root)
           ) {
             v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
               match receipt.logical_run {
@@ -58,12 +59,12 @@ test fn emit_host_native_only_verdict_stdout_mismatch_mock_holds() -> Bool {
   ) == false
 }
 
-fn add_native_only_matches_expected(tree: v2.compiler.inferred_tree.InferredTree, expected_octet: Int) -> Bool {
-  match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust.rust_target_model_staging()) {
+fn add_native_only_matches_expected(program: v2.compiler.checked_program.CheckedProgram, expected_octet: Int) -> Bool {
+  match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust.rust_target_model_staging()) {
     v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
       let workspace = extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
         cache_root: test.claim.native_cache_measurement_preconditions_witness.kernel_cache_root_for(test_id: "native_one_build"),
-        key: test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(tree: tree)
+        key: test.claim.native_cache_measurement_preconditions_witness.kernel_native_key_for(program: program)
       )
       match v2.compiler.emit_host.run_emit_host_cached(
         workspace_dir: workspace,
@@ -84,11 +85,19 @@ fn add_native_only_matches_expected(tree: v2.compiler.inferred_tree.InferredTree
 }
 
 test fn emit_host_native_only_add_holds() -> Bool {
-  add_native_only_matches_expected(tree: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), expected_octet: 5)
+  match v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      add_native_only_matches_expected(program: program, expected_octet: 5)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn emit_host_native_only_add_wrong_octet_mismatch_detected_holds() -> Bool {
-  add_native_only_matches_expected(tree: v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree(), expected_octet: 6) == false
+  match v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      add_native_only_matches_expected(program: program, expected_octet: 6) == false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
 }
 
 fn logic_family_native_only_matches_expected(member_id: String, expected_octet: Int) -> Bool {
@@ -145,14 +154,14 @@ test fn emit_host_native_only_join_wrong_octet_mismatch_detected_holds() -> Bool
 }
 
 fn field_access_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match v2.test.claim.execution.emit_host_field_access_equals_eval.emit_field_eval_producer_tree() {
-    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_field_access_target_model_staging()) {
+  match v2.test.claim.execution.emit_host_field_access_equals_eval.emit_field_eval_producer_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust_fixtures.rust_field_access_target_model_staging()) {
         v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
           match v2.compiler.emit_host.run_emit_host_cached(
             workspace_dir: extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
               cache_root: test.claim.native_cache_measurement_preconditions_witness.field_access_family_cache_root_for(test_id: "native_one_build"),
-              key: test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(tree: tree)
+              key: test.claim.native_cache_measurement_preconditions_witness.field_access_family_native_key_for(program: program)
             ),
             target: v2.extdeps.languages.rust_fixtures.rust_field_access_target_model_staging(),
             source: emitted,
@@ -229,24 +238,28 @@ test fn emit_host_native_only_fold_closure_wrong_octet_mismatch_detected_holds()
   mlf_native_only_member_matches_expected(member_id: "fold", expected_octets: test.claim.native_cache_measurement_preconditions_witness.fold_alt_expected_octets) == false
 }
 
+
 fn variant_construct_native_only_matches_expected(expected_octet: Int) -> Bool {
-  let tree = v2.test.claim.execution.emit_host_variant_construct_equals_eval.emit_variant_construct_eval_tree
-  match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.rust_fixtures.rust_variant_construct_target_model_staging()) {
-    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
-      match v2.compiler.emit_host.run_emit_host_cached(
-        workspace_dir: extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
-          cache_root: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_cache_root_for(test_id: "native_one_build"),
-          key: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(tree: tree)
-        ),
-        target: v2.extdeps.languages.rust_fixtures.rust_variant_construct_target_model_staging(),
-        source: emitted,
-        fixture_inputs: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_fixture_inputs()
-      ) {
-        v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match v2.test.claim.execution.emit_host_variant_construct_equals_eval.emit_variant_construct_eval_program {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust_fixtures.rust_variant_construct_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+          match v2.compiler.emit_host.run_emit_host_cached(
+            workspace_dir: extdeps.realization.emit_on_demand_host.native_cache_workspace_root(
+              cache_root: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_cache_root_for(test_id: "native_one_build"),
+              key: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_native_key_for(program: program)
+            ),
+            target: v2.extdeps.languages.rust_fixtures.rust_variant_construct_target_model_staging(),
+            source: emitted,
+            fixture_inputs: test.claim.native_cache_measurement_preconditions_witness.variant_construct_family_fixture_inputs()
+          ) {
+            v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
@@ -270,20 +283,25 @@ test fn emit_host_native_only_filesystem_read_wrong_octet_mismatch_detected_hold
   v2.test.claim.execution.emit_host_filesystem_read_equals_eval.filesystem_read_native_run(expected_octet: 0) == false
 }
 
+
 fn module_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match v2.compiler.emit_module.emit_module(decls: [v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_tree()], target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging()) {
-    v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
-      match v2.compiler.emit_host.run_emit_host_cached(
-        workspace_dir: "/tmp/gunbc_emit_on_demand_module/native_only",
-        target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging(),
-        source: source,
-        fixture_inputs: test.claim.native_cache_measurement_preconditions_witness.kernel_add_fixture_inputs()
-      ) {
-        v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match v2.test.claim.execution.emit_host_add_equals_eval.emit_eval_subject_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit_module.emit_module(decls: [program], target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
+          match v2.compiler.emit_host.run_emit_host_cached(
+            workspace_dir: "/tmp/gunbc_emit_on_demand_module/native_only",
+            target: v2.extdeps.languages.rust_fixtures.rust_add_target_model_staging(),
+            source: source,
+            fixture_inputs: test.claim.native_cache_measurement_preconditions_witness.kernel_add_fixture_inputs()
+          ) {
+            v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
@@ -337,19 +355,23 @@ test fn emit_host_native_only_shell_exec_run_wrong_octet_mismatch_detected_holds
 }
 
 fn call_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match v2.compiler.emit.emit(tree: v2.test.claim.execution.rust_emit_host_call_equals_eval.emit_call_eval_producer_tree(), target: v2.extdeps.languages.rust_fixtures.rust_call_target_model_staging()) {
-    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
-      match v2.compiler.emit_host.run_emit_host_cached(
-        workspace_dir: "/tmp/gunbc_emit_on_demand_call/native_only",
-        target: v2.extdeps.languages.rust_fixtures.rust_call_target_model_staging(),
-        source: emitted,
-        fixture_inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.execution.rust_emit_host_call_equals_eval.emit_call_eval_producer_tree().root)
-      ) {
-        v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match v2.test.claim.execution.rust_emit_host_call_equals_eval.emit_call_eval_producer_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust_fixtures.rust_call_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+          match v2.compiler.emit_host.run_emit_host_cached(
+            workspace_dir: "/tmp/gunbc_emit_on_demand_call/native_only",
+            target: v2.extdeps.languages.rust_fixtures.rust_call_target_model_staging(),
+            source: emitted,
+            fixture_inputs: v2.compiler.eval.inputs_root_only(root: v2.compiler.checked_program.checked_program_root(program: program))
+          ) {
+            v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
@@ -366,19 +388,23 @@ test fn emit_host_native_only_call_wrong_octet_mismatch_detected_holds() -> Bool
 }
 
 fn record_construct_native_only_matches_expected(expected_octet: Int) -> Bool {
-  match v2.compiler.emit.emit(tree: v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_eval_inferred_tree(), target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_target_model_staging()) {
-    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
-      match v2.compiler.emit_host.run_emit_host_cached(
-        workspace_dir: "/tmp/gunbc_emit_on_demand_record_construct/native_only",
-        target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_target_model_staging(),
-        source: emitted,
-        fixture_inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_eval_inferred_tree().root)
-      ) {
-        v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
-          match receipt.logical_run {
-            v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
-              native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
-            _ => false
+  match v2.test.claim.execution.rust_record_construct_emit_host_equals_eval.rust_rec_nine_eval_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_target_model_staging()) {
+        v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+          match v2.compiler.emit_host.run_emit_host_cached(
+            workspace_dir: "/tmp/gunbc_emit_on_demand_record_construct/native_only",
+            target: v2.extdeps.languages.rust_fixtures.rust_rec_nine_target_model_staging(),
+            source: emitted,
+            fixture_inputs: v2.compiler.eval.inputs_root_only(root: v2.compiler.checked_program.checked_program_root(program: program))
+          ) {
+            v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
+              match receipt.logical_run {
+                v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+                  native_only_stdout_matches(stdout: stdout, expected_octet: expected_octet)
+                _ => false
+              }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }

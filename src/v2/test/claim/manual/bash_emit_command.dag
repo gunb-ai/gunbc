@@ -1,12 +1,7 @@
 module v2.test.claim.manual.bash_emit_command
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
-
-fn bash_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  std.optional.optional_absent()
-}
 
 fn bash_arrow_emitted_red_fixture() -> v2.std.node.Node {
   v2.std.node.Node {
@@ -19,7 +14,7 @@ fn bash_arrow_emitted_red_fixture() -> v2.std.node.Node {
           children: [],
           occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: v2.std.node.NotADeclaration
+        declaration: NotADeclaration
       },
       v2.std.node.Edge {
         label: v2.std.node.Positional,
@@ -28,7 +23,7 @@ fn bash_arrow_emitted_red_fixture() -> v2.std.node.Node {
           children: [],
           occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: v2.std.node.NotADeclaration
+        declaration: NotADeclaration
       },
       v2.std.node.Edge {
         label: v2.std.node.Positional,
@@ -37,7 +32,7 @@ fn bash_arrow_emitted_red_fixture() -> v2.std.node.Node {
           children: [],
           occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: v2.std.node.NotADeclaration
+        declaration: NotADeclaration
       }
     ],
     occurrence_id: std.occurrence_identity.OccurrenceSynthetic
@@ -59,15 +54,17 @@ test fn bash_emit_lhs_exact_arrow_emitted_rejects_holds() -> Bool {
   bash_lhs_exact_arrow_emitted_rejects()
 }
 
-data bash_emit_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: v2.extdeps.languages.bash.bash_emitted_command,
-  facts: PartialFunction {
-    lookup: bash_facts_lookup
-  }
+fn bash_emit_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.languages.bash.bash_emitted_command)
+  )
 }
 
 fn anchor_bash_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(tree: bash_emit_inferred_tree, target: v2.extdeps.languages.bash.bash_target_model())
+  v2.std.diagnostic.bind_outcome(
+    o: bash_emit_program(),
+    f: fn(program) { v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.bash.bash_target_model()) }
+  )
 }
 
 data bash_emit_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_bash_emit_accepts()
@@ -113,15 +110,17 @@ test fn bash_emit_missing_rules_rejects_holds() -> Bool {
   }
 }
 
-data bash_embedded_quote_emit_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: v2.extdeps.languages.bash.bash_embedded_quote_emitted_command,
-  facts: PartialFunction {
-    lookup: bash_facts_lookup
-  }
+fn bash_embedded_quote_emit_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: v2.extdeps.languages.bash.bash_embedded_quote_emitted_command)
+  )
 }
 
 fn anchor_bash_embedded_quote_emit() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(tree: bash_embedded_quote_emit_inferred_tree, target: v2.extdeps.languages.bash.bash_embedded_quote_target_model())
+  v2.std.diagnostic.bind_outcome(
+    o: bash_embedded_quote_emit_program(),
+    f: fn(program) { v2.compiler.emit.emit(program: program, target: v2.extdeps.languages.bash.bash_embedded_quote_target_model()) }
+  )
 }
 
 data bash_embedded_quote_emit_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_bash_embedded_quote_emit()
@@ -139,11 +138,7 @@ fn bash_emit_slice4_holds(
   source_text: String,
   target: v2.std.compilers.target_model.TargetModel
 ) -> Bool {
-  let tree = v2.compiler.inferred_tree.InferredTree {
-    root: emitted,
-    facts: PartialFunction { lookup: bash_facts_lookup }
-  }
-  match v2.compiler.emit.emit(tree: tree, target: target) {
+  match v2.test.lens_common.checked_program_fixture.emit_program(program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: emitted), target: target) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } => (source.carried == source_text) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
@@ -242,11 +237,10 @@ test fn bash_emit_pipe_and_or_flat_wrong_model_holds() -> Bool {
 }
 
 fn bash_emit_pipe_brace_grouped_wrong_flat_model_rejects() -> Bool {
-  let tree = v2.compiler.inferred_tree.InferredTree {
-    root: v2.extdeps.languages.bash.bash_pipe_and_or_brace_grouped_emitted,
-    facts: PartialFunction { lookup: bash_facts_lookup }
-  }
-  match v2.compiler.emit.emit(tree: tree, target: v2.extdeps.languages.bash.bash_pipe_and_or_flat_wrong_target_model()) {
+  match v2.test.lens_common.checked_program_fixture.emit_program(
+    program: v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.extdeps.languages.bash.bash_pipe_and_or_brace_grouped_emitted),
+    target: v2.extdeps.languages.bash.bash_pipe_and_or_flat_wrong_target_model()
+  ) {
     v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       (source.carried != v2.extdeps.languages.bash.bash_pipe_and_or_brace_grouped_source_text) && (d == v2.std.diagnostic.None)
     v2.std.diagnostic.Rejected { diagnostics: _ } => true

@@ -11,11 +11,11 @@ fn serialize_target(tree: v2.compiler.target_serialize.TargetNodeTree, target: v
   serialize_source_for_emitted(emitted: tree, target: target)
 }
 fn emit_emitted_tree(
-  node: v2.std.node.Node,
+  root: v2.compiler.target_bundle_emission.TargetBundleEmissionRoot,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
-    o: v2.compiler.translate.translate_emitted_tree(node: node, target: target),
+    o: v2.compiler.translate.translate_emitted_tree(root: root, target: target),
     f: fn(target_tree) {
       serialize_target(tree: target_tree, target: target)
     }
@@ -23,11 +23,11 @@ fn emit_emitted_tree(
 }
 
 fn emit(
-  tree: v2.compiler.inferred_tree.InferredTree,
+  program: v2.compiler.checked_program.CheckedProgram,
   target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   v2.std.diagnostic.bind_outcome(
-    o: v2.compiler.translate.translate(tree: tree, target: target),
+    o: v2.compiler.translate.translate(program: program, target: target),
     f: fn(target_tree) {
       serialize_target(tree: target_tree, target: target)
     }

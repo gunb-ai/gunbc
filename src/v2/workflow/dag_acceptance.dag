@@ -307,7 +307,7 @@ type TranslationOutputRow {
 type AcceptanceRunState {
   rows: std.types.List<StageExecution>,
   resolved: std.optional.Optional<v2.compiler.resolve.ResolvedTree>,
-  inferred: std.optional.Optional<v2.compiler.inferred_tree.InferredTree>,
+  inferred: std.optional.Optional<v2.compiler.checked_program.CheckedProgram>,
   translations: std.types.List<TranslationOutputRow>,
   spent: std.measure.Millisecond,
   first_rejection: std.optional.Optional<v2.std.node.Symbol>
@@ -550,23 +550,28 @@ fn infer_execution(state: AcceptanceRunState) -> AcceptanceRunState {
               refusal: StageDiagnosticRefusal { diagnostics: d }
             }
           )
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } =>
+        v2.std.diagnostic.Accepted { value: checked, diagnostics: d } =>
           state_with_inferred(
             state: state_with_row(
               state: state,
               row: passed_row(
                 obligation: InferStage,
-                receipt: InferReceiptRow { node_count: v2.std.node.node_subtree_count(n: inferred.root) },
+                receipt: InferReceiptRow {
+                  node_count: v2.std.node.node_subtree_count(n: v2.compiler.checked_program.checked_program_root(program: checked))
+                },
                 diagnostics: d
               )
             ),
-            inferred: inferred
+            inferred: checked
           )
       }
   }
 }
 
-fn state_with_inferred(state: AcceptanceRunState, inferred: v2.compiler.inferred_tree.InferredTree) -> AcceptanceRunState {
+fn state_with_inferred(
+  state: AcceptanceRunState,
+  inferred: v2.compiler.checked_program.CheckedProgram
+) -> AcceptanceRunState {
   AcceptanceRunState {
     rows: state.rows,
     resolved: state.resolved,
@@ -651,11 +656,11 @@ fn eval_execution(state: AcceptanceRunState, claim: EvalClaim) -> AcceptanceRunS
             state: state,
             row: StageNotRun {
               obligation: EvalStage { claim: claim },
-              reason: ExecutorUnavailable { cause: "infer passed but no inferred tree was carried" }
+              reason: ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
             }
           )
-        std.optional.Present { value: inferred } =>
-          match v2.compiler.compile.compile_inferred(inferred: inferred, mode: (v2.compiler.compile.Eval { runtime: claim.runtime })) {
+        std.optional.Present { value: checked } =>
+          match v2.compiler.compile.compile_inferred(program: checked, mode: (v2.compiler.compile.Eval { runtime: claim.runtime })) {
             v2.std.diagnostic.Rejected { diagnostics: d } =>
               state_with_row(
                 state: state,
@@ -701,11 +706,11 @@ fn translate_execution(state: AcceptanceRunState, claim: TranslationClaim) -> Ac
         state: state,
         row: StageNotRun {
           obligation: TranslateStage { claim: claim },
-          reason: ExecutorUnavailable { cause: "infer passed but no inferred tree was carried" }
+          reason: ExecutorUnavailable { cause: "infer passed but no checked program was carried" }
         }
       )
-    std.optional.Present { value: inferred } =>
-      match v2.compiler.compile.compile_inferred(inferred: inferred, mode: (v2.compiler.compile.TranslateTo { target: claim.target })) {
+    std.optional.Present { value: checked } =>
+      match v2.compiler.compile.compile_inferred(program: checked, mode: (v2.compiler.compile.TranslateTo { target: claim.target })) {
         v2.std.diagnostic.Rejected { diagnostics: d } =>
           state_with_row(
             state: state,

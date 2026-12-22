@@ -138,11 +138,8 @@ fn emit_call_eval_composed_facts(key: v2.std.node.Node) -> std.optional.Optional
   }
 }
 
-fn emit_call_eval_producer_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.compiler.inferred_tree.InferredTree {
-    root: v2.test.claim.emit.rust_call_emit.rust_call_helper_arrow(),
-    facts: PartialFunction { lookup: emit_call_eval_composed_facts }
-  }
+fn emit_call_eval_producer_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: v2.test.claim.emit.rust_call_emit.rust_call_helper_arrow())
 }
 
 fn emit_call_eval_claim(rhs_result_node: v2.std.node.Node) -> v2.std.verification.TestClaim {
@@ -162,7 +159,7 @@ fn emit_call_eval_subject(
   v2.compiler.eval.eval_test_claim_subject(
     claim: emit_call_eval_claim(rhs_result_node: v2.test.claim.emit.rust_call_emit.rust_call_helper_eval_subgraph),
     context: emit_call_eval_context(call_primitive: call_primitive, call_primitive_identity: call_primitive_identity),
-    tree: emit_call_eval_producer_tree(),
+    admitted: emit_call_eval_producer_program(),
     evaluator_pin: ^emit_call_eval_evaluator_pin
   )
 }
@@ -186,13 +183,18 @@ fn emit_call_eval_verdict_is_semantic_mismatch(run: v2.compiler.eval.TestClaimRu
 }
 
 test fn rust_emit_host_call_eval_subgraph_holds() -> Bool {
-  match v2.compiler.eval.eval(
-    tree: emit_call_eval_producer_tree(),
-    interpretation: emit_call_eval_interpretation(
-      call_primitive: emit_call_eval_call_primitive_seven,
-      call_primitive_identity: ^emit_call_eval_call_primitive_seven
-    ),
-    inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.emit.rust_call_emit.rust_call_helper_eval_subgraph)
+  match v2.std.diagnostic.bind_outcome(
+    o: emit_call_eval_producer_program(),
+    f: fn(program) {
+      v2.compiler.eval.eval(
+        program: program,
+        interpretation: emit_call_eval_interpretation(
+          call_primitive: emit_call_eval_call_primitive_seven,
+          call_primitive_identity: ^emit_call_eval_call_primitive_seven
+        ),
+        inputs: v2.compiler.eval.inputs_root_only(root: v2.test.claim.emit.rust_call_emit.rust_call_helper_eval_subgraph)
+      )
+    }
   ) {
     v2.std.diagnostic.Accepted { value: v, diagnostics: d } =>
       ((v2.std.runtime.runtime_value_equality(a: v, b: emit_call_eval_octet_value(n: 7)) == v2.std.runtime.RuntimeValuesEqual)) && (d == v2.std.diagnostic.None)

@@ -1,7 +1,6 @@
 module v2.test.claim.manual.english_emit_add
 
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data english_emit_add_emitted_root: v2.std.node.Node = v2.extdeps.languages.english.english_add_fn_emitted_node()
@@ -100,19 +99,17 @@ fn english_emit_add_inferred_facts_for(node: v2.std.node.Node) -> std.optional.O
   }
 }
 
-fn english_emit_add_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
-  english_emit_add_inferred_facts_for(node: key)
-}
-
-data english_emit_add_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
-  root: english_emit_add_emitted_root,
-  facts: PartialFunction {
-    lookup: english_emit_add_facts_lookup
-  }
+fn english_emit_add_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.compiler.refinement_discharge.infer_and_discharge(
+    tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: english_emit_add_emitted_root)
+  )
 }
 
 fn anchor_english_emit_add_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
-  v2.compiler.emit.emit(tree: english_emit_add_inferred_tree, target: english_emit_add_target_model)
+  v2.std.diagnostic.bind_outcome(
+    o: english_emit_add_program(),
+    f: fn(program) { v2.compiler.emit.emit(program: program, target: english_emit_add_target_model) }
+  )
 }
 
 data english_emit_add_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_english_emit_add_accepts()

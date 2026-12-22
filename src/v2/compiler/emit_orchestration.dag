@@ -10,14 +10,17 @@ data orch_emit_unsupported_step_anchor: v2.std.node.Node = v2.std.node.Node {
 fn orch_emit_registry_emitted_root(
   medium: v2.std.orchestration_emit.OrchestrationEmitMedium,
   construct_tag: v2.std.node.Symbol
-) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+) -> v2.std.diagnostic.Outcome<v2.compiler.target_bundle_emission.TargetBundleEmissionRoot> {
   v2.std.diagnostic.bind_outcome(
     o: v2.compiler.target_serialize.target_bundle_child(
       target: medium.authority,
       edge_name: ^target_model_edge_orchestration_emit
     ),
     f: fn(registry) {
-      v2.std.node_query.find_named_child(root: registry, name: construct_tag)
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.node_query.find_named_child(root: registry, name: construct_tag),
+        f: fn(child) { v2.compiler.target_bundle_emission.admit_target_bundle_emission_root(node: child) }
+      )
     }
   )
 }
@@ -31,7 +34,7 @@ fn orch_emit_prepare_row(
     o: orch_emit_registry_emitted_root(medium: medium, construct_tag: construct_tag),
     f: fn(emitted_root) {
       v2.std.diagnostic.bind_outcome(
-        o: v2.compiler.translate.translate_emitted_tree(node: emitted_root, target: target),
+        o: v2.compiler.translate.translate_emitted_tree(root: emitted_root, target: target),
         f: fn(translated) {
           v2.std.diagnostic.bind_outcome(
             o: v2.compiler.target_serialize.target_bundle_child(target: target, edge_name: ^target_model_edge_translation_rules),
@@ -135,9 +138,9 @@ fn orch_emit_registry_tag_spelling(
   )
 }
 
-fn orch_emit_node_spelling(emitted_root: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
+fn orch_emit_node_spelling(emitted_root: v2.compiler.target_bundle_emission.TargetBundleEmissionRoot, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
-    o: v2.compiler.emit.emit_emitted_tree(node: emitted_root, target: target),
+    o: v2.compiler.emit.emit_emitted_tree(root: emitted_root, target: target),
     f: fn(m) { v2.std.diagnostic.outcome_accepted(m.carried) }
   )
 }

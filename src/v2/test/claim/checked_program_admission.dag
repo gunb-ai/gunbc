@@ -1,0 +1,925 @@
+module v2.test.claim.checked_program_admission
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn cpa_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
+}
+
+fn cpa_leaf() -> v2.std.node.Node {
+  cpa_atom(identity: ^cpa_probe_leaf)
+}
+
+fn cpa_middle() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^cpa_probe_edge },
+        target: cpa_leaf(),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn cpa_root() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^cpa_probe_edge },
+        target: cpa_middle(),
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn cpa_is_leaf(n: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: s } => s == ^cpa_probe_leaf
+    std.optional.Absent => false
+  }
+}
+
+fn cpa_is_middle(n: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: s } => s == ^cpa_probe_middle
+    std.optional.Absent => false
+  }
+}
+
+fn cpa_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
+    resolved: cpa_atom(identity: ^cpa_probe_type),
+    algebra: cpa_atom(identity: ^cpa_probe_algebra),
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: n)
+  )
+}
+
+fn cpa_facts_covering_all(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.Present { value: cpa_derived_facts(n: n) }
+}
+
+fn cpa_facts_missing_leaf(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if cpa_is_leaf(n: n) {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_facts_leaf_not_derived(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if cpa_is_leaf(n: n) {
+    std.optional.Present {
+      value: v2.compiler.inferred_tree.InferredFacts {
+        grounding: v2.compiler.inferred_tree.GroundingNotDerived {
+          node: n,
+          site: v2.compiler.inferred_tree.LexicalReferenceUntyped,
+          cause: std.optional.Absent
+        },
+        descent: v2.std.cardinality.termination_proof_witness_for_node(n: n),
+        denotation: std.optional.Absent,
+        type_instances: [],
+        refinement_carrier: std.optional.Absent
+      }
+    }
+  } else {
+    std.optional.Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_facts_leaf_no_value(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if cpa_is_leaf(n: n) {
+    std.optional.Present {
+      value: v2.compiler.inferred_tree.InferredFacts {
+        grounding: v2.compiler.inferred_tree.GroundingNoValue { node: n },
+        descent: v2.std.cardinality.termination_proof_witness_for_node(n: n),
+        denotation: std.optional.Absent,
+        type_instances: [],
+        refinement_carrier: std.optional.Absent
+      }
+    }
+  } else {
+    std.optional.Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_grounded_from(
+  root: v2.std.node.Node,
+  facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
+) -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.GroundedProgram> {
+  v2.compiler.checked_program.admit_grounded_program(root: root, facts: facts)
+}
+
+fn cpa_refused_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn cpa_accepted<T>(o: v2.std.diagnostic.Outcome<T>) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn cpa_program_source() -> String {
+  "module cpa_program\n\nfn probe(x: Int, y: Int) -> Int { x - y }\n"
+}
+
+fn cpa_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: cpa_program_source(),
+    file_path: "src/v2/test/claim/checked_program_admission.dag",
+    compilation_unit: ^cpa_program_cu,
+    subject_name: ^probe
+  )
+}
+
+fn cpa_door_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_fixture())
+}
+
+fn cpa_door_value() -> std.optional.Optional<v2.compiler.checked_program.CheckedProgram> {
+  match cpa_door_program() {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } => std.optional.Present { value: program }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+  }
+}
+
+fn cpa_obligation_hashes(complete: v2.compiler.checked_program.DischargeComplete) -> std.types.List<v2.std.node.Hash> {
+  cpa_site_hashes(v2.compiler.checked_program.discharge_complete_obligations(complete: complete))
+}
+
+fn cpa_site_hashes(obligations: std.types.List<v2.compiler.inferred_tree.RefinementObligation>) -> std.types.List<v2.std.node.Hash> {
+  match obligations {
+    std.algebra.Empty => std.algebra.Empty
+    std.algebra.Cons { head: obligation, tail: rest } =>
+      std.algebra.Cons { head: v2.std.node.content_hash(n: obligation.site), tail: cpa_site_hashes(obligations: rest) }
+  }
+}
+
+fn cpa_present_edge_target(edge: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Node> {
+  let target = edge.target
+  std.optional.optional_present(value: target)
+}
+
+fn cpa_first_child(program: v2.compiler.checked_program.CheckedProgram) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.checked_program.checked_program_root(program: program).children {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: edge, tail: _ } => cpa_present_edge_target(edge: edge)
+  }
+}
+
+test fn partition_releases_a_descendant_scope_preserving_discharge() -> Bool {
+  match cpa_door_value() {
+    std.optional.Absent => false
+    std.optional.Present { value: program } =>
+      match cpa_first_child(program: program) {
+        std.optional.Absent => false
+        std.optional.Present { value: child } =>
+          match v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.program_partition.resolve_program_partition(
+              program: program,
+              segment: v2.std.program_segment.program_segment_subtree_root(root: child),
+              boundary: v2.std.program_segment.partition_boundary_ambient_context()
+            ),
+            f: fn(partition) { v2.compiler.program_partition.partition_checked_program(partition: partition) }
+          ) {
+            v2.std.diagnostic.Accepted { value: rescoped, diagnostics: _ } =>
+              v2.std.node.content_hash(n: v2.compiler.checked_program.checked_program_root(program: rescoped)) == v2.std.node.content_hash(n: child)
+                && cpa_obligation_hashes(complete: v2.compiler.checked_program.checked_program_discharge(program: rescoped))
+                  == cpa_obligation_hashes(complete: v2.compiler.checked_program.checked_program_discharge(program: program))
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+          }
+      }
+  }
+}
+
+test fn partition_refuses_a_segment_root_outside_the_program() -> Bool {
+  match cpa_door_value() {
+    std.optional.Absent => false
+    std.optional.Present { value: program } =>
+      cpa_refused_with(
+        o: v2.compiler.program_partition.resolve_program_partition(
+          program: program,
+          segment: v2.std.program_segment.program_segment_subtree_root(root: cpa_atom(identity: ^cpa_foreign_segment)),
+          boundary: v2.std.program_segment.partition_boundary_ambient_context()
+        ),
+        reason: ^partition_root_not_in_ambient
+      )
+  }
+}
+
+test fn grounded_mint_admits_facts_covered_tree() -> Bool {
+  cpa_accepted(o: cpa_grounded_from(
+    root: cpa_root(),
+    facts: std.algebra.PartialFunction { lookup: cpa_facts_covering_all }
+  ))
+}
+
+test fn grounded_mint_refuses_facts_absent() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_facts_missing_leaf }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn grounded_mint_refuses_grounding_not_derived() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_facts_leaf_not_derived }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_grounding_no_value() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_facts_leaf_no_value }
+    ),
+    reason: ^grounded_program_grounding_no_value
+  )
+}
+
+test fn door_admits_a_discharging_program() -> Bool {
+  cpa_accepted(o: cpa_door_program())
+}
+
+test fn admitted_carrier_evaluates() -> Bool {
+  match cpa_door_value() {
+    std.optional.Absent => false
+    std.optional.Present { value: program } =>
+      cpa_accepted(
+        o: v2.compiler.eval.eval(
+          program: program,
+          interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+          inputs: v2.compiler.eval.inputs_root_only(root: v2.compiler.checked_program.checked_program_root(program: program))
+        )
+      )
+  }
+}
+
+fn cpa_refined_predicate_source(predicate_body: String) -> String {
+  v2.std.text.string_join(fields: ["module cpa_refined\n\nfn probe_p(n: Int) -> Bool { ", predicate_body, " }\n\ntype CpaNi = Int where probe_p\n\nfn probe_take(v: CpaNi) -> Bool { true }\n\ndata probe_arg: Bool = probe_take(1)\n"], separator: "")
+}
+
+fn cpa_refined_fixture(predicate_body: String) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: cpa_refined_predicate_source(predicate_body: predicate_body),
+    file_path: "src/v2/test/claim/checked_program_admission.dag",
+    compilation_unit: ^cpa_refined_cu,
+    subject_name: ^probe_arg
+  )
+}
+
+test fn door_refuses_a_violated_refinement_predicate() -> Bool {
+  cpa_refused_with(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_refined_fixture(predicate_body: "false")),
+    reason: ^refinement_predicate_violated
+  )
+}
+
+test fn door_admits_a_satisfied_refinement_predicate() -> Bool {
+  cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_refined_fixture(predicate_body: "true")))
+}
+
+fn cpa_refusals(source: String, wanted: String) -> Int {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: rows, wanted: wanted))
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+fn cpa_blocking_refusals_at_subject(source: String, wanted: String, subject: String) -> Int {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source: source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted, wanted_subject: subject))
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
+data cpa_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n"
+
+data cpa_forged_checked_source: String = "module cpa_forged_checked\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: GroundedProgram { root: root, facts: facts }, discharged: complete }\n"
+
+data cpa_forged_discharge_source: String = "module cpa_forged_discharge\nimport v2.compiler.checked_program { DischargeComplete }\nimport v2.compiler.inferred_tree { RefinementObligation }\nimport std.types { List }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = DischargeComplete { discharged: obligations }\n"
+
+data cpa_forged_grounded_mint_source: String = "module cpa_forged_grounded_mint\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { GroundedProgram, admit_grounded_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = admit_grounded_program(root: root, facts: facts)\n"
+
+data cpa_forged_checked_mint_source: String = "module cpa_forged_checked_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, complete: DischargeComplete) -> Outcome<CheckedProgram> = admit_checked_program(grounded: grounded, discharged: complete)\n"
+
+data cpa_forged_discharge_mint_source: String = "module cpa_forged_discharge_mint\nimport std.types { List }\nimport v2.compiler.checked_program { DischargeComplete, discharge_complete_mint }\nimport v2.compiler.inferred_tree { RefinementObligation }\nfn cpa_forge(obligations: List<RefinementObligation>) -> DischargeComplete = discharge_complete_mint(discharged: obligations)\n"
+
+data cpa_forged_enrichment_source: String = "module cpa_forged_enrichment\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_enriched }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_enriched(program: program, facts: facts)\n"
+
+data cpa_forged_door_helper_source: String = "module cpa_forged_door_helper\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<GroundedProgram> = cpa_grounded_from(root: root, facts: facts)\n"
+
+test fn forged_grounded_record_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_grounded_source, wanted: "SoleConstructorViolation") >= 1
+}
+
+test fn forged_checked_record_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_checked_source, wanted: "SoleConstructorViolation") >= 1
+}
+
+test fn forged_discharge_record_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_discharge_source, wanted: "SoleConstructorViolation") >= 1
+}
+
+test fn forged_grounded_mint_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_grounded_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn forged_checked_mint_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_checked_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn forged_discharge_mint_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_discharge_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn forged_enrichment_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_enrichment_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn forged_door_helper_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_door_helper_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+data cpa_forged_chain_source: String = "module cpa_forged_chain\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram, admit_checked_program }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nimport v2.test.claim.checked_program_admission { cpa_grounded_from }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> Outcome<CheckedProgram> =\n  match cpa_grounded_from(root: root, facts: facts) {\n    Accepted { value: grounded, diagnostics: _ } => admit_checked_program(grounded: grounded, discharged: complete)\n    Rejected { diagnostics: d } => Rejected { diagnostics: d }\n  }\n"
+
+data cpa_forged_rescope_source: String = "module cpa_forged_rescope\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, checked_program_rescoped_to_partition }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<CheckedProgram> = checked_program_rescoped_to_partition(program: program, root: root, facts: facts)\n"
+
+data cpa_forged_reproject_source: String = "module cpa_forged_reproject\nimport v2.compiler.checked_program { CheckedProgram, checked_program_subtree_of_admitted }\nimport v2.std.node { Node }\nfn cpa_forge(program: CheckedProgram, root: Node) -> CheckedProgram = checked_program_subtree_of_admitted(program: program, root: root)\n"
+
+test fn test_only_grounded_helper_cannot_chain_to_checked_program() -> Bool {
+  cpa_refusals(source: cpa_forged_chain_source, wanted: "ConstructorCallAdmissionRefused") >= 2
+}
+
+data cpa_forged_mint_over_grounded_source: String = "module cpa_forged_mint_over_grounded\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, mint_checked_over_grounded }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> Outcome<CheckedProgram> = mint_checked_over_grounded(root: root, facts: facts, discharged: complete)\n"
+
+test fn forged_mint_over_grounded_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_mint_over_grounded_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn forged_rescope_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_rescope_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+test fn forged_reproject_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_reproject_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+data cpa_forged_checked_only_source: String = "module cpa_forged_checked_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: grounded, discharged: discharged }\n"
+
+data cpa_checked_consumed_only_source: String = "module cpa_checked_consumed_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> DischargeComplete = discharged\n"
+
+test fn a_forged_checked_program_literal_refuses_at_its_own_subject() -> Bool {
+  cpa_blocking_refusals_at_subject(source: cpa_forged_checked_only_source, wanted: "SoleConstructorViolation", subject: "CheckedProgram") == 1
+}
+
+test fn a_consumed_checked_program_adds_no_violation_at_its_subject() -> Bool {
+  cpa_blocking_refusals_at_subject(source: cpa_checked_consumed_only_source, wanted: "SoleConstructorViolation", subject: "CheckedProgram") == 0
+}
+
+test fn a_forged_checked_program_violation_is_not_borrowed_from_a_nested_seal() -> Bool {
+  cpa_blocking_refusals_at_subject(source: cpa_forged_checked_only_source, wanted: "SoleConstructorViolation", subject: "GroundedProgram") == 0
+}
+
+data cpa_planted_underived_specimen: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
+  children: [],
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+
+fn cpa_planted_conj_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn cpa_planted_disj_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn cpa_planted_value_root() -> v2.std.node.Node {
+  cpa_planted_underived_specimen
+}
+
+fn cpa_planted_grammar_match_root() -> v2.std.node.Node {
+  v2.extdeps.languages.rust.rust_inhabitant_atom(id: ^rust_surface_fn_item)
+}
+
+data cpa_planted_bodied_arrow: v2.std.diagnostic.Outcome<v2.std.node.Node> = v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body()
+
+data cpa_planted_bodied_arrow_with_poison: v2.std.diagnostic.Outcome<v2.std.node.Node> =
+  v2.std.diagnostic.bind_outcome(
+    o: cpa_planted_bodied_arrow,
+    f: fn(arrow) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.std.node.node_rebuild(
+          n: arrow,
+          children: std.algebra.list_snoc_item(
+            xs: arrow.children,
+            item: v2.std.node.Edge {
+              label: v2.std.node.Positional,
+              target: cpa_planted_underived_specimen,
+              declaration: v2.std.node.NotADeclaration
+            }
+          )
+        )
+      )
+    }
+  )
+
+data cpa_planted_projection_absent_root: v2.std.diagnostic.Outcome<v2.std.node.Node> =
+  v2.std.diagnostic.bind_outcome(
+    o: cpa_planted_bodied_arrow_with_poison,
+    f: fn(arrow) {
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+          children: [
+            v2.std.node.Edge { label: v2.std.node.Positional, target: arrow, declaration: v2.std.node.NotADeclaration }
+          ],
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+        }
+      )
+    }
+  )
+
+data cpa_planted_mixed_root: v2.std.node.Node = v2.std.node.node_rebuild(
+  n: cpa_root(),
+  children: std.algebra.list_snoc_item(
+    xs: cpa_root().children,
+    item: v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: cpa_planted_underived_specimen,
+      declaration: v2.std.node.NotADeclaration
+    }
+  )
+)
+
+data cpa_planted_bodyless_root: v2.std.node.Node = v2.std.node.node_rebuild(
+  n: v2.extdeps.languages.python.python_emitted_add_fn_node(),
+  children: std.algebra.list_snoc_item(
+    xs: v2.extdeps.languages.python.python_emitted_add_fn_node().children,
+    item: v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: cpa_planted_underived_specimen,
+      declaration: v2.std.node.NotADeclaration
+    }
+  )
+)
+
+fn cpa_planted_last_edge_walk(xs: std.types.List<v2.std.node.Edge>, acc: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match xs {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: e, tail: rest } =>
+      cpa_planted_last_edge_walk(xs: rest, acc: cpa_present_edge_target(edge: e))
+  }
+}
+
+fn cpa_planted_bodied_arrow_body(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  cpa_planted_last_edge_walk(xs: arrow.children, acc: std.optional.Absent)
+}
+
+fn cpa_planted_not_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: v2.compiler.inferred_tree.LexicalReferenceUntyped, cause: std.optional.Absent },
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: n),
+    denotation: std.optional.Absent,
+    type_instances: [],
+    refinement_carrier: std.optional.Absent
+  }
+}
+
+fn cpa_planted_is_specimen(n: v2.std.node.Node) -> Bool {
+  v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: cpa_planted_underived_specimen)
+}
+
+fn cpa_planted_facts_except_specimen(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if cpa_planted_is_specimen(n: n) {
+    std.optional.Present { value: cpa_planted_not_derived_facts(n: n) }
+  } else {
+    std.optional.Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_planted_no_facts(_n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.Absent
+}
+
+fn cpa_planted_root_absent_else_specimen_gap(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: cpa_planted_mixed_root) {
+    std.optional.Absent
+  } else {
+    cpa_planted_facts_except_specimen(n: n)
+  }
+}
+
+fn cpa_planted_bodied_arrow_body_gap(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  match cpa_planted_bodied_arrow {
+    v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
+      match cpa_planted_bodied_arrow_body(arrow: arrow) {
+        std.optional.Present { value: body } =>
+          if v2.std.node.content_hash(n: n) == v2.std.node.content_hash(n: body) {
+            std.optional.Present { value: cpa_planted_not_derived_facts(n: n) }
+          } else {
+            std.optional.Present { value: cpa_derived_facts(n: n) }
+          }
+        std.optional.Absent => std.optional.Present { value: cpa_derived_facts(n: n) }
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_planted_former_not_derived_facts(n: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.GroundingNotDerived {
+      node: n,
+      site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
+      cause: std.optional.Absent
+    },
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: n),
+    denotation: std.optional.Absent,
+    type_instances: [],
+    refinement_carrier: std.optional.Absent
+  }
+}
+
+fn cpa_planted_facts_former_gap(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if cpa_planted_is_specimen(n: n) {
+    std.optional.Present { value: cpa_planted_former_not_derived_facts(n: n) }
+  } else {
+    std.optional.Present { value: cpa_derived_facts(n: n) }
+  }
+}
+
+fn cpa_source_of(source: String, unit: v2.std.node.Symbol, subject: v2.std.node.Symbol) -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+    source_text: source,
+    file_path: "src/v2/test/claim/checked_program_admission.dag",
+    compilation_unit: unit,
+    subject_name: subject
+  )
+}
+
+fn cpa_door_probe_source() -> String {
+  "module gunbc.native_cli_door_probe\n\ndata native_cli_door_probe_value: Int = 606060\n"
+}
+
+fn cpa_generic_binder_alias_source() -> String {
+  "module cpa_generic_binder_alias\n\ntype Same<T> = T\n"
+}
+
+fn cpa_empty_record_source() -> String {
+  "module cpa_empty_record\n\ntype Empty {}\n"
+}
+
+test fn grounded_mint_admits_a_former_site_withholding_grounding() -> Bool {
+  cpa_accepted(
+    o: cpa_grounded_from(
+      root: cpa_planted_conj_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_former_gap }
+    )
+  )
+}
+
+test fn grounded_mint_admits_the_door_probe_program() -> Bool {
+  cpa_accepted(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
+      fixture: cpa_source_of(
+        source: cpa_door_probe_source(),
+        unit: ^cpa_door_probe_cu,
+        subject: ^native_cli_door_probe_value
+      )
+    )
+  )
+}
+
+test fn grounded_mint_admits_a_generic_alias_over_its_own_binder() -> Bool {
+  cpa_accepted(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
+      fixture: cpa_source_of(
+        source: cpa_generic_binder_alias_source(),
+        unit: ^cpa_generic_binder_alias_cu,
+        subject: ^Same
+      )
+    )
+  )
+}
+
+fn cpa_binder_alias_match_source() -> String {
+  "module cpa_match_over_binder_alias_scrutinee\n\ntype Same<T> = T\n\ntype Choice = Left { value: Int } | Right\n\nfn pick(v: Same<Choice>) -> Int {\n  match v {\n    Left { value: n } => n\n    Right => 0\n  }\n}\n"
+}
+
+fn cpa_binder_alias_match_fixture() -> v2.test.lens_common.checked_program_fixture.ClaimSourceFixture {
+  cpa_source_of(
+    source: cpa_binder_alias_match_source(),
+    unit: ^cpa_match_over_binder_alias_scrutinee_cu,
+    subject: ^pick
+  )
+}
+
+test fn grounded_mint_resolves_a_match_over_a_binder_alias_scrutinee() -> Bool {
+  cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_resolved(fixture: cpa_binder_alias_match_fixture()))
+}
+
+test fn grounded_mint_refuses_a_match_over_a_binder_alias_scrutinee() -> Bool {
+  cpa_refused_with(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_binder_alias_match_fixture()),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_admits_a_match_over_a_binder_alias_scrutinee() -> Bool {
+  cpa_accepted(o: v2.test.lens_common.checked_program_fixture.claim_checked_program(fixture: cpa_binder_alias_match_fixture()))
+}
+
+test fn grounded_mint_admits_an_authored_empty_record() -> Bool {
+  cpa_accepted(
+    o: v2.test.lens_common.checked_program_fixture.claim_checked_program(
+      fixture: cpa_source_of(
+        source: cpa_empty_record_source(),
+        unit: ^cpa_empty_record_cu,
+        subject: ^Empty
+      )
+    )
+  )
+}
+
+test fn grounded_mint_refuses_underived_conj() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_conj_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_underived_disj() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_disj_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_underived_value() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_value_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_underived_grammar_match_atom() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_grammar_match_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_bodied_arrow_body() -> Bool {
+  match cpa_planted_bodied_arrow {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: cpa_planted_bodied_arrow_body_gap }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn grounded_mint_refuses_mixed_derived_root_underived_child() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_mixed_root,
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_absent_parent_underived_child() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_mixed_root,
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_root_absent_else_specimen_gap }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn grounded_mint_refuses_bodyless_emission_root_with_poison_child() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_planted_bodyless_root,
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+    ),
+    reason: ^grounded_program_grounding_not_derived
+  )
+}
+
+test fn grounded_mint_refuses_bodied_arrow_shortcut_underived_descendant() -> Bool {
+  match cpa_planted_bodied_arrow_with_poison {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn grounded_mint_refuses_projection_absent_fold_underived_descendant() -> Bool {
+  match cpa_planted_projection_absent_root {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      cpa_refused_with(
+        o: cpa_grounded_from(
+          root: root,
+          facts: std.algebra.PartialFunction { lookup: cpa_planted_facts_except_specimen }
+        ),
+        reason: ^grounded_program_grounding_not_derived
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn grounded_mint_refuses_all_facts_absent() -> Bool {
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: cpa_root(),
+      facts: std.algebra.PartialFunction { lookup: cpa_planted_no_facts }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+data cpa_forged_evaluated_program_source: String = "module cpa_forged_evaluated_program\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated(root: Node, facts: PartialFunction<Node, InferredFacts>) -> EvaluatedProgram = EvaluatedProgram { tree: InferredTree { root: root, facts: facts } }\n"
+
+data cpa_forged_evaluated_program_mint_source: String = "module cpa_forged_evaluated_program_mint\nimport std.algebra { PartialFunction }\nimport v2.compiler.evaluated_program { EvaluatedProgram, admit_evaluated_program }\nimport v2.compiler.inferred_tree { InferredFacts, InferredTree }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node { Node }\nfn cpa_forge_evaluated_mint(root: Node, facts: PartialFunction<Node, InferredFacts>) -> Outcome<EvaluatedProgram> = admit_evaluated_program(tree: InferredTree { root: root, facts: facts })\n"
+
+test fn forged_evaluated_program_record_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_evaluated_program_source, wanted: "SoleConstructorViolation") >= 1
+}
+
+test fn forged_evaluated_program_mint_call_refuses() -> Bool {
+  cpa_refusals(source: cpa_forged_evaluated_program_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+fn cpa_bind_key_probe_source() -> String {
+  "module cpa_bind_key_probe\n\nfn cpa_bind_key_probe(p: Int) -> Int {\n  let v = p + 1\n  v\n}\n"
+}
+
+fn cpa_facts_absent_at(n: v2.std.node.Node, facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>) -> Bool {
+  match facts.lookup(n) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn cpa_drops_an_entry_under_an_owed_nothing_edge(
+  node: v2.std.node.Node,
+  facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>
+) -> Bool {
+  std.algebra.fold_list(
+    xs: node.children,
+    empty: false,
+    cons: fn(acc, edge) {
+      if acc {
+        true
+      } else if !v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge)
+        && cpa_facts_absent_at(n: edge.target, facts: facts) {
+        true
+      } else {
+        cpa_drops_an_entry_under_an_owed_nothing_edge(node: edge.target, facts: facts)
+      }
+    }
+  )
+}
+
+fn cpa_first_owed_edge(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Edge> {
+  std.algebra.fold_list(
+    xs: node.children,
+    empty: std.optional.Absent,
+    cons: fn(acc, edge) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if v2.compiler.infer.infer_subtree_owes_facts_entries(parent: node, edge: edge) {
+            std.optional.Present { value: edge }
+          } else {
+            std.optional.Absent
+          }
+      }
+    }
+  )
+}
+
+fn cpa_admission_refuses_a_masked_entry(program: v2.compiler.checked_program.CheckedProgram, victim: v2.std.node.Node) -> Bool {
+  let kept = program.grounded.facts
+  cpa_refused_with(
+    o: cpa_grounded_from(
+      root: v2.compiler.checked_program.checked_program_root(program: program),
+      facts: std.algebra.PartialFunction {
+        lookup: fn(n) {
+          if v2.std.node.node_same_occurrence(a: n, b: victim) {
+            std.optional.Absent
+          } else {
+            kept.lookup(n)
+          }
+        }
+      }
+    ),
+    reason: ^grounded_program_facts_absent
+  )
+}
+
+test fn admit_grounded_program_admits_a_bind_key_child_holding_no_entry() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(
+    fixture: cpa_source_of(
+      source: cpa_bind_key_probe_source(),
+      unit: ^cpa_bind_key_probe_cu,
+      subject: ^cpa_bind_key_probe
+    )
+  ) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      cpa_drops_an_entry_under_an_owed_nothing_edge(
+        node: v2.compiler.checked_program.checked_program_root(program: program),
+        facts: program.grounded.facts
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn admit_grounded_program_admits_a_declaration_binder_child_holding_no_entry() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(
+    fixture: cpa_source_of(
+      source: cpa_generic_binder_alias_source(),
+      unit: ^cpa_generic_binder_alias_cu,
+      subject: ^Same
+    )
+  ) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      cpa_drops_an_entry_under_an_owed_nothing_edge(
+        node: v2.compiler.checked_program.checked_program_root(program: program),
+        facts: program.grounded.facts
+      )
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn admit_grounded_program_refuses_a_masked_entry_under_an_owed_edge() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(
+    fixture: cpa_source_of(
+      source: cpa_door_probe_source(),
+      unit: ^native_cli_door_cu,
+      subject: ^native_cli_door_probe_value
+    )
+  ) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match cpa_first_owed_edge(node: v2.compiler.checked_program.checked_program_root(program: program)) {
+        std.optional.Present { value: owed } =>
+          if cpa_facts_absent_at(n: owed.target, facts: program.grounded.facts) {
+            false
+          } else {
+            cpa_admission_refuses_a_masked_entry(program: program, victim: owed.target)
+          }
+        std.optional.Absent => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}

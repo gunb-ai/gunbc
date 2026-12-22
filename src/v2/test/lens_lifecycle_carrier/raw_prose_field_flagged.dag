@@ -116,15 +116,8 @@ data arrow_with_dissolve_on_param: v2.std.node.Node = v2.std.node.Node {
   occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-fn arrow_param_tree() -> v2.compiler.inferred_tree.InferredTree {
-  v2.test.lens_common.infer_fixture.claim_inferred_tree(
-    root: arrow_with_dissolve_on_param,
-    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
-      type_symbol: ^arrow_param_type_sym,
-      algebra_symbol: ^arrow_param_algebra_sym,
-      descent_symbol: ^arrow_param_descent_sym
-    )
-  )
+fn arrow_param_program() -> v2.std.diagnostic.Outcome<v2.compiler.checked_program.CheckedProgram> {
+  v2.test.lens_common.checked_program_fixture.checked_program_from_root(root: arrow_with_dissolve_on_param)
 }
 
 test fn arrow_parameter_dissolve_on_string_is_rejected_on_the_domain() -> Bool {
@@ -135,9 +128,11 @@ test fn arrow_parameter_dissolve_on_string_is_rejected_on_the_domain() -> Bool {
 }
 
 test fn subtree_walk_reaches_arrow_parameter_dissolve_on() -> Bool {
-  match v2.compiler.compile.run_required_lens_gates_on_subtree(
-    inferred: arrow_param_tree(),
-    lenses: [v2.compiler.compile.lifecycle_carrier_lens]
+  match v2.std.diagnostic.bind_outcome(
+    o: arrow_param_program(),
+    f: fn(program) {
+      v2.compiler.compile.run_required_lens_gates_on_subtree(program: program, lenses: [v2.compiler.compile.lifecycle_carrier_lens])
+    }
   ) {
     v2.std.diagnostic.Rejected { diagnostics: r } => r.head.reason == ^lifecycle_carrier_raw_prose_field
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
