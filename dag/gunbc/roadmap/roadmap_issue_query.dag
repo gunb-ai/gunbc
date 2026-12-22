@@ -7,7 +7,7 @@ import extdeps.google.issue_tracker { issue_results_sort_key_wire }
 import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_array, json_string, json_int }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string_list, json_field_value }
 
-type IssueQueryRow { node_id: String, project: String, band: String, search: String, title: String, assignee: String, priority: Int, status: Int, html: String }
+type IssueQueryRow { node_id: String, band: String, search: String, title: String, assignee: String, priority: Int, status: Int, html: String }
 data issue_query_separator: String = "\n<!-- gunbc-query-row -->\n"
 fn issue_query_fold(text: String) -> String {
   ascii_lowercase(s: text)
@@ -16,17 +16,17 @@ fn issue_query_wire_field(fields: List<String>, position: Int) -> String {
   match fields.skip(n: position).first() { Present { value } => value Absent => "" }
 }
 fn issue_query_row_wire(row: IssueQueryRow) -> String {
-  let fields = [row.node_id, row.project, row.band, row.search, row.title, row.assignee, to_string(row.priority), to_string(row.status)]
+  let fields = [row.node_id, row.band, row.search, row.title, row.assignee, to_string(row.priority), to_string(row.status)]
   join([serialize_json(v: json_object(members: [json_kv(key: "fields", value: json_array(elements: map(fields, s => json_string(s: s))))])), "\n", row.html], "")
 }
 fn issue_query_row_fields(fields: List<String>, html: String) -> IssueQueryRow? {
-  if count(fields) != 8 || html == "" { none } else {
-    match parse_int(s: issue_query_wire_field(fields: fields, position: 6)) {
+  if count(fields) != 7 || html == "" { none } else {
+    match parse_int(s: issue_query_wire_field(fields: fields, position: 5)) {
       Absent => none
-      Present { value: priority } => match parse_int(s: issue_query_wire_field(fields: fields, position: 7)) {
+      Present { value: priority } => match parse_int(s: issue_query_wire_field(fields: fields, position: 6)) {
         Absent => none
         Present { value: status } => if priority < 0 || priority > 3 || status < 1 || status > 10 { none } else {
-          Present { value: IssueQueryRow { node_id: issue_query_wire_field(fields: fields, position: 0), project: issue_query_wire_field(fields: fields, position: 1), band: issue_query_wire_field(fields: fields, position: 2), search: issue_query_wire_field(fields: fields, position: 3), title: issue_query_wire_field(fields: fields, position: 4), assignee: issue_query_wire_field(fields: fields, position: 5), priority: priority, status: status, html: html } }
+          Present { value: IssueQueryRow { node_id: issue_query_wire_field(fields: fields, position: 0), band: issue_query_wire_field(fields: fields, position: 1), search: issue_query_wire_field(fields: fields, position: 2), title: issue_query_wire_field(fields: fields, position: 3), assignee: issue_query_wire_field(fields: fields, position: 4), priority: priority, status: status, html: html } }
         }
       }
     }
@@ -84,7 +84,7 @@ fn issue_query_sort(rows: List<IssueQueryRow>, sorts: List<ViewSortTerm>) -> Lis
 }
 fn issue_query_matches(row: IssueQueryRow, prefs: IssueViewPreferences) -> Bool {
   (prefs.band == "all" || row.band == prefs.band)
-    && (prefs.project == "" || row.project == prefs.project)
+    && (prefs.selected == "" || row.node_id == prefs.selected)
     && string_contains(s: issue_query_fold(text: row.search), pattern: issue_query_fold(text: prefs.query))
 }
 fn issue_query_response_body(rows: List<IssueQueryRow>, prefs: IssueViewPreferences, offset: Int, snapshot: String) -> String {

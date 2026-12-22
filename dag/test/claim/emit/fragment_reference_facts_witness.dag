@@ -11,6 +11,7 @@ import v1.compiler.emit_rust {
   emitted_fragment_edges,
   reference_derived_use_line_plan,
   build_module_index,
+  ScannedGeneratedBlob,
   ItemTypeSurfaceRow,
   ModuleEmission
 }
@@ -77,7 +78,7 @@ test fn the_consumer_reads_the_carried_facts_from_the_emission() -> Bool {
 test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> Bool {
   let edges = emitted_fragment_edges(
     emissions: [emission("fx_a", ["fx_b"])],
-    generated_files: [TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" }, TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" }],
+    generated_files: [ScannedGeneratedBlob { file: TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" } }, ScannedGeneratedBlob { file: TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" } }],
     module_basenames: basename_set(["fx_a", "fx_b", "gen_one", "gen_two"]))
   edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
 }

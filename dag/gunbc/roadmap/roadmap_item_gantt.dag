@@ -17,10 +17,10 @@ import gunbc.roadmap.roadmap_placement {
   PlacementAnswer, PlacementRefusal, PlacementCyclic, PlacementUnplaced,
 }
 import gunbc.roadmap.roadmap_estimate_derivation {
-  EstimateSource, EstimateContradiction, EstimateRefusal, UnsizedWhy,
+  EstimateSource, EstimateRefusal, UnsizedWhy,
   AuthoredSize, AuthoredDuration, Derived, Unsized,
-  estimate_contradictions, estimate_refusals, restated_piece_days, node_source, source_work_days, contained_children,
-  estimate_contradictions_in, estimate_refusals_in, restated_piece_days_in, node_source_in,
+  estimate_refusals, restated_piece_days, node_source,
+  estimate_refusals_in, restated_piece_days_in, node_source_in,
 }
 import gunbc.roadmap.roadmap_effort_estimate { EstimateEntry }
 
@@ -33,7 +33,6 @@ type GanttRow {
 
 type GanttRowState
   = RowPlaced { start_day: Int, finish_day: Int, lane: Int, start: Iso8601CivilDate, finish: Iso8601CivilDate }
-  | RowRollup { start_day: Int, finish_day: Int, start: Iso8601CivilDate, finish: Iso8601CivilDate }
   | RowUnsized { why: UnsizedWhy }
   | RowBlocked { behind: List<BlockedCause> }
   | RowLeafGrainRefused { cause: ScheduleRefusal }
@@ -42,28 +41,23 @@ type GanttRowState
 
 type BlockedCause
   = NotEstimated { node: RoadmapNodeId, why: UnsizedWhy }
-  | RollupBelow { node: RoadmapNodeId, work_days: Int }
   | PiecesRefused { node: RoadmapNodeId, cause: ScheduleRefusal }
   | PiecesFindingsCount { node: RoadmapNodeId, count: Int }
   | PiecesZeroDays { node: RoadmapNodeId }
   | BlockedBelow { node: RoadmapNodeId }
-  | WaitsOnItsOwnContainer { node: RoadmapNodeId, container: RoadmapNodeId }
 
 fn cause_node(c: BlockedCause) -> RoadmapNodeId {
   match c {
     NotEstimated { node: n, why: _ } => n
-    RollupBelow { node: n, work_days: _ } => n
     PiecesRefused { node: n, cause: _ } => n
     PiecesFindingsCount { node: n, count: _ } => n
     PiecesZeroDays { node: n } => n
     BlockedBelow { node: n } => n
-    WaitsOnItsOwnContainer { node: n, container: _ } => n
   }
 }
 
 type GanttRefusal
-  = GanttContradictionsPresent { contradictions: List<EstimateContradiction> }
-  | GanttEstimatesRefused { refusals: List<EstimateRefusal> }
+  = GanttEstimatesRefused { refusals: List<EstimateRefusal> }
   | GanttNoWorkers { cap: BeltCapacity }
   | GanttNoFindingsCount { count: Int }
   | GanttPrerequisitesCyclic { nodes: List<RoadmapNodeId> }
@@ -94,10 +88,7 @@ type GanttFacts {
   priced: List<PricedNode>
   days: List<NodeDays>
   leaf_reads: Map<String, LeafGrainRead>
-  work_keys: Map<String, Bool>
-  children: Map<String, List<RoadmapNode>>
   expanded: List<PlacementEdge>
-  self_waits: List<BlockedCause>
   successor: Map<String, List<String>>
 }
 
@@ -112,14 +103,11 @@ type NodeDays {
 }
 
 fn gantt_answer(input: GanttInput) -> GanttAnswer {
-  let clashes = estimate_contradictions_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces)
   let malformed = concat(
     estimate_refusals_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces),
     restated_piece_days_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces)
   )
-  if count(clashes) > 0 {
-    GanttRefused { refusal: GanttContradictionsPresent { contradictions: clashes } }
-  } else if count(malformed) > 0 {
+  if count(malformed) > 0 {
     GanttRefused { refusal: GanttEstimatesRefused { refusals: malformed } }
   } else if input.workers.max_concurrent <= 0 {
     GanttRefused { refusal: GanttNoWorkers { cap: input.workers } }
@@ -134,28 +122,12 @@ fn build_facts(input: GanttInput) -> GanttFacts {
   let priced = map(input.nodes, n => PricedNode { node: n, source: node_source_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces, n: n) })
   let leaf_reads = leaf_grain_index(input: input, priced: priced)
   let days = map(priced, p => NodeDays { node: p.node.node, days: row_days(input: input, reads: leaf_reads, p: p) })
-  let work = fold(priced, init: empty_map(), f: fn(acc, p) { if owns_work(p: p) { map_insert(m: acc, key: p.node.node as String, value: true) } else { acc } })
-  let kids = fold(input.nodes, init: empty_map(), f: fn(acc, n) { map_insert(m: acc, key: n.node as String, value: contained_children(nodes: input.nodes, parent: n.node)) })
-  let expanded = flat_map(input.edges, e => {
-    let inverted = any(contained_under(children: kids, root: e.parent as String), k => k == (e.child as String))
-    let froms = if inverted { [] as List<String> } else { expand_to_work(facts: work, children: kids, target: e.parent) }
-    EdgeExpansion {
-      contradiction: if inverted { [WaitsOnItsOwnContainer { node: e.child, container: e.parent }] } else { [] as List<BlockedCause> },
-      edges: flat_map(froms, from => map(expand_to_work(facts: work, children: kids, target: e.child), to => PlacementEdge { from: from, to: to })),
-    }
-  })
-  let waits = flat_map(expanded, x => x.contradiction)
-  let edges = flat_map(expanded, x => x.edges)
+  let edges = map(input.edges, e => PlacementEdge { from: e.parent as String, to: e.child as String })
   let successor = fold(edges, init: empty_map(), f: fn(acc, e) {
     let none_yet: List<String> = []
     map_insert(m: acc, key: e.from, value: list_push(xs: look_string(m: acc, key: e.from, dflt: none_yet), item: e.to))
   })
-  GanttFacts { input: input, priced: priced, days: days, leaf_reads: leaf_reads, work_keys: work, children: kids, expanded: edges, self_waits: waits, successor: successor }
-}
-
-type EdgeExpansion {
-  contradiction: List<BlockedCause>
-  edges: List<PlacementEdge>
+  GanttFacts { input: input, priced: priced, days: days, leaf_reads: leaf_reads, expanded: edges, successor: successor }
 }
 
 fn look_string(m: Map<String, List<String>>, key: String, dflt: List<String>) -> List<String> {
@@ -172,9 +144,9 @@ fn answer_priced(facts: GanttFacts) -> GanttAnswer {
     Absent => [] as List<BlockedCause>
   })
   let unexplained = map(filter(gaps, p => !caused(causes: causes, node: p.node.node)), p => p.node.node)
-  let unplaceable = concat(map(causes, c => cause_node(c: c)), map(facts.self_waits, c => cause_node(c: c)))
+  let unplaceable = map(causes, c => cause_node(c: c))
   let stuck = blocked_behind(unplaceable: unplaceable, successor: facts.successor)
-  let held = concat(concat(causes, facts.self_waits), map(filter(stuck, n => !caused(causes: causes, node: n) && !caused(causes: facts.self_waits, node: n)), n => BlockedBelow { node: n }))
+  let held = concat(causes, map(filter(stuck, n => !caused(causes: causes, node: n)), n => BlockedBelow { node: n }))
   if count(unexplained) > 0 {
     GanttRefused { refusal: GanttUnpricedWithoutCause { nodes: unexplained } }
   } else {
@@ -227,7 +199,7 @@ fn row_days(input: GanttInput, reads: Map<String, LeafGrainRead>, p: PricedNode)
   match p.source {
     AuthoredSize { size: _, scheduled_days: d, made: _, basis: _ } => optional_present(value: d)
     AuthoredDuration { working_days: d, made: _, basis: _ } => optional_present(value: d)
-    Derived { work_days: _, contributed: _, from_pieces: pieces } => if pieces { leaf_grain_days(reads: reads, node: p.node.node) } else { optional_absent() }
+    Derived { work_days: _ } => leaf_grain_days(reads: reads, node: p.node.node)
     Unsized { why: _ } => optional_absent()
   }
 }
@@ -236,7 +208,7 @@ fn owns_work(p: PricedNode) -> Bool {
   match p.source {
     AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => true
     AuthoredDuration { working_days: _, made: _, basis: _ } => true
-    Derived { work_days: _, contributed: _, from_pieces: pieces } => pieces
+    Derived { work_days: _ } => true
     Unsized { why: _ } => false
   }
 }
@@ -249,9 +221,8 @@ type LeafGrainRead
 fn leaf_grain_index(input: GanttInput, priced: List<PricedNode>) -> Map<String, LeafGrainRead> {
   fold(priced, init: empty_map(), f: fn(acc, p) {
     match p.source {
-      Derived { work_days: _, contributed: _, from_pieces: pieces } => if pieces {
+      Derived { work_days: _ } =>
         map_insert(m: acc, key: p.node.node as String, value: leaf_grain_read(input: input, node: p.node.node))
-      } else { acc }
       AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => acc
       AuthoredDuration { working_days: _, made: _, basis: _ } => acc
       Unsized { why: _ } => acc
@@ -301,50 +272,6 @@ fn read_one_decomposition(input: GanttInput, d: WorkDecomposition, findings: Nat
   }
 }
 
-fn expand_to_work(facts: Map<String, Bool>, children: Map<String, List<RoadmapNode>>, target: RoadmapNodeId) -> List<String> {
-  let key = target as String
-  if map_contains_key(m: facts, key: key) {
-    [key]
-  } else {
-    let under = work_under(work: facts, children: children, root: key, seen: [key])
-    if count(under) > 0 { under } else { [key] }
-  }
-}
-
-fn work_under(work: Map<String, Bool>, children: Map<String, List<RoadmapNode>>, root: String, seen: List<String>) -> List<String> {
-  let none_yet: List<RoadmapNode> = []
-  under_queue(queue: look_list(m: children, key: root, dflt: none_yet), seen: seen, work: work, children: children, acc: [], keep_all: false)
-}
-
-fn contained_under(children: Map<String, List<RoadmapNode>>, root: String) -> List<String> {
-  let none_yet: List<RoadmapNode> = []
-  under_queue(queue: look_list(m: children, key: root, dflt: none_yet), seen: [root], work: empty_map(), children: children, acc: [], keep_all: true)
-}
-
-fn under_queue(queue: List<RoadmapNode>, seen: List<String>, work: Map<String, Bool>, children: Map<String, List<RoadmapNode>>, acc: List<String>, keep_all: Bool) -> List<String> {
-  match queue {
-    Empty => acc
-    Cons { head: n, tail: rest } => {
-      let key = n.node as String
-      if any(seen, s => s == key) {
-        under_queue(queue: rest, seen: seen, work: work, children: children, acc: acc, keep_all: keep_all)
-      } else {
-        let none_yet: List<RoadmapNode> = []
-        let next = concat(rest, look_list(m: children, key: key, dflt: none_yet))
-        let grown = if keep_all { list_push(xs: acc, item: key) } else if map_contains_key(m: work, key: key) { list_push(xs: acc, item: key) } else { acc }
-        under_queue(queue: next, seen: list_push(xs: seen, item: key), work: work, children: children, acc: grown, keep_all: keep_all)
-      }
-    }
-  }
-}
-
-fn look_list(m: Map<String, List<RoadmapNode>>, key: String, dflt: List<RoadmapNode>) -> List<RoadmapNode> {
-  match map_lookup(m: m, key: key) {
-    Present { value: v } => v
-    Absent => dflt
-  }
-}
-
 fn blocked_behind(unplaceable: List<RoadmapNodeId>, successor: Map<String, List<String>>) -> List<RoadmapNodeId> {
   closure(queue: map(unplaceable, n => n as String), seen: empty_map(), visited: [] as List<String>, successor: successor)
 }
@@ -377,12 +304,7 @@ fn row_work_days(facts: GanttFacts, p: PricedNode) -> Optional<Int> {
   if owns_work(p: p) {
     days_of(facts: facts, node: p.node.node)
   } else {
-    match p.source {
-      Derived { work_days: w, contributed: _, from_pieces: _ } => if w > 0 { optional_present(value: w) } else { optional_absent() }
-      AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => optional_absent()
-      AuthoredDuration { working_days: _, made: _, basis: _ } => optional_absent()
-      Unsized { why: _ } => optional_absent()
-    }
+    optional_absent()
   }
 }
 
@@ -396,12 +318,10 @@ fn waiting_on(facts: GanttFacts, held: List<BlockedCause>, target: String) -> Li
     [] as List<BlockedCause>
   })
   let own = filter(held, c => match c {
-    WaitsOnItsOwnContainer { node: n, container: _ } => (n as String) == target
     PiecesRefused { node: n, cause: _ } => (n as String) == target
     PiecesFindingsCount { node: n, count: _ } => (n as String) == target
     PiecesZeroDays { node: n } => (n as String) == target
     NotEstimated { node: _, why: _ } => false
-    RollupBelow { node: _, work_days: _ } => false
     BlockedBelow { node: _ } => false
   })
   concat(via_edges, own)
@@ -416,7 +336,7 @@ fn row_state(facts: GanttFacts, placed: PlacementAnswer, behind: List<BlockedCau
       start: bound_day_to_date(read_date: facts.input.read_date, day: row.start_day),
       finish: bound_day_to_date(read_date: facts.input.read_date, day: row.finish_day),
     }
-    Absent => rollup_or_refusal(facts: facts, placed: placed, behind: behind, p: p)
+    Absent => unplaced_state(facts: facts, behind: behind, p: p)
   }
 }
 
@@ -427,13 +347,9 @@ fn find_placement(placed: PlacementAnswer, key: String) -> Optional<Placement> {
   }
 }
 
-fn rollup_or_refusal(facts: GanttFacts, placed: PlacementAnswer, behind: List<BlockedCause>, p: PricedNode) -> GanttRowState {
+fn unplaced_state(facts: GanttFacts, behind: List<BlockedCause>, p: PricedNode) -> GanttRowState {
   match p.source {
-    Derived { work_days: _, contributed: _, from_pieces: pieces } => if pieces {
-      leaf_refusal_state(facts: facts, behind: behind, node: p.node.node)
-    } else {
-      rollup_bar(facts: facts, placed: placed, behind: behind, p: p)
-    }
+    Derived { work_days: _ } => leaf_refusal_state(facts: facts, behind: behind, node: p.node.node)
     AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => blocked_or_unplaced(behind: behind)
     AuthoredDuration { working_days: _, made: _, basis: _ } => blocked_or_unplaced(behind: behind)
     Unsized { why: why } => RowUnsized { why: why }
@@ -444,7 +360,7 @@ fn blocked_cause(facts: GanttFacts, p: PricedNode) -> Optional<BlockedCause> {
   let node = p.node.node
   match p.source {
     Unsized { why: why } => optional_present(value: NotEstimated { node: node, why: why })
-    Derived { work_days: w, contributed: _, from_pieces: pieces } => if pieces {
+    Derived { work_days: _ } =>
       match map_lookup(m: facts.leaf_reads, key: node as String) {
         Present { value: read } => match read {
           LeafReadRefused { cause: cause } => optional_present(value: PiecesRefused { node: node, cause: cause })
@@ -453,9 +369,6 @@ fn blocked_cause(facts: GanttFacts, p: PricedNode) -> Optional<BlockedCause> {
         }
         Absent => optional_absent()
       }
-    } else {
-      optional_present(value: RollupBelow { node: node, work_days: w })
-    }
     AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => optional_absent()
     AuthoredDuration { working_days: _, made: _, basis: _ } => optional_absent()
   }
@@ -482,38 +395,6 @@ fn leaf_refusal_state(facts: GanttFacts, behind: List<BlockedCause>, node: Roadm
     }
     Absent => RowUnplaced
   }
-}
-
-fn rollup_bar(facts: GanttFacts, placed: PlacementAnswer, behind: List<BlockedCause>, p: PricedNode) -> GanttRowState {
-  let mine = spanned_rows(facts: facts, placed: placed, p: p)
-  if count(mine) == 0 {
-    blocked_or_unplaced(behind: behind)
-  } else {
-    let first_day = earliest_start_of(spanned: mine)
-    let last_day = latest_finish_of(spanned: mine)
-    RowRollup {
-      start_day: first_day,
-      finish_day: last_day,
-      start: bound_day_to_date(read_date: facts.input.read_date, day: first_day),
-      finish: bound_day_to_date(read_date: facts.input.read_date, day: last_day),
-    }
-  }
-}
-
-fn spanned_rows(facts: GanttFacts, placed: PlacementAnswer, p: PricedNode) -> List<Placement> {
-  let under = work_under(work: facts.work_keys, children: facts.children, root: p.node.node as String, seen: [p.node.node as String])
-  filter(placed.rows, r => any(under, k => k == r.key))
-}
-
-fn earliest_start_of(spanned: List<Placement>) -> Int {
-  match first(spanned) {
-    Absent => 0
-    Present { value: r0 } => fold(spanned, init: r0.start_day, f: fn(m, r) { if r.start_day < m { r.start_day } else { m } })
-  }
-}
-
-fn latest_finish_of(spanned: List<Placement>) -> Int {
-  fold(spanned, init: 0, f: fn(m, r) { if r.finish_day > m { r.finish_day } else { m } })
 }
 
 fn gantt_answer_live(workers: BeltCapacity, findings_count: Int, at: Iso8601CivilDate) -> GanttAnswer {
@@ -550,6 +431,5 @@ fn gantt_unpriced_count(a: GanttAnswer) -> Int {
     RowUnplaced => true
     RowNoFindingsCount { count: _ } => true
     RowPlaced { start_day: _, finish_day: _, lane: _, start: _, finish: _ } => false
-    RowRollup { start_day: _, finish_day: _, start: _, finish: _ } => false
   }))
 }
