@@ -113,15 +113,21 @@ fn scope_placement_freeze_verdict(observation: gunbc.extdeps_scope_frontier.Diff
       reason: "extdeps scope placement gate: freeze-base diff parse truncated — refusing, never skipping (gunbc.design_argument::fail_closed)"
     )
     gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: added } => {
-      let manifest = gunbc.extdeps_scope_frontier.parse_frontier_manifest(
-        content: extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path).content
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(
+        path: gunbc.extdeps_scope_frontier.legacy_extdeps_scope_frontier_manifest_path,
+        expect: gunbc.output_policy.ExpectSuccess
       )
-      if gunbc.extdeps_scope_frontier.manifest_freeze_holds(manifest: manifest, observation: (gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: added })) {
-        std.process.ExitSuccess
+      if !read.success {
+        std.process.exit_failure(reason: "extdeps scope placement gate: cannot read the frozen manifest")
       } else {
-        std.process.exit_failure(
-          reason: "extdeps scope placement gate: a frozen-manifest row names a file added after legacy_manifest_freeze_sha — the manifest is remove-only and a new module cannot be smuggled into the legacy population"
-        )
+        let manifest = gunbc.extdeps_scope_frontier.parse_frontier_manifest(content: read.content)
+        if gunbc.extdeps_scope_frontier.manifest_freeze_holds(manifest: manifest, observation: (gunbc.extdeps_scope_frontier.AddedPathsObserved { paths: added })) {
+          std.process.ExitSuccess
+        } else {
+          std.process.exit_failure(
+            reason: "extdeps scope placement gate: a frozen-manifest row names a file added after legacy_manifest_freeze_sha — the manifest is remove-only and a new module cannot be smuggled into the legacy population"
+          )
+        }
       }
     }
   }
