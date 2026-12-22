@@ -18,7 +18,6 @@ import gunbc.roadmap.roadmap_attempt_request_binding {
 import gunbc.roadmap.roadmap_attempt_request_record {
   AttemptRequestBindingRead,
 }
-import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 
 import std.algebra { trim, skip, take_prefix, list_append, string_contains }
 import std.durable_compare_and_set { cas_generation_count }
@@ -137,6 +136,7 @@ import gunbc.roadmap.roadmap_belt {
   DesiredMember,
   ObservedMember,
   dispatch_member_key,
+  belt_desired_members,
   belt_reconcile_upsert_count,
 }
 import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label }
@@ -242,7 +242,6 @@ import gunbc.roadmap.roadmap_belt_receipt_store_root {
   BeltReceiptWritten, BeltReceiptWriteRefused,
   BeltTickReceiptStoreReady, BeltTickReceiptStoreUnready, belt_tick_receipt_store, belt_tick_receipt_observe, belt_tick_receipt_put,
   BeltObligationReceiptStoreReady, BeltObligationReceiptStoreUnready, belt_obligation_receipt_store, belt_obligation_receipt_observe, belt_obligation_receipt_put,
-  BeltPublicationReceiptStoreReady, BeltPublicationReceiptStoreUnready, belt_publication_receipt_store, belt_publication_receipt_put,
   belt_projects_slots_path,
 }
 import gunbc.roadmap.roadmap_belt_attempt_store_root {
@@ -616,10 +615,6 @@ import gunbc.scm.worktree_inventory {
   worktree_changes_parse, WorktreeChange, WorktreeBind, WorktreeDelete,
 }
 import std.minted_identity { MintedId, minted_id_ordinal }
-import gunbc.roadmap.roadmap_project {
-  ProjectMembership, MembershipStandalone, MembershipMember, MembershipAmbiguous,
-  node_project_membership, project_key_for_node, project_member_ids,
-}
 import gunbc.roadmap.roadmap_fanin {
   FaninOutcome, FaninIntegrated, FaninAlreadyIntegrated, FaninConflicted, FaninRefused,
   fanin_integrate_candidate,
@@ -3651,7 +3646,7 @@ fn belt_spawn_session_uuid(node_id: MintedIdentity, attempt_key: String) -> Stri
 
 fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember, workdir: String, launch: LaunchIdentity) -> BeltSpawnOutcome {
   match m {
-    DesiredMember { node_id: nid, node: node } =>
+    DesiredMember { node } =>
       match clock_now_probed_at() {
         Present { value: probed_at } =>
           belt_actuate_spawn_for_instance(
@@ -3664,7 +3659,7 @@ fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember,
           )
         Absent =>
           SpawnFailed {
-            node_id: nid,
+            node_id: node.identity as String,
             step: "attempt-clock",
             detail: "clock observation refused; an attempt without a stamp would collide with a later one — fail-closed, no unknown-stamped attempts",
             provider: belt_dispatch_spawn_unselected_provider_wire_label(),
@@ -3692,9 +3687,9 @@ fn belt_actuate_teardown_member_for_instance(
         instance: instance,
         session_name: session.session_name,
       )
-    DesiredMember { node_id: nid, node: _ } =>
+    DesiredMember { node: _ } =>
       TeardownFailed {
-        session_name: nid,
+        session_name: dispatch_member_key(m: m),
         detail: "belt teardown expected ObservedMember (carries live session); got DesiredMember — fail-closed, no teardown without an observed session",
       }
   }
@@ -4334,10 +4329,6 @@ type BeltLaunchPass {
   teardowns: List<DispatchMember>,
 }
 
-fn belt_tick_desired_candidates(frontier: SpawnFrontier) -> List<DispatchMember> {
-  frontier.ready |> map(n => DesiredMember { node_id: n.node as String, node: n })
-}
-
 fn belt_tick_launch_pass_refused(
   standing: LaunchHostStanding,
   state: SpawnMode,
@@ -4350,7 +4341,7 @@ fn belt_tick_launch_pass_refused(
     reconcile: belt_tick_empty_reconcile(state: state),
     host_refusal: Present { value: host_refusal },
     decisions: belt_tick_admit(
-      candidates: belt_tick_desired_candidates(frontier: frontier),
+      candidates: belt_desired_members(frontier: frontier),
       standing: standing,
       graph: graph,
       merged: merged,
@@ -4524,7 +4515,7 @@ fn belt_tick_admit(
 
 fn belt_launch_member_node_id(m: DispatchMember) -> String {
   match m {
-    DesiredMember { node_id: _, node } => node.node as String
+    DesiredMember { node } => node.node as String
     ObservedMember { node_id, session: _ } => node_id
   }
 }
@@ -7639,12 +7630,10 @@ fn belt_scm_capture_candidate_tree(
   message: String,
   committed_revision: String?,
 ) -> BeltScmMint {
-  match belt_attempt_project_key(instance: instance, node_id: node_id) {
-    Absent =>
-      ScmCaptureMintPoisoned {
-        detail: "multiple authored parents name this node; project ownership is ambiguous: the authority must name one owning arc before a candidate can be captured",
-      }
-    Present { value: project_key } =>
+  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
+    BeltItemUnnamed { detail } => ScmCaptureMintPoisoned { detail: detail }
+    BeltItemNamed { node: _ } =>
+  let project_key = node_id as String
   let projects_dir = belt_scm_projects_dir(instance: instance)
   match belt_exec(
     cmd: host_exec_argv(
@@ -11811,38 +11800,6 @@ fn belt_item_named(items: BeltItemsByIdentity, node_id: MintedIdentity) -> BeltI
   }
 }
 
-fn belt_attempt_membership(instance: HostDashboardInstance, node_id: MintedIdentity) -> ProjectMembership {
-  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
-    BeltItemNamed { node } => node_project_membership(node_id: node as String, memberships: roadmap_memberships())
-    BeltItemUnnamed { detail: _ } => MembershipAmbiguous { arcs: [] }
-  }
-}
-
-fn belt_attempt_project_key(instance: HostDashboardInstance, node_id: MintedIdentity) -> String? {
-  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
-    BeltItemUnnamed { detail: _ } => none
-    BeltItemNamed { node } =>
-      match project_key_for_node(node_id: node as String, memberships: roadmap_memberships()) {
-        Absent => none
-        Present { value: key } => if key == (node as String) { Present { value: node_id as String } } else { Present { value: key } }
-      }
-  }
-}
-
-fn belt_project_member_identities(instance: HostDashboardInstance, arc: String) -> List<String> {
-  let names = project_member_ids(arc: arc, memberships: roadmap_memberships())
-  match roadmap_plan_projection_for_instance(instance: instance) {
-    RoadmapAuthorityProjectionRefused { detail: _ } => names
-    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } => {
-      let by_name = lineage_index(nodes: doc_all_nodes(doc: doc))
-      names |> map(name => match lineage_lookup(index: by_name, id: name) {
-        Present { value: item } => item.identity as String
-        Absent => name
-      })
-    }
-  }
-}
-
 fn belt_attempt_lineage_terminal_read(
   instance: HostDashboardInstance,
   items: BeltItemsByIdentity,
@@ -14730,12 +14687,12 @@ fn belt_scm_recapture_bound(
   node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltRecapture {
-  match belt_attempt_project_key(instance: instance, node_id: node_id) {
-    Absent => RecapturePoisoned { detail: "multiple authored parents name this node; project ownership is ambiguous" }
-    Present { value: derived } =>
-      if derived != project_key {
+  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
+    BeltItemUnnamed { detail } => RecapturePoisoned { detail: detail }
+    BeltItemNamed { node: _ } =>
+      if (node_id as String) != project_key {
         RecaptureRefused {
-          detail: join(["project_key ", project_key, " is not the envelope of node ", node_id, " (derived key ", derived, ")"], ""),
+          detail: join(["project_key ", project_key, " is not the envelope of node ", node_id, " (derived key ", node_id as String, ")"], ""),
         }
       } else {
         let worktree = dispatch_worktree_path_for_instance(
@@ -15001,12 +14958,6 @@ fn belt_integrate_into_envelope(
   }
 }
 
-type BeltIntegrationStep
-  = IntegrationStepDeferred { reason: String }
-  | IntegrationStepUnreadable { detail: String }
-  | IntegrationStepBlocked { detail: String }
-  | IntegrationStepReady { project_key: String, integrated: Int, members: Int }
-
 type BeltIntegrationCoreStep
   = IntegrationCoreDeferred { reason: String }
   | IntegrationCoreUnreadable { detail: String }
@@ -15050,9 +15001,9 @@ fn belt_integrate_candidate_core_for_instance_bound(
   node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltIntegrationCoreStep {
-  if belt_attempt_project_key(instance: instance, node_id: node_id) == none {
-    IntegrationCoreUnreadable { detail: "project nesting is ambiguous or cyclic" }
-  } else {
+  match belt_item_named(items: belt_items_by_identity_for_instance(instance: instance), node_id: node_id) {
+    BeltItemUnnamed { detail } => IntegrationCoreUnreadable { detail: detail }
+    BeltItemNamed { node: _ } => {
 
   let worktree = dispatch_worktree_path_for_instance(
     instance: instance,
@@ -15094,143 +15045,35 @@ attempt_key: attempt_key,
             VerificationNotPassed { reason } => IntegrationCoreDeferred { reason: reason }
             VerificationUnreadable { reason } => IntegrationCoreUnreadable { detail: reason }
             VerificationPassedConfirmed => {
-              let edges = declared_roadmap_edges()
-              match belt_attempt_membership(instance: instance, node_id: node_id) {
-                MembershipAmbiguous { arcs: _ } =>
-                  IntegrationCoreUnreadable {
-                    detail: "multiple authored parents name this node; project ownership is ambiguous",
-                  }
-                membership => {
-                  let project_key = match membership {
-                    MembershipStandalone => node_id
-                    MembershipMember { arc } => arc
-                    MembershipAmbiguous { arcs: _ } => node_id
-                  }
-                  match belt_integration_store_ensured(
+              let project_key = node_id as String
+              match belt_integration_store_ensured(
+                instance: instance,
+                worktree: worktree,
+                node_id: node_id as MintedIdentity,
+                attempt_key: attempt_key,
+              ) {
+                BeltIntegrationStoreEnsureRefused { detail } => IntegrationCoreUnreadable { detail: detail }
+                BeltIntegrationStoreEnsureReady { store } =>
+                  match belt_integrate_into_envelope(
                     instance: instance,
                     worktree: worktree,
-                    node_id: node_id as MintedIdentity,
-                    attempt_key: attempt_key,
+                    capture: capture,
+                    project_key: project_key,
+                    store: store,
                   ) {
-                    BeltIntegrationStoreEnsureRefused { detail } => IntegrationCoreUnreadable { detail: detail }
-                    BeltIntegrationStoreEnsureReady { store } =>
-                      match belt_integrate_into_envelope(
-                        instance: instance,
-                        worktree: worktree,
-                        capture: capture,
-                        project_key: project_key,
-                        store: store,
-                      ) {
-                        EnvelopeIntegrationUnreadable { detail } => IntegrationCoreUnreadable { detail: detail }
-                        EnvelopeIntegrationBlocked { detail } => IntegrationCoreBlocked { detail: detail }
-                        EnvelopeIntegrated => IntegrationCoreIntegrated { project_key: project_key }
-                      }
+                    EnvelopeIntegrationUnreadable { detail } => IntegrationCoreUnreadable { detail: detail }
+                    EnvelopeIntegrationBlocked { detail } => IntegrationCoreBlocked { detail: detail }
+                    EnvelopeIntegrated => IntegrationCoreIntegrated { project_key: project_key }
                   }
-                }
               }
             }
           }
         }
       }
   }
-  }
-}
-
-fn belt_integrate_candidate_for_instance(
-  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
-  node_id: MintedIdentity,
-  attempt_key: String,
-) -> BeltIntegrationStep {
-  match belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
-    IntegrationCoreDeferred { reason } => IntegrationStepDeferred { reason: reason }
-    IntegrationCoreUnreadable { detail } => IntegrationStepUnreadable { detail: detail }
-    IntegrationCoreBlocked { detail } => IntegrationStepBlocked { detail: detail }
-    IntegrationCoreIntegrated { project_key } => {
-      let edges = declared_roadmap_edges()
-      let members = match belt_attempt_membership(instance: instance, node_id: node_id) {
-        MembershipStandalone => [node_id]
-        MembershipMember { arc } => belt_project_member_identities(instance: instance, arc: arc)
-        MembershipAmbiguous { arcs: _ } => [node_id]
-      }
-      match belt_integration_census(instance: instance, member_ids: members) {
-        CensusUnreadable { detail } => IntegrationStepUnreadable { detail: detail }
-        CensusCounted { integrated, blocked: _ } =>
-          IntegrationStepReady {
-            project_key: project_key,
-            integrated: integrated,
-            members: count(members),
-          }
-      }
     }
   }
 }
-
-type BeltIntegrationCensus
-  = CensusCounted { integrated: Int, blocked: List<String> }
-  | CensusUnreadable { detail: String }
-
-fn belt_integration_census(instance: HostDashboardInstance, member_ids: List<String>) -> BeltIntegrationCensus {
-  match belt_workflow_attempts_observe_for_instance(instance: instance) {
-    WorkflowAttemptsRefused { reason } =>
-      CensusUnreadable { detail: join(["the attempts ledger is unobservable, so the project's integration standing is unknown: ", reason], "") }
-    WorkflowAttemptsObserved { attempts } => {
-      let states = map(member_ids, member => {
-        let progresses = attempts |> filter(p => p.node_id == member)
-        match progresses.first() {
-          Absent => MemberCensusPending { node_id: member }
-          Present { value: progress } =>
-            match belt_worktree_head_observe(
-              instance: instance,
-              worktree: dispatch_worktree_path_for_instance(
-                instance: instance,
-                node_id: member as MintedIdentity,
-                attempt_key: progress.attempt_key,
-              ),
-            ) {
-              WorktreeHeadUnobserved { reason: _ } => MemberCensusPending { node_id: member }
-              WorktreeHeadObserved { revision } =>
-                match belt_integration_receipt_observe(
-                  instance: instance,
-                  worktree: dispatch_worktree_path_for_instance(
-                    instance: instance,
-                    node_id: member as MintedIdentity,
-                    attempt_key: progress.attempt_key,
-                  ),
-                  node_id: member as MintedIdentity,
-attempt_key: progress.attempt_key,
-                  head_sha: revision as String,
-                ) {
-                  IntegrationReceiptAbsent => MemberCensusPending { node_id: member }
-                  IntegrationReceiptUnreadable { reason: _ } => MemberCensusPending { node_id: member }
-                  IntegrationReceiptForHead { receipt } =>
-                    match receipt.state {
-                      IntegrationIntegrated => MemberCensusIntegrated { node_id: member }
-                      IntegrationBlocked { detail: _ } => MemberCensusBlocked { node_id: member }
-                    }
-                }
-            }
-        }
-      })
-      CensusCounted {
-        integrated: count(states |> filter(s => match s {
-          MemberCensusIntegrated { node_id: _ } => true
-          MemberCensusPending { node_id: _ } => false
-          MemberCensusBlocked { node_id: _ } => false
-        })),
-        blocked: states |> flat_map(s => match s {
-          MemberCensusBlocked { node_id } => [node_id]
-          MemberCensusIntegrated { node_id: _ } => []
-          MemberCensusPending { node_id: _ } => []
-        }),
-      }
-    }
-  }
-}
-
-type MemberCensus
-  = MemberCensusIntegrated { node_id: MintedIdentity }
-  | MemberCensusPending { node_id: MintedIdentity }
-  | MemberCensusBlocked { node_id: MintedIdentity }
 
 fn belt_publish_attempt_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String) -> BeltPublishOutcome {
   match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
@@ -15244,102 +15087,15 @@ fn belt_publish_attempt_for_instance_bound(
   node_id: MintedIdentity,
   attempt_key: String,
 ) -> BeltPublishOutcome {
-  match belt_integrate_candidate_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
-    IntegrationStepDeferred { reason } => PublishDeferred { node_id: node_id, reason: reason }
-    IntegrationStepUnreadable { detail } => PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-    IntegrationStepBlocked { detail } =>
+  match belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
+    IntegrationCoreDeferred { reason } => PublishDeferred { node_id: node_id, reason: reason }
+    IntegrationCoreUnreadable { detail } => PublishEvidenceUnreadable { node_id: node_id, detail: detail }
+    IntegrationCoreBlocked { detail } =>
       PublishDeferred { node_id: node_id, reason: join(["blocked on integration: ", detail], "") }
-    IntegrationStepReady { project_key, integrated, members } =>
-      if integrated < members {
-        PublishDeferred {
-          node_id: node_id,
-          reason: join([
-            "the publication obligation belongs to the project ", project_key, ": ",
-            to_string(integrated), " of ", to_string(members), " members integrated",
-          ], ""),
-        }
-      } else {
-        match belt_attempt_membership(instance: instance, node_id: node_id) {
-          MembershipMember { arc } =>
-            belt_publish_project_for_instance(
-              instance: instance, admitted: admitted,
-              node_id: node_id,
-              attempt_key: attempt_key,
-              project_key: arc,
-            )
-          MembershipStandalone => belt_publish_attempt_adjudicate(instance: instance, node_id: node_id, attempt_key: attempt_key)
-          MembershipAmbiguous { arcs: _ } => belt_publish_attempt_adjudicate(instance: instance, node_id: node_id, attempt_key: attempt_key)
-        }
-      }
+    IntegrationCoreIntegrated { project_key: _ } => belt_publish_attempt_adjudicate(instance: instance, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-
-fn belt_publish_worktree_listing_refusal(root: String, error: String) -> BeltExecOutcome {
-  ExecRefused {
-    program: "git",
-    reason: join([
-      "the dispatch worktree root could not be listed, so no git worktree process was spawned: ",
-      root,
-      " (",
-      error,
-      ")",
-    ], ""),
-  }
-}
-
-fn belt_publish_project_worktree(instance: HostDashboardInstance, project_key: String, base_sha: String) -> BeltExecOutcome {
-  let root = dashboard_instance_dispatch_worktree_root(instance: instance) as String
-  let path = join([root, "/", project_key, "-integration"], "")
-  let listing = Filesystem.List(path: root)
-  if !listing.success {
-    belt_publish_worktree_listing_refusal(root: root, error: listing.error)
-  } else if !filesystem_listing_names_entry(listing: listing.entries, name: join([project_key, "-integration"], "")) {
-    belt_exec(
-      cmd: host_exec_argv(
-        program: dispatch_capability_program(
-          environment: instance.execution_environment,
-          cap: GitWorkspaceCapability,
-        ),
-        args: ["worktree", "add", "--detach", path, base_sha],
-      ),
-      workdir: instance.repo_root as String,
-    )
-  } else {
-    ExecOk { stdout: "" }
-  }
-}
-
-fn belt_publish_project_subject_repository(
-  instance: HostDashboardInstance,
-  node_id: MintedIdentity,
-  attempt_key: String,
-) -> PublicationSubjectObservation {
-  match belt_lookup_node_for_instance(instance: instance, node_id: node_id) {
-    AuthorityProjectionRefused { detail } =>
-      PublicationSubjectUnobserved { reason: concat("roadmap authority projection refused: ", detail) }
-    NodeMissing =>
-      PublicationSubjectUnobserved { reason: "the roadmap authority declares no node with this id" }
-    NodeFound { node } =>
-      belt_publication_subject_for_node(
-        node: node,
-        attempt_key: attempt_key,
-        branch: dispatch_branch_name(
-          node_id: node_id as MintedIdentity,
-          attempt_key: attempt_key,
-        ),
-        base_branch: dispatch_base_branch(instance: instance),
-        head: belt_worktree_head_observe(
-          instance: instance,
-          worktree: dispatch_worktree_path_for_instance(
-            instance: instance,
-            node_id: node_id as MintedIdentity,
-            attempt_key: attempt_key,
-          ),
-        ),
-      )
-  }
-}
 
 type BeltDirAcc { skipped: Bool, segments: List<String> }
 
@@ -15355,21 +15111,6 @@ fn belt_path_parent_dir(path: String) -> String {
       },
   )
   join(acc.segments, "/")
-}
-
-fn belt_publish_project_materialize(
-  instance: HostDashboardInstance,
-  worktree: String,
-  files: List<RecoveredSourceFile>,
-  deletes: List<NonEmptyStr>,
-) -> BeltScmCapture {
-  belt_publish_realize(
-    git_program: dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability),
-    install_program: dispatch_capability_program(environment: instance.execution_environment, cap: AttemptStateDirectoryCapability),
-    worktree: worktree,
-    files: files,
-    deletes: deletes,
-  )
 }
 
 fn belt_publish_realize(
@@ -15466,10 +15207,6 @@ fn belt_publish_realize_writes(worktree: String, files: List<RecoveredSourceFile
 type BeltPublishChange
   = PublishBind { entry: CorpusManifestEntry }
   | PublishDelete { path: NonEmptyStr }
-
-type BeltPublishDelta
-  = PublishDeltaFiles { files: List<RecoveredSourceFile>, deletes: List<NonEmptyStr> }
-  | PublishDeltaRefused { detail: String }
 
 fn belt_publish_plan(head: List<CorpusManifestEntry>, root: List<CorpusManifestEntry>) -> List<BeltPublishChange> {
   let base_bound = path_unique_of_record_entries(entries: root)
@@ -15584,234 +15321,6 @@ fn belt_line_depth(commits: List<RepositoryCommit>, at: RepositoryCommitRef) -> 
     AncestryBrokenAt { commit: _, missing_parent: _ } => 0
     AncestryStartNotInHistory { start: _ } => 0
     AncestryRevisitsACommit { detected_from: _ } => 0
-  }
-}
-
-type BeltPublishSubject
-  = PublishSubjectRead { envelope: RepositoryEnvelope, head_commit: RepositoryCommit, base: BeltPublishBase }
-  | PublishSubjectUnreadable { detail: String }
-
-fn belt_publish_subject_of(path: String) -> BeltPublishSubject {
-  match load_repository_indexed(path: path) {
-    RepositoryLoadRefused { cause } => PublishSubjectUnreadable { detail: belt_scm_load_refusal_detail(cause: cause) }
-    RepositoryLoaded { path: _, envelope, generation: _ } =>
-      match envelope.checked_out {
-        Absent => PublishSubjectUnreadable { detail: "the project envelope selects no integration head, so there is nothing to publish" }
-        Present { value: head } =>
-          match commit_at_reference(commits: envelope.commits, reference: head) {
-            Absent => PublishSubjectUnreadable { detail: "the integration head is not a commit of its own envelope, which is envelope damage" }
-            Present { value: head_commit } =>
-              match belt_publish_base(commits: envelope.commits, head: head) {
-                PublishBaseUnderivable { detail } =>
-                  PublishSubjectUnreadable { detail: join(["the publish base is underivable, so which head entries the base checkout already holds is unknown and the publish refuses rather than recovering the whole corpus: ", detail], "") }
-                PublishBaseDerived { base } => PublishSubjectRead { envelope: envelope, head_commit: head_commit, base: base }
-              }
-          }
-      }
-  }
-}
-
-fn belt_publish_head_delta(
-  instance: HostDashboardInstance,
-  path: String,
-  envelope: RepositoryEnvelope,
-  head_commit: RepositoryCommit,
-  base: BeltPublishBase,
-) -> BeltPublishDelta {
-  let root_commit = base.commit
-            match belt_line_standing_detail(standing: belt_line_standing(commits: envelope.commits, head: head_commit.reference)) {
-              Present { value: line_detail } => PublishDeltaRefused { detail: line_detail }
-              Absent =>
-            match materialize_objects(envelope_path: path, store: envelope.store, identities: [head_commit.root.locator, root_commit.root.locator]) {
-              ObjectMaterializationRefused { detail } => PublishDeltaRefused { detail: join(["the head or base manifest could not be read from its shard: ", detail], "") }
-              ObjectsMaterialized { store: with_manifests, read_shards: _ } =>
-                match find_corpus_manifest_record(store: with_manifests, identity: head_commit.root.locator) {
-                  CorpusManifestAbsent { identity: _ } => PublishDeltaRefused { detail: "the integration head's manifest is absent from the store" }
-                  CorpusManifestIsAuthoredSource { identity: _ } => PublishDeltaRefused { detail: "the integration head's root is an authored source, which is store damage" }
-                  CorpusManifestIsSemanticNode { identity: _ } => PublishDeltaRefused { detail: "the integration head's root is a semantic node, which is store damage" }
-                  CorpusManifestFound(head_record) =>
-                    match find_corpus_manifest_record(store: with_manifests, identity: root_commit.root.locator) {
-                      CorpusManifestAbsent { identity: _ } => PublishDeltaRefused { detail: "the base manifest is absent from the store" }
-                      CorpusManifestIsAuthoredSource { identity: _ } => PublishDeltaRefused { detail: "the base root is an authored source, which is store damage" }
-                      CorpusManifestIsSemanticNode { identity: _ } => PublishDeltaRefused { detail: "the base root is a semantic node, which is store damage" }
-                      CorpusManifestFound(root_record) => {
-                        let plan = belt_publish_plan(head: head_record.entries, root: root_record.entries)
-                        let changed = belt_publish_binds(plan: plan)
-                        match materialize_objects(
-                          envelope_path: path,
-                          store: with_manifests,
-                          identities: map(changed, e => authored_source_target_locator(target: e.source)),
-                        ) {
-                          ObjectMaterializationRefused { detail } => PublishDeltaRefused { detail: join(["a changed source could not be read from its shard: ", detail], "") }
-                          ObjectsMaterialized { store: with_sources, read_shards: _ } =>
-                            match recover_corpus(store: with_sources, entries: changed) {
-                              CorpusRecoveryRefused { cause: _ } => PublishDeltaRefused { detail: "the integration head's changed corpus is unrecoverable from the store" }
-                              CorpusRecovered { files } => PublishDeltaFiles { files: files, deletes: belt_publish_deletes(plan: plan) }
-                            }
-                        }
-                      }
-                    }
-                }
-            }
-            }
-}
-
-fn belt_publish_project_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: MintedIdentity, attempt_key: String, project_key: String) -> BeltPublishOutcome {
-  match admitted_attempt_step_mismatch(admitted: admitted, instance: instance, node_id: node_id, attempt_key: attempt_key) {
-    Present { value: why } => PublishEvidenceUnreadable { node_id: node_id, detail: why }
-    Absent => belt_publish_project_for_instance_bound(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, project_key: project_key)
-  }
-}
-
-fn belt_publish_project_for_instance_bound(
-  instance: HostDashboardInstance, admitted: AdmittedAttemptStep,
-  node_id: MintedIdentity,
-  attempt_key: String,
-  project_key: String,
-) -> BeltPublishOutcome {
-  let envelope_path = belt_scm_project_repository_path(instance: instance, project_key: project_key)
-  match belt_publish_subject_of(path: envelope_path) {
-    PublishSubjectUnreadable { detail } =>
-      PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-    PublishSubjectRead { envelope, head_commit, base } => {
-      let base_sha = base.sha
-      match belt_publish_project_worktree(instance: instance, project_key: project_key, base_sha: base_sha) {
-        ExecFailed { program, exit_code, stderr } =>
-          PublishEvidenceUnreadable {
-            node_id: node_id,
-            detail: belt_commit_exec_detail(step: "integration-worktree", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }),
-          }
-        ExecRefused { program, reason } =>
-          PublishEvidenceUnreadable {
-            node_id: node_id,
-            detail: belt_commit_exec_detail(step: "integration-worktree", outcome: ExecRefused { program: program, reason: reason }),
-          }
-        ExecOk { stdout: _ } => {
-          let branch = join(["dispatch-", project_key, "-integration"], "")
-          let worktree = join([
-            dashboard_instance_dispatch_worktree_root(instance: instance) as String,
-            "/", project_key, "-integration",
-          ], "")
-          match belt_commit_git(instance: instance, worktree: worktree, args: ["checkout", "-B", branch, base_sha]) {
-            ExecFailed { program, exit_code, stderr } =>
-              PublishEvidenceUnreadable {
-                node_id: node_id,
-                detail: belt_commit_exec_detail(step: "integration-branch", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }),
-              }
-            ExecRefused { program, reason } =>
-              PublishEvidenceUnreadable {
-                node_id: node_id,
-                detail: belt_commit_exec_detail(step: "integration-branch", outcome: ExecRefused { program: program, reason: reason }),
-              }
-            ExecOk { stdout: _ } =>
-              match belt_commit_git(instance: instance, worktree: worktree, args: ["clean", "-fdx"]) {
-                ExecFailed { program, exit_code, stderr } =>
-                  PublishEvidenceUnreadable {
-                    node_id: node_id,
-                    detail: belt_commit_exec_detail(step: "integration-clean", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }),
-                  }
-                ExecRefused { program, reason } =>
-                  PublishEvidenceUnreadable {
-                    node_id: node_id,
-                    detail: belt_commit_exec_detail(step: "integration-clean", outcome: ExecRefused { program: program, reason: reason }),
-                  }
-                ExecOk { stdout: _ } => {
-                              match belt_publish_head_delta(instance: instance, path: envelope_path, envelope: envelope, head_commit: head_commit, base: base) {
-                                PublishDeltaRefused { detail } =>
-                                  PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-                                    PublishDeltaFiles { files, deletes } =>
-                                      match belt_publish_project_materialize(instance: instance, worktree: worktree, files: files, deletes: deletes) {
-                                        ScmCaptureRefused { detail } =>
-                                          PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-                                        ScmCapturePoisoned { detail } =>
-                                          PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-                                        ScmCandidateCaptured { repository_path: _, commit_ordinal: _, commit_root_locator: _ } =>
-                                          match belt_commit_staged(
-                                            instance: instance,
-                                            worktree: worktree,
-                                            message: join(["integration: ", project_key], "") as NonEmptyStr,
-                                          ) {
-                                            StagedCommitFailed { detail } =>
-                                              PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-                                            StagedCommitRecorded =>
-                                              match belt_worktree_head_observe(instance: instance, worktree: worktree) {
-                                                WorktreeHeadUnobserved { reason } =>
-                                                  PublishEvidenceUnreadable { node_id: node_id, detail: reason }
-                                                WorktreeHeadObserved { revision } =>
-                                                  match belt_publish_project_subject_repository(
-                                                    instance: instance,
-                                                    node_id: node_id,
-                                                    attempt_key: attempt_key,
-                                                  ) {
-                                                    PublicationSubjectUnobserved { reason } =>
-                                                      PublishDeferred { node_id: node_id, reason: reason }
-                                                    PublicationSubjectObserved { subject } => {
-                                                      let project_subject = RoadmapPublicationSubject {
-                                                        node_id: project_key,
-                                                        attempt_key: "integration",
-                                                        repository: subject.repository,
-                                                        branch: branch as NonEmptyStr,
-                                                        expected_base: subject.expected_base,
-                                                        expected_head: revision as CommitSha,
-                                                      }
-                                                      match belt_publication_answer_standing(
-                                                        instance: instance,
-                                                        subject: project_subject,
-                                                        item_name: project_key as NonEmptyStr,
-                                                      ) {
-                                                        BeltPublicationWithheld { withheld } =>
-                                                          PublishDeferred { node_id: node_id, reason: work_withheld_text(w: withheld) }
-                                                        BeltPublicationAsked { standing } =>
-                                                      match standing {
-                                                        AnswerSpoolRefused { reason } =>
-                                                          PublishEvidenceUnreadable {
-                                                            node_id: node_id,
-                                                            detail: join([
-                                                              "the publication helper's spool refused, so it is unknown whether this integration head has been published: ",
-                                                              reason,
-                                                            ], ""),
-                                                          }
-                                                        AnswerAwaited { request_path } =>
-                                                          PublishRequested {
-                                                            node_id: project_key,
-                                                            head_sha: revision as String,
-                                                            request_path: request_path,
-                                                          }
-                                                        AnswerReady { receipt } => {
-                                                          match belt_publication_receipt_store(instance: instance) {
-                                                            BeltPublicationReceiptStoreUnready { detail } =>
-                                                              belt_publish_lost(node_id: project_key, error: detail)
-                                                            BeltPublicationReceiptStoreReady { store } =>
-                                                              match belt_publication_receipt_put(
-                                                                store: store,
-                                                                project_key: project_key,
-                                                                content: publication_receipt_json(receipt: receipt),
-                                                              ) {
-                                                                BeltReceiptWritten =>
-                                                                  PublishRecorded {
-                                                                    node_id: project_key,
-                                                                    head_sha: project_subject.expected_head as String,
-                                                                    outcome_key: publication_receipt_outcome_key(outcome: receipt.outcome) as String,
-                                                                  }
-                                                                BeltReceiptWriteRefused { error } =>
-                                                                  belt_publish_lost(node_id: project_key, error: error)
-                                                              }
-                                                          }
-                                                        }
-                                                      }
-                                                      }
-                                                    }
-                                                  }
-                                              }
-                                          }
-                                      }
-                              }
-                  }
-                }
-              }
-          }
-        }
-    }
   }
 }
 

@@ -1182,6 +1182,36 @@ pub fn unresolved_type_application(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     }
 }
 
+pub fn type_reference_ident_span_spells_name(
+    env: Rc<TypeEnv>,
+    name: String,
+    span: Rc<SourceSpan>,
+) -> bool {
+    if (span.end.clone() <= span.start.clone()) {
+        false
+    } else {
+        match v1_rt::map_get(&env.source_indices.clone(), span.file.clone()) {
+            Some(index) => {
+                (crate::v1_std_core::source_text_at(index.clone(), span.clone()) == name.clone())
+            }
+            std::option::Option::None => false,
+        }
+    }
+}
+
+pub fn type_reference_report_span(env: Rc<TypeEnv>, n: Rc<Node>, name: String) -> Rc<SourceSpan> {
+    match n.ident_span.clone() {
+        Some(span) => {
+            if type_reference_ident_span_spells_name(env, name, span.clone()) {
+                span.clone()
+            } else {
+                n.span.clone()
+            }
+        }
+        std::option::Option::None => n.span.clone(),
+    }
+}
+
 pub fn resolve_node_bounded(
     n: Rc<Node>,
     env: Rc<TypeEnv>,
@@ -1903,7 +1933,14 @@ Rc::new(NodeResolveResult {
                                         env.clone(),
                                         n.clone(),
                                     ),
-                                    n.span.clone(),
+                                    type_reference_report_span(
+                                        env.clone(),
+                                        n.clone(),
+                                        crate::v1_compiler_infer_env::authored_name(
+                                            env.clone(),
+                                            n.clone(),
+                                        ),
+                                    ),
                                 ),
                                 module_name.clone(),
                             )]),
@@ -2278,7 +2315,7 @@ let final_resolved = qualified_reference_with_declaration(if is_optional.clone()
 let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::v1_std_core::resolved_reference_is_kernel_name(final_resolved.clone(), crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                             match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
     crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureBound => Rc::new(vec![]),
-    crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), n.span.clone()), module_name.clone())]),
+    crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), type_reference_report_span(env.clone(), n.clone(), type_name.clone())), module_name.clone())]),
     crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureDisagreesWithProduction => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeRefMeasureBindingDisagreement {
     name: type_name.clone(),
     production_route: "v1.compiler.infer_env lookup_qualified_module_projection (exact symbol_index hit on the qualified name)".to_string(),
@@ -2334,7 +2371,7 @@ if (((is_width_nat_type_literal(n.clone()) || crate::std_types::is_kernel_type(c
 }),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => Rc::new(NodeResolveResult {
     resolved: n.clone(),
-    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), n.span.clone()), module_name.clone())]),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), type_reference_report_span(env.clone(), n.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()))), module_name.clone())]),
 }),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Rc::new(NodeResolveResult {
     resolved: n.clone(),

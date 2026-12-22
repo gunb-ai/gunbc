@@ -18,7 +18,6 @@ import extdeps.tools.coreutils_stat
 import extdeps.tools.coreutils_stat {
   PathFileTypeObservation, PathIsDirectory, PathIsSymbolicLink, PathIsOtherFileType, PathFileTypeUnobservable, coreutils_stat_path_file_type,
 }
-import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
 import extdeps.ssh.session {
   SshSessionExecOutcome, SessionCompleted, SessionOverran, SessionWireInconsistent,
   ssh_session_exec_wire_refusal_text,
@@ -89,7 +88,8 @@ import gunbc.compute.remote_build_wire {
   remote_build_probe_text, remote_build_keyed_probe_words, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words,
   RemoteBuildWall, remote_build_leg_deadline }
 import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
-import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_keys, declared_operation_word, declared_operation_of_word }
+import gunbc.compute.declared_operation_key { DeclaredOperationKey, declared_operation_word }
+import gunbc.instrument_targets { declared_operation_bound_to }
 import gunbc.compute.remote_build {
   RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteRunDeclared, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words, remote_build_claim_module_words,
@@ -149,12 +149,14 @@ type RemoteBuildClientJobRoot
   = JobRootReady { path: String }
   | JobRootRefused { cause: String }
 
+data remote_build_client_receipt_root: String = ".gunbc-remote-receipts"
+
 fn remote_build_client_job_root_under(receipt_root: String) -> String {
   join([receipt_root, "/", remote_build_client_job_root_child], "")
 }
 
 fn remote_build_client_job_root() -> String {
-  remote_build_client_job_root_under(receipt_root: gunbc_remote_build_operation_binding().receipt.path)
+  remote_build_client_job_root_under(receipt_root: remote_build_client_receipt_root)
 }
 
 fn remote_build_client_job_root_decision(path: String, entry: PathFileTypeObservation, mode_text: String, owner: String, principal: String?) -> RemoteBuildClientJobRoot {
@@ -1733,7 +1735,7 @@ fn remote_build_cli_isolation_refusal(verb: String, text: String?) -> String {
 
 fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
   match remote_build_cli_wait_bound(text: wait_bound) {
-    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote compile", text: text) }
+    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc compile", text: text) }
     CliWaitUnbounded => remote_compile_cli_bounded(worktree: worktree, entry: entry, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
     CliWaitBounded { bound } => remote_compile_cli_bounded(worktree: worktree, entry: entry, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
   }
@@ -1741,15 +1743,15 @@ fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, ide
 
 fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
   if !remote_build_entry_admitted(entry: entry) {
-    ExitFailure { code: 2, reason: concat("gunbc remote compile: entry must be a .dag file under dag/, relative to the worktree: ", entry) }
+    ExitFailure { code: 2, reason: concat("gunbc compile: entry must be a .dag file under dag/, relative to the worktree: ", entry) }
   } else {
     match remote_build_cli_isolation(text: isolation) {
-      Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote compile", text: isolation) }
+      Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc compile", text: isolation) }
       Present { value: profile } =>
         match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-          SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
+          SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc compile: snapshot refused at ", step, ": ", detail], "") }
           SnapshotResolved { commit } =>
-            remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+            remote_build_exit(verb: "gunbc compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
         }
     }
   }
@@ -1758,68 +1760,68 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
 data remote_build_operator_cli_worktree: String = "."
 data remote_build_operator_cli_compile_word: String = "compile"
 data remote_build_operator_cli_test_word: String = "test"
-data remote_build_operator_cli_cargo_word: String = "cargo"
-data remote_build_operator_cli_carries_word: String = "carries"
-data remote_cargo_row_not_carried_exit_code: Int = 3
+type RemoteTestOperand
+  = RemoteTestDeclaredRow { row: DeclaredOperationKey }
+  | RemoteTestClaimPattern { pattern: String }
 
-fn remote_cargo_row_not_carried(verb: String, row_word: String) -> ProcessExit {
-  ExitFailure {
-    code: remote_cargo_row_not_carried_exit_code,
-    reason: join([verb, ": this client does not carry the declared row ", row_word, "; it carries ", remote_cargo_row_words(), ". Nothing was snapshotted or asked remotely"], ""),
+fn remote_test_operand_of(operand: String) -> RemoteTestOperand {
+  match declared_operation_bound_to(operand: operand) {
+    Present { value: row } => RemoteTestDeclaredRow { row: row }
+    Absent => RemoteTestClaimPattern { pattern: operand }
   }
 }
 
-fn remote_cargo_carries_answer(row_word: String) -> ProcessExit {
-  match declared_operation_of_word(word: row_word) {
-    Absent => remote_cargo_row_not_carried(verb: "gunbc remote carries", row_word: row_word)
-    Present { value: _ } => ExitSuccess
+fn remote_declared_cli(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
+  match remote_build_cli_wait_bound(text: wait_bound) {
+    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc test", text: text) }
+    CliWaitUnbounded => remote_declared_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
+    CliWaitBounded { bound } => remote_declared_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
   }
 }
 
-fn remote_cargo_carries_document(row_word: String, answer: ProcessExit) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "probe", value: json_string(s: remote_build_operator_cli_carries_word)),
-    json_kv(key: "row", value: json_string(s: row_word)),
-    json_kv(key: "carried", value: json_bool(b: answer == ExitSuccess)),
-    json_kv(key: "carried_rows", value: json_array(elements: map(declared_operation_keys, k => json_string(s: declared_operation_word(key: k) as String)))),
-  ]))
-}
-
-fn remote_cargo_carries_cli(row_word: String, receipt_path: String) -> ProcessExit {
-  let answer = remote_cargo_carries_answer(row_word: row_word)
-  let receipt = Filesystem.Write(path: receipt_path, content: remote_cargo_carries_document(row_word: row_word, answer: answer))
-  if receipt.success {
-    answer
-  } else {
-    ExitFailure { code: 2, reason: join(["gunbc remote carries: the probe's receipt could not be written to ", receipt_path, ": ", receipt.error], "") }
-  }
-}
-
-fn remote_cargo_row_words() -> String {
-  join(map(declared_operation_keys, k => declared_operation_word(key: k) as String), ", ")
-}
-
-fn remote_cargo_cli(worktree: String, row_word: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
-  match declared_operation_of_word(word: row_word) {
-    Absent => remote_cargo_row_not_carried(verb: "gunbc remote cargo", row_word: row_word)
-    Present { value: row } =>
-      match remote_build_cli_wait_bound(text: wait_bound) {
-        CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote cargo", text: text) }
-        CliWaitUnbounded => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
-        CliWaitBounded { bound } => remote_cargo_cli_bounded(worktree: worktree, row: row, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
-      }
-  }
-}
-
-fn remote_cargo_cli_bounded(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
+fn remote_declared_cli_bounded(worktree: String, row: DeclaredOperationKey, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
   match remote_build_cli_isolation(text: isolation) {
-    Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote cargo", text: isolation) }
+    Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc test", text: isolation) }
     Present { value: profile } =>
       match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-        SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote cargo: snapshot refused at ", step, ": ", detail], "") }
+        SnapshotRefused { step, detail } => remote_declared_exit(receipt_path: receipt_path, run: RemoteBuildNotSent { step: step, detail: detail })
         SnapshotResolved { commit } =>
-          remote_build_exit(verb: "gunbc remote cargo", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteRunDeclared { row: row }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
+          remote_declared_exit(receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteRunDeclared { row: row }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
       }
+  }
+}
+
+fn remote_declared_result_red(x: RemoteBuildRequestResult) -> Bool {
+  match remote_build_result_answer(x: x) {
+    Present { value: HostWorkFailed { receipt: _ } } => true
+    _ => false
+  }
+}
+
+fn remote_declared_exit_status(run: RemoteBuildRun) -> Int {
+  match run {
+    RemoteBuildNotSent { step: _, detail: _ } => 2
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
+      if remote_build_run_clean(run: run) {
+        0
+      } else if count(results) > 0 && all(results, x => remote_declared_result_red(x: x)) {
+        1
+      } else {
+        2
+      }
+  }
+}
+
+fn remote_declared_exit(receipt_path: String, run: RemoteBuildRun) -> ProcessExit {
+  let document = serialize_json(v: remote_build_run_json(r: run))
+  let receipt = Filesystem.Write(path: receipt_path, content: document)
+  let status = remote_declared_exit_status(run: run)
+  if !receipt.success {
+    ExitFailure { code: 2, reason: join(["gunbc test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
+  } else if status == 0 {
+    ExitSuccess
+  } else {
+    ExitFailure { code: status, reason: join(["gunbc test: ", document], "") }
   }
 }
 
@@ -1829,9 +1831,9 @@ fn remote_build_cli_text_option(text: String) -> String? {
 
 fn remote_build_operator_cli_refusal(operation: String) -> String {
   if operation == "gate" {
-    "gunbc remote: gate is not offered remotely: the serving route admits one-file compiles and hermetic claim runs only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
+    "remote-build client: gate is not offered remotely: the serving route admits one-file compiles, hermetic claim runs and declared rows only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
   } else {
-    concat("gunbc remote: OPERATION must be compile, test, cargo or carries; got ", operation)
+    concat("remote-build client: OPERATION must be compile or test; got ", operation)
   }
 }
 
@@ -1856,12 +1858,13 @@ fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
 fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
   if operation == remote_build_operator_cli_compile_word {
     remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
-  } else if operation == remote_build_operator_cli_cargo_word {
-    remote_cargo_cli(worktree: remote_build_operator_cli_worktree, row_word: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
-  } else if operation == remote_build_operator_cli_carries_word {
-    remote_cargo_carries_cli(row_word: target, receipt_path: receipt_path)
   } else if operation == remote_build_operator_cli_test_word {
-    remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+    match remote_test_operand_of(operand: target) {
+      RemoteTestDeclaredRow { row } =>
+        remote_declared_cli(worktree: remote_build_operator_cli_worktree, row: row, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+      RemoteTestClaimPattern { pattern } =>
+        remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: pattern, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+    }
   } else {
     ExitFailure { code: 2, reason: remote_build_operator_cli_refusal(operation: operation) }
   }
@@ -2444,9 +2447,9 @@ fn remote_test_summary_line(run: RemoteTestRounds, receipt_path: String) -> Stri
 
 fn remote_test_exit_reason(run: RemoteTestRounds, receipt_path: String, document: String) -> String {
   if remote_test_sent(run: run) {
-    join(["gunbc remote test: ", remote_test_summary_line(run: run, receipt_path: receipt_path), "\n", document], "")
+    join(["gunbc test: ", remote_test_summary_line(run: run, receipt_path: receipt_path), "\n", document], "")
   } else {
-    join(["gunbc remote test: ", document], "")
+    join(["gunbc test: ", document], "")
   }
 }
 
@@ -2454,7 +2457,7 @@ fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> ProcessExit 
   let document = serialize_json(v: remote_test_receipt_json(run: run))
   let receipt = Filesystem.Write(path: receipt_path, content: document)
   if !receipt.success {
-    ExitFailure { code: 2, reason: join(["gunbc remote test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
+    ExitFailure { code: 2, reason: join(["gunbc test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
   } else {
     let status = remote_test_exit_status(run: run)
     if status == 0 { ExitSuccess } else { ExitFailure { code: status, reason: remote_test_exit_reason(run: run, receipt_path: receipt_path, document: document) } }
@@ -2463,7 +2466,7 @@ fn remote_test_exit(receipt_path: String, run: RemoteTestRounds) -> ProcessExit 
 
 fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
   match remote_build_cli_wait_bound(text: wait_bound) {
-    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote test", text: text) }
+    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc test", text: text) }
     CliWaitUnbounded => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
     CliWaitBounded { bound } => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
   }
@@ -2471,13 +2474,13 @@ fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, iden
 
 fn remote_test_label_refusal(remedy: LabelRemedy, refusal: String) -> String {
   match remedy {
-    LabelRemedyRelabel { pattern } => join(["run `gunbc remote test ", pattern, "` -- ", refusal, "; ", remote_test_label_forms_pointer], "")
+    LabelRemedyRelabel { pattern } => join(["run `gunbc test ", pattern, "` -- ", refusal, "; ", remote_test_label_forms_pointer], "")
     LabelRemedyLabelForms => join([refusal, "; ", remote_test_label_forms_pointer], "")
     LabelRemedyNotTheLabel => refusal
   }
 }
 
-data remote_test_label_forms_pointer: String = "run `gunbc remote --help` for the label forms"
+data remote_test_label_forms_pointer: String = "run `gunbc test --help` for the label forms"
 
 fn remote_test_not_sent_rounds(step: String, detail: String) -> RemoteTestRounds {
   RemoteTestRounds { rounds: [RemoteTestRound { packs: [], run: RemoteBuildNotSent { step: step, detail: detail }, modules: [] }], modules: [] }
@@ -2489,10 +2492,10 @@ fn remote_test_not_sent(receipt_path: String, step: String, detail: String) -> P
 
 fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
   match admit_claim_pattern(operand: pattern) {
-    ClaimPatternRefused { operand, cause } => ExitFailure { code: 2, reason: concat("gunbc remote test: ", remote_test_label_refusal(remedy: claim_pattern_refusal_remedy(cause: cause), refusal: concat("the pattern is refused: ", claim_pattern_refusal_reason(operand: operand, cause: cause)))) }
+    ClaimPatternRefused { operand, cause } => ExitFailure { code: 2, reason: concat("gunbc test: ", remote_test_label_refusal(remedy: claim_pattern_refusal_remedy(cause: cause), refusal: concat("the pattern is refused: ", claim_pattern_refusal_reason(operand: operand, cause: cause)))) }
     ClaimPatternAdmitted { pattern: parsed } =>
       match remote_build_cli_isolation(text: isolation) {
-        Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote test", text: isolation) }
+        Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc test", text: isolation) }
         Present { value: profile } =>
           match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
             SnapshotRefused { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
