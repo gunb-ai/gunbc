@@ -3,7 +3,7 @@ module v1.compiler.infer
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_lookup { BorrowedCensusDecl }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
-import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
+import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, global_bare_owner_module, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
 import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, CompilerDiagnostic, NonCallableDataValueApplied, SelectedCalleeKind, ModuleData, LocalBinding, ModuleItemDataValue }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
@@ -9218,7 +9218,23 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                         Present { value: _ } => none
                         Absent => Present { value: true }
                       }
-                    Absent => none
+                    Absent =>
+                      match lookup_binding_by_name(env: scope.type_env, name: func_name) {
+                        Present { value: b } =>
+                          if b.resolved.module_item_kind == ModuleItemDataValue {
+                            let b_owner = match global_bare_owner_module(env: scope.type_env, owner_module_path: scope.module_name, name: func_name) {
+                              Present { value: o } => o
+                              Absent => scope.module_name
+                            }
+                            match data_declared_callability(type_env: scope.type_env, dvd: BorrowedCensusDecl { owner_module_path: b_owner, node: b.resolved }) {
+                              Present { value: _ } => none
+                              Absent => Present { value: true }
+                            }
+                          } else {
+                            none
+                          }
+                        Absent => none
+                      }
                   }
               }
               match data_value_gate {
