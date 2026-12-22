@@ -2064,7 +2064,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     ));
     if !requests.iter().any(|p| p == &ready_route) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: {READER} names {ready_route} as the readiness route for {entry}, and that route is not among the requests this instrument compares: the reading would be taken somewhere no verdict reaches"),
         };
     }
@@ -2072,7 +2072,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         crate::v1_interpreter::Value::Int(n) if n > 0 => n as u64,
         other => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: {READER} names no positive idle wait for the resting sample: a resident set is read after a stated pause or not at all, and the pause is {other:?}"),
             }
         }
@@ -2202,7 +2202,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         None => {
             let _ = std::fs::remove_dir_all(&stage_dir);
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "{label_name}: refused: the staged door at {} has no store directory beside it, so its \
                      readings could not be attributed to one store",
@@ -2226,7 +2226,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     let mut probe_root_guard = ProbeStagedRootGuard(None);
     if handler.ends_with("roadmap_serve_handle_staged") {
         let refuse_stage_fold = |cause: String| InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!("{label_name}: the probe staging route failed: {cause}"),
         };
         let minted = match crate::v1_interpreter::evaluate_entry(&ctx, MINT_FOLD, &[]) {
@@ -2235,7 +2235,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                 None => {
                     let _ = std::fs::remove_dir_all(&stage_dir);
                     return InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!(
                             "{label_name}: the probe staged instance root is not a String"
                         ),
@@ -2250,7 +2250,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
         if minted.starts_with("refused:") {
             let _ = std::fs::remove_dir_all(&stage_dir);
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: refused: the probe could not mint its staged instance root: {minted}"),
             };
         }
@@ -2260,7 +2260,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
             Err(cause) => {
                 let _ = std::fs::remove_dir_all(&stage_dir);
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!(
                         "{label_name}: refused: the probe clock could not be read to stage receipts: {cause}"
                     ),
@@ -2289,7 +2289,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                 Some(reason) => {
                     let _ = std::fs::remove_dir_all(&stage_dir);
                     return InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!(
                             "{label_name}: the probe could not stage its served-observation receipts: {reason}"
                         ),
@@ -2298,7 +2298,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
                 None => {
                     let _ = std::fs::remove_dir_all(&stage_dir);
                     return InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!("{label_name}: the probe staging outcome is not a String"),
                     };
                 }
@@ -2615,7 +2615,7 @@ fn run_interpreted_serve_program(entry: &'static str, case: &'static str) -> Inv
     let _ = interpreted_serve_reader_frame_exit(&ctx, "after-case-rows", &corpus);
     if !row_refusals.is_empty() {
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!(
                 "{label_name}: {READER} {CASE_ROW} gave no line for {} of {} cases -- {verdict}{report_note}\n  {}",
                 row_refusals.len(),
@@ -3784,7 +3784,7 @@ impl InterpretedServeDoor {
             ($cause:expr) => {{
                 self.reap();
                 InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!("interpreted-serve-parity: {}", $cause),
                 }
             }};
