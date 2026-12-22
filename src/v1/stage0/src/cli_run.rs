@@ -3691,6 +3691,11 @@ pub enum RenderedPair {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompileDiagnosticCensusRow {
     pub diagnostic_class: String,
+    /// P1-b census axes: the rendered span label of the diagnostic and, for a non-callable
+    /// application refusal, the selected callee kind it names. Set by the emitter from
+    /// `compile_clean_diagnostic_census_axes`; `""`/`None` for every other class.
+    pub span_label: String,
+    pub selected_kind: Option<String>,
     pub subject_name: String,
     pub blocking: bool,
     pub count: i64,
@@ -3848,6 +3853,7 @@ fn compile_diagnostic_census_rows(
     let mut order: Vec<(String, String, bool)> = Vec::new();
     let mut counts: HashMap<(String, String, bool), i64> = HashMap::new();
     let mut pairs: HashMap<(String, String, bool), Vec<(&str, &str)>> = HashMap::new();
+    let mut axes: HashMap<(String, String, bool), (String, Option<String>)> = HashMap::new();
     for d in diagnostics.iter() {
         let (class, name, pair) = compile_clean_diagnostic_histogram_key(d);
         let blocking = compile_clean_diagnostic_is_hard(d);
@@ -3855,6 +3861,7 @@ fn compile_diagnostic_census_rows(
         let entry = counts.entry(key.clone()).or_insert(0);
         if *entry == 0 {
             order.push(key.clone());
+            axes.insert(key.clone(), compile_clean_diagnostic_census_axes(d));
         }
         *entry += 1;
         if let Some(pair) = pair {
@@ -3879,12 +3886,18 @@ fn compile_diagnostic_census_rows(
                     }),
                 },
             };
+            let (span_label, selected_kind) = axes
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| (String::new(), None));
             CompileDiagnosticCensusRow {
                 diagnostic_class: key.0.clone(),
                 subject_name: key.1.clone(),
                 blocking: key.2,
                 count: counts.get(&key).copied().unwrap_or(0),
                 rendered_pair,
+                span_label,
+                selected_kind,
             }
         })
         .collect()

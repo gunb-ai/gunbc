@@ -116,14 +116,14 @@ test fn w_the_plugged_head_fits_the_relief_window_and_the_margin_is_derived() ->
   plugged_head_admits(s: a16_route_subject())
     && um(m: plugged_head_reach()) == 7000
     && um(m: plugged_head_margin(s: a16_route_subject())) == 18500
-    && plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design(), d: a16_wall_design(), rear_bound: micrometer(count: 70000))
+    && plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design, d: a16_wall_design(), rear_bound: micrometer(count: 70000))
 }
 
 test fn w_the_head_admits_until_the_rear_room_runs_out_and_then_refuses() -> Bool {
-  plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design(), d: a16_wall_design(), rear_bound: micrometer(count: 59000))
-    && plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design(), d: a16_wall_design(), rear_bound: micrometer(count: 40500))
-    && !plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design(), d: a16_wall_design(), rear_bound: micrometer(count: 40000))
-    && !plane_on_end_connector_protrusion_admits(reach: micrometer(count: 26000), b: a16_blower_duct_design(), d: a16_wall_design(), rear_bound: micrometer(count: 59000))
+  plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design, d: a16_wall_design(), rear_bound: micrometer(count: 59000))
+    && plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design, d: a16_wall_design(), rear_bound: micrometer(count: 40500))
+    && !plane_on_end_connector_protrusion_admits(reach: plugged_head_reach(), b: a16_blower_duct_design, d: a16_wall_design(), rear_bound: micrometer(count: 40000))
+    && !plane_on_end_connector_protrusion_admits(reach: micrometer(count: 26000), b: a16_blower_duct_design, d: a16_wall_design(), rear_bound: micrometer(count: 59000))
 }
 
 test fn w_the_cable_bend_keepout_is_still_unmeasured_and_still_owed() -> Bool {
@@ -440,8 +440,14 @@ fn gap_at(g: ChassisGap, at: Int) -> Bool {
 test fn w_the_pose_report_says_what_the_types_say() -> Bool {
   let lines = fan_pose_displays(s: a16_route_subject())
   length(list: lines) == 6
-    && string_contains(s: lines[0], pattern: "ADMITTED")
-    && string_contains(s: lines[2], pattern: "REFUSED")
+    && match lines[0] {
+         Absent => false
+         Present { value: first } => string_contains(s: first, pattern: "ADMITTED")
+       }
+    && match lines[2] {
+         Absent => false
+         Present { value: third } => string_contains(s: third, pattern: "REFUSED")
+       }
     && string_contains(s: scroll_is_not_a_second_geometry(s: a16_route_subject()), pattern: "one geometry, not two")
 }
 

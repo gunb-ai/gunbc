@@ -233,6 +233,152 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
         DeclarationRealizationGap { name, .. } => name.clone(), None;
         DeclarationRealizationProfile { grain, .. } => grain.clone(), None;
+        NonCallableDataValueApplied { name, .. } => name.clone(), None;
+    }
+}
+
+/// `(class, name)` key for histogram aggregation over hard diagnostics.
+///
+/// INTERIM hand-Rust scaffold (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting):
+/// total match over `CompilerDiagnostic` variants — no silent widening.
+/// CENSUS LOCATION/KIND AXES for a diagnostic (P1-b): the rendered diagnostic span label and the
+/// selected callee kind a non-callable-application refusal names. Rows carry them so a witness can
+/// assert WHERE the diagnostic is and WHICH selection it names; every other class carries the
+/// neutral axes (`""`, `None`).
+pub fn compile_clean_diagnostic_census_axes(d: &Rc<ErrorNode>) -> (String, Option<String>) {
+    let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
+    let span_label = format!("{}:{}-{}", span.file, span.start, span.end);
+    let kind = match &*d.diagnostic {
+        crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied {
+            selected_kind: crate::v1_std_core::SelectedCalleeKind::ModuleData,
+            ..
+        } => Some("ModuleData".to_string()),
+        crate::v1_std_core::CompilerDiagnostic::NonCallableDataValueApplied {
+            selected_kind: crate::v1_std_core::SelectedCalleeKind::LocalBinding,
+            ..
+        } => Some("LocalBinding".to_string()),
+        _ => None,
+    };
+    (span_label, kind)
+}
+
+/// (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting): a TOTAL match over
+/// `CompilerDiagnostic` — a variant gains a rendered pair only by its arm being written here, and
+/// the census fold reads this one extractor, never a per-consumer guess (gunbc.design_argument::single_authority). The pair TEXT is the
+/// STRINGS THE CHECK SITE ALREADY RENDERED (for the inhabitance pair, the output of the type-shape
+/// renderer `node_type_shape`, authority src/v1/04_types.dag); this projects those strings and never
+/// re-renders (gunbc.design_argument::how_to_work — the producer is named, its output is not re-derived here). An `i64` pair such as
+/// `ArityMismatch`'s is an arity count, not a rendered type shape: its arm is `None` like the
+/// pairless classes, and the census model's `Absent` is the ONLY honest non-pair reading.
+pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(String, String)> {
+    use crate::v1_std_core::CompilerDiagnostic;
+    match d.diagnostic.as_ref() {
+        CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => None,
+        CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => None,
+        CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => None,
+        CompilerDiagnostic::AmbiguousReference { .. } => None,
+        CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => None,
+        CompilerDiagnostic::ArityMismatch { .. } => None,
+        CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => None,
+        CompilerDiagnostic::CallArgumentDuplicate { .. } => None,
+        CompilerDiagnostic::CallArgumentNameUnknown { .. } => None,
+        CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => None,
+        CompilerDiagnostic::CallPositionalDeficit { .. } => None,
+        CompilerDiagnostic::CallPositionalSurplus { .. } => None,
+        // The refusal carries the target NAME and the missing realization FACT, not a rendered
+        // type-shape pair: like the pairless classes its arm is None, and the census model's
+        // `Absent` is the honest reading.
+        CompilerDiagnostic::RefinementCastRefused { .. } => None,
+        CompilerDiagnostic::CastRealizationRefused { .. } => None,
+        CompilerDiagnostic::CircularDependency { .. } => None,
+        CompilerDiagnostic::ComplexityUnknown { .. } => None,
+        CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => None,
+        CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => None,
+        CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => None,
+        CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => None,
+        CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => None,
+        CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => None,
+        CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => None,
+        CompilerDiagnostic::DeclaredTypeNotInhabited { expected, got, .. } => {
+            Some((expected.clone(), got.clone()))
+        }
+        CompilerDiagnostic::DuplicateDeclaration { .. } => None,
+        CompilerDiagnostic::DuplicateModule { .. } => None,
+        CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => None,
+        CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => None,
+        CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => None,
+        CompilerDiagnostic::EmittedSymbolCollision { .. } => None,
+        CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => None,
+        CompilerDiagnostic::EqualityOnFunctionMember { .. } => None,
+        CompilerDiagnostic::EqualityOnInadmissibleType { .. } => None,
+        CompilerDiagnostic::EqualityOptionalityMismatch { .. } => None,
+        CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => None,
+        CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => None,
+        CompilerDiagnostic::FieldNotFound { .. } => None,
+        CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => None,
+        CompilerDiagnostic::GeneratedProviderUnavailable { .. } => None,
+        CompilerDiagnostic::ImportCollidesWithKernelName { .. } => None,
+        CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => None,
+        CompilerDiagnostic::InternalError { .. } => None,
+        CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => None,
+        CompilerDiagnostic::KernelMintShapeMismatch { .. } => None,
+        CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => None,
+        CompilerDiagnostic::MethodExistenceUndecided { .. } => None,
+        CompilerDiagnostic::MethodNotFound { .. } => None,
+        CompilerDiagnostic::MissingAnnotation { .. } => None,
+        CompilerDiagnostic::MissingExport { .. } => None,
+        CompilerDiagnostic::MissingField { .. } => None,
+        CompilerDiagnostic::ModuleFilenameCollision { .. } => None,
+        CompilerDiagnostic::NativeEffectRealizationRefused { .. } => None,
+        CompilerDiagnostic::NativeIngressProgramRefused { .. } => None,
+        CompilerDiagnostic::NonExhaustiveMatch { .. } => None,
+        CompilerDiagnostic::OccurrenceTransportViolation { .. } => None,
+        CompilerDiagnostic::OptionalCastNotEliminated { .. } => None,
+        CompilerDiagnostic::ParseError { .. } => None,
+        CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => None,
+        CompilerDiagnostic::ReceiverTypeUnestablished { .. } => None,
+        CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => None,
+        CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => None,
+        CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => None,
+        CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => None,
+        CompilerDiagnostic::SoleConstructorViolation { .. } => None,
+        CompilerDiagnostic::TestCodeReferenced { .. } => None,
+        CompilerDiagnostic::TextCrossingHasNoImplicitRoute { expected, got, .. } => {
+            Some((expected.clone(), got.clone()))
+        }
+        CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => None,
+        CompilerDiagnostic::TransportEmissionNotModeled { .. } => None,
+        CompilerDiagnostic::TypeAliasCycle { .. } => None,
+        CompilerDiagnostic::TypeArgumentArityMismatch { .. } => None,
+        CompilerDiagnostic::TypeArgumentKindMismatch { .. } => None,
+        CompilerDiagnostic::TypeMismatch { expected, got, .. } => {
+            Some((expected.clone(), got.clone()))
+        }
+        CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => None,
+        CompilerDiagnostic::DeclarationRealizationGap { .. } => None,
+        CompilerDiagnostic::DeclarationRealizationProfile { .. } => None,
+        CompilerDiagnostic::TypeParameterInValuePosition { .. } => None,
+        // INTERIM hand-Rust scaffold, same marker as the pair above
+        // (`CLI_RUN_COMPILE_CLEAN_DIAGNOSTIC_HISTOGRAM_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting): the
+        // measure-vs-production disagreement carries a type-reference NAME and the
+        // production ROUTE that resolved it (its authority src/v1/00_core.dag
+        // render_diagnostic); neither is a rendered expected/got type shape, so the
+        // pairless reading is the honest one — the sibling reading `UnresolvedType`
+        // already gets. A pair is gained only by this arm being rewritten.
+        CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => None,
+        CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => None,
+        CompilerDiagnostic::UnlistedImportUse { .. } => None,
+        CompilerDiagnostic::UnlistedVariantValueUse { .. } => None,
+        CompilerDiagnostic::UnresolvedImport { .. } => None,
+        CompilerDiagnostic::UnresolvedType { .. } => None,
+        CompilerDiagnostic::UnresolvedQualifiedReference { .. } => None,
+        CompilerDiagnostic::VariantCollision { .. } => None,
+        CompilerDiagnostic::VariantNotFound { .. } => None,
+        CompilerDiagnostic::WhereRefinementUnenforced { .. } => None,
+        // The refusal renders a sentence about the applied binding, never an expected/got
+        // type shape: the pairless reading is the honest one (its text authority is the
+        // NonCallableDataValueApplied render arm in src/v1/00_core.dag).
+        CompilerDiagnostic::NonCallableDataValueApplied { .. } => None,
     }
 }
 

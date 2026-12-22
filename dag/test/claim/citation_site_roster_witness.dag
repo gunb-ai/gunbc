@@ -70,23 +70,23 @@ fn cited_side_owner_key(d: DeclRefDisposition) -> String {
 }
 
 fn cited_side_subject_keys() -> List<String> {
-  decl_ref_disposition_roster().map(d => cited_side_subject_key(d: d)).filter(k => k != "")
+  decl_ref_disposition_roster.map(d => cited_side_subject_key(d: d)).filter(k => k != "")
 }
 
 fn cited_side_owner_keys() -> List<String> {
-  decl_ref_disposition_roster().map(d => cited_side_owner_key(d: d)).filter(k => k != "")
+  decl_ref_disposition_roster.map(d => cited_side_owner_key(d: d)).filter(k => k != "")
 }
 
 fn joining_site_count() -> Int {
   let keys = cited_side_subject_keys()
-  length(xs: citation_site_disposition_roster().filter(row => any(keys, k => k == cited_subject_key(cited: row.cited))))
+  length(xs: citation_site_disposition_roster.filter(row => any(keys, k => k == cited_subject_key(cited: row.cited))))
 }
 
 fn forked_site_count() -> Int {
   let owners = cited_side_owner_keys()
   let subjects = cited_side_subject_keys()
   length(
-    xs: citation_site_disposition_roster().filter(
+    xs: citation_site_disposition_roster.filter(
       row =>
         any(owners, k => k == cited_owner_key(cited: row.cited))
           && !any(subjects, k => k == cited_subject_key(cited: row.cited))
@@ -95,7 +95,7 @@ fn forked_site_count() -> Int {
 }
 
 fn duplicated_site_count() -> Int {
-  let rows = citation_site_disposition_roster()
+  let rows = citation_site_disposition_roster
   length(
     xs: rows.filter(
       row =>
@@ -115,11 +115,11 @@ fn arm_count(arm: CitationSiteArm) -> Int {
 }
 
 fn sites_citing_module(module_path: String) -> List<CitationSite> {
-  citation_site_disposition_roster().filter(row => row.cited.module_path == module_path)
+  citation_site_disposition_roster.filter(row => row.cited.module_path == module_path)
 }
 
 fn sites_in_module(module_path: String) -> List<CitationSite> {
-  citation_site_disposition_roster().filter(row => row.citing_module == module_path)
+  citation_site_disposition_roster.filter(row => row.citing_module == module_path)
 }
 
 fn arm_const_section_head(arm: CitationSiteArm) -> String {
@@ -138,7 +138,7 @@ test fn the_projection_seed_path_is_the_registered_artifact() -> Bool {
 
 test fn the_four_arm_consts_hold_every_site_row() -> Bool {
   let arms = all_arms()
-  arm_count(arm: PreExistingCitationDebt) + arm_count(arm: FixtureCarrierCitationExemption) + arm_count(arm: NextRungTriggerCitation) + arm_count(arm: PlantedControlCitation) == length(xs: citation_site_disposition_roster())
+  arm_count(arm: PreExistingCitationDebt) + arm_count(arm: FixtureCarrierCitationExemption) + arm_count(arm: NextRungTriggerCitation) + arm_count(arm: PlantedControlCitation) == length(xs: citation_site_disposition_roster)
     && length(xs: arms) == 4
 }
 
@@ -147,7 +147,7 @@ test fn the_arm_populations_are_the_frozen_ones() -> Bool {
     && arm_count(arm: FixtureCarrierCitationExemption) == fixture_carrier_citation_exemption_rows
     && arm_count(arm: NextRungTriggerCitation) == next_rung_trigger_citation_rows
     && arm_count(arm: PlantedControlCitation) == planted_control_citation_rows
-    && length(xs: citation_site_disposition_roster()) == site_roster_rows
+    && length(xs: citation_site_disposition_roster) == site_roster_rows
 }
 
 test fn no_site_row_is_listed_twice() -> Bool {

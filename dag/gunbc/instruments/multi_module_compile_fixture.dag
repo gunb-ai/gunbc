@@ -97,7 +97,7 @@ type CensusSelector
   = AllBlocking
   | AllRows
   | Classes { classes: List<String>, severity: Severity }
-  | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+  | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity, at: String?, selected_kind: String? }
   | NotLocated { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
   | Filtered { class_filter: ClassFilter, subject_filter: SubjectFilter, severity: Severity }
 
@@ -422,7 +422,25 @@ fn selector_located(
   Located {
     diagnostic_class: diagnostic_class as NonEmptyStr,
     subject_name: subject_name,
-    severity: severity
+    severity: severity,
+    at: none,
+    selected_kind: none
+  }
+}
+
+fn selector_located_at(
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity,
+  at: String?,
+  selected_kind: String?
+) -> CensusSelector {
+  Located {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    severity: severity,
+    at: at,
+    selected_kind: selected_kind
   }
 }
 
