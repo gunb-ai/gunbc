@@ -151,6 +151,20 @@ fn roadmap_operator_acceptance_history_load(layout: gunbc.roadmap.roadmap_event_
   roadmap_operator_acceptance_history_of_read(read: roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)))
 }
 
+fn roadmap_acceptance_dates_of(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> std.types.Map<String, String> {
+  fold(events, init: std.algebra.empty_map(), f: (acc, e) => match e {
+    gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt } => std.algebra.map_insert(m: acc, key: receipt.identity as String, value: receipt.accepted_on as String)
+    gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => acc
+  })
+}
+
+fn roadmap_acceptance_dates_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> std.types.Map<String, String> {
+  match roadmap_operator_acceptance_history_of_read(read: read) {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => std.algebra.empty_map()
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events } => roadmap_acceptance_dates_of(events: events)
+  }
+}
+
 fn roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
   match read {
     gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
