@@ -52,7 +52,7 @@ import gunbc.compute.remote_build {
   remote_build_request_words, remote_build_request_work,
   remote_build_execution_requirements_isolated,
 }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_host_is_serving_candidate }
 import gunbc.compute.remote_build_wire { remote_build_serve_answer, remote_build_capacity_body, remote_build_capacity_retry_floor, ServeHostFull, remote_build_serve_exit_code }
 import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
 import gunbc.compute.remote_build { RemoteBuildHostAnswer, HostCannotServe, remote_build_answer_from_exit }
@@ -83,7 +83,7 @@ import gunbc.compute.remote_build_client {
   remote_build_hosts_eligible_at, remote_build_hosts_waiting_after, remote_build_candidates_of_hosts,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
-  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_wait_deadline_within, remote_build_next_resend_admitted,
+  RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_wait_deadline_within, remote_build_next_probe_admitted,
   remote_build_request_leg_kind, RemoteBuildWaitDeadline,
   remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
@@ -102,14 +102,24 @@ import gunbc.compute.remote_build_client {
   RemoteTestRounds, RemoteTestRound, remote_test_summary_line, remote_build_walk_reattach,
   remote_build_snapshot_commit_args,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
-  remote_build_client_job_root, remote_build_client_job_root_child, remote_build_reattach_probe_words,
+  remote_build_client_job_root, remote_build_client_job_root_child, remote_build_client_receipt_root, remote_build_reattach_probe_words,
 }
 import extdeps.tools.coreutils_stat { PathIsDirectory, PathIsSymbolicLink, PathIsOtherFileType, PathFileTypeUnobservable, coreutils_stat_path_file_type_of }
 import extdeps.rust.cargo { cargo_default_target_dir }
-import gunbc.cli_dispatch_surface { gunbc_remote_build_operation_binding }
 import gunbc.compute.remote_build_wire { remote_build_leg_probe_key }
 import gunbc.compute.remote_build_serve_front_door { remote_build_door_attempt_key }
 import gunbc.compute.restricted_request_attempt { restricted_request_attempt_key }
+import gunbc.compute.remote_build_client {
+  remote_build_leg_answer_by, remote_build_leg_answer_margin, remote_build_host_leg_ceiling, HostLegCeilingDerived, HostLegCeilingRefused,
+  remote_build_reattach_deadline_within, remote_build_last_answer_by, WaitBoundByLegDeadline,
+  remote_build_reattach_deadline_after, remote_build_probe_admitted, remote_build_reattach_probe_seconds,
+}
+import gunbc.compute.unit_bounds { compute_unit_lease_margin }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_times_for_host, RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused }
+import gunbc.compute.remote_build_serve { remote_build_forced_command_words }
+import gunbc.compute.remote_build { HostLegDeadlineReached, remote_build_readback_of }
+import gunbc.compute.remote_build_wire { ServeLegDeadlineReached, remote_build_leg_ceiling_argument }
+import std.delivery { ObservedFinished, is_settled }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
@@ -248,7 +258,8 @@ fn w_job_root_outside_the_cargo_target(job_root: String, facts: WCargoTargetFact
 }
 
 test fn the_job_root_is_the_owner_only_child_of_the_remote_receipt_channel() -> Bool {
-  remote_build_client_job_root() == join([gunbc_remote_build_operation_binding().receipt.path, "/", remote_build_client_job_root_child], "")
+  remote_build_client_job_root() == join([remote_build_client_receipt_root, "/", remote_build_client_job_root_child], "")
+    && remote_build_client_receipt_root == ".gunbc-remote-receipts"
 }
 
 test fn the_job_root_is_outside_the_cargo_target_when_cargo_target_dir_is_set() -> Bool {
@@ -496,6 +507,18 @@ test fn the_send_leg_overrun_refusal_names_the_host_and_the_snapshot() -> Bool {
     && string_contains(s: detail, pattern: "walk stops")
 }
 
+test fn srv1_is_off_the_dispatch_roster_and_a_pin_of_it_is_refused_while_its_installation_rows_stay() -> Bool {
+  !any(remote_build_serving_hosts(), h => h == operator_host_srv1)
+    && !any(remote_build_pinned_candidates(pin: none), c => c.host == operator_host_srv1)
+    && match remote_build_host_pin(text: Present { value: operator_host_srv1 as String }) {
+      Present { value: PinOffRoster { pin, roster } } => pin == (operator_host_srv1 as String) && !any(roster, h => h == operator_host_srv1) && count(roster) > 0
+      _ => false
+    }
+    && remote_build_host_is_restricted_compile(host: operator_host_srv1)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
+    && remote_build_host_is_serving_candidate(host: operator_host_srv1)
+}
+
 fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
   second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: d, now: now)))
 }
@@ -539,27 +562,27 @@ test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
   let gate = remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   let unknown = remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   match compile {
-    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote compile: entry must be a .dag file under dag/")
+    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc compile: entry must be a .dag file under dag/")
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }
     && match gate {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: gate is not offered remotely")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "remote-build client: gate is not offered remotely")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
     && match unknown {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile, test or cargo; got deploy")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile or test; got deploy")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
 }
 
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
-  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile, test or cargo; got deploy")
+  let d = remote_build_operator_cli_not_sent_document(reason: "remote-build client: OPERATION must be compile or test; got deploy")
   string_contains(s: d, pattern: "\"served\": false")
     && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
-    && string_contains(s: d, pattern: "OPERATION must be compile, test or cargo; got deploy")
+    && string_contains(s: d, pattern: "OPERATION must be compile or test; got deploy")
 }
 
 test fn the_remote_verb_reads_an_empty_option_as_absent() -> Bool {
@@ -656,9 +679,10 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
       match w_request() {
         Absent => false
         Present { value: request } => {
+          let run_bound = remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none)
           let waited = remote_build_reattach_loop(
             context: context, worktree: "wt", request: request, candidate: candidate,
-            deadline: remote_build_wait_deadline_within(own: w_supplied_seat_term_deadline(started: started), caller: none),
+            bound: run_bound, deadline: run_bound,
             attach: RemoteBuildAttachKey { tree: w_commit(), host: candidate.host },
             last: capacity, open: open,
             resends: 2, capacity_full: 1, deliveries: [], remaining: 0,
@@ -701,8 +725,8 @@ test fn a_bounded_caller_ends_at_its_bound_with_a_receipt() -> Bool {
   bounded.at == started + 1740 && match bounded.bound_by { WaitBoundByCaller => true  _ => false }
     && unbounded.at == own && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
     && longer.at == own && match longer.bound_by { WaitBoundBySeatTerm => true  _ => false }
-    && !remote_build_next_resend_admitted(now: started + 1500, deadline: bounded.at)
-    && remote_build_next_resend_admitted(now: started + 1500, deadline: unbounded.at)
+    && !remote_build_next_probe_admitted(now: started + 1500, deadline: bounded.at)
+    && remote_build_next_probe_admitted(now: started + 1500, deadline: unbounded.at)
     && receipt.contains("\"window\": \"spent\"") && receipt.contains("\"bound_by\": \"caller\"")
     && receipt.contains(concat("\"attach_tree\": \"", w_commit_hex)) && receipt.contains("\"attach_host\": \"srv3\"")
 }
@@ -760,7 +784,7 @@ fn w_stopped_waited(stop: RemoteBuildWalkStop?) -> RemoteBuildWaitedWalk {
 }
 
 fn w_supplied_send(candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
-  RemoteBuildHostTry { answer: HostRefusedRequest { detail: "the supplied send answered without a network" }, delivery: Present { value: RemoteBuildDeliveryRecord { host: candidate.host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none } } }
+  RemoteBuildHostTry { answer: HostRefusedRequest { detail: "the supplied send answered without a network" }, delivery: Present { value: RemoteBuildDeliveryRecord { host: candidate.host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none, answer_by: none } } }
 }
 
 fn w_drive_state() -> RemoteBuildDriveState {
@@ -1407,7 +1431,7 @@ test fn no_refusal_but_a_moved_environment_is_sent_again() -> Bool {
 data w_first_cleanup_refusal: String = "rm: cannot remove '/var/lib/gunbc-compile/staging/first': Device or resource busy"
 
 fn w_driven_delivering(host: HostIdentity, answer: RemoteBuildHostAnswer, payload_bytes: Int, staging_cleanup: String?) -> RemoteBuildDriven {
-  RemoteBuildDriven { step: RemoteBuildAnswered { host: host, answer: answer }, passed: [], deliveries: [RemoteBuildDeliveryRecord { host: host, commit: w_commit(), payload_bytes: payload_bytes, staging_cleanup: staging_cleanup }], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() }
+  RemoteBuildDriven { step: RemoteBuildAnswered { host: host, answer: answer }, passed: [], deliveries: [RemoteBuildDeliveryRecord { host: host, commit: w_commit(), payload_bytes: payload_bytes, staging_cleanup: staging_cleanup, answer_by: none }], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() }
 }
 
 fn w_retried_run(first_cleanup: String?) -> RemoteBuildRun {
@@ -1428,4 +1452,107 @@ test fn a_retried_request_keeps_the_first_payloads_unreleased_staging_on_its_rec
     && string_contains(s: receipt, pattern: "Device or resource busy")
     && string_contains(s: receipt, pattern: "\"retries\": 1")
     && remote_build_run_clean(run: released)
+}
+
+test fn the_request_leg_stops_waiting_at_the_hosts_leg_deadline_plus_a_declared_margin() -> Bool {
+  let sent: EpochSecs = 1000
+  let far = Present { value: RemoteBuildWaitDeadline { at: sent + 9000, bound_by: WaitBoundBySeatTerm } }
+  let near = Present { value: RemoteBuildWaitDeadline { at: sent + 1200, bound_by: WaitBoundByCaller } }
+  let answer_by = remote_build_leg_answer_by(ceiling: second(count: 2135), sent_at: sent)
+  let margin = second_count(s: remote_build_leg_answer_margin())
+  margin == compute_unit_lease_margin() + second_count(s: serving_probe_cold_answer_read)
+    && answer_by == sent + 2135 + (margin as Int)
+    && second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: far, now: Present { value: sent }, answer_by: Present { value: answer_by }))) == 2135 + margin
+    && second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: far, now: Present { value: sent }))) == 9000
+    && second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: near, now: Present { value: sent }, answer_by: Present { value: answer_by }))) == 1200
+    && second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: none, now: Present { value: sent }, answer_by: Present { value: answer_by }))) == 2135 + margin
+}
+
+fn w_rendered_leg_word(host: HostIdentity) -> String? {
+  let times = match restricted_compile_times_for_host(host: host) {
+    RestrictedCompileTimesDerived { times } => Present { value: times }
+    RestrictedCompileTimesMeasuring { times, host: _, architecture: _, read_obligation: _ } => Present { value: times }
+    RestrictedCompileTimesRefused { reason: _ } => none
+  }
+  match times {
+    Absent => none
+    Present { value: t } =>
+      remote_build_forced_command_words(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }, times: t)
+        |> map(w => w as String)
+        |> filter(w => starts_with(s: w, prefix: concat(remote_build_leg_ceiling_argument as String, "=")))
+        |> first
+  }
+}
+
+test fn the_leg_ceiling_the_client_waits_on_is_the_one_its_hosts_door_is_rendered_with() -> Bool {
+  remote_build_serving_hosts() |> all(h => match remote_build_host_leg_ceiling(host: h) {
+    HostLegCeilingDerived { ceiling } => match w_rendered_leg_word(host: h) {
+      Present { value: w } => w == concat(concat(remote_build_leg_ceiling_argument as String, "="), nat_to_decimal_string(value: second_count(s: ceiling)))
+      Absent => false
+    }
+    HostLegCeilingRefused { reason: _ } => false
+  })
+}
+
+fn w_delivered(host: HostIdentity, answer_by: EpochSecs?) -> RemoteBuildDeliveryRecord {
+  RemoteBuildDeliveryRecord { host: host, commit: w_commit(), payload_bytes: 12, staging_cleanup: none, answer_by: answer_by }
+}
+
+test fn a_reattach_after_an_accepted_leg_ends_at_that_legs_deadline_with_a_typed_bound() -> Bool {
+  let own = RemoteBuildWaitDeadline { at: 99000, bound_by: WaitBoundBySeatTerm }
+  let deliveries = [w_delivered(host: operator_host_srv4, answer_by: Present { value: 4000 }), w_delivered(host: operator_host_srv3, answer_by: Present { value: 7000 }), w_delivered(host: operator_host_srv4, answer_by: Present { value: 5000 })]
+  let bounded = remote_build_reattach_deadline_within(deadline: own, answer_by: remote_build_last_answer_by(deliveries: deliveries, host: operator_host_srv4))
+  let unbounded = remote_build_reattach_deadline_within(deadline: own, answer_by: remote_build_last_answer_by(deliveries: deliveries, host: operator_host_srv14))
+  let caller_first = remote_build_reattach_deadline_within(deadline: RemoteBuildWaitDeadline { at: 4500, bound_by: WaitBoundByCaller }, answer_by: Present { value: 5000 })
+  let receipt = serialize_json(v: remote_build_reattach_json(r: ReattachWindowSpent { resends: 0, capacity_full: 0, bound_by: bounded.bound_by, attach: RemoteBuildAttachKey { tree: w_commit(), host: operator_host_srv4 } }))
+  bounded.at == 5000 && match bounded.bound_by { WaitBoundByLegDeadline => true  _ => false }
+    && unbounded.at == 99000 && match unbounded.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && caller_first.at == 4500 && match caller_first.bound_by { WaitBoundByCaller => true  _ => false }
+    && !remote_build_next_probe_admitted(now: 5000 - (second_count(s: remote_build_leg_answer_margin()) as Int), deadline: bounded.at)
+    && receipt.contains("leg-deadline")
+}
+
+test fn a_door_that_stopped_its_child_at_the_leg_deadline_is_a_settled_typed_answer() -> Bool {
+  let bytes = match remote_build_serve_answer(ending: ServeLegDeadlineReached, text: "remote-build: the serving child reached the request's leg deadline") {
+    CliWirePrintable { bytes, exit: _ } => bytes
+    CliWireUnprintable { cause: _ } => ""
+  }
+  let read = remote_build_answer_from_exit(exit_code: remote_build_serve_exit_code(e: ServeLegDeadlineReached), stdout: bytes, stderr: "")
+  let misexited = remote_build_answer_from_exit(exit_code: 5, stdout: bytes, stderr: "")
+  (match read { HostLegDeadlineReached { detail } => string_contains(s: detail, pattern: "leg deadline")  _ => false })
+    && !remote_build_answer_moves_on(a: read)
+    && !remote_build_reattach_opens(a: read)
+    && is_settled(d: remote_build_delivery_of(a: read))
+    && (match remote_build_readback_of(a: read) { ObservedFinished { answer: _ } => true  _ => false })
+    && remote_build_answer_word(a: read) == "leg-deadline-reached"
+    && (match misexited { HostOutcomeUnknown { detail: _ } => true  _ => false })
+}
+
+test fn a_resend_during_reattach_moves_the_bound_to_the_new_attempts_leg_deadline_within_the_run_bound() -> Bool {
+  let run_bound = RemoteBuildWaitDeadline { at: 9000, bound_by: WaitBoundBySeatTerm }
+  let first = remote_build_reattach_deadline_within(deadline: run_bound, answer_by: Present { value: 4000 })
+  let resent = remote_build_reattach_deadline_after(bound: run_bound, current: first, delivery: Present { value: w_delivered(host: operator_host_srv4, answer_by: Present { value: 6500 }) })
+  let resent_late = remote_build_reattach_deadline_after(bound: run_bound, current: first, delivery: Present { value: w_delivered(host: operator_host_srv4, answer_by: Present { value: 9900 }) })
+  let nothing_sent = remote_build_reattach_deadline_after(bound: run_bound, current: first, delivery: none)
+  first.at == 4000
+    && resent.at == 6500 && match resent.bound_by { WaitBoundByLegDeadline => true  _ => false }
+    && resent_late.at == 9000 && match resent_late.bound_by { WaitBoundBySeatTerm => true  _ => false }
+    && nothing_sent.at == 4000 && match nothing_sent.bound_by { WaitBoundByLegDeadline => true  _ => false }
+    && remote_build_resend_admitted(now: 6500 - (second_count(s: remote_build_step_budget()) as Int), deadline: resent.at)
+    && !remote_build_resend_admitted(now: 6500 - (second_count(s: remote_build_step_budget()) as Int), deadline: first.at)
+}
+
+test fn a_readback_probe_is_admitted_until_the_attempts_deadline_even_where_a_resend_no_longer_fits() -> Bool {
+  let answer_by: EpochSecs = 10000
+  let left = 1300
+  let interval = second_count(s: remote_build_reattach_interval()) as Int
+  let probe = remote_build_reattach_probe_seconds() as Int
+  probe > 0
+    && interval + probe < left
+    && remote_build_next_probe_admitted(now: answer_by - left, deadline: answer_by)
+    && remote_build_probe_admitted(now: answer_by - left + interval, deadline: answer_by)
+    && !remote_build_resend_admitted(now: answer_by - left + interval, deadline: answer_by)
+    && remote_build_resend_admitted(now: answer_by - left + interval, deadline: answer_by + 9000)
+    && !remote_build_next_probe_admitted(now: answer_by - interval - probe + 1, deadline: answer_by)
+    && !remote_build_probe_admitted(now: answer_by - probe + 1, deadline: answer_by)
 }

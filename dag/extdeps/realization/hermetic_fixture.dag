@@ -1,5 +1,6 @@
 module extdeps.realization.hermetic_fixture
 
+import std.retention { CapacityUnbounded, CapacityUnobserved, ReleasedAtOwnerScopeExit, ReleasedNever }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.optional { Absent }
@@ -26,10 +27,6 @@ import std.cache_interface {
   TtlExpiry,
   ManualPurge,
   Repo,
-  CapacityUnbounded,
-  CapacityUnobserved,
-  ReleasedAtProviderScopeExit,
-  ReleasedNever,
 }
 import std.measure { second }
 
@@ -109,7 +106,7 @@ data hermetic_fixture_in_process_facts: CacheInterfaceCatalogFacts = {
   placement: {
     value_shape: StructuredArtifact
     locality: InProcess
-    retention: { release_policy: ReleasedAtProviderScopeExit, capacity: CapacityUnbounded }
+    retention: { release_policy: ReleasedAtOwnerScopeExit, capacity: CapacityUnbounded }
     atomicity: PerFile
     auth: None
     read_latency: InProcessNs

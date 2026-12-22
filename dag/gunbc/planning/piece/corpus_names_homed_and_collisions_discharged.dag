@@ -1,6 +1,8 @@
 module gunbc.planning.piece.corpus_names_homed_and_collisions_discharged
 
 import gunbc.planning.piece { Piece, pid, minted, NamespaceOwner, creates, owed_tests, NewModule, new_module }
+import gunbc.planning.piece.repository_source_cutover { repository_source_cutover }
+import gunbc.planning.piece.native_seven_names_homed { native_seven_names_homed }
 import gunbc.planning.piece.compiler_closure_names_homed_and_types_merged { compiler_closure_names_homed_and_types_merged }
 import gunbc.planning.piece.full_path_direct_read { full_path_direct_read }
 import gunbc.planning.piece.v1_one_type_checker { v1_one_type_checker }
@@ -15,6 +17,13 @@ data corpus_names_homed_and_collisions_discharged: Piece = Piece {
   name: "Every production module uses only declared names spelled by their paths",
   produces: [creates(module_path: corpus_is_import_free_module)],
   delivers: [],
-  needs: [compiler_closure_names_homed_and_types_merged.id, full_path_direct_read.id, v1_one_type_checker.id, declaration_identity_switchover.id],
+  needs: [
+    repository_source_cutover.id,
+    native_seven_names_homed.id,
+    compiler_closure_names_homed_and_types_merged.id,
+    full_path_direct_read.id,
+    v1_one_type_checker.id,
+    declaration_identity_switchover.id,
+  ],
   checks: [owed_tests(module_path: corpus_is_import_free_module)],
 }

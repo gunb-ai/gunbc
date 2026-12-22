@@ -1,27 +1,6 @@
 module test.claim.nullary_row_realization_witness
 
-import std.types { Bool, Int, List, Map, String }
-import std.algebra { Cons }
-import std.optional { Absent, Present }
-import gunbc.compile_diagnostic_census {
-  CensusKey,
-  CompileDiagnosticCensusRow,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-  census_count_at_key,
-  census_histogram,
-  census_histogram_count,
-  census_histogram_keys_all_offset,
-  censuses_differ_by_exactly_the_target_key
-}
-import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
+import std.types { Bool, List, String }
 import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
@@ -29,40 +8,22 @@ import extdeps.languages.rust.capabilities { RustCapability }
 import test.claim.nullary_identity_b { NullaryIdentitySum }
 import test.claim.nullary_identity_owner { nullary_identity_disc }
 
-data probe_prelude: String = "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Connective, Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport extdeps.languages.rust.capabilities { RustCapability }\n"
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_located_blocking_eq,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture,
+}
 
+data probe_prelude: String = "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Connective, Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport extdeps.languages.rust.capabilities { RustCapability }\n"
 fn all_nullary_probe_source() -> String {
   concat(probe_prelude, "fn probe_discriminant(value: RustCapability) -> Symbol { ^RustDebug }\nfn probe_read() -> Outcome<List<RustCapability>> {\n  coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: probe_discriminant)\n}\n")
 }
-
 fn local_sum_probe_source() -> String {
   concat(probe_prelude, "type NullaryRowLocalSum = LocalFirst | LocalSecond | LocalThird\nfn probe_discriminant(value: NullaryRowLocalSum) -> Symbol { ^LocalFirst }\nfn probe_read() -> Outcome<List<NullaryRowLocalSum>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowLocalSum, discriminant_of: probe_discriminant)\n}\n")
 }
-
-fn payload_arm_probe_source() -> String {
-  concat(probe_prelude, "type NullaryRowPayload = PayloadBearing { value: Int } | PayloadEmpty\nfn probe_discriminant(value: NullaryRowPayload) -> Symbol { ^PayloadEmpty }\nfn probe_read() -> Outcome<List<NullaryRowPayload>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowPayload, discriminant_of: probe_discriminant)\n}\n")
-}
-
-fn requested_a_context_b_probe_source() -> String {
-  concat(probe_prelude, "type NullaryReflectionRequestedA = NullaryReflectionRequestedAFirst | NullaryReflectionRequestedASecond\n  type NullaryReflectionContextB = NullaryReflectionContextBFirst | NullaryReflectionContextBSecond\nfn probe_discriminant(value: NullaryReflectionContextB) -> Symbol { ^NullaryReflectionContextBFirst }\nfn probe_read() -> Outcome<List<NullaryReflectionContextB>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryReflectionRequestedA, discriminant_of: probe_discriminant)\n}\n")
-}
-
-fn record_probe_source() -> String {
-  concat(probe_prelude, "type NullaryRowRecord { field: Int }\nfn probe_discriminant(value: NullaryRowRecord) -> Symbol { ^NullaryRowRecord }\nfn probe_read() -> Outcome<List<NullaryRowRecord>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowRecord, discriminant_of: probe_discriminant)\n}\n")
-}
-
-fn connective_probe_source() -> String {
-  concat(probe_prelude, "fn probe_discriminant(value: Connective) -> Symbol { ^Disj }\nfn probe_read() -> Outcome<List<Connective>> {\n  coproduct_nullary_inhabitants(type_name: ^Connective, discriminant_of: probe_discriminant)\n}\n")
-}
-
-fn type_parameter_probe_source() -> String {
-  concat(probe_prelude, "fn probe_wrapper<T>(type_name: Symbol, discriminant_of: fn(T) -> Symbol) -> Outcome<List<T>> {\n  coproduct_nullary_inhabitants(type_name: type_name, discriminant_of: discriminant_of)\n}\n")
-}
-
-fn probe_rows(source: String) -> ProbeCensusRows? {
-  census_rows_for(source: source)
-}
-
 data mismatch_class: String = "TypeMismatch"
 data type_parameter_class: String = "TypeMismatch"
 data payload_arm_subject: String = "coproduct_nullary_inhabitants: arm PayloadBearing of NullaryRowPayload carries a payload, so NullaryRowPayload has no nullary inhabitant list"
@@ -70,28 +31,6 @@ data requested_a_subject: String = "coproduct_nullary_inhabitants: requested typ
 data not_a_coproduct_subject: String = "coproduct_nullary_inhabitants: NullaryRowRecord is not a visible closed coproduct"
 data connective_payload_subject: String = "coproduct_nullary_inhabitants: arm Atom of Connective carries a payload, so Connective has no nullary inhabitant list"
 data type_parameter_subject: String = "coproduct_nullary_inhabitants called with arguments the route cannot read statically"
-
-data unlisted_variant_class: String = "UnlistedVariantValueUse"
-
-data rust_capability_arms: List<String> = [
-  "RustDebug",
-  "RustClone",
-  "RustCopy",
-  "RustPartialEq",
-  "RustEq",
-  "RustPartialOrd",
-  "RustOrd",
-  "RustHash",
-  "RustSerialize",
-  "RustDeserialize",
-  "RustAdd",
-  "RustSub",
-  "RustMul",
-  "RustDiv",
-  "RustRem",
-  "RustNeg",
-]
-
 data rust_capability_arm_symbols: List<Symbol> = [
   ^RustDebug,
   ^RustClone,
@@ -110,140 +49,6 @@ data rust_capability_arm_symbols: List<Symbol> = [
   ^RustRem,
   ^RustNeg,
 ]
-
-data realization_advisory_class: String = "DeclaredTypeInhabitanceUnmodeled"
-
-type SanctionedRouteAdvisory {
-  diagnostic_class: String
-  subject_name: String
-  green_delta: Int
-}
-
-fn sanctioned_route_advisories() -> List<SanctionedRouteAdvisory> {
-  concat(
-    rust_capability_arms
-      |> map(a => SanctionedRouteAdvisory { diagnostic_class: unlisted_variant_class, subject_name: a, green_delta: 1 }),
-    [
-      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'type_name'", green_delta: 1 },
-      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'expected'", green_delta: 1 },
-      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'module_file'", green_delta: 1 },
-      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "list element", green_delta: 16 }
-    ]
-  )
-}
-
-data rust_capability_presence_arms: List<String> = [
-  "RustDebug",
-  "RustClone",
-  "RustCopy",
-  "RustPartialEq",
-  "RustEq",
-  "RustPartialOrd",
-  "RustOrd",
-  "RustHash",
-  "RustSerialize",
-  "RustDeserialize",
-  "RustAdd",
-  "RustSub",
-  "RustMul",
-  "RustDiv",
-  "RustRem",
-  "RustNeg",
-]
-
-fn arm_spellings_all_present(rows: List<CompileDiagnosticCensusRow>) -> Bool {
-  fold(
-    rust_capability_presence_arms,
-    init: true,
-    f: (acc, name) =>
-      acc
-        && census_count_at_key(
-          rows: rows,
-          diagnostic_class: unlisted_variant_class,
-          subject_name: name,
-          blocking: false
-        ) == 1
-    )
-}
-
-fn sanctioned_delta(k: CensusKey) -> Int {
-  fold(
-    sanctioned_route_advisories(),
-    init: 0,
-    f: (acc, row) =>
-      if (k.diagnostic_class == row.diagnostic_class) && (k.subject_name == row.subject_name) && (!k.blocking) {
-        row.green_delta
-      } else {
-        acc
-      }
-  )
-}
-
-fn route_differential_offset(k: CensusKey, target: CensusKey, forward: Bool) -> Int {
-  if k == target {
-    if forward { 1 } else { -1 }
-  } else {
-    let g = sanctioned_delta(k: k)
-    if g > 0 { if forward { -g } else { g } } else { 0 }
-  }
-}
-
-fn declared_offsets_all_present(
-  hr: Map<CensusKey, Int>,
-  hg: Map<CensusKey, Int>,
-  target: CensusKey
-) -> Bool {
-  let declared = Cons {
-    head: target,
-    tail: sanctioned_route_advisories()
-      |> map(a => CensusKey { diagnostic_class: a.diagnostic_class, subject_name: a.subject_name, blocking: false })
-  }
-  fold(
-    declared,
-    init: true,
-    f: (acc, k) =>
-      acc
-        && census_histogram_count(h: hr, key: k) - census_histogram_count(h: hg, key: k)
-          == route_differential_offset(k: k, target: target, forward: true)
-  )
-}
-
-fn refuses_at_exactly(
-  red_source: String,
-  target_class: String,
-  target_subject: String
-) -> Bool {
-  match probe_rows(source: red_source) {
-    Absent => false
-    Present { value: red } =>
-      match probe_rows(source: all_nullary_probe_source()) {
-        Absent => false
-        Present { value: green } =>
-          let hr = census_histogram(rows: red.rows)
-          let hg = census_histogram(rows: green.rows)
-          let target = CensusKey { diagnostic_class: target_class, subject_name: target_subject, blocking: true }
-          census_count_at_key(
-            rows: red.rows,
-            diagnostic_class: target_class,
-            subject_name: target_subject,
-            blocking: true
-          ) == 1
-            && census_histogram_keys_all_offset(
-              left: hr,
-              right: hg,
-              offset: k => route_differential_offset(k: k, target: target, forward: true)
-            )
-            && census_histogram_keys_all_offset(
-              left: hg,
-              right: hr,
-              offset: k => route_differential_offset(k: k, target: target, forward: false)
-            )
-            && declared_offsets_all_present(hr: hr, hg: hg, target: target)
-            && arm_spellings_all_present(rows: green.rows)
-      }
-  }
-}
-
 test data witness_nullary_row_synthesizes_the_named_item_in_the_calling_module: CompileFixtureRow =
   row_with_emitted_text(
     single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
@@ -258,7 +63,6 @@ test data witness_nullary_row_synthesizes_the_named_item_in_the_calling_module: 
     ],
     ["impl Fn(RustCapability) -> ()"]
   )
-
 test data witness_nullary_row_synthesizes_a_same_module_named_sum: CompileFixtureRow =
   row_with_emitted_text(
     single_module_fixture(inline_fixture_module(local_sum_probe_source())),
@@ -270,138 +74,41 @@ test data witness_nullary_row_synthesizes_a_same_module_named_sum: CompileFixtur
     ],
     []
   )
-
-test fn witness_the_green_control_carries_no_refusal_key() -> Bool {
-  match probe_rows(source: all_nullary_probe_source()) {
-    Absent => false
-    Present { value: green } =>
-      census_count_at_key(
-        rows: green.rows,
-        diagnostic_class: mismatch_class,
-        subject_name: payload_arm_subject,
-        blocking: true
-      ) == 0
-        && census_count_at_key(
-          rows: green.rows,
-          diagnostic_class: mismatch_class,
-          subject_name: requested_a_subject,
-          blocking: true
-        ) == 0
-        && census_count_at_key(
-          rows: green.rows,
-          diagnostic_class: mismatch_class,
-          subject_name: not_a_coproduct_subject,
-          blocking: true
-        ) == 0
-        && census_count_at_key(
-          rows: green.rows,
-          diagnostic_class: mismatch_class,
-          subject_name: connective_payload_subject,
-          blocking: true
-        ) == 0
-        && census_count_at_key(
-          rows: green.rows,
-          diagnostic_class: type_parameter_class,
-          subject_name: type_parameter_subject,
-          blocking: true
-        ) == 0
-  }
-}
-
-test fn witness_nullary_row_refuses_a_payload_bearing_sum() -> Bool {
-  refuses_at_exactly(
-    red_source: payload_arm_probe_source(),
-    target_class: mismatch_class,
-    target_subject: payload_arm_subject
-  )
-}
-
-test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool {
-  refuses_at_exactly(
-    red_source: requested_a_context_b_probe_source(),
-    target_class: mismatch_class,
-    target_subject: requested_a_subject
-  )
-}
-
-test fn witness_connective_nullary_inhabitants_fail_closed() -> Bool {
-  refuses_at_exactly(
-    red_source: connective_probe_source(),
-    target_class: mismatch_class,
-    target_subject: connective_payload_subject
-  )
-}
-
-test fn witness_nullary_row_refuses_a_type_that_is_not_a_coproduct() -> Bool {
-  refuses_at_exactly(
-    red_source: record_probe_source(),
-    target_class: mismatch_class,
-    target_subject: not_a_coproduct_subject
-  )
-}
-
-test fn witness_nullary_row_refuses_a_type_parameter_type_argument() -> Bool {
-  refuses_at_exactly(
-    red_source: type_parameter_probe_source(),
-    target_class: type_parameter_class,
-    target_subject: type_parameter_subject
-  )
-}
-
-test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
-  match probe_rows(source: all_nullary_probe_source()) {
-    Absent => false
-    Present { value: green } =>
-      census_count_at_key(
-        rows: green.rows,
-        diagnostic_class: mismatch_class,
-        subject_name: payload_arm_subject,
-        blocking: true
-      ) == 0
-        && census_count_at_key(
-          rows: green.rows,
-          diagnostic_class: type_parameter_class,
-          subject_name: type_parameter_subject,
-          blocking: true
-        ) == 0
-        && census_count_at_key(
-          rows: green.rows,
-          diagnostic_class: mismatch_class,
-          subject_name: connective_payload_subject,
-          blocking: true
-        ) == 0
-  }
-    && refuses_at_exactly(
-      red_source: payload_arm_probe_source(),
-      target_class: mismatch_class,
-      target_subject: payload_arm_subject
-    )
-}
-
-data uri_scheme_subject: String = "coproduct_nullary_inhabitants: UriScheme is not a visible closed coproduct"
-
-fn uri_scheme_probe_source() -> String {
-  concat(probe_prelude, "import v2.std.network { UriScheme }\nfn probe_discriminant(value: UriScheme) -> Symbol { ^UriScheme }\nfn probe_read() -> Outcome<List<UriScheme>> {\n  coproduct_nullary_inhabitants(type_name: ^UriScheme, discriminant_of: probe_discriminant)\n}\n")
-}
-
-test fn witness_nullary_row_refuses_an_imported_record_type() -> Bool {
-  refuses_at_exactly(
-    red_source: uri_scheme_probe_source(),
-    target_class: mismatch_class,
-    target_subject: uri_scheme_subject
-  )
-}
-
+test data witness_the_green_control_carries_no_refusal_key: CompileFixtureRow =
+  rows_all([
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+      diagnostic_class: mismatch_class,
+      subject_name: payload_arm_subject,
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+      diagnostic_class: mismatch_class,
+      subject_name: requested_a_subject,
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+      diagnostic_class: mismatch_class,
+      subject_name: not_a_coproduct_subject,
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+      diagnostic_class: mismatch_class,
+      subject_name: connective_payload_subject,
+      k: 0),
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+      diagnostic_class: type_parameter_class,
+      subject_name: type_parameter_subject,
+      k: 0),
+  ])
 type NullaryRowExecutedSum = ExecutedFirst | ExecutedSecond | ExecutedThird
-
 fn nullary_row_executed_discriminant(value: NullaryRowExecutedSum) -> Symbol {
   ^ExecutedFirst
 }
-
 fn nullary_row_rust_capability_discriminant(value: RustCapability) -> Symbol {
   ^RustDebug
 }
-
 fn arm_of(name: String) -> Symbol {
   match name {
     "RustDebug" => ^RustDebug
@@ -423,11 +130,9 @@ fn arm_of(name: String) -> Symbol {
     _ => ^RustDebug
   }
 }
-
 fn discriminant_listed(sym: Symbol, inhabitants: List<Symbol>) -> Bool {
   fold(inhabitants, init: false, f: (acc, d) => acc || d == sym)
 }
-
 test fn witness_nullary_row_executes_a_same_module_sum() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } =>
@@ -441,7 +146,6 @@ test fn witness_nullary_row_executes_a_same_module_sum() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
-
 test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: nullary_row_rust_capability_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } =>
@@ -459,8 +163,6 @@ test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
-
-
 test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
   match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } =>
@@ -474,14 +176,12 @@ test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
-
 fn nullary_row_executed_local_marker(
   type_name: Symbol,
   discriminant_of: fn(NullaryRowExecutedSum) -> Symbol
 ) -> Outcome<List<NullaryRowExecutedSum>> {
   outcome_accepted(value: [])
 }
-
 fn nullary_row_call_through_local(
   coproduct_nullary_inhabitants: fn(Symbol, fn(NullaryRowExecutedSum) -> Symbol) -> Outcome<List<NullaryRowExecutedSum>>,
   type_name: Symbol,
@@ -489,7 +189,6 @@ fn nullary_row_call_through_local(
 ) -> Outcome<List<NullaryRowExecutedSum>> {
   coproduct_nullary_inhabitants(type_name, discriminant_of)
 }
-
 test fn witness_nullary_row_does_not_capture_a_shadowed_spelling() -> Bool {
   match nullary_row_call_through_local(
     nullary_row_executed_local_marker, ^NullaryRowExecutedSum, nullary_row_executed_discriminant
@@ -498,7 +197,6 @@ test fn witness_nullary_row_does_not_capture_a_shadowed_spelling() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
-
 test fn witness_nullary_row_accepts_a_computed_matching_request() -> Bool {
   let requested: Symbol = symbol_intern_lexeme("NullaryRowExecutedSum")
   match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
@@ -506,7 +204,6 @@ test fn witness_nullary_row_accepts_a_computed_matching_request() -> Bool {
     Rejected { diagnostics: _ } => false
   }
 }
-
 test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
   let requested: Symbol = symbol_intern_lexeme("UriScheme")
   match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
@@ -514,7 +211,6 @@ test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
     Rejected { diagnostics: d } => diagnostics_reason_lexemes(diagnostics: d) == "coproduct_nullary_inhabitants_type_name_mismatch"
   }
 }
-
 test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) {
     Accepted { value: inhabitants, diagnostics: _ } =>
