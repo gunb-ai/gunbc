@@ -197,20 +197,31 @@ pub fn v1_keyed_map_verdict_from_algebra(
     type_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KeyedMapVerdict> {
-    match crate::std_types::container_template_algebra(crate::v1_std_core::authored_name_at(
-        source_indices,
-        type_expr,
-    )) {
-        Some(algebra) => {
-            if ((algebra.clone() == "FinitelySupportedFunction".to_string())
-                || (algebra.clone() == "PartialFunction".to_string()))
-            {
-                Rc::new(KeyedMapVerdict::KeyedMap)
-            } else {
-                Rc::new(KeyedMapVerdict::NotKeyedMap)
+    {
+        let name = crate::v1_std_core::authored_name_at(source_indices, type_expr);
+        let leaf = crate::v1_std_core::qualified_last_segment(name.clone());
+        match crate::std_types::container_template_algebra(leaf.clone()) {
+            Some(algebra) => {
+                let declared_alias = ((name.clone()
+                    == v1_rt::concat("std.types.".to_string(), leaf.clone()))
+                    && crate::std_kernel_spelling::kernel_spelling_holds_home(
+                        "std.types".to_string(),
+                        leaf.clone(),
+                    ));
+                let declared_carrier =
+                    (name.clone() == v1_rt::concat("std.algebra.".to_string(), algebra.clone()));
+                if ((((name.clone() == leaf.clone()) || declared_alias.clone())
+                    || declared_carrier.clone())
+                    && ((algebra.clone() == "FinitelySupportedFunction".to_string())
+                        || (algebra.clone() == "PartialFunction".to_string())))
+                {
+                    Rc::new(KeyedMapVerdict::KeyedMap)
+                } else {
+                    Rc::new(KeyedMapVerdict::NotKeyedMap)
+                }
             }
+            std::option::Option::None => Rc::new(KeyedMapVerdict::NotKeyedMap),
         }
-        std::option::Option::None => Rc::new(KeyedMapVerdict::NotKeyedMap),
     }
 }
 
@@ -3168,7 +3179,11 @@ pub fn v1_field_type_expr_needs_clone_bound_for_param_narrow(
         {
             true
         } else {
-            if ((crate::std_types::is_container_type(name.clone())
+            if (((crate::std_types::is_container_type(name.clone())
+                || crate::v1_compiler_infer_types::node_is_keyed_collection(
+                    type_expr.clone(),
+                    source_indices.clone(),
+                ))
                 || crate::v1_compiler_infer_types::node_is_element_collection(
                     type_expr.clone(),
                     source_indices.clone(),

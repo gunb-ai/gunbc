@@ -566,12 +566,25 @@ pub fn render_rust_type_without_applied_binding(
                         ) {
                             match n.children.clone().first().cloned() {
                                 Some(elem_child) => {
-                                    let elem_node = if rust_type_node_is_arrow(elem_child.clone()) {
-                                        elem_child.clone()
-                                    } else {
+                                    let child_type =
                                         crate::v1_compiler_infer_types::child_type_node(
                                             elem_child.clone(),
-                                        )
+                                        );
+                                    let authored = crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        elem_child.clone(),
+                                    );
+                                    let named_alias =
+                                        (((v1_rt::contains(authored.clone(), ".".to_string())
+                                            && ((elem_child.children.clone().len() as i64) == 0))
+                                            && ((child_type.children.clone().len() as i64) > 0))
+                                            && (child_type.connective.clone() == Connective::Disj));
+                                    let elem_node = if (rust_type_node_is_arrow(elem_child.clone())
+                                        || named_alias.clone())
+                                    {
+                                        elem_child.clone()
+                                    } else {
+                                        child_type.clone()
                                     };
                                     let inner_str = render_rust_type(
                                         elem_node.clone(),
@@ -2091,6 +2104,54 @@ pub fn rust_type_arg_identity_spelling(
     width_position: bool,
 ) -> Option<String> {
     {
+        let full = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        if v1_rt::contains(full.clone(), ".".to_string()) {
+            {
+                let leaf = crate::v1_std_core::qualified_last_segment(full.clone());
+                match crate::v1_compiler_infer_env::symbol_index_lookup(
+                    env.symbol_index.clone(),
+                    full.clone(),
+                ) {
+                    Some(owner) => {
+                        if ((owner.connective.clone() == Connective::Disj) && {
+                            let mut __found = false;
+                            for ch in owner.children.clone().iter().cloned() {
+                                if (crate::v1_compiler_infer_env::is_unit_variant_node(ch.clone())
+                                    && (crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        ch.clone(),
+                                    ) == leaf.clone()))
+                                {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        }) {
+                            {
+                                let declaring =
+                                    crate::v1_compiler_infer_env::qualified_all_but_last(
+                                        full.clone(),
+                                    );
+                                return Some(v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            "crate::".to_string(),
+                                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                                declaring.clone(),
+                                            ),
+                                        ),
+                                        "::".to_string(),
+                                    ),
+                                    leaf.clone(),
+                                ));
+                            }
+                        }
+                    }
+                    std::option::Option::None => (),
+                }
+            }
+        }
         let name = type_leaf_name_for_collapse(n.clone(), source_indices.clone());
         if {
             let mut __found = false;
@@ -2187,11 +2248,19 @@ pub fn type_node_has_value_variant_arg(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if is_value_variant_type_arg(
+        let authored = type_leaf_name_for_collapse(n.clone(), source_indices.clone());
+        let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
+        if (is_value_variant_type_arg(
             generic_param_names.clone(),
             variant_to_enum.clone(),
-            type_leaf_name_for_collapse(n.clone(), source_indices.clone()),
-        ) {
+            authored.clone(),
+        ) || ((leaf.clone() != authored.clone())
+            && is_value_variant_type_arg(
+                generic_param_names.clone(),
+                variant_to_enum.clone(),
+                leaf.clone(),
+            )))
+        {
             true
         } else {
             if {
@@ -11193,19 +11262,50 @@ pub fn reference_derived_use_line_plan(
             variant_payload_structs,
             realized_surface_names,
         );
+        let surface_names = crate::std_repair_input_origin::repair_input_origin_compatibility_names(
+            origin_candidates.clone(),
+        );
+        let qualified_leaves = Rc::new({
+            let mut __result = Vec::new();
+            for n in Rc::new({
+                let mut __result = Vec::new();
+                for n in surface_names.iter().cloned() {
+                    if v1_rt::contains(n.clone(), ".".to_string()) {
+                        __result.push(n);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(crate::v1_std_core::qualified_last_segment(n.clone()));
+            }
+            __result
+        });
+        let witness_names = Rc::new({
+            let mut __result = Vec::new();
+            for token in emitted_source_tokens.iter().cloned() {
+                if rust_witness_parent_leaf(token.clone()) {
+                    __result.push(token);
+                }
+            }
+            __result
+        });
         let candidates = Rc::new({
             let mut __result = Vec::new();
             for name in Rc::new({
                 let mut __result = Vec::new();
-                for name in crate::v1_compiler_emit_core_support::unique_strings(
-                    crate::std_repair_input_origin::repair_input_origin_compatibility_names(
-                        origin_candidates.clone(),
-                    ),
-                )
+                for name in crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
+                    surface_names.clone(),
+                    v1_rt::concat(qualified_leaves.clone(), witness_names.clone()),
+                ))
                 .iter()
                 .cloned()
                 {
-                    if !reference_is_host_realized_builtin(name.clone()) {
+                    if (rust_witness_parent_leaf(name.clone())
+                        || !reference_is_host_realized_builtin(name.clone()))
+                    {
                         __result.push(name);
                     }
                 }
@@ -11264,7 +11364,7 @@ pub fn reference_derived_use_line_plan(
         let rows = Rc::new({
             let mut __result = Vec::new();
             for name in candidates.iter().cloned() {
-                __result.extend((*if (crate::v1_compiler_infer_types::emit_map_has(already.clone(), name.clone()) || candidate_path_is_kernel_home(name.clone(), registry.clone(), typed_modules.clone(), export_sets.clone(), source_indices.clone(), module_index.clone())) {
+                __result.extend((*if (crate::v1_compiler_infer_types::emit_map_has(already.clone(), name.clone()) || (!rust_witness_parent_leaf(name.clone()) && candidate_path_is_kernel_home(name.clone(), registry.clone(), typed_modules.clone(), export_sets.clone(), source_indices.clone(), module_index.clone()))) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateRow {
@@ -32022,71 +32122,90 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                 ".dag_constructor_tag()".to_string(),
             ))
         } else {
-            match crate::v1_compiler_infer_env::lookup_type_by_name(
-                scope.type_env.clone(),
-                ty_name.clone(),
-            ) {
-                Some(enum_node) => {
-                    if crate::v1_compiler_infer_types::is_coproduct_type(enum_node.clone()) {
-                        {
-                            let arms = v1_discriminant_match_arms(
-                                enum_node.clone(),
-                                ty_name.clone(),
-                                scope.type_env.clone(),
-                            );
-                            let scrut_ref =
-                                if crate::v1_compiler_infer_emit_info::reference_is_shared_type(
-                                    arg.clone(),
-                                    ty_name.clone(),
-                                    shared_types.clone(),
+            {
+                let operand_decl = match crate::v1_compiler_infer_env::lookup_type_by_name(
+                    scope.type_env.clone(),
+                    ty_name.clone(),
+                ) {
+                    Some(d) => Some(d.clone()),
+                    std::option::Option::None => {
+                        let rt = crate::v1_compiler_infer_types::resolved_type(arg.clone());
+                        if (rt.connective.clone() == Connective::Disj) {
+                            Some(rt.clone())
+                        } else {
+                            crate::v1_compiler_infer_env::symbol_index_lookup(
+                                scope.type_env.symbol_index.clone(),
+                                crate::v1_std_core::authored_name_at(
                                     scope.type_env.source_indices.clone(),
-                                    scope.type_env.clone(),
-                                    "discriminant_scrutinee".to_string(),
-                                ) {
-                                    v1_rt::concat(
-                                        v1_rt::concat("&*(".to_string(), scrutinee.clone()),
-                                        ")".to_string(),
-                                    )
-                                } else {
-                                    v1_rt::concat(
-                                        v1_rt::concat("&(".to_string(), scrutinee.clone()),
-                                        ")".to_string(),
-                                    )
-                                };
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat("(match ".to_string(), scrut_ref.clone()),
-                                        " {\n".to_string(),
-                                    ),
-                                    arms.clone(),
+                                    rt.clone(),
                                 ),
-                                "\n    })".to_string(),
                             )
                         }
-                    } else {
-                        if (enum_node.connective.clone() == Connective::Conj) {
-                            emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(
-                                ty_name.clone(),
-                            ))
+                    }
+                };
+                match operand_decl.clone() {
+                    Some(enum_node) => {
+                        if crate::v1_compiler_infer_types::is_coproduct_type(enum_node.clone()) {
+                            {
+                                let arms = v1_discriminant_match_arms(
+                                    enum_node.clone(),
+                                    ty_name.clone(),
+                                    scope.type_env.clone(),
+                                );
+                                let scrut_ref =
+                                    if crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+                                        arg.clone(),
+                                        ty_name.clone(),
+                                        shared_types.clone(),
+                                        scope.type_env.source_indices.clone(),
+                                        scope.type_env.clone(),
+                                        "discriminant_scrutinee".to_string(),
+                                    ) {
+                                        v1_rt::concat(
+                                            v1_rt::concat("&*(".to_string(), scrutinee.clone()),
+                                            ")".to_string(),
+                                        )
+                                    } else {
+                                        v1_rt::concat(
+                                            v1_rt::concat("&(".to_string(), scrutinee.clone()),
+                                            ")".to_string(),
+                                        )
+                                    };
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat("(match ".to_string(), scrut_ref.clone()),
+                                            " {\n".to_string(),
+                                        ),
+                                        arms.clone(),
+                                    ),
+                                    "\n    })".to_string(),
+                                )
+                            }
                         } else {
-                            emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("std.reflection.discriminant: unsupported operand ".to_string(), ty_name.clone()), " in ".to_string()), scope.module_name.clone()), ": the declaration is neither a coproduct nor a record; no tag derives".to_string()))
+                            if (enum_node.connective.clone() == Connective::Conj) {
+                                emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(
+                                    ty_name.clone(),
+                                ))
+                            } else {
+                                emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("std.reflection.discriminant: unsupported operand ".to_string(), ty_name.clone()), " in ".to_string()), scope.module_name.clone()), ": the declaration is neither a coproduct nor a record; no tag derives".to_string()))
+                            }
                         }
                     }
-                }
-                std::option::Option::None => emit_rust_compile_error_expr(v1_rt::concat(
-                    "std.reflection.discriminant: unresolved operand type ".to_string(),
-                    v1_rt::concat(
-                        ty_name.clone(),
+                    std::option::Option::None => emit_rust_compile_error_expr(v1_rt::concat(
+                        "std.reflection.discriminant: unresolved operand type ".to_string(),
                         v1_rt::concat(
-                            " in ".to_string(),
+                            ty_name.clone(),
                             v1_rt::concat(
-                                scope.module_name.clone(),
-                                ": no declaration to derive a tag from".to_string(),
+                                " in ".to_string(),
+                                v1_rt::concat(
+                                    scope.module_name.clone(),
+                                    ": no declaration to derive a tag from".to_string(),
+                                ),
                             ),
                         ),
-                    ),
-                )),
+                    )),
+                }
             }
         }
     }
