@@ -1,20 +1,30 @@
 module v2.test.claim.compiler.fp_gate_discriminator
 
-import std.types { Bool, Int }
-import v2.test.fixture.gate_undecided_callee { NestedHolder, NestedLeaf, get_nested }
+import std.types { Bool, Int, String }
+import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_to_dotted_string }
+import v2.test.fixture.gate_undecided_callee { NestedHolder, NestedLeaf }
+import v2.test.fixture.gate_qualified_callee { QualifiedHolder, QualifiedLeaf }
 
-type Boxed {
+type BoxedInt {
   n: Int
 }
 
-fn wrap(h: NestedHolder) -> Boxed {
-  Boxed { n: h.meta.count }
+type BoxedLabel {
+  label: String
 }
 
-test fn gate_undeclared_field_off_an_application_with_an_undecided_argument_refuses() -> Bool {
-  wrap(h: get_nested().meta).nope == 1
+fn wrap_int(h: NestedHolder) -> BoxedInt {
+  BoxedInt { n: h.meta.count }
 }
 
-test fn gate_undeclared_field_off_an_application_with_a_decided_argument_refuses() -> Bool {
-  wrap(h: NestedHolder { meta: NestedLeaf { count: 2 } }).nope == 1
+fn wrap_qualified(h: QualifiedHolder) -> BoxedLabel {
+  BoxedLabel { label: qualified_name_to_dotted_string(qn: h.meta.name) }
+}
+
+test fn gate_int_typed_fixture_field_undeclared_field_off_the_application() -> Bool {
+  wrap_int(h: NestedHolder { meta: NestedLeaf { count: 2 } }).nope == 1
+}
+
+test fn gate_qualified_typed_fixture_field_undeclared_field_off_the_application() -> Bool {
+  wrap_qualified(h: QualifiedHolder { meta: QualifiedLeaf { name: qualified_name_from_dotted_string(dotted: "a.b") } }).nope == "x"
 }
