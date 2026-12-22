@@ -191,6 +191,17 @@ pub mod gunbc_host_memory_policy;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_invocation_termination;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod gunbc_namespace_cut_namespace_reference_derived_closure_admission;
 #[allow(
     unused_imports,
@@ -291,6 +302,17 @@ pub mod gunbc_stage0_stage0_emitted_population_manifest;
     clippy::all
 )]
 pub mod gunbc_stage0_stage0_executable_assembly_generated;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod gunbc_stage0_stage0_host_shell_modules;
 #[allow(
     unused_imports,
     unused_variables,
@@ -942,7 +964,6 @@ pub mod gunbc_file_transport_generated;
 pub mod instrument_registry_generated;
 pub mod memory_governor;
 pub mod module_path_index;
-pub mod native_product_wire_generated;
 pub mod native_route_seed_boundary_generated;
 pub mod process_group;
 pub mod recorded_fixture;

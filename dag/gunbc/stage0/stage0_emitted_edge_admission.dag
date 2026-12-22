@@ -14,6 +14,7 @@ import gunbc.rust_emitted_edge {
   ServiceRuntimeSurface
 }
 import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow }
+import gunbc.stage0.stage0_host_shell_modules { stage0_host_shell_modules }
 import gunbc.stage0.stage0_partition_package_graph {
   partition_package_dependency_names_over,
   stage0_partition_row_is_module_bearing_package
@@ -142,7 +143,17 @@ fn stage0_emitted_edge_crossing(edge: EmittedEdge, host_shell_modules: List<Stri
   )
 }
 
-fn stage0_emitted_edge_admission(edges: List<EmittedEdge>, host_shell_modules: List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedEdgeAdmission {
+fn stage0_partition_module_bearing_packages(packages: Stage0EmittedTreePackages) -> List<List<String>> {
+  packages.rows
+    |> filter(row => stage0_partition_row_is_module_bearing_package(row: row))
+    |> map(row => row.modules)
+}
+
+fn stage0_emitted_edge_admission(edges: List<EmittedEdge>, emitted_population: List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedEdgeAdmission {
+  let host_shell_modules = stage0_host_shell_modules(
+    declared_modules: emitted_population,
+    module_bearing_packages: stage0_partition_module_bearing_packages(packages: packages)
+  )
   let uncovered = edges |> flat_map(edge => stage0_emitted_edge_uncovered(edge: edge, host_shell_modules: host_shell_modules, packages: packages))
   let reach = stage0_package_reach_table(packages: packages)
   let crossings = edges |> flat_map(edge => stage0_emitted_edge_crossing(edge: edge, host_shell_modules: host_shell_modules, packages: packages, reach: reach))
