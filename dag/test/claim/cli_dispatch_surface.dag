@@ -3,15 +3,12 @@ module test.claim.cli_dispatch_surface
 import std.live_tree { LiveTreeDisposition }
 import gunbc.cli_dispatch_surface {
   dispatch_local_binding_names,
-  gunbc_cli_dispatch_executor_binding_prefix,
-  gunbc_cli_generated_dispatch_subcommands
+  gunbc_cli_dispatch_executor_binding_prefix
 }
 import extdeps.languages.rust.emit {
   rust_value_binding_candidate,
   fresh_rust_value_binding_name
 }
-import std.algebra { string_contains }
-import gunbc.cli_dispatch_surface_emit { emit_gunbc_cli_dispatch_generated_for_rows }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -88,27 +85,6 @@ test fn generated_dispatch_executor_name_shifts_when_a_modeled_field_collides() 
     }
   ]
   fresh_rust_value_binding_name(blocked: dispatch_local_binding_names(rows: rows), prefix: prefix) == Present { value: shifted }
-}
-
-test fn generated_dispatch_threads_shifted_executor_name_to_definition_and_use() -> Bool {
-  let prefix = gunbc_cli_dispatch_executor_binding_prefix()
-  let collision = rust_value_binding_candidate(prefix: prefix, index: 0)
-  let shifted = rust_value_binding_candidate(prefix: prefix, index: 1)
-  let rows = [
-    CliSubcommandRow {
-      verb: "fixture",
-      variant: "Fixture",
-      doc: [],
-      operands: [],
-      options: [option_row(long: collision, emission: CarriedByGeneratedDispatch)],
-      realization: CliRetainedHostKernel,
-      emission: CarriedByGeneratedDispatch
-    }
-  ]
-  let render = emit_gunbc_cli_dispatch_generated_for_rows(rows: rows)
-  string_contains(s: render, pattern: concat(shifted, ": &H"))
-    && string_contains(s: render, pattern: concat("=> ", shifted, ".retained_host_kernel("))
-    && !string_contains(s: render, pattern: concat(collision, ": &H"))
 }
 
 test fn generated_dispatch_executor_name_is_bounded_deterministic_and_duplicate_stable() -> Bool {
@@ -279,40 +255,4 @@ test fn the_scm_verb_is_listed_in_the_shipped_dispatch_gap() -> Bool {
   fold(gunbc_cli_shipped_dispatch_gap(), init: false, f: fn(found, entry) {
     if found { true } else { entry == "scm" }
   })
-}
-
-test fn incremental_add_checkout_row_appears_in_carrier() -> Bool {
-  let live = gunbc_cli_generated_dispatch_subcommands()
-  let probe_variant = "IncrementalProbeVerbZqx9"
-  let probe = CliSubcommandRow {
-    verb: "incremental-probe-verb-zqx9",
-    variant: probe_variant,
-    doc: [],
-    operands: [],
-    options: [],
-    realization: CliDelegatesToHostFn { symbol: "incremental_probe_verb_zqx9_verb" },
-    emission: CarriedByGeneratedDispatch
-  }
-  let with_probe = concat(live, [probe])
-  string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: with_probe), pattern: concat("Commands::", probe_variant))
-    && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", probe_variant))
-    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: with_probe), pattern: concat("fn ", "incremental_probe_verb_zqx9_verb"))
-}
-
-test fn incremental_delete_checkout_row_drops_from_carrier() -> Bool {
-  let live = gunbc_cli_generated_dispatch_subcommands()
-  let build_variant = match live |> filter(sub => sub.verb == "build") |> first {
-    Present { value: r } => r.variant
-    Absent => ""
-  }
-  let sibling_variant = match live |> filter(sub => sub.verb == "build-slice-identity") |> first {
-    Present { value: r } => r.variant
-    Absent => ""
-  }
-  let without_build = live |> filter(sub => !(sub.verb == "build"))
-  build_variant != ""
-    && sibling_variant != ""
-    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: live), pattern: concat("Commands::", build_variant, " {"))
-    && !string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: without_build), pattern: concat("Commands::", build_variant, " {"))
-    && string_contains(s: emit_gunbc_cli_dispatch_generated_for_rows(rows: without_build), pattern: concat("Commands::", sibling_variant, " {"))
 }

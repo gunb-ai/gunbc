@@ -35,7 +35,6 @@ pub use crate::std_primitive_projection::{
     primitive_identity_runtime_name, primitive_identity_slug, primitive_projection_roster,
     PrimitiveIdentity, PrimitiveProjection,
 };
-pub use crate::std_render_repeat_string_bootstrap::repeat_string;
 pub use crate::std_syntax::BinOp;
 use crate::std_syntax::BinOp::*;
 use crate::std_trait_derive_shape::PairCompletionBody::{
@@ -287,14 +286,6 @@ pub fn fresh_rust_value_binding_name(blocked: Rc<Vec<String>>, prefix: String) -
             },
         )
     }
-}
-
-pub fn rust_indent_unit() -> String {
-    "    ".to_string()
-}
-
-pub fn rust_indent(level: i64) -> String {
-    crate::std_render_repeat_string_bootstrap::repeat_string(rust_indent_unit(), level)
 }
 
 pub fn rust_struct_derives() -> String {
@@ -1312,6 +1303,12 @@ pub fn rust_host_seam_missing_realization_refusal_message(
     v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrealizable host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' projects primitive '".to_string(), crate::std_primitive_projection::primitive_identity_runtime_name(primitive))), v1_rt::concat(v1_rt::concat(v1_rt::concat("' with fidelity HostRealizedSeam, but extdeps.languages.rust.emit rust_host_bridge_shapes carries no ".to_string(), "bridge row for that PrimitiveIdentity, so no realization can be produced. Give the identity a bridge row ".to_string()), "here and its body in src/v1/runtime_rust.dag, or lower the row's fidelity. This is a refusal, not a ".to_string()), "realization.".to_string()))
 }
 
+pub fn rust_host_seam_unrostered_self_call_refusal_message(
+    declaration: Rc<DeclarationRef>,
+) -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrealized host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("' in its declaring module: this declaration's whole body is a call to itself, and std.primitive_projection ".to_string(), "carries no row with fidelity HostRealizedSeam for it, so it is not a host seam and no bridge row in ".to_string()), "extdeps.languages.rust.emit rust_host_bridge_shapes can realize it. It compiles as a refusal rather than as ".to_string()), "recursion. Give the declaration a body, or declare its std.primitive_projection row with fidelity ".to_string()), "HostRealizedSeam and give that identity a bridge row here and its body in src/v1/runtime_rust.dag. ".to_string()), "This is a refusal, not a realization.".to_string()))
+}
+
 pub fn rust_host_seam_definition_refusal(reason: String) -> String {
     v1_rt::concat(
         v1_rt::concat("panic!(\"".to_string(), reason.clone()),
@@ -1332,19 +1329,23 @@ pub fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> Stri
     )
 }
 
+pub fn rust_host_seam_selection_refusal_reason(
+    selection: Rc<RustHostSeamBridgeDecision>,
+) -> String {
+    match (*selection.clone()).clone() {
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive, .. } => rust_host_seam_missing_realization_refusal_message(refused_declaration.clone(), refused_primitive.clone()),
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::NotAHostSeam { declaration: unrostered_declaration, .. } => rust_host_seam_unrostered_self_call_refusal_message(unrostered_declaration.clone()),
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count, host_row_count: seam_host_row_count, .. } => rust_host_seam_ambiguity_refusal_message(refused_declaration.clone(), seam_row_count.clone(), seam_host_row_count.clone()),
+    crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized { bridge: _, .. } => "".to_string(),
+}
+}
+
 pub fn rust_host_seam_definition_refusal_reason(declaration: Rc<DeclarationRef>) -> String {
-    match (*rust_host_seam_bridge_selection(declaration)).clone() {
-        crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam {
-            declaration: refused_declaration,
-            row_count: seam_row_count,
-            host_row_count: seam_host_row_count,
-            ..
-        } => rust_host_seam_ambiguity_refusal_message(
-            refused_declaration.clone(),
-            seam_row_count.clone(),
-            seam_host_row_count.clone(),
+    match rust_seam_bridge_for_declaration(declaration.clone()) {
+        Some(_) => "".to_string(),
+        std::option::Option::None => rust_host_seam_selection_refusal_reason(
+            rust_host_seam_bridge_selection(declaration.clone()),
         ),
-        _ => "".to_string(),
     }
 }
 
