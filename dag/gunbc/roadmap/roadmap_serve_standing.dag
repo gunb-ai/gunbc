@@ -1,0 +1,196 @@
+module gunbc.roadmap.roadmap_serve_standing
+
+
+import std.types { String, Int, Bool, NonEmptyStr }
+import std.optional { Present, Absent }
+import gunbc.roadmap.roadmap_authority {
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  RoadmapAcceptanceReceiptsProjection, RoadmapAcceptanceReceiptsProjected,
+  RoadmapAcceptanceReceiptsProjectionRefused,
+}
+import gunbc.roadmap.roadmap_model {
+  RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt,
+  LiveReceiptDeclarationJoin, LiveReceiptsJoinDeclared, LiveReceiptJoinsRetiredNode,
+  LiveReceiptJoinsUndeclaredNode, LiveReceiptJoinsAmbiguousDeclaredNode,
+  live_receipt_join_found, node_criteria_digest, receipt_evidence_complete,
+}
+import gunbc.roadmap.roadmap_event_log { RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused }
+import gunbc.planning.piece { MintedIdentity }
+
+type RoadmapIssueAcceptanceStanding
+  = IssueAcceptanceUndeclared { node: String }
+  | IssueAcceptanceAccountRefused { node: String, step: String, detail: String }
+  | IssueAcceptanceAccepted { node: String, accepted_by: String, accepted_on: String, criteria_digest: String }
+  | IssueAcceptanceOpen { node: String }
+  | IssueAcceptanceWithheld { node: String, cause: String }
+  | IssueAcceptanceVoided { node: String, cause: String, recorded_digest: String, declared_digest: String }
+  | IssueAcceptanceUnverified { node: String, cause: String }
+  | IssueAcceptanceRetiredWithLiveReceipt { node: String, cause: String }
+  | IssueAcceptanceAcceptanceAmbiguous { node: String, cause: String, declarations: Int }
+
+fn roadmap_issue_acceptance_standing_word(s: RoadmapIssueAcceptanceStanding) -> String {
+  match s {
+    IssueAcceptanceUndeclared { node: _ } => "undeclared"
+    IssueAcceptanceAccountRefused { node: _, step: _, detail: _ } => "account_refused"
+    IssueAcceptanceAccepted { node: _, accepted_by: _, accepted_on: _, criteria_digest: _ } => "accepted"
+    IssueAcceptanceOpen { node: _ } => "open"
+    IssueAcceptanceWithheld { node: _, cause: _ } => "withheld"
+    IssueAcceptanceVoided { node: _, cause: _, recorded_digest: _, declared_digest: _ } => "voided"
+    IssueAcceptanceUnverified { node: _, cause: _ } => "unverified_acceptance"
+    IssueAcceptanceRetiredWithLiveReceipt { node: _, cause: _ } => "retired_with_live_receipt"
+    IssueAcceptanceAcceptanceAmbiguous { node: _, cause: _, declarations: _ } => "acceptance_ambiguous"
+  }
+}
+
+fn roadmap_issue_acceptance_standing_sentence(s: RoadmapIssueAcceptanceStanding) -> String {
+  match s {
+    IssueAcceptanceUndeclared { node } =>
+      join(["no node named ", node, " is among the nodes the served plan renders"], "")
+    IssueAcceptanceAccountRefused { node, step, detail } =>
+      join(["the acceptance account for node ", node, " refused at ", step, ": ", detail], "")
+    IssueAcceptanceAccepted { node, accepted_by, accepted_on, criteria_digest } =>
+      join([
+        node, " was accepted by ", accepted_by, " on ", accepted_on,
+        "; the acceptance was recorded against criteria digest ", criteria_digest,
+        ", which is the digest the declared row still derives",
+      ], "")
+    IssueAcceptanceOpen { node } =>
+      join([node, " is declared and no live acceptance receipt names it"], "")
+    IssueAcceptanceWithheld { node, cause } => join([node, ": ", cause], "")
+    IssueAcceptanceVoided { node, cause, recorded_digest, declared_digest } =>
+      join([node, " is voided: ", cause, "; the receipt records ", recorded_digest,
+        " and the declared row derives ", declared_digest], "")
+    IssueAcceptanceUnverified { node, cause } => join([node, ": ", cause], "")
+    IssueAcceptanceRetiredWithLiveReceipt { node, cause } => join([node, ": ", cause], "")
+    IssueAcceptanceAcceptanceAmbiguous { node, cause, declarations } =>
+      join([node, ": ", cause, " (", to_string(value: declarations), " rows declare it)"], "")
+  }
+}
+
+data roadmap_issue_acceptance_voided_cause: String =
+  "the acceptance criteria changed after the acceptance was recorded: the receipt pins one digest and the row the plan declares now derives another"
+data roadmap_issue_acceptance_incomplete_evidence_cause: String =
+  "the live receipt's own evidence is incomplete: an executed red control and a delivered handback are both required before an acceptance can be stated"
+data roadmap_issue_acceptance_retired_cause: String =
+  "the event log has retired this node and a live acceptance receipt still names it; retirement ends the node's story and acceptance completes it, so the log is contradicted, not averaged"
+data roadmap_issue_acceptance_ambiguous_cause: String =
+  "more than one row in the plan declares this node id, so no single row's criteria can be the one the receipt was accepted against"
+data roadmap_issue_acceptance_withheld_cause: String =
+  "the frontier withholds this node, so its acceptance is not decided and its dependents keep waiting on it by name"
+data roadmap_issue_acceptance_history_refused_detail: String =
+  "the acceptance history cannot be replayed, so no standing about acceptance can be stated for any node"
+data roadmap_issue_acceptance_no_ticket_cause: String =
+  "the declared row carries no ticket, so the acceptance criteria it was accepted against cannot be derived to compare with the receipt"
+
+fn roadmap_issue_acceptance_standing(
+  plan: RoadmapAuthorityProjection,
+  nodes: List<RoadmapNode>,
+  acceptance: fn() -> RoadmapAcceptanceReceiptsProjection,
+  retired: fn() -> RoadmapRetiredIdentities,
+  node_id: String,
+  identity: MintedIdentity,
+) -> RoadmapIssueAcceptanceStanding {
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail } =>
+      IssueAcceptanceAccountRefused { node: node_id, step: "plan", detail: detail }
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: withheld, receipt_mismatched: _ } => {
+      let rows = filter(nodes, n => (n.node as String) == node_id)
+      if count(rows) == 0 {
+        IssueAcceptanceUndeclared { node: node_id }
+      } else {
+        match first(rows) {
+          Absent => IssueAcceptanceUndeclared { node: node_id }
+          Present { value: rn } => match acceptance() {
+            RoadmapAcceptanceReceiptsProjectionRefused { detail } =>
+              IssueAcceptanceAccountRefused {
+                node: node_id, step: "acceptance-history",
+                detail: join([roadmap_issue_acceptance_history_refused_detail, ": ", detail], ""),
+              }
+            RoadmapAcceptanceReceiptsProjected { receipts } => {
+              let receipts = filter(receipts, r => r.identity == identity)
+              if count(receipts) == 0 {
+                if any(withheld, id => (id as String) == node_id) {
+                  IssueAcceptanceWithheld { node: node_id, cause: roadmap_issue_acceptance_withheld_cause }
+                } else {
+                  IssueAcceptanceOpen { node: node_id }
+                }
+              } else {
+                if count(receipts) > 1 {
+                  IssueAcceptanceUnverified {
+                    node: node_id,
+                    cause: join([
+                      to_string(value: count(receipts)),
+                      " live acceptance receipts name this node; acceptance is one fact about one row and is never averaged across receipts",
+                    ], ""),
+                  }
+                } else {
+                  match first(receipts) {
+                    Absent => IssueAcceptanceUnverified {
+                      node: node_id,
+                      cause: "the receipt set says one receipt names this node and it cannot be taken from it; the acceptance is not stated from an account that contradicts itself",
+                    }
+                    Present { value: r } => match retired() {
+                      RetiredIdentitiesRefused { detail } =>
+                        IssueAcceptanceAccountRefused {
+                          node: node_id, step: "retired-node-ids",
+                          detail: join(["the retired-node ledger cannot be read: ", detail as String], ""),
+                        }
+                      RetiredIdentitiesLoaded { identities } =>
+                        match live_receipt_join_found(r: r, found: rows, retired: identities) {
+                          LiveReceiptJoinsRetiredNode { identity: _ } =>
+                            IssueAcceptanceRetiredWithLiveReceipt { node: node_id, cause: roadmap_issue_acceptance_retired_cause }
+                          LiveReceiptJoinsUndeclaredNode { identity: _ } =>
+                            IssueAcceptanceUndeclared { node: node_id }
+                          LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } =>
+                            IssueAcceptanceAcceptanceAmbiguous {
+                              node: node_id, cause: roadmap_issue_acceptance_ambiguous_cause,
+                              declarations: count(rows),
+                            }
+                          LiveReceiptsJoinDeclared { mismatched } =>
+                            if count(mismatched) == 0 {
+                              match node_criteria_digest(rn: rn) {
+                                Present { value } => IssueAcceptanceAccepted {
+                                  node: node_id,
+                                  accepted_by: r.accepted_by as String,
+                                  accepted_on: r.accepted_on as String,
+                                  criteria_digest: value.digest as String,
+                                }
+                                Absent => IssueAcceptanceUnverified {
+                                  node: node_id, cause: roadmap_issue_acceptance_no_ticket_cause,
+                                }
+                              }
+                            } else {
+                              if receipt_evidence_complete(r: r) {
+                                match node_criteria_digest(rn: rn) {
+                                  Present { value } => IssueAcceptanceVoided {
+                                    node: node_id, cause: roadmap_issue_acceptance_voided_cause,
+                                    recorded_digest: r.criteria_digest.digest as String,
+                                    declared_digest: value.digest as String,
+                                  }
+                                  Absent => IssueAcceptanceUnverified {
+                                    node: node_id,
+                                    cause: join([
+                                      "the receipt does not match the declared row and ",
+                                      roadmap_issue_acceptance_no_ticket_cause,
+                                    ], ""),
+                                  }
+                                }
+                              } else {
+                                IssueAcceptanceUnverified {
+                                  node: node_id, cause: roadmap_issue_acceptance_incomplete_evidence_cause,
+                                }
+                              }
+                            }
+                        }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+

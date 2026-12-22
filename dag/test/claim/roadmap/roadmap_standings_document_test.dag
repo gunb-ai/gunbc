@@ -2,12 +2,15 @@ module test.claim.roadmap.roadmap_standings_document_test
 
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import std.types { String, Bool, List, NonEmptyStr, FilePath }
-import gunbc.roadmap.roadmap_model { RoadmapNode, section_group, roadmap_node_minted_identity }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, section_group, roadmap_node_minted_identity }
 import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes, RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  roadmap_node, carrier, ticket,
 }
+import gunbc.roadmap.roadmap_status { TicketFields }
+import gunbc.planning.piece { creates, owed_tests, new_module }
 import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, NodeForked, NodeRetired, LegacyEmailPrincipal, roadmap_assignment_empty,
 }
@@ -29,21 +32,41 @@ import gunbc.deployment_risk { deployment_id }
 import extdeps.languages.json.emit { serialize_json }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, JsonArray, JsonObject, JsonBool, JsonNull, JsonNumber }
 
-fn declared_pair() -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
+fn supplied_node(identity: String, id: String) -> RoadmapNode {
+  roadmap_node(
+    identity: identity, id: id, owner: "witness",
+    carriers: carrier(path: "dag/gunbc/roadmap/roadmap_serve.dag"),
+    line: ticket(t: TicketFields {
+      headline: "witness node",
+      produces: [creates(module_path: new_module(path: "dag/test/claim/roadmap/roadmap_standings_document_test"))],
+      needs: [],
+      checks: [owed_tests(module_path: new_module(path: "test.claim.roadmap.roadmap_standings_document_test"))],
+    }),
+    dispatch: none)
 }
 
-fn declared_named(id: String) -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == id)
+fn declared_pair() -> List<RoadmapNode> {
+  [
+    supplied_node(identity: "rnfx_STND0G1T000000000000000WA1", id: "2-scm-git-upstream-model"),
+    supplied_node(identity: "rnfx_STND0HG00000000000000WA2", id: "2-scm-mercurial-upstream-model"),
+  ]
+}
+
+fn declared_triple() -> List<RoadmapNode> {
+  concat(declared_pair(), [supplied_node(identity: "rnfx_STND0SVN00000000000000WA5", id: "2-scm-svn-upstream-model")])
+}
+
+fn declared_named(identity: String, id: String) -> List<RoadmapNode> {
+  [supplied_node(identity: identity, id: id)]
 }
 
 fn plan_without_mercurial() -> RoadmapAuthorityProjection {
   RoadmapAuthorityProjected {
     doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
       title: "witness",
-      elements: [section_group(label: "", nodes: concat(declared_named(id: "2-scm-git-upstream-model"), declared_named(id: "2-scm-pijul-upstream-model")), edges: [])],
+      elements: [section_group(label: "", nodes: concat(declared_named(identity: "rnfx_STND0G1T000000000000000WA1", id: "2-scm-git-upstream-model"), declared_named(identity: "rnfx_STND0PJL00000000000000WA4", id: "2-scm-pijul-upstream-model")), edges: [])],
     }] },
-    accepted: [],
+    accepted: ["2-scm-mercurial-upstream-model" as NonEmptyStr as RoadmapNodeId],
     withheld: [],
     receipt_mismatched: [],
   }
@@ -68,12 +91,12 @@ fn retired_row(identity: MintedIdentity) -> NodeStandingRow {
   }
 }
 
-fn forked_rows_of_declared(node: String) -> List<NodeStandingRow> {
-  map(declared_named(id: node), n => forked_row(identity: roadmap_node_minted_identity(rn: n)))
+fn forked_rows_of_declared(identity: String, node: String) -> List<NodeStandingRow> {
+  map(declared_named(identity: identity, id: node), n => forked_row(identity: roadmap_node_minted_identity(rn: n)))
 }
 
-fn retired_rows_of_declared(node: String) -> List<NodeStandingRow> {
-  map(declared_named(id: node), n => retired_row(identity: roadmap_node_minted_identity(rn: n)))
+fn retired_rows_of_declared(identity: String, node: String) -> List<NodeStandingRow> {
+  map(declared_named(identity: identity, id: node), n => retired_row(identity: roadmap_node_minted_identity(rn: n)))
 }
 
 data dropped_identity: String = "rn_FIXTURE_ROADMAP_DROPPED"
@@ -112,7 +135,7 @@ test fn witness_standings_declared_node_without_events_is_open() -> Bool {
 }
 
 test fn witness_standings_event_bearing_node_carries_the_fold_not_open() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: concat(forked_rows_of_declared(node: "2-scm-git-upstream-model"), retired_rows_of_declared(node: "2-scm-mercurial-upstream-model")), plan: plan_refused())
+  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: concat(forked_rows_of_declared(identity: "rnfx_STND0G1T000000000000000WA1", node: "2-scm-git-upstream-model"), retired_rows_of_declared(identity: "rnfx_STND0HG00000000000000WA2", node: "2-scm-mercurial-upstream-model")), plan: plan_refused())
   let git = match row_for(rows: rows, node: "2-scm-git-upstream-model") { Present { value: r } => r.standing_key  Absent => "" }
   let hg = match row_for(rows: rows, node: "2-scm-mercurial-upstream-model") { Present { value: r } => r.standing_key  Absent => "" }
   git == "forked" && hg == "retired"
@@ -160,15 +183,17 @@ test fn witness_standings_document_names_the_serving_pair() -> Bool {
 }
 
 test fn witness_standings_issue_page_is_the_plans_not_the_declarations() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [], plan: plan_without_mercurial())
+  let rows = roadmap_standings_document_rows(declared: declared_triple(), rows: [], plan: plan_without_mercurial())
   let git = row_for(rows: rows, node: "2-scm-git-upstream-model")
   let hg = row_for(rows: rows, node: "2-scm-mercurial-upstream-model")
+  let svn = row_for(rows: rows, node: "2-scm-svn-upstream-model")
   let pijul = row_for(rows: rows, node: "2-scm-pijul-upstream-model")
-  count(rows) == 3
+  count(rows) == 4
     && (match git { Present { value: r } => r.declared && r.issue_page  Absent => false })
-    && (match hg { Present { value: r } => r.declared && !r.issue_page && r.standing_key == "open"  Absent => false })
+    && (match hg { Present { value: r } => r.declared && r.issue_page && r.standing_key == "open"  Absent => false })
+    && (match svn { Present { value: r } => r.declared && !r.issue_page && r.standing_key == "open"  Absent => false })
     && (match pijul { Present { value: r } => !r.declared && r.issue_page && r.standing_key == "open"  Absent => false })
-    && (match rows.skip(n: 2).first() { Present { value: r } => r.node == "2-scm-pijul-upstream-model"  Absent => false })
+    && (match rows.skip(n: 3).first() { Present { value: r } => r.node == "2-scm-pijul-upstream-model"  Absent => false })
 }
 
 fn witness_instance() -> HostDashboardInstance {

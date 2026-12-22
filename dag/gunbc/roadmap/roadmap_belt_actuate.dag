@@ -2804,7 +2804,7 @@ fn belt_actuate_spawn_exec_modeled(
 }
 
 fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> ContinuationPlan {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } =>
       Refuse { cause: LedgerUnobservable { reason }, reason: join(["the attempts ledger is unobservable, so whether this node has committed work to continue cannot be decided: ", reason], "") }
     WorkflowAttemptsObserved { attempts } => {
@@ -2869,7 +2869,7 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
 }
 
 fn belt_lineage_standing(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> LineageStanding {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } =>
       LineageStandingUnknown { detail: join(["the attempts ledger is unobservable, so lineage-endedness cannot be established; the claim is kept (", reason, ")"], "") }
     WorkflowAttemptsObserved { attempts } => {
@@ -5856,10 +5856,11 @@ fn dispatch_attempt_ref_first_per_node(
 
 fn belt_validation_summary_for_node(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> String {
-  match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: node_id) {
+  match node_lookup(node_id) {
     AuthorityProjectionRefused { detail: _ } => ""
     NodeMissing => ""
     NodeFound { node } =>
@@ -6283,6 +6284,7 @@ fn review_report_standing_for_pointer(pointer_state: WorkflowModeledStatePointer
 
 fn belt_workflow_attempt_evidence_without_modeled_state(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
   pointer_state: WorkflowModeledStatePointerState,
@@ -6338,6 +6340,7 @@ fn belt_workflow_attempt_evidence_without_modeled_state(
     validation_summary: belt_validation_summary_for_node(
       workflow_observation: workflow_observation,
       instance: instance,
+      node_lookup: node_lookup,
       node_id: attempt.node_id,
     ),
     verification_subject: VerificationSubjectUnobserved {
@@ -6377,6 +6380,7 @@ type BeltAttemptVerificationReads {
 
 fn belt_attempt_verification_reads(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   current_key: String,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
@@ -6406,7 +6410,7 @@ fn belt_attempt_verification_reads(
         head_sha: revision as String,
       )
   }
-  let subject = match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: node_id) {
+  let subject = match node_lookup(node_id) {
     AuthorityProjectionRefused { detail: detail } =>
       VerificationSubjectUnobserved {
         reason: concat("roadmap authority projection refused: ", detail),
@@ -6443,7 +6447,7 @@ fn belt_attempt_verification_reads(
     provider_events: provider_event_projection_events(observation: stream.events),
     provider_events_error: provider_event_projection_error(observation: stream.events),
     session_recovery: stream.recovery,
-    validation_summary: belt_validation_summary_for_node(workflow_observation: workflow_observation, instance: instance, node_id: node_id as String),
+    validation_summary: belt_validation_summary_for_node(instance: instance, node_lookup: node_lookup, node_id: node_id as String),
     verification_subject: subject,
     verification_selection: selection,
     verification_source: belt_verification_receipt_source(
@@ -6461,6 +6465,7 @@ type BeltAttemptVerificationEvidence
 
 fn belt_attempt_verification_evidence(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   panes: BeltAttemptPanes,
   node_id: MintedIdentity,
   attempt_key: String,
@@ -6484,7 +6489,7 @@ fn belt_attempt_verification_evidence(
             reason: join(["attempt ", attempt_key, " is not the current attempt of node ", node_id as String, ", so its verification detail is not established"], ""),
           }
         } else {
-          let reads = belt_attempt_verification_reads(workflow_observation: workflow_observation, instance: instance, node_id: node_id, current_key: attempt_key)
+          let reads = belt_attempt_verification_reads(instance: instance, node_lookup: node_lookup, node_id: node_id, current_key: attempt_key)
           let admission = attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptEnvironmentAdmission)
           let spawn_failure = attempt_state_read_at(instance: instance, node: node_id as String, attempt_key: attempt_key, member: AttemptSpawnFailure)
           let evidence = WorkflowAttemptEvidence {
@@ -6557,6 +6562,7 @@ fn belt_attempt_verification_evidence(
 
 fn belt_workflow_attempt_evidence_for_ref(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
@@ -6566,6 +6572,7 @@ fn belt_workflow_attempt_evidence_for_ref(
       belt_workflow_attempt_evidence_without_modeled_state(
         workflow_observation: workflow_observation,
         instance: instance,
+        node_lookup: node_lookup,
         panes: panes,
         attempt: attempt,
         pointer_state: WorkflowModeledStatePointerUnreadable { cause: error as NonEmptyStr },
@@ -6575,18 +6582,20 @@ fn belt_workflow_attempt_evidence_for_ref(
         belt_workflow_attempt_evidence_without_modeled_state(
           workflow_observation: workflow_observation,
           instance: instance,
+          node_lookup: node_lookup,
           panes: panes,
           attempt: attempt,
           pointer_state: WorkflowModeledStatePointerAbsent,
         )
       } else {
-        belt_workflow_attempt_evidence_for_key(workflow_observation: workflow_observation, instance: instance, panes: panes, attempt: attempt, current_key: trim(content))
+        belt_workflow_attempt_evidence_for_key(instance: instance, node_lookup: node_lookup, panes: panes, attempt: attempt, current_key: trim(content))
       }
   }
 }
 
 fn belt_workflow_attempt_evidence_for_key(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
   current_key: String,
@@ -6595,11 +6604,11 @@ fn belt_workflow_attempt_evidence_for_key(
   let node_id = attempt.node_id as MintedIdentity
   let admission = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptEnvironmentAdmission)
   let spawn_failure = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptSpawnFailure)
-  let verification = belt_attempt_verification_reads(workflow_observation: workflow_observation, instance: instance, node_id: node_id, current_key: current_key)
+  let verification = belt_attempt_verification_reads(instance: instance, node_lookup: node_lookup, node_id: node_id, current_key: current_key)
   let branch = verification.branch
   let worktree = verification.worktree
   let head = verification.head
-  let publication_subject = match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: attempt.node_id) {
+  let publication_subject = match node_lookup(attempt.node_id) {
     AuthorityProjectionRefused { detail } =>
       PublicationSubjectUnobserved {
         reason: concat("roadmap authority projection refused: ", detail),
@@ -6626,7 +6635,7 @@ fn belt_workflow_attempt_evidence_for_key(
   let review_evidence = match head {
     WorktreeHeadUnobserved { reason } => review_report_absent(reason: join(["the attempt head is unobserved: ", reason], ""))
     WorktreeHeadObserved { revision } =>
-      belt_review_report(workflow_observation: workflow_observation, instance: instance, node_id: node_id, attempt_key: current_key, head_sha: revision as String)
+      belt_review_report(instance: instance, node_lookup: node_lookup, node_id: node_id, attempt_key: current_key, head_sha: revision as String)
   }
   let audit_evidence = match head {
     WorktreeHeadUnobserved { reason: _ } => []
@@ -6712,11 +6721,12 @@ fn belt_workflow_attempt_evidence_for_key(
 
 fn belt_workflow_progress_for_attempt_ref(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   panes: BeltAttemptPanes,
   attempt: DispatchAttemptRef,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> WorkflowAttemptProgress {
-  workflow_attempt_progress(evidence: belt_workflow_attempt_evidence_for_ref(workflow_observation: workflow_observation, instance: instance, panes: panes, attempt: attempt))
+  workflow_attempt_progress(evidence: belt_workflow_attempt_evidence_for_ref(instance: instance, node_lookup: node_lookup, panes: panes, attempt: attempt))
 }
 
 type BeltWorkflowAttemptEvidences
@@ -6729,7 +6739,7 @@ fn belt_workflow_attempt_history_evidences_observe_for_instance(instance: HostDa
     AttemptsObserved { attempts } => {
       let panes = belt_attempt_panes_observe_for_instance(instance: instance)
       WorkflowAttemptEvidencesObserved {
-        evidences: map(filter(attempts, a => a.attempt_key != ""), attempt => belt_workflow_attempt_evidence_for_key(instance: instance, panes: panes, attempt: attempt, current_key: attempt.attempt_key)),
+        evidences: map(filter(attempts, a => a.attempt_key != ""), attempt => belt_workflow_attempt_evidence_for_key(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, panes: panes, attempt: attempt, current_key: attempt.attempt_key)),
       }
     }
   }
@@ -10738,6 +10748,7 @@ type BeltOneAttemptProgress
 fn belt_progress_for_one_attempt(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltOneAttemptProgress {
   let progress = belt_workflow_progress_for_attempt_ref(
     instance: instance,
+    node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) },
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     attempt: DispatchAttemptRef {
       node_id: node_id,
@@ -11007,14 +11018,17 @@ fn workflow_attempt_scope_admits(scope: WorkflowAttemptScope, attempt: DispatchA
 fn belt_workflow_attempts_observe_for_instance(
   instance: HostDashboardInstance,
 ) -> BeltWorkflowAttempts {
-  belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsAllNodes)
+  belt_workflow_attempts_observe_scoped(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, scope: WorkflowAttemptsAllNodes)
 }
 
 fn belt_workflow_attempts_observe_scoped(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   scope: WorkflowAttemptScope,
 ) -> BeltWorkflowAttempts {
-  belt_workflow_attempts_from_refs(instance: instance, scope: scope, refs: belt_attempts_observe_for_instance(instance: instance))
+  belt_workflow_attempts_from_refs(
+    instance: instance, scope: scope, node_lookup: node_lookup, refs: belt_attempts_observe_for_instance(instance: instance),
+  )
 }
 
 type BeltWorkflowObservation
@@ -11055,6 +11069,7 @@ fn belt_workflow_worker_ordinal(workflow_observation: BeltWorkflowObservation, i
 fn belt_workflow_attempts_from_refs(
   instance: HostDashboardInstance,
   scope: WorkflowAttemptScope,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   refs: BeltAttempts,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltWorkflowAttempts {
@@ -11069,6 +11084,7 @@ fn belt_workflow_attempts_from_refs(
           |> map(attempt => belt_workflow_progress_for_attempt_ref(
             workflow_observation: workflow_observation,
             instance: instance,
+            node_lookup: node_lookup,
             panes: panes,
             attempt: attempt,
           )),
@@ -11538,13 +11554,17 @@ fn belt_lookup_node(node_id: MintedIdentity) -> BeltNodeLookup {
   }
 }
 
-fn belt_lookup_node_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> BeltNodeLookup {
-  match roadmap_plan_projection_for_instance(instance: instance) {
+fn belt_lookup_node_in_projection(proj: RoadmapAuthorityProjection, node_id: MintedIdentity) -> BeltNodeLookup {
+  match proj {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       AuthorityProjectionRefused { detail: detail }
     RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
       belt_find_node_in(nodes: doc_all_nodes(doc: doc), node_id: node_id)
   }
+}
+
+fn belt_lookup_node_for_instance(instance: HostDashboardInstance, node_id: MintedIdentity) -> BeltNodeLookup {
+  belt_lookup_node_in_projection(proj: roadmap_plan_projection_for_instance(instance: instance), node_id: node_id)
 }
 
 type BeltSessionLiveness
@@ -12443,7 +12463,7 @@ fn belt_review_admission(
   attempt_key: String,
   head_sha: String,
 ) -> PublishAdmission {
-  let report = belt_review_report(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha)
+  let report = belt_review_report(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha)
   let audit = belt_audit_evidence(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha)
   if !review_report_approved(report: report) {
     PublishWithheld { reason: join(["the review has not approved every planned call: ", report.reconciliation.detail], "") as NonEmptyStr }
@@ -13291,10 +13311,11 @@ type BeltVerificationDetail
   = VerificationDetailObserved { detail: String }
   | VerificationDetailUnreadable { reason: String }
 
-fn belt_review_verification_detail(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow) -> BeltVerificationDetail {
+fn belt_review_verification_detail(instance: HostDashboardInstance, node_lookup: fn(MintedIdentity) -> BeltNodeLookup, node_id: MintedIdentity, attempt_key: String, workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow) -> BeltVerificationDetail {
   match belt_attempt_verification_evidence(
     workflow_observation: workflow_observation,
     instance: instance,
+    node_lookup: node_lookup,
     panes: belt_attempt_panes_observe_for_instance(instance: instance),
     node_id: node_id as MintedIdentity,
     attempt_key: attempt_key,
@@ -13307,13 +13328,14 @@ fn belt_review_verification_detail(instance: HostDashboardInstance, node_id: Min
 
 fn belt_review_computation_for_window(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   attempt_key: String,
   base_sha: String,
   head_sha: String,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewComputation {
-  match belt_review_verification_detail(workflow_observation: workflow_observation, instance: instance, node_id: node_id as String, attempt_key: attempt_key) {
+  match belt_review_verification_detail(workflow_observation: workflow_observation, instance: instance, node_lookup: node_lookup, node_id: node_id as String, attempt_key: attempt_key) {
     VerificationDetailUnreadable { reason } => BeltReviewComputationRefused { reason: reason }
     VerificationDetailObserved { detail: verification_detail } => {
       let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
@@ -13321,6 +13343,7 @@ fn belt_review_computation_for_window(
       belt_review_computation_for_window_with_evidence(
         workflow_observation: workflow_observation,
         instance: instance,
+        node_lookup: node_lookup,
         node_id: node_id,
         base_sha: base_sha,
         head_sha: head_sha,
@@ -13339,6 +13362,7 @@ fn belt_review_computation_for_window(
 
 fn belt_review_computation_for_window_with_evidence(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   base_sha: String,
   head_sha: String,
@@ -13346,7 +13370,7 @@ fn belt_review_computation_for_window_with_evidence(
   evidence: BeltWindowEvidence,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> BeltReviewComputation {
-  match belt_workflow_plan_lookup(workflow_observation: workflow_observation, instance: instance, node_id: node_id) {
+  match node_lookup(node_id) {
     AuthorityProjectionRefused { detail } => BeltReviewComputationRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
     NodeMissing => BeltReviewComputationRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
     NodeFound { node } => {
@@ -13378,7 +13402,7 @@ fn belt_review_comparison_arms(
   base_sha: String,
   head_sha: String,
 ) -> BeltReviewComparisonArms {
-  match belt_review_verification_detail(instance: instance, node_id: node_id as String, attempt_key: attempt_key) {
+  match belt_review_verification_detail(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, node_id: node_id as String, attempt_key: attempt_key) {
     VerificationDetailUnreadable { reason } => ComparisonArmsRefused { reason: reason }
     VerificationDetailObserved { detail: verification_detail } => {
       let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
@@ -13392,6 +13416,7 @@ fn belt_review_comparison_arms(
       )
       match belt_review_computation_for_window_with_evidence(
         instance: instance,
+        node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) },
         node_id: node_id,
         base_sha: base_sha,
         head_sha: head_sha,
@@ -13419,6 +13444,7 @@ fn belt_review_plan_of_computation(computation: BeltReviewComputation) -> BeltRe
 
 fn belt_review_plan_from_window(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   attempt_key: String,
   base_sha: String,
@@ -13429,6 +13455,7 @@ fn belt_review_plan_from_window(
     computation: belt_review_computation_for_window(
       workflow_observation: workflow_observation,
       instance: instance,
+      node_lookup: node_lookup,
       node_id: node_id,
       attempt_key: attempt_key,
       base_sha: base_sha,
@@ -13439,6 +13466,7 @@ fn belt_review_plan_from_window(
 
 fn belt_review_plan_for_head(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
@@ -13452,6 +13480,7 @@ fn belt_review_plan_for_head(
     ExecOk { stdout: base } => belt_review_plan_from_window(
       workflow_observation: workflow_observation,
       instance: instance,
+      node_lookup: node_lookup,
       node_id: node_id,
       attempt_key: attempt_key,
       base_sha: trim(base),
@@ -13544,12 +13573,13 @@ fn belt_review_observations(
 
 fn belt_review_report(
   instance: HostDashboardInstance,
+  node_lookup: fn(MintedIdentity) -> BeltNodeLookup,
   node_id: MintedIdentity,
   attempt_key: String,
   head_sha: String,
   workflow_observation: BeltWorkflowObservation = ObserveCurrentWorkflow,
 ) -> ReviewReport {
-  match belt_review_plan_for_head(workflow_observation: workflow_observation, instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
+  match belt_review_plan_for_head(instance: instance, node_lookup: node_lookup, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
     BeltReviewPlanRefused { reason } => review_report_refused(reason: join(["the review plan could not be built: ", reason], ""))
     BeltReviewPlanned { plan } =>
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head_sha) {
@@ -13746,7 +13776,7 @@ fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: Admi
       match belt_review_round_of_head(instance: instance, node_id: nid, attempt_key: attempt_key, head: head) {
         ReviewRoundUnreadable { detail } => [ ReviewDeferred { node_id: node_id, criterion: "", reason: join(["the review round could not be read: ", detail], "") } ]
         ReviewRoundRead { round } =>
-          match belt_review_plan_for_head(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head) {
+          match belt_review_plan_for_head(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, node_id: nid, attempt_key: attempt_key, head_sha: head) {
             BeltReviewPlanRefused { reason } => [ ReviewDeferred { node_id: node_id, criterion: "", reason: reason } ]
             BeltReviewPlanned { plan } => belt_review_round_cohort_for_plan(
               instance: instance,
@@ -13826,7 +13856,7 @@ fn belt_review_refusal_reading(instance: HostDashboardInstance, node_id: MintedI
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head) {
         ReviewRoundUnreadable { detail } => BeltReviewRefusalUnreadable { reason: join(["the review round ledger could not be read to classify the refusal: ", detail], "") }
         ReviewRoundRead { round } =>
-          match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head) {
+          match belt_review_plan_for_head(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, node_id: node_id, attempt_key: attempt_key, head_sha: head) {
             BeltReviewPlanRefused { reason } => BeltReviewRefusalUnreadable { reason: join(["the review plan could not be built to classify the refusal: ", reason], "") }
             BeltReviewPlanned { plan } =>
               match review_join(plan: plan, observations: belt_review_observations(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head, plan: plan, round: round)) {
@@ -13855,7 +13885,7 @@ fn belt_review_report_for_instance(instance: HostDashboardInstance, node_id: Min
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
     WorktreeHeadUnobserved { reason } => review_report_absent(reason: join(["the attempt head is unobserved: ", reason], ""))
-    WorktreeHeadObserved { revision } => belt_review_report(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: revision as String)
+    WorktreeHeadObserved { revision } => belt_review_report(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, node_id: nid, attempt_key: attempt_key, head_sha: revision as String)
   }
 }
 
@@ -16235,7 +16265,7 @@ type BeltAttemptProgressRead
   | BeltAttemptProgressRefused { reason: String }
 
 fn belt_attempt_progress_read(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltAttemptProgressRead {
-  match belt_workflow_attempts_observe_scoped(instance: instance, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
+  match belt_workflow_attempts_observe_scoped(instance: instance, node_lookup: fn(nid) { belt_lookup_node_for_instance(instance: instance, node_id: nid) }, scope: WorkflowAttemptsOneNode { node_id: node_id }) {
     WorkflowAttemptsRefused { reason } => BeltAttemptProgressRefused { reason: reason }
     WorkflowAttemptsObserved { attempts } =>
       match (attempts |> filter(p => p.attempt_key == attempt_key)).first() {

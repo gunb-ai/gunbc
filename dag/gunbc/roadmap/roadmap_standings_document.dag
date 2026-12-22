@@ -3,7 +3,7 @@ module gunbc.roadmap.roadmap_standings_document
 import std.types { String, Bool, List, NonEmptyStr }
 import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, roadmap_node_minted_identity }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
-import gunbc.roadmap.roadmap_page { issue_detail_nodes }
+import gunbc.roadmap.roadmap_page { issue_detail_nodes_from }
 import gunbc.roadmap.roadmap_observation_index { index_node_rows, indexed_node_rows }
 import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, StandingsObserved, roadmap_node_standing_key, standing_for_node, NodeOpen,
@@ -52,7 +52,7 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
 }
 
 fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
-  let issued = issue_detail_nodes(proj: plan)
+  let issued = issue_detail_nodes_from(declared: declared, proj: plan)
   let issues_by_id = index_node_rows(rows: issued, node: n => n.node as String)
   let issues_by_identity = index_node_rows(rows: issued, node: n => n.identity as String)
   let declared_by_id = index_node_rows(rows: declared, node: n => n.node as String)

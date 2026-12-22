@@ -1,0 +1,53 @@
+module gunbc.integration_concern.serve_issue_routes_answer_from_two_observations
+
+import std.algebra { FreeSemigroup }
+import std.types { CommitSha }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, SuspectedFork, Triaged, DistinctAuthorities }
+
+data serve_issue_routes_answer_from_two_observations: IntegrationConcern = IntegrationConcern {
+  identity: "serve_issue_routes_answer_from_two_observations",
+  kind: SuspectedFork {
+    authorities: DistinctAuthorities {
+      first: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "roadmap_serve_invoke_over"),
+      second: decl_ref(module_path: "gunbc.roadmap.roadmap_event_carrier", decl_name: "roadmap_events_read_all"),
+      rest: [decl_ref(module_path: "gunbc.roadmap.roadmap_event_carrier", decl_name: "roadmap_events_read")],
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_issue_retire_response_over"),
+    tail: [
+      decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_issue_assignment_context_over"),
+      decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_close_answer"),
+      decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "issue_comment_readback_response"),
+    ],
+  },
+  question: "Which single sealed observation does each served issue route answer from? The issue detail route now opens ONE observation and derives its plan, history, acceptance and retirement from that one read (roadmap_serve.dag serve_issue_detail_response_over). The four affected routes still mix authorities: they gate and answer from the plan thunk that roadmap_serve_invoke_over carries from process start, while reading the event carrier fresh per request (roadmap_events_read / roadmap_events_read_all). A carrier that moved since the thunk was bound lets such a route gate on one observation and render or mutate against another -- the same two-observation shape this leaf removed from the detail route, where a supplied second observation could render 200 from a contradiction.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "c8b7ceaeee169fbce06a86daf04c49cf41115921" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_issue_retire_response_over") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_issue_assignment_context_over") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_close_answer") },
+          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "issue_comment_readback_response") },
+        ],
+      },
+      account: "Source read at this revision while removing the supplied-second-observation seam from the detail route (PR #18050): serve_issue_retire_response_over gates on plan() then reads the lane with roadmap_events_read; serve_issue_assignment_context_over gates on the dispatch plan() and opens roadmap_events_read and roadmap_events_read_all; the close route reaches roadmap_events_read through serve_close_answer; the comment route reaches it through issue_comment_readback_response. serve_issue_assign_response_over reads only the plan thunk and is not affected. No wet or hermetic witness today pins these routes to a single observation; the detail route's wet control (the_served_issue_route_answers_retirement_and_acceptance_from_the_one_observation_it_read) pins only that route.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_issue_detail_response_over") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.roadmap.roadmap_serve", decl_name: "serve_issue_detail_response_over"),
+        control: decl_ref(module_path: "test.claim.roadmap.roadmap_serve_standing_route_wet_witness", decl_name: "the_served_issue_route_answers_retirement_and_acceptance_from_the_one_observation_it_read"),
+        statement: "the detail route plans from the one observation it sealed and ignores the dispatch plan thunk the caller supplies: after retirement, driving real dispatch with the earlier accepted projection in the live thunk answers 503 from the sealed read -- enforced today on the srv1 wet lane, and by nothing on the other four issue routes",
+      },
+    ],
+    next: climbs_when(capability: "each remaining issue route (retire, assignment context, close answer, comment readback) is converted to open its own sealed observation and derive plan, history and standing from that one read, with a discriminating control that drives the real dispatch after the carrier moves and expects refusal rather than an answer from the stale thunk"),
+  },
+}

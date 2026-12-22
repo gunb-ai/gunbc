@@ -99,6 +99,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_attempts_observe_for_instance, belt_attempts_observed_json, belt_attempts_http_status,
   belt_attempt_outcome_rows_for_instance, BeltAttempts, AttemptsObserved, AttemptsRefused,
   belt_workflow_attempts_from_refs, belt_workflow_plan_of, ObserveServedWorkflow, WorkflowAttemptsAllNodes,
+  belt_lookup_node_for_instance,
   belt_workflow_attempts_observed_json_for_instance, belt_workflow_attempts_http_status, belt_items_by_identity_of_plan,
   BeltWorkflowAttempts, WorkflowAttemptsObserved, WorkflowAttemptsRefused,
 }
@@ -360,11 +361,18 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
 }
 
 fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
-  served_observation_standings_surface_over_read(
-    plan: plan,
-    observed_at: observed_at,
-    identity: identity,
-    read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail: _ } =>
+      served_observation_standings_surface_over_read(
+        plan: plan, observed_at: observed_at, identity: identity,
+        read: StandingsAtHeadUnobserved { step: "plan", reason: "the plan refused; the carrier was never read" })
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      served_observation_standings_surface_over_read(
+        plan: plan,
+        observed_at: observed_at,
+        identity: identity,
+        read: served_head_read_after_close(read: roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))))
+  }
 }
 
 fn served_observation_standings_surface_over_read(plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity, read: RoadmapStandingsAtHead) -> ServedObservationSurface {
@@ -600,6 +608,7 @@ fn served_observation_snapshot_observe_over(
   let sessions = session_slot_snapshot_for_instance(instance: instance)
   let observed = belt_workflow_attempts_from_refs(
     instance: instance, scope: WorkflowAttemptsAllNodes, refs: refs,
+    node_lookup: fn(lookup_node_id) { belt_lookup_node_for_instance(instance: instance, node_id: lookup_node_id) },
     workflow_observation: ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan), slots: sessions },
   )
   let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
