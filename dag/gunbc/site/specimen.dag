@@ -18,8 +18,7 @@ import gunbc.roadmap.roadmap_lineage { LineageNoParent }
 import gunbc.roadmap.roadmap_hierarchy_view {
   NodePresentation, NodeStatus, NodeStatusDerived, NodeStatusUnavailable, node_status_derived,
   NodeChain, NodeChainRooted, NodeChainRefused,
-  NodeRelation, RelationRow, RelationParent, RelationSubIssues, RelationBlockedBy, RelationBlocking,
-  RowChildrenNotCarried, RowChildrenExpandable,
+  NodeRelation, RelationRow, RelationBlockedBy, RelationBlocking,
 }
 import gunbc.design.material { BuildRule, StaticRule, CssDecl, decl }
 import gunbc.design.scale { scale_var, scale_pair, scale_value_wire, space_0, space_2, space_8 }
@@ -43,7 +42,7 @@ import gunbc.site.element.status_chip { status_chip }
 import gunbc.site.element.button { Button, ButtonSize, ButtonSmall, ButtonRegular, button }
 import gunbc.site.element.chip { Chip, chip }
 import gunbc.site.element.priority_mark { PriorityMark, priority_mark }
-import gunbc.site.element.node_row { NodeRow, NodeRowFlat, NodeRowDensityGrid, node_row, node_row_header }
+import gunbc.site.element.node_row { NodeRow, NodeRowDensityGrid, node_row, node_row_header }
 import gunbc.site.element.relation_table { RelationTable, relation_table }
 import gunbc.site.element.node_chain { node_chain }
 import gunbc.site.element.field_list {
@@ -250,7 +249,7 @@ fn specimen_node(slug: String, title: String, status: NodeStatus, priority: Road
     slug: slug,
     title: title,
     status: status,
-    priority: DerivedPriority { priority: priority, source: "", reason: "specimen fixture" },
+    priority: DerivedPriority { priority: priority, reason: "specimen fixture" },
     route: issue_page_path(node_id: slug),
   }
 }
@@ -297,38 +296,34 @@ fn specimen_chain_refused() -> NodeChain {
   NodeChainRefused { refusal: LineageNoParent { walked: ["invocation-argv-model", "orphaned-arc"], at: "orphaned-arc" } }
 }
 
-fn specimen_relation_parent() -> NodeRelation {
-  NodeRelation { kind: RelationParent, rows: [RelationRow { node: specimen_parent(), children: RowChildrenNotCarried }], undeclared: [] }
-}
-
 fn specimen_relation_blocked_by() -> NodeRelation {
   NodeRelation {
     kind: RelationBlockedBy,
     rows: [
-      RelationRow { node: specimen_shared(), children: RowChildrenNotCarried },
-      RelationRow { node: specimen_node(slug: "process-spawn-effect", title: "Spawning a process is a declared effect", status: node_status_derived(status: DisplayDone), priority: PriorityP3), children: RowChildrenNotCarried },
+      RelationRow { node: specimen_shared() },
+      RelationRow { node: specimen_node(slug: "process-spawn-effect", title: "Spawning a process is a declared effect", status: node_status_derived(status: DisplayDone), priority: PriorityP3) },
     ],
     undeclared: ["retired-shell-probe"],
   }
 }
 
-fn specimen_relation_sub_issues() -> NodeRelation {
+fn specimen_relation_blocking() -> NodeRelation {
   NodeRelation {
-    kind: RelationSubIssues,
+    kind: RelationBlocking,
     rows: [
-      RelationRow { node: specimen_node(slug: "argv-part-vocabulary", title: "Name the closed vocabulary of argv parts", status: node_status_derived(status: DisplayReady), priority: PriorityP0), children: RowChildrenExpandable { count: 0 } },
-      RelationRow { node: specimen_shared(), children: RowChildrenExpandable { count: 3 } },
-      RelationRow { node: specimen_node(slug: "argv-emit-posix", title: "Emit a typed argv for a POSIX shell, with a title long enough to show how a row behaves when its title runs well past the width a short one needs", status: node_status_derived(status: DisplayReview), priority: PriorityP2), children: RowChildrenExpandable { count: 12 } },
-      RelationRow { node: specimen_node(slug: "argv-literal-census", title: "Count the argv literals still written by hand", status: node_status_derived(status: DisplayDone), priority: PriorityP3), children: RowChildrenExpandable { count: 0 } },
-      RelationRow { node: specimen_node(slug: "argv-string-splitting", title: "Split an argv from a string", status: node_status_derived(status: DisplayRetired), priority: PriorityP3), children: RowChildrenExpandable { count: 1 } },
-      RelationRow { node: specimen_node(slug: "argv-windows-quoting", title: "Quote an argv for a Windows command line", status: NodeStatusUnavailable { reason: "the plan carries no row for this node" }, priority: PriorityP2), children: RowChildrenExpandable { count: 0 } },
+      RelationRow { node: specimen_node(slug: "argv-part-vocabulary", title: "Name the closed vocabulary of argv parts", status: node_status_derived(status: DisplayReady), priority: PriorityP0) },
+      RelationRow { node: specimen_shared() },
+      RelationRow { node: specimen_node(slug: "argv-emit-posix", title: "Emit a typed argv for a POSIX shell, with a title long enough to show how a row behaves when its title runs well past the width a short one needs", status: node_status_derived(status: DisplayReview), priority: PriorityP2) },
+      RelationRow { node: specimen_node(slug: "argv-literal-census", title: "Count the argv literals still written by hand", status: node_status_derived(status: DisplayDone), priority: PriorityP3) },
+      RelationRow { node: specimen_node(slug: "argv-string-splitting", title: "Split an argv from a string", status: node_status_derived(status: DisplayRetired), priority: PriorityP3) },
+      RelationRow { node: specimen_node(slug: "argv-windows-quoting", title: "Quote an argv for a Windows command line", status: NodeStatusUnavailable { reason: "the plan carries no row for this node" }, priority: PriorityP2) },
     ],
     undeclared: [],
   }
 }
 
-fn specimen_relation_sub_issues_derived() -> NodeRelation {
-  let all = specimen_relation_sub_issues()
+fn specimen_relation_blocking_derived() -> NodeRelation {
+  let all = specimen_relation_blocking()
   NodeRelation { kind: all.kind, rows: all.rows.take(n: 5), undeclared: all.undeclared }
 }
 
@@ -371,7 +366,7 @@ fn specimen_grid_row_section() -> Fragment {
   specimen_section(label: "Node row, grid density", body: [
     el_attrs("table", [attr(name: "class", value: specimen_rows_class)], [
       el_attrs("thead", [], [node_row_header(density: NodeRowDensityGrid)]),
-      el_attrs("tbody", [], map([specimen_parent(), specimen_shared()], n => node_row(input: NodeRow { node: n, place: NodeRowFlat, density: NodeRowDensityGrid }))),
+      el_attrs("tbody", [], map([specimen_parent(), specimen_shared()], n => node_row(input: NodeRow { node: n, density: NodeRowDensityGrid }))),
     ]),
   ])
 }
@@ -379,10 +374,10 @@ fn specimen_grid_row_section() -> Fragment {
 fn specimen_relation_section() -> Fragment {
   specimen_section(label: "Hierarchy: relation table", body: [
     el_attrs("div", [attr(name: "class", value: specimen_relations_class)], [
-      relation_table(input: RelationTable { relation: specimen_relation_empty(), depth: 0 }),
-      relation_table(input: RelationTable { relation: specimen_relation_sub_issues_derived(), depth: 1 }),
+      relation_table(input: RelationTable { relation: specimen_relation_empty() }),
+      relation_table(input: RelationTable { relation: specimen_relation_blocking_derived() }),
     ]),
-    specimen_note(text: "Above: a relation with no rows, and sub-issues one level down with every status derived"),
+    specimen_note(text: "Above: a relation with no rows, and a blocking relation with every status derived"),
   ])
 }
 
@@ -397,9 +392,8 @@ fn specimen_issue_composite() -> List<Fragment> {
       label_row: Present { value: CardLabelRow { label: "Dependencies", trailing: [] } },
       body: [
         el_attrs("div", [attr(name: "class", value: specimen_relations_class)], [
-          relation_table(input: RelationTable { relation: specimen_relation_parent(), depth: 0 }),
-          relation_table(input: RelationTable { relation: specimen_relation_blocked_by(), depth: 0 }),
-          relation_table(input: RelationTable { relation: specimen_relation_sub_issues(), depth: 0 }),
+          relation_table(input: RelationTable { relation: specimen_relation_blocked_by() }),
+          relation_table(input: RelationTable { relation: specimen_relation_blocking() }),
         ]),
       ],
     }),
@@ -542,7 +536,7 @@ fn specimen_single_tool_ledger() -> List<RoundObservation> {
 }
 
 fn specimen_typed_derived(attempt_key: String, ledger: List<RoundObservation>, typed: List<BuildMeterRoundOperations>) -> BuildMeterView {
-  build_meter_view_of(node_id: specimen_meter_subject, attempt_key: attempt_key,
+  build_meter_view_of(item: specimen_meter_subject, node_id: specimen_meter_subject, attempt_key: attempt_key,
     segments: specimen_meter_stages(states: [WorkflowSegmentComplete, WorkflowSegmentComplete, WorkflowSegmentActive], details: []),
     rounds: RoundsObserved { rounds: ledger }, provider: specimen_meter_running(), handoff: HandoffAwaitingWorker, stale: false, typed: typed)
 }
@@ -561,7 +555,7 @@ type SpecimenMeter {
 }
 
 fn specimen_meter_derived(attempt_key: String, segments: List<WorkflowSegment>, rounds: HarnessRoundLedger, provider: ProviderExecutionState, handoff: CandidateHandoffState, stale: Bool) -> BuildMeterView {
-  build_meter_view_of(node_id: specimen_meter_subject, attempt_key: attempt_key, segments: segments, rounds: rounds, provider: provider, handoff: handoff, stale: stale)
+  build_meter_view_of(item: specimen_meter_subject, node_id: specimen_meter_subject, attempt_key: attempt_key, segments: segments, rounds: rounds, provider: provider, handoff: handoff, stale: stale)
 }
 
 type SpecimenMeterFixture

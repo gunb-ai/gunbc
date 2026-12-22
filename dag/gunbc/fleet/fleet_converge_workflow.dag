@@ -7,14 +7,16 @@ import gunbc.fleet.fleet_host_key_step { gunbc_ci_fleet_keypair_mint_invoke, gun
 import gunbc.fleet.fleet_host_truth_observe { gunbc_ci_host_truth_read_observe_invoke }
 import gunbc.fleet.site_pxe_edge_step { gunbc_ci_site_pxe_edge_converge_invoke, gunbc_ci_site_pxe_edge_observe_invoke }
 import gunbc.host.network_install_ci_step { gunbc_ci_managed_host_network_install_invoke, managed_host_network_install_receipt_path }
-import gunbc.host.host_fleet_run_step { gunbc_ci_boot_medium_reader_probe_invoke, gunbc_ci_export_host_reader_converge_invoke, gunbc_ci_host_budget_preflight_invoke, gunbc_ci_host_memory_envelope_observe_invoke, gunbc_ci_administrator_access_read_invoke, gunbc_ci_host_primary_network_converge_invoke, gunbc_ci_host_primary_network_observe_invoke, gunbc_ci_host_reset_dispatch_admission_invoke, gunbc_ci_host_reset_return_invoke }
+import gunbc.host.host_fleet_run_step { gunbc_ci_gunbc_client_publish_invoke, gunbc_ci_gunbc_client_install_invoke, gunbc_ci_boot_medium_reader_probe_invoke, gunbc_ci_export_host_reader_converge_invoke, gunbc_ci_host_budget_preflight_invoke, gunbc_ci_host_memory_envelope_observe_invoke, gunbc_ci_administrator_access_read_invoke, gunbc_ci_host_primary_network_converge_invoke, gunbc_ci_host_primary_network_observe_invoke, gunbc_ci_host_reset_dispatch_admission_invoke, gunbc_ci_host_reset_return_invoke }
+import gunbc.host.gunbc_client_publish { gunbc_client_publish_receipt_path }
+import gunbc.host.gunbc_client_install_run { gunbc_client_install_receipt_path }
 import gunbc.fleet.flex_pass_ci_step { gunbc_ci_flex_pass_invoke }
 import gunbc.fleet.app_control_plane_inspection_ci_step { gunbc_ci_app_control_plane_inspect_invoke }
 import gunbc.fleet.org_actions_inspection_ci_step { gunbc_ci_org_actions_inspect_invoke }
 import gunbc.runner.runner_qualification_ci_step { gunbc_ci_qualification_attempt_invoke }
 import product.fabric.flex_template_ci_step { gunbc_ci_flex_template_ensure_invoke }
 import gunbc.fabric.fabric_ci_step { gunbc_ci_fabric_writer_identity_observe_invoke }
-import gunbc.auth.auth_ci_step { gunbc_ci_branch_run_grant_apply_invoke, gunbc_ci_branch_run_grant_await_invoke, gunbc_ci_branch_run_grant_request_invoke, gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke, gunbc_ci_gcp_iam_bootstrap_delta_request_invoke, gunbc_ci_gcp_iam_converge_apply_invoke, gunbc_ci_gcp_iam_converge_request_invoke, gunbc_ci_srv15_bmc_secret_versions_read_invoke }
+import gunbc.auth.auth_ci_step { gunbc_ci_branch_run_grant_apply_invoke, gunbc_ci_branch_run_grant_await_invoke, gunbc_ci_branch_run_grant_request_invoke, gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke, gunbc_ci_gcp_iam_bootstrap_delta_request_invoke, gunbc_ci_gcp_iam_converge_apply_invoke, gunbc_ci_gcp_iam_converge_request_invoke, gunbc_ci_bmc_secret_versions_read_invoke }
 import gunbc.live_deploy.live_deploy_ci_step { gunbc_ci_assert_dashboard_deploy_receipts_invoke, gunbc_ci_live_deploy_apply_srv1_invoke, gunbc_ci_live_deploy_transaction_invoke, gunbc_ci_microvm_controller_install_admission_invoke, gunbc_ci_microvm_controller_install_invoke, gunbc_ci_record_plan_serve_entry_verdict_invoke }
 import gunbc.fleet.fleet_plan_apply_ci_step { gunbc_ci_admit_apply_run_pointer_invoke, gunbc_ci_admit_dashboard_deploy_inputs_invoke, gunbc_ci_admit_plan_run_pointer_invoke, gunbc_ci_fleet_converge_allocation_store_plan_invoke, gunbc_ci_fleet_converge_apply_invoke, gunbc_ci_fleet_converge_checkout_verify_invoke, gunbc_ci_fleet_converge_launch_environment_plan_invoke, gunbc_ci_fleet_converge_plan_artifact_hash_env_name, gunbc_ci_fleet_converge_plan_invoke, gunbc_ci_fleet_converge_plan_revision_invoke, gunbc_ci_fleet_converge_workspace_commissioning_plan_invoke, gunbc_ci_workspace_allocation_plan_invoke }
 import gunbc.roadmap.roadmap_launch_deployment_ci_step { gunbc_ci_rlm_launch_deployment_receipt_invoke }
@@ -106,7 +108,9 @@ import gunbc.auth.arrival_federation_pair {
   arrival_lane_wif_pool_id_for_dispatch,
   arrival_lane_provider_resource_for_dispatch,
   arrival_lane_service_account_for_dispatch,
+  bmc_secret_versions_read_pair,
 }
+import gunbc.auth.bmc_secret_versions_receipt { bmc_secret_versions_receipt_artifact_name, bmc_secret_versions_receipt_file_name, bmc_secret_versions_receipt_output }
 import gunbc.machine_intake.arrival_subject { arrival_converge_subject_options }
 import gunbc.review_sheet_federation {
   review_sheet_converge_environment, review_sheet_converge_provider_resource, review_sheet_converge_service_account,
@@ -437,6 +441,8 @@ type FleetConvergeWorkflowMode
   | R2CacheObjectWriteMint
   | R2ConditionalPutRaceProbe
   | WorkspaceSourcePack
+  | GunbcClientPublish
+  | GunbcClientInstall
   | WorkspaceCheckpointMeasure
   | WorkspaceCheckpointRestore
   | WorkspaceTranscriptRateObserve
@@ -568,6 +574,8 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
     R2CacheObjectWriteMint => FleetConvergeModeFacts { wire: "r2_cache_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     R2ConditionalPutRaceProbe => FleetConvergeModeFacts { wire: "r2_conditional_put_race_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "r2-conditional-put-race-probe" }, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     WorkspaceSourcePack => FleetConvergeModeFacts { wire: "workspace_source_pack", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GunbcClientPublish => FleetConvergeModeFacts { wire: "gunbc_client_publish", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GunbcClientInstall => FleetConvergeModeFacts { wire: "gunbc_client_install", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     WorkspaceCheckpointMeasure => FleetConvergeModeFacts { wire: "workspace_checkpoint_measure", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     WorkspaceCheckpointRestore => FleetConvergeModeFacts { wire: "workspace_checkpoint_restore", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     WorkspaceTranscriptRateObserve => FleetConvergeModeFacts { wire: "workspace_transcript_rate_observe", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
@@ -615,7 +623,7 @@ fn fleet_converge_spark_target_description() -> String {
   ], "")
 }
 
-data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, AdministratorAccessObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, AdministratorAccessObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, GunbcClientPublish, GunbcClientInstall, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
 type FleetConvergeModeReleaseProduct = SixteenBinaryPack | CompilerPairOnly
 
 fn fleet_converge_mode_release_product(mode: FleetConvergeWorkflowMode) -> FleetConvergeModeReleaseProduct {
@@ -951,7 +959,9 @@ data fleet_converge_reset_subject_mutation_concurrency_group_expression: String 
   "')[github.event.inputs.reset_observer] }}",
 ], "")
 
-data fleet_converge_reset_observer_runner_expression: String = "${{ fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', github.event.inputs.reset_observer)) }}"
+data fleet_converge_reset_observer_runner_expression: String = join([
+  "${{ ", fleet_runner_expression_body(input: "github.event.inputs.reset_observer"), " }}",
+], "")
 
 fn fleet_converge_reset_observer_runner_spec() -> RunnerSpec {
   RunsOnExpression { expression: fleet_converge_reset_observer_runner_expression }
@@ -1041,11 +1051,15 @@ fn fleet_converge_host_reset_return_receipt_upload_step() -> Step {
   }
 }
 
-data fleet_converge_host_runner_expression_body: String = join([
-  "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ",
-  runner_dispatch_selector(hosts: fleet_hosts(), input: "github.event.inputs.host"),
-  "))",
-], "")
+fn fleet_runner_expression_body(input: String) -> String {
+  join([
+    "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ",
+    runner_dispatch_selector(hosts: fleet_hosts(), input: input),
+    "))",
+  ], "")
+}
+
+data fleet_converge_host_runner_expression_body: String = fleet_runner_expression_body(input: "github.event.inputs.host")
 
 data fleet_converge_host_runner_expression: String = join(["${{ ", fleet_converge_host_runner_expression_body, " }}"], "")
 
@@ -3107,6 +3121,8 @@ data fleet_converge_fabric_writer_identity_observe_step_if: String = fleet_conve
 data fleet_converge_fabric_writer_identity_observe_receipt_if: String = join(["always() && ", fleet_converge_mode_step_if(mode: FabricWriterIdentityObserve)], "")
 
 data fleet_converge_workspace_source_pack_step_if: String = fleet_converge_mode_step_if(mode: WorkspaceSourcePack)
+data fleet_converge_gunbc_client_publish_step_if: String = fleet_converge_mode_step_if(mode: GunbcClientPublish)
+data fleet_converge_gunbc_client_install_step_if: String = fleet_converge_mode_step_if(mode: GunbcClientInstall)
 data fleet_converge_workspace_checkpoint_measure_step_if: String = fleet_converge_mode_step_if(mode: WorkspaceCheckpointMeasure)
 data fleet_converge_workspace_checkpoint_restore_step_if: String = fleet_converge_mode_step_if(mode: WorkspaceCheckpointRestore)
 data fleet_converge_workspace_transcript_rate_observe_step_if: String = fleet_converge_mode_step_if(mode: WorkspaceTranscriptRateObserve)
@@ -3143,6 +3159,37 @@ fn fleet_converge_workspace_source_pack_receipt_upload_step() -> Step {
     artifact: "workspace-source-pack",
     path: workspace_source_receipt_path,
     if_condition: join(["always() && ", fleet_converge_workspace_source_pack_step_if], "")
+  )
+}
+
+fn fleet_converge_gunbc_client_publish_step() -> Outcome<Step> {
+  fleet_converge_workspace_instrument_step(name: "gunbc client publish: this run's release gunbc, as a reproducible tar, into the workspace bucket under client/sha256/<digest>", id: "gunbc_client_publish", run: gunbc_ci_gunbc_client_publish_invoke(), if_condition: fleet_converge_gunbc_client_publish_step_if, extra_env: [])
+}
+
+fn fleet_converge_gunbc_client_publish_receipt_upload_step() -> Step {
+  fleet_converge_receipt_upload_step(
+    id: "gunbc_client_publish_receipt_upload",
+    name: "Upload gunbc client publish receipt",
+    artifact: "gunbc-client-publish",
+    path: gunbc_client_publish_receipt_path,
+    if_condition: join(["always() && ", fleet_converge_gunbc_client_publish_step_if], "")
+  )
+}
+
+fn fleet_converge_gunbc_client_install_step() -> Outcome<Step> {
+  fleet_converge_workspace_instrument_step(name: "gunbc client install: fetch the pinned client by digest on the runner, write it into a mktemp staging directory on the subject over fleet SSH, re-check the sha256 there, install at the pinned path and read back its bytes and its revision", id: "gunbc_client_install", run: gunbc_ci_gunbc_client_install_invoke(), if_condition: fleet_converge_gunbc_client_install_step_if, extra_env: [
+    kv(key: fleet_converge_subject_host_env_name, value: yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+    fleet_converge_subject_rule_env_pair(mode: GunbcClientInstall),
+  ])
+}
+
+fn fleet_converge_gunbc_client_install_receipt_upload_step() -> Step {
+  fleet_converge_receipt_upload_step(
+    id: "gunbc_client_install_receipt_upload",
+    name: "Upload gunbc client install receipt",
+    artifact: "gunbc-client-install",
+    path: gunbc_client_install_receipt_path,
+    if_condition: join(["always() && ", fleet_converge_gunbc_client_install_step_if], "")
   )
 }
 
@@ -5710,6 +5757,10 @@ fn fleet_converge_job_work_steps() -> List<Outcome<Step>> {
     outcome_accepted(value: fleet_converge_r2_conditional_put_race_probe_receipt_upload_step()),
     fleet_converge_workspace_source_pack_step(),
     outcome_accepted(value: fleet_converge_workspace_source_pack_receipt_upload_step()),
+    fleet_converge_gunbc_client_publish_step(),
+    outcome_accepted(value: fleet_converge_gunbc_client_publish_receipt_upload_step()),
+    fleet_converge_gunbc_client_install_step(),
+    outcome_accepted(value: fleet_converge_gunbc_client_install_receipt_upload_step()),
     fleet_converge_workspace_checkpoint_measure_step(),
     outcome_accepted(value: fleet_converge_workspace_checkpoint_measure_receipt_upload_step()),
     fleet_converge_workspace_checkpoint_restore_step(),
@@ -6742,31 +6793,31 @@ fn fleet_converge_gcp_iam_request_step() -> Outcome<Step> {
 
 data fleet_converge_gcp_iam_observe_reauth_step_id: NonEmptyStr = "wif_auth_iam_observe" as NonEmptyStr
 
-data fleet_converge_srv15_versions_read_step_id: NonEmptyStr = "srv15_bmc_secret_versions_read" as NonEmptyStr
-data fleet_converge_srv15_versions_read_wif_step_id: NonEmptyStr = "wif_auth_srv15_read" as NonEmptyStr
-data fleet_converge_srv15_versions_receipt_artifact: NonEmptyStr = "srv15-bmc-secret-versions-receipt" as NonEmptyStr
+data fleet_converge_bmc_secret_versions_read_step_id: NonEmptyStr = "bmc_secret_versions_read" as NonEmptyStr
+data fleet_converge_bmc_secret_versions_read_wif_step_id: NonEmptyStr = "wif_auth_bmc_secret_versions_read" as NonEmptyStr
+data fleet_converge_bmc_secret_versions_receipt_artifact: NonEmptyStr = bmc_secret_versions_receipt_artifact_name(unit: bmc_secret_versions_read_pair.unit)
 
-fn fleet_converge_srv15_read_wif_auth_step() -> Step {
+fn fleet_converge_bmc_secret_versions_read_wif_auth_step() -> Step {
   ci_wif_auth_step_with_condition(
-    name: "WIF auth (OIDC -> dedicated gcp-iam-converge pool -> iam-observe SA; the srv15 versions read alone)",
-    id: fleet_converge_srv15_versions_read_wif_step_id as String,
+    name: join(["WIF auth (OIDC -> dedicated gcp-iam-converge pool -> iam-observe SA; the ", bmc_secret_versions_read_pair.unit as String, " versions read alone)"], ""),
+    id: fleet_converge_bmc_secret_versions_read_wif_step_id as String,
     provider_resource: gcp_iam_observe_wif_provider_resource(),
     service_account: iam_observe_service_account as String,
     if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
   )
 }
 
-fn fleet_converge_srv15_bmc_secret_versions_read_step() -> Outcome<Step> {
+fn fleet_converge_bmc_secret_versions_read_step() -> Outcome<Step> {
   bind_outcome(
-    o: gunbc_ci_srv15_bmc_secret_versions_read_invoke(),
+    o: gunbc_ci_bmc_secret_versions_read_invoke(),
     f: fn(zesty_run) {
       outcome_accepted(value: RunStep {
-    name: Present { value: "srv15 arrival: read bmc-srv15-admin versions metadata with the job identity (typed receipt to the artifact; every refusal named, no fallback)" },
-    id: Present { value: fleet_converge_srv15_versions_read_step_id as String },
+    name: Present { value: join([bmc_secret_versions_read_pair.unit as String, " arrival: read ", bmc_secret_versions_read_pair.container_ref.secret as String, " versions metadata with the job identity (typed receipt to the artifact; every refusal named, no fallback)"], "") },
+    id: Present { value: fleet_converge_bmc_secret_versions_read_step_id as String },
     run: zesty_run,
     shell: none,
     env: Present { value: [
-      kv(key: "WIF_ACCESS_TOKEN", value: yaml_string(s: "${{ steps.wif_auth_srv15_read.outputs.access_token }}")),
+      kv(key: "WIF_ACCESS_TOKEN", value: yaml_string(s: join(["${{ steps.", fleet_converge_bmc_secret_versions_read_wif_step_id as String, ".outputs.access_token }}"], ""))),
     ] },
     working_directory: none,
     if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
@@ -6777,22 +6828,27 @@ fn fleet_converge_srv15_bmc_secret_versions_read_step() -> Outcome<Step> {
   )
 }
 
-fn fleet_converge_srv15_bmc_secret_versions_receipt_upload_step() -> Step {
+data fleet_converge_bmc_secret_versions_receipt_upload_if: String = join([
+  fleet_converge_gcp_iam_converge_step_if,
+  " && steps.", fleet_converge_bmc_secret_versions_read_step_id as String, ".outputs.", bmc_secret_versions_receipt_output, " == 'present'",
+], "")
+
+fn fleet_converge_bmc_secret_versions_receipt_upload_step() -> Step {
   UsesStep {
-    name: Present { value: "Publish the srv15 BMC secret-versions receipt (the artifact the accessor pin cites)" },
+    name: Present { value: join(["Publish the ", bmc_secret_versions_read_pair.unit as String, " BMC secret-versions receipt (the artifact the accessor pin cites)"], "") },
     id: none,
     uses: upload_artifact_action,
     with: Present {
       value: workflow_artifact_upload_with(
-        name: fleet_converge_srv15_versions_receipt_artifact,
-        path: "${{ runner.temp }}/srv15-bmc-secret-versions-receipt.json",
+        name: fleet_converge_bmc_secret_versions_receipt_artifact,
+        path: join(["${{ runner.temp }}/", bmc_secret_versions_receipt_file_name(unit: bmc_secret_versions_read_pair.unit)], ""),
         retention_days: Present { value: 90 },
         compression_level: Present { value: 0 },
         absence: AbsenceRefused,
       )
     },
     env: none,
-    if_condition: Present { value: fleet_converge_gcp_iam_converge_step_if },
+    if_condition: Present { value: fleet_converge_bmc_secret_versions_receipt_upload_if },
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_aux_step_timeout_minutes }
   }
@@ -7849,9 +7905,9 @@ fn fleet_converge_gcp_iam_bootstrap_request_job() -> Outcome<Job> {
           provider_resource: gcp_iam_observe_wif_provider_resource(),
           service_account: iam_observe_service_account as String,
         )),
-        outcome_accepted(value: fleet_converge_srv15_read_wif_auth_step()),
-        fleet_converge_srv15_bmc_secret_versions_read_step(),
-        outcome_accepted(value: fleet_converge_srv15_bmc_secret_versions_receipt_upload_step()),
+        outcome_accepted(value: fleet_converge_bmc_secret_versions_read_wif_auth_step()),
+        fleet_converge_bmc_secret_versions_read_step(),
+        outcome_accepted(value: fleet_converge_bmc_secret_versions_receipt_upload_step()),
         bind_outcome(o: gunbc_ci_gcp_iam_bootstrap_delta_request_invoke(), f: fn(zesty_run) { outcome_accepted(value: RunStep {
           name: Present { value: "GCP IAM bootstrap delta: classify the whole roster as iam-observe, file one request over exactly the missing cells, wait for the operator" },
           id: Present { value: "gcp_iam_bootstrap_request" },
@@ -7971,27 +8027,8 @@ data fleet_converge_hostname_converge_readopt_step_if: String = serialize_expres
   },
 )
 
-data fleet_converge_hostname_converge_peer_runner_expression_body: String = serialize_expression(
-  expression: FunctionCall {
-    function: FromJSON,
-    args: [
-      FunctionCall {
-        function: Format,
-        args: [
-          StringLiteral { value: "[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]" },
-          ContextAccess {
-            context: Github,
-            path: ["event", "inputs", hostname_converge_peer_input_name as String],
-          },
-        ],
-      },
-    ],
-  },
-)
-data fleet_converge_hostname_converge_peer_runner_expression: String = join(["${{ ", fleet_converge_hostname_converge_peer_runner_expression_body, " }}"], "")
-
 fn fleet_converge_hostname_converge_runner_spec() -> RunnerSpec {
-  RunsOnExpression { expression: fleet_converge_hostname_converge_peer_runner_expression }
+  fleet_converge_host_pinned_runner_spec()
 }
 
 fn fleet_converge_hostname_converge_step_env() -> List<YamlKeyValue> {

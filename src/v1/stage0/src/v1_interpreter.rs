@@ -872,17 +872,15 @@ fn resolve_coproduct_type_node(ctx: &InterpContext, parent_enum: &str) -> Option
         }
         return Some(item);
     }
-    for module in ctx.modules.iter() {
-        let env = module.type_env.clone();
-        let node =
-            crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), parent_enum.to_string())
-                .or_else(|| crate::v1_compiler_infer_env::lookup_type_by_name(env, bare.clone()))?;
-        if let Some(disj) = coproduct_disj_node(ctx, &node) {
-            return Some(disj);
-        }
-        if node.connective == Connective::Disj {
-            return Some(node);
-        }
+    // A coproduct no declaration in the prepared scope names cannot be read as "no coproduct":
+    // every caller would then answer "this arm does not match" and the match would fall through
+    // to a later arm on a question it never decided. The name is recorded and the match that owns
+    // this read refuses, located (`InterpError::CoproductTypeUnresolved`). The per-module type
+    // environments this used to fall back to are not carried by a prepared program
+    // (`cli_run::prepared_graph_without_typecheck_caches`).
+    let mut refusal = ctx.coproduct_type_refusal.borrow_mut();
+    if refusal.is_none() {
+        *refusal = Some(parent_enum.to_string());
     }
     None
 }
@@ -2671,9 +2669,105 @@ impl PartialEq for Value {
     }
 }
 
+/// One activation frame's bindings: what a call, a match arm, a closure application or a `let`
+/// binds, keyed by `Symbol`. A frame is built once, read by name, and dropped when the frame ends; it
+/// is never shared, extended in place after construction or iterated in key order, so it needs none of
+/// a persistent map's structure. It used to be an `im::HashMap` (a hash array mapped trie with an
+/// `Arc`-held hasher), whose allocation and drop were the largest single cost of a call: about 44% of
+/// an integer fold's step.
+///
+/// A frame of at most `ENV_FRAME_SCAN_MAX` members (every call frame in practice: a fn's parameters,
+/// a pattern's names) is a vector searched linearly; a larger one (the unit-arm frame, a wide
+/// parameter list) is a `std` hash map, so a lookup never scans more than that many members.
+/// `insert` keeps one member per name and the later value wins, which is what the map it replaces did.
+#[derive(Debug, Clone, Default)]
+pub struct EnvBindings {
+    frame: EnvFrame,
+}
+
+#[derive(Debug, Clone)]
+enum EnvFrame {
+    Scanned(Vec<(Symbol, Value)>),
+    Hashed(std::collections::HashMap<Symbol, Value>),
+}
+
+impl Default for EnvFrame {
+    fn default() -> Self {
+        EnvFrame::Scanned(Vec::new())
+    }
+}
+
+/// The largest frame searched linearly; one more member moves the frame to a hash map.
+const ENV_FRAME_SCAN_MAX: usize = 16;
+
+impl EnvBindings {
+    pub fn new() -> Self {
+        EnvBindings::default()
+    }
+
+    /// Bind `name`, replacing the value it already has in this frame.
+    pub fn insert(&mut self, name: Symbol, value: Value) {
+        match &mut self.frame {
+            EnvFrame::Scanned(members) => {
+                if let Some(slot) = members.iter_mut().find(|(n, _)| *n == name) {
+                    slot.1 = value;
+                } else if members.len() < ENV_FRAME_SCAN_MAX {
+                    members.push((name, value));
+                } else {
+                    let mut hashed: std::collections::HashMap<Symbol, Value> =
+                        std::mem::take(members).into_iter().collect();
+                    hashed.insert(name, value);
+                    self.frame = EnvFrame::Hashed(hashed);
+                }
+            }
+            EnvFrame::Hashed(map) => {
+                map.insert(name, value);
+            }
+        }
+    }
+
+    pub fn get(&self, name: &Symbol) -> Option<&Value> {
+        match &self.frame {
+            EnvFrame::Scanned(members) => members.iter().find(|(n, _)| n == name).map(|(_, v)| v),
+            EnvFrame::Hashed(map) => map.get(name),
+        }
+    }
+
+    pub fn contains_key(&self, name: &Symbol) -> bool {
+        self.get(name).is_some()
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.frame {
+            EnvFrame::Scanned(members) => members.len(),
+            EnvFrame::Hashed(map) => map.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Bind every member of `other` in turn; a name `other` binds replaces this frame's value.
+    pub fn extend(&mut self, other: EnvBindings) {
+        match other.frame {
+            EnvFrame::Scanned(members) => {
+                for (name, value) in members {
+                    self.insert(name, value);
+                }
+            }
+            EnvFrame::Hashed(map) => {
+                for (name, value) in map {
+                    self.insert(name, value);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Env {
-    bindings: HashMap<Symbol, Value>,
+    bindings: EnvBindings,
     parent: Option<Rc<Env>>,
 }
 
@@ -2682,7 +2776,7 @@ pub struct Env {
 /// aborted the process on a deep chain. The outermost Env drop drains iteratively: contents of any
 /// Env released while it runs are queued on `ENV_DROP_QUEUE` rather than dropped in place.
 /// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
-type EnvContents = (HashMap<Symbol, Value>, Option<Rc<Env>>);
+type EnvContents = (EnvBindings, Option<Rc<Env>>);
 
 thread_local! {
     static ENV_DROP_DRAINING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -2728,12 +2822,12 @@ impl Drop for Env {
 impl Env {
     pub fn empty() -> Rc<Self> {
         Rc::new(Env {
-            bindings: HashMap::new(),
+            bindings: EnvBindings::new(),
             parent: None,
         })
     }
 
-    pub fn extend(parent: &Rc<Env>, bindings: HashMap<Symbol, Value>) -> Rc<Self> {
+    pub fn extend(parent: &Rc<Env>, bindings: EnvBindings) -> Rc<Self> {
         Rc::new(Env {
             bindings,
             parent: Some(parent.clone()),
@@ -2741,7 +2835,7 @@ impl Env {
     }
 
     pub fn with_binding(parent: &Rc<Env>, name: Symbol, value: Value) -> Rc<Self> {
-        let mut bindings = HashMap::new();
+        let mut bindings = EnvBindings::new();
         bindings.insert(name, value);
         Rc::new(Env {
             bindings,
@@ -2853,6 +2947,13 @@ pub enum InterpError {
     /// Rust emitter consumes.
     VariantRealizationRefused {
         detail: String,
+    },
+    /// A match arm's pattern named a coproduct that no declaration in the prepared scope carries,
+    /// so whether the scrutinee is one of its arms is undecided; the match refuses at `at` rather
+    /// than falling through to a later arm.
+    CoproductTypeUnresolved {
+        parent: String,
+        at: String,
     },
     /// A REST response value did not inhabit the coproduct its declared output type names.
     /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
@@ -3161,6 +3262,11 @@ impl fmt::Display for InterpError {
             InterpError::VariantRealizationRefused { detail } => {
                 write!(f, "{}", detail)
             }
+            InterpError::CoproductTypeUnresolved { parent, at } => write!(
+                f,
+                "match at {}: the pattern names coproduct `{}`, which no declaration in this program's scope carries, so whether the value is one of its arms is undecided",
+                at, parent
+            ),
             InterpError::PoolRootContributesNothing {
                 caller,
                 declared,
@@ -8193,6 +8299,10 @@ pub struct InterpContext {
     /// `InterpError::VariantRealizationRefused` -- so an undecidable native arm stops the match
     /// instead of falling through to the next arm.
     variant_realization_refusal: std::cell::RefCell<Option<String>>,
+    /// The coproduct name a pattern read asked for that no declaration in the prepared scope
+    /// carries, raised inside `match_pattern` by `resolve_coproduct_type_node` and taken by the
+    /// match that owns it as `InterpError::CoproductTypeUnresolved`.
+    coproduct_type_refusal: std::cell::RefCell<Option<String>>,
     // Same chokepoint, ExprCall callee name: eval_call re-sliced the callee name from its source
     // span (expr_call_func_at -> authored_name_at) on every call. Memoize the decoded name per
     // call node — keyed by node pointer, kept alive via call_func_name_cache_keepalive as above.
@@ -8675,6 +8785,7 @@ impl InterpContext {
             var_sym_cache: std::cell::RefCell::new(HashMap::new()),
             var_sym_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             variant_realization_refusal: std::cell::RefCell::new(None),
+            coproduct_type_refusal: std::cell::RefCell::new(None),
             call_func_name_cache: std::cell::RefCell::new(HashMap::new()),
             call_func_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             cast_kernel_cache: std::cell::RefCell::new(HashMap::new()),
@@ -9453,7 +9564,7 @@ fn declaring_scope_env(
     }
     let mut reads = Vec::new();
     collect_bare_read_names(ctx, default_node, &mut reads);
-    let mut bindings: HashMap<Symbol, Value> = HashMap::new();
+    let mut bindings = EnvBindings::new();
     for name in reads {
         // A dotted read already has its own answer (the qualified item and coproduct-arm paths), and
         // an arm a native realization could claim must keep the answer `eval_var` gives it.
@@ -9652,12 +9763,12 @@ fn bind_call_arguments(
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
-) -> InterpResult<(Rc<FnParamFacts>, HashMap<Symbol, Value>)> {
+) -> InterpResult<(Rc<FnParamFacts>, EnvBindings)> {
     let cached_params = cached_param_facts(ctx, fn_node);
     let param_names: &Vec<String> = &cached_params.positional;
     let all_param_names: &Vec<String> = &cached_params.all;
 
-    let mut bindings = HashMap::new();
+    let mut bindings = EnvBindings::new();
     if !args.is_empty() {
         let mut positional_idx = 0;
         for (opt_name, val) in args {
@@ -9816,7 +9927,7 @@ fn bind_call_arguments(
 /// which a consuming arm refuses rather than defaulting).
 fn formal_binding(
     facts: &FnParamFacts,
-    bindings: &HashMap<Symbol, Value>,
+    bindings: &EnvBindings,
     args: &[(Option<String>, Value)],
     formal: &str,
 ) -> Option<Value> {
@@ -11419,6 +11530,12 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
         if let Some(detail) = ctx.variant_realization_refusal.borrow_mut().take() {
             return Err(InterpError::VariantRealizationRefused { detail });
         }
+        if let Some(parent) = ctx.coproduct_type_refusal.borrow_mut().take() {
+            return Err(InterpError::CoproductTypeUnresolved {
+                parent,
+                at: format!("{}:{}", node.span.file, node.span.start),
+            });
+        }
         if let Some(bindings) = matched {
             let arm_env = Env::extend(env, bindings);
             // A guard is part of the arm's admission, evaluated in the arm's bindings: a false
@@ -12750,13 +12867,13 @@ fn match_pattern(
     pattern: &MatchPattern,
     value: &Value,
     ctx: &InterpContext,
-) -> Option<HashMap<Symbol, Value>> {
+) -> Option<EnvBindings> {
     value_depth_guarded(|| {
         match pattern {
-            MatchPattern::Wildcard => Some(HashMap::new()),
+            MatchPattern::Wildcard => Some(EnvBindings::new()),
 
             MatchPattern::Bind { declaration } => {
-                let mut bindings = HashMap::new();
+                let mut bindings = EnvBindings::new();
                 bindings.insert(ctx.sym(&declaration.name), value.clone());
                 Some(bindings)
             }
@@ -12764,7 +12881,7 @@ fn match_pattern(
             MatchPattern::LitPattern { value: lit } => {
                 let lit_val = eval_literal(lit, ctx).ok()?;
                 if *value == lit_val {
-                    Some(HashMap::new())
+                    Some(EnvBindings::new())
                 } else {
                     None
                 }
@@ -12805,7 +12922,7 @@ fn match_pattern(
                     (Some(_), _) => true,
                 };
                 if raw_payload {
-                    let mut bindings = HashMap::new();
+                    let mut bindings = EnvBindings::new();
                     for fb in field_bindings.iter() {
                         let fb_pat = field_binding_pattern(fb.clone());
                         let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
@@ -12822,7 +12939,7 @@ fn match_pattern(
                     return match native_variant_reading(parent_identity, arm) {
                         NativeVariantReading::HostBool(b) => {
                             if *held == b {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12836,7 +12953,7 @@ fn match_pattern(
                 }
                 if name_last == "Absent" && field_bindings.is_empty() {
                     return match value {
-                        Value::Null => Some(HashMap::new()),
+                        Value::Null => Some(EnvBindings::new()),
                         Value::Variant {
                             type_name,
                             variant_name,
@@ -12852,12 +12969,12 @@ fn match_pattern(
                                         parent,
                                     )
                                 {
-                                    Some(HashMap::new())
+                                    Some(EnvBindings::new())
                                 } else {
                                     None
                                 }
                             } else {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             }
                         }
                         _ => None,
@@ -12877,7 +12994,7 @@ fn match_pattern(
                         if !coproduct_arm_name_matches(variant_name.0, name) {
                             return None;
                         }
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12898,7 +13015,7 @@ fn match_pattern(
                         ) {
                             return None;
                         }
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12913,7 +13030,7 @@ fn match_pattern(
                     Value::List(items) => match name_last {
                         "Empty" => {
                             if items.is_empty() {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12923,7 +13040,7 @@ fn match_pattern(
                                 None
                             } else {
                                 let head = items[0].clone();
-                                let mut bindings = HashMap::new();
+                                let mut bindings = EnvBindings::new();
                                 for fb in field_bindings.iter() {
                                     let field_name = field_binding_name_cached(ctx, fb);
                                     let fb_pat = field_binding_pattern(fb.clone());
@@ -12971,7 +13088,7 @@ fn match_pattern(
                     {
                         "Empty" => {
                             if s.is_empty() {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12982,7 +13099,7 @@ fn match_pattern(
                                 None => None,
                                 Some(c) => {
                                     let head = char_value(c);
-                                    let mut bindings = HashMap::new();
+                                    let mut bindings = EnvBindings::new();
                                     for fb in field_bindings.iter() {
                                         let field_name = field_binding_name_cached(ctx, fb);
                                         let fb_pat = field_binding_pattern(fb.clone());
@@ -13013,7 +13130,7 @@ fn match_pattern(
                         if name_last == "Violates"
                             && parent_enum_is(parent_enum.as_ref(), "Witness") =>
                     {
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -13030,14 +13147,14 @@ fn match_pattern(
                         if name_last == "None"
                             && parent_enum_is(parent_enum.as_ref(), "Diagnostics") =>
                     {
-                        Some(HashMap::new())
+                        Some(EnvBindings::new())
                     }
                     Value::Null
                         if name_last == "Absent"
                             && (parent_enum.is_none()
                                 || parent_enum_is(parent_enum.as_ref(), "Optional")) =>
                     {
-                        Some(HashMap::new())
+                        Some(EnvBindings::new())
                     }
                     _ => None,
                 }
@@ -20549,7 +20666,7 @@ fn build_service_param_env(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Rc<Env>> {
-    let mut bindings = HashMap::new();
+    let mut bindings = EnvBindings::new();
     // Build the declared parameter name list (mirrors the fn-call path's cached_params).
     // `all_param_names` includes underscored variants.
     let all_param_names: Vec<String> = op_node
@@ -29571,7 +29688,7 @@ fn apply_closure_inner(
             body,
             env: closure_env,
         } => {
-            let mut bindings = HashMap::new();
+            let mut bindings = EnvBindings::new();
             for (i, param) in params.iter().enumerate() {
                 let val = args.get(i).cloned().unwrap_or(Value::Null);
                 bindings.insert(param.clone(), val);
@@ -34818,7 +34935,7 @@ mod t9_host_recursion_probes {
     fn env_parent_chain(depth: usize) {
         let mut env = Env::empty();
         for _ in 0..depth {
-            env = Env::extend(&env, HashMap::new());
+            env = Env::extend(&env, super::EnvBindings::new());
         }
         drop(env);
     }
@@ -37127,6 +37244,257 @@ mod admitted_map_reuse_controls {
                 .try_establish(admitted_evidence("window_closed_contains"), "control")
                 .is_err(),
             "the contains door closes the window too"
+        );
+    }
+}
+
+#[cfg(test)]
+mod env_frame_scoping_tests {
+    //! THE SCOPING CONTROL for the activation-frame carrier (`EnvBindings`). A frame that bound a name
+    //! to the wrong value, lost a member when it grew past `ENV_FRAME_SCAN_MAX`, kept the first of
+    //! two bindings of one name, or let a callee's or an arm's name leak outward would compute a
+    //! plausible wrong answer, so each case below compares the value against the one the source
+    //! means.
+    use super::*;
+    use crate::v1_compiler_compile::SourceFile;
+
+    const SOURCE: &str = "module fixture.env_frame_scoping\nfn wide_list(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int, q: Int, r: Int, s: Int, t: Int) -> List<Int> { [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t] }\nfn call_wide() -> List<Int> { fixture.env_frame_scoping.wide_list(t: 20, s: 19, r: 18, q: 17, p: 16, o: 15, n: 14, m: 13, l: 12, k: 11, j: 10, i: 9, h: 8, g: 7, f: 6, e: 5, d: 4, c: 3, b: 2, a: 1) }\nfn inner(x: Int) -> Int { x * 10 }\nfn nested(x: Int) -> Int { fixture.env_frame_scoping.inner(x: x + 1) + x }\nfn shadowed(x: Int) -> Int { match x + 1 { y => match y { x => x * 100 } } }\nfn captured(k: Int) -> Int { fold([1, 2, 3], init: 0, f: (acc, x) => acc + x * k) }\n";
+
+    fn eval_fixture(function: &str, args: &[(Option<String>, Value)]) -> Value {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "workspace/src/env_frame_scoping.dag".to_string(),
+                    content: SOURCE.to_string(),
+                }
+            ),]));
+        let graph = result.graph.as_ref().expect("the scoping fixture resolves");
+        let ctx = InterpContext::new(
+            graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        run_in_context_with_args(&ctx, &format!("fixture.env_frame_scoping.{function}"), args)
+            .unwrap_or_else(|e| panic!("fixture.env_frame_scoping.{function} evaluates: {e:?}"))
+    }
+
+    fn int(v: &Value) -> i64 {
+        match v {
+            Value::Int(n) => *n,
+            other => panic!("expected an Int, got {other:?}"),
+        }
+    }
+
+    fn ints(v: &Value) -> Vec<i64> {
+        let items = value_to_list_carrier(v).expect("expected a list");
+        items.iter().map(int).collect()
+    }
+
+    #[test]
+    fn a_wide_call_binds_every_parameter_to_its_own_argument() {
+        // Twenty parameters: the frame passes ENV_FRAME_SCAN_MAX while the arguments bind, and the
+        // caller names them in reverse order, so neither position nor insertion order can stand in
+        // for the name.
+        let out = eval_fixture("call_wide", &[]);
+        assert_eq!(ints(&out), (1..=20).collect::<Vec<i64>>());
+    }
+
+    #[test]
+    fn a_callee_parameter_does_not_leak_into_the_caller() {
+        // nested(2) = inner(x: 3) + x = 30 + 2: the caller's `x` after the call is still its own.
+        let out = eval_fixture("nested", &[(Some("x".to_string()), Value::Int(2))]);
+        assert_eq!(int(&out), 32);
+    }
+
+    #[test]
+    fn an_arm_binding_shadows_the_parameter_of_the_same_name() {
+        // shadowed(4): the inner arm rebinds `x` to y = 5, so the body reads 5, not the parameter 4.
+        let out = eval_fixture("shadowed", &[(Some("x".to_string()), Value::Int(4))]);
+        assert_eq!(int(&out), 500);
+    }
+
+    #[test]
+    fn a_closure_reads_its_own_parameter_and_the_captured_one() {
+        // captured(7) = (1 + 2 + 3) * 7: `x` is the closure's parameter, `k` the enclosing call's.
+        let out = eval_fixture("captured", &[(Some("k".to_string()), Value::Int(7))]);
+        assert_eq!(int(&out), 42);
+    }
+
+    #[test]
+    fn a_frame_keeps_one_member_per_name_and_the_later_value_wins() {
+        let mut interner = SymbolInterner::default();
+        let (a, b) = (interner.intern("a"), interner.intern("b"));
+        let mut frame = EnvBindings::new();
+        frame.insert(a, Value::Int(1));
+        frame.insert(b, Value::Int(2));
+        frame.insert(a, Value::Int(3));
+        assert_eq!(frame.len(), 2);
+        assert_eq!(frame.get(&a), Some(&Value::Int(3)));
+        let mut later = EnvBindings::new();
+        later.insert(b, Value::Int(4));
+        frame.extend(later);
+        assert_eq!(
+            frame.get(&b),
+            Some(&Value::Int(4)),
+            "extend: the later frame's value wins"
+        );
+    }
+
+    #[test]
+    fn a_frame_past_the_scan_bound_keeps_every_member() {
+        let mut interner = SymbolInterner::default();
+        let names: Vec<Symbol> = (0..(3 * ENV_FRAME_SCAN_MAX))
+            .map(|i| interner.intern(&format!("n{i}")))
+            .collect();
+        let mut frame = EnvBindings::new();
+        for (i, name) in names.iter().enumerate() {
+            frame.insert(*name, Value::Int(i as i64));
+        }
+        // Every member, read before any rebinding: the member whose insert moved the frame to the
+        // hash map (n{ENV_FRAME_SCAN_MAX}) is the one a lossy move would drop.
+        assert_eq!(frame.len(), names.len());
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(frame.get(name), Some(&Value::Int(i as i64)), "member n{i}");
+        }
+        let last = names.len() - 1;
+        frame.insert(names[0], Value::Int(-1));
+        frame.insert(names[last], Value::Int(-2));
+        assert_eq!(frame.len(), names.len());
+        for (i, name) in names.iter().enumerate() {
+            let want = match i {
+                0 => -1,
+                i if i == last => -2,
+                i => i as i64,
+            };
+            assert_eq!(frame.get(name), Some(&Value::Int(want)), "member n{i}");
+        }
+        let parent = Env::extend(&Env::empty(), frame);
+        let unbound = interner.intern("unbound");
+        let child = Env::with_binding(&parent, names[1], Value::Int(100));
+        assert_eq!(
+            child.lookup(names[1]),
+            Some(&Value::Int(100)),
+            "the inner frame shadows"
+        );
+        assert_eq!(
+            child.lookup(names[2]),
+            Some(&Value::Int(2)),
+            "the outer frame still answers"
+        );
+        assert_eq!(child.lookup(unbound), None, "an unbound name is unbound");
+    }
+}
+
+#[cfg(test)]
+mod coproduct_scope_refusal_tests {
+    use super::{match_pattern, ExecutionMode, InterpContext, InterpError, Value};
+    use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
+    use crate::v1_compiler_compile::{ResolvedGraph, SourceFile};
+    use crate::v1_std_core::{authored_name_at, MatchPattern};
+    use std::rc::Rc;
+
+    const FIXTURE: &str = "module fixture.coproduct_scope\ntype Tree = Leaf { n: Int } | Bare {}\nfn depth(t: Tree) -> Int {\n  match t {\n    Leaf { n } => n\n    Bare {} => 0\n  }\n}\nfn witness() -> Int { depth(t: Leaf { n: 3 }) }\n";
+
+    // The fixture's prepared scope, with the `Tree` declaration left out when `without_tree`: a
+    // program whose scope does not carry the coproduct a pattern names.
+    fn ctx(without_tree: bool) -> InterpContext {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "fixture/coproduct_scope.dag".to_string(),
+                    content: FIXTURE.to_string(),
+                }
+            )]));
+        let graph = result.graph.as_ref().expect("fixture resolves");
+        let si = result.source_indices.clone();
+        let modules: Vec<_> = graph
+            .modules
+            .iter()
+            .map(|m| {
+                let items: Vec<_> = m
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        !without_tree || authored_name_at(si.clone(), (*item).clone()) != "Tree"
+                    })
+                    .cloned()
+                    .collect();
+                Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    items: Rc::new(items.into()),
+                    ..(**m).clone()
+                })
+            })
+            .collect();
+        let scope = ResolvedGraph {
+            modules: Rc::new(modules.into()),
+            ..(**graph).clone()
+        };
+        InterpContext::new(&scope, si, ExecutionMode::Hermetic)
+    }
+
+    fn bare_arm_read(ctx: &InterpContext) -> bool {
+        let pattern = MatchPattern::VariantPattern {
+            name: "Bare".to_string(),
+            parent_enum: Some("fixture.coproduct_scope.Tree".to_string()),
+            field_bindings: Rc::new(im::vector![]),
+            parent_identity: Rc::new(VariantParentBeforeInference),
+        };
+        let value = Value::Variant {
+            type_name: ctx.sym("Tree"),
+            variant_name: ctx.sym("Bare"),
+            fields: Rc::new(vec![]),
+        };
+        match_pattern(&pattern, &value, ctx).is_some()
+    }
+
+    // The arm read on its own: a parent spelled `fixture.coproduct_scope.Tree` against a value
+    // carrying `Tree` is decided by resolving both spellings to the one declaration.
+    #[test]
+    fn an_arm_read_resolves_a_differently_spelled_parent_through_the_scope() {
+        let declared = ctx(false);
+        assert!(bare_arm_read(&declared));
+        assert_eq!(*declared.coproduct_type_refusal.borrow(), None);
+        let missing = ctx(true);
+        assert!(!bare_arm_read(&missing));
+        assert_eq!(
+            missing.coproduct_type_refusal.borrow().as_deref(),
+            Some("Tree"),
+            "an unresolved coproduct is recorded for the owning match, not read as no coproduct"
+        );
+    }
+
+    // Positive control on the evaluation route: with `Tree` in scope the match reads its arm.
+    #[test]
+    fn a_match_on_a_coproduct_the_scope_declares_reads_its_record_arm() {
+        match super::run_in_context_with_args(&ctx(false), "witness", &[]) {
+            Ok(Value::Int(3)) => {}
+            other => panic!("expected the Leaf arm's payload 3, got {other:?}"),
+        }
+    }
+
+    // The other half of the route: the match that owns an arm read turns a recorded refusal into
+    // a refusal at its own site, rather than reading the arm as unmatched and falling through.
+    // With `an_arm_read_resolves_a_differently_spelled_parent_through_the_scope` this is the whole
+    // path: a coproduct the scope does not carry is recorded by the read, and refused, located, by
+    // the match.
+    #[test]
+    fn the_owning_match_refuses_a_recorded_unresolved_coproduct_located() {
+        let ctx = ctx(false);
+        *ctx.coproduct_type_refusal.borrow_mut() = Some("Tree".to_string());
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
+            Err(InterpError::CoproductTypeUnresolved { parent, at }) => {
+                assert_eq!(parent, "Tree");
+                assert!(
+                    at.starts_with("fixture/coproduct_scope.dag:"),
+                    "located: {at}"
+                );
+            }
+            other => panic!("expected CoproductTypeUnresolved, got {other:?}"),
+        }
+        assert_eq!(
+            *ctx.coproduct_type_refusal.borrow(),
+            None,
+            "taken by the match"
         );
     }
 }

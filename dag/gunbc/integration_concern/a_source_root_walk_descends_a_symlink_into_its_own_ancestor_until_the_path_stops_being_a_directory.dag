@@ -1,0 +1,58 @@
+module gunbc.integration_concern.a_source_root_walk_descends_a_symlink_into_its_own_ancestor_until_the_path_stops_being_a_directory
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementUnestablished, SuspectedCapabilityGap, Triaged }
+
+data a_source_root_walk_descends_a_symlink_into_its_own_ancestor_until_the_path_stops_being_a_directory: IntegrationConcern = IntegrationConcern {
+  identity: "a_source_root_walk_descends_a_symlink_into_its_own_ancestor_until_the_path_stops_being_a_directory",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed"),
+    requirement: "a source-root walk enters each directory at most once per walk, so a root holding a link to itself or to one of its ancestors lists those bytes once instead of once per level of descent -- the per-run form of this, that a directory is listed once across the several walks one run performs, is a stronger claim and is named separately below",
+    standing: RequirementUnestablished {
+      decided_by: "the walk descends on is_dir(), which follows links, and prunes only a child named target beside a Cargo.toml (v1_compiler.cli_run.is_cargo_target_output_dir); nothing records which directories a walk has entered and no caller passes a bound. What would establish the per-walk form: a visited-directory set keyed by the identity of the directory rather than by its spelling, held by the walk itself in v1_compiler.cli_run beside is_cargo_target_output_dir, plus a control that stands a corpus under such a link and counts the listings the walk takes. The per-run form needs one further thing the per-walk form does not: a walk shares nothing today across the separate walks a run performs -- custom_root_census_walk walks each custom root on its own and the module-index and run-entry listings walk again -- so establishing it owes either a visited set passed in by the caller or a per-run memo keyed by directory identity, and a control that counts listings across two roots naming one directory; and because an active recorder opens a further route into the walk -- read_set_record_to lists a recorded directory through observe_directory, and the chain's link leg records a referent before the enclosing observation returns -- what establishes the requirement owes a control taken with a read-fact frame open, since a guard held per invocation of the walker bounds nothing across those re-entries",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed"),
+    tail: [
+      decl_ref(module_path: "v1_compiler.cli_run", decl_name: "is_cargo_target_output_dir"),
+      decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk"),
+      decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_result"),
+    ],
+  },
+  question: "Does the walk owe a visited-directory guard -- entering a directory at most once per walk, by the identity of the directory rather than of its spelling -- and is that guard the walker's own, in v1_compiler.cli_run beside is_cargo_target_output_dir, or does each census caller (v1_compiler.cli_run.demand_acquire custom_root_census_walk and the run-entry listing in v1_compiler.cli_run) owe its own before it hands a root to the walker?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "5e161e20494739a986d25bd982e7d32d2737c605",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire.tests", decl_name: "a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order") },
+        ],
+      },
+      account: "A control added for the module-location piece, v1_compiler.cli_run.demand_acquire.tests a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order, stands its custom corpus on a directory that holds a link back to that same directory, and it is green. It is green because the census is keyed by module and collapses the repeats -- not because the walk stops early. Reading the walk at the sighted revision: collect_dag_files_typed enumerates a directory, sorts by name, and for each entry recurses when path.is_dir() -- which follows links -- with its one prune being is_cargo_target_output_dir, a child named target beside a Cargo.toml; no visited set and no caller bound. To see how deep that goes a standalone program was written that reproduces those rules -- read_dir, sort by name, the is_dir descent, that one prune, and collecting the .dag names -- over an equivalent corpus: two real row files and one link to the corpus root. It is a reproduction of the walk's rules, not a production run of collect_dag_files_typed; the production claim rests on the code as read at the sighted revision, and the reproduction is what the numbers below come from. Measured, at a root path of 80 characters: 82 listed .dag entries for the 2 distinct row files -- the root's own listing plus 40 descents through the link, each contributing the 2 files -- and following the chain directly, 40 levels resolve before std::fs::metadata fails with Too many levels of symbolic links (ELOOP, os error 40). At the level where metadata fails, path.is_dir() returns false while symlink_metadata still reports a symlink: the walk's own predicate collapses the metadata error to false, treats the link as an ordinary file, and the listing returns Ok with no refusal on any leg. Repeated at a root path of 172 characters the shape is identical -- 82 entries, 40 descents, ELOOP -- and the failing path was 326 and 418 characters, both far under the 4096 platform limit, so the depth is the platform's limit of 40 symbolic-link resolutions, not a path budget: an earlier account of this sighting blamed the path length and is withdrawn. What the descent costs, qualified: the listings themselves and the byte reads are unconditional -- every level lists the corpus again, and derived_row_roster.acquire_dir_files re-reads the row directory's files at each level -- while the digesting and the recorded read-set facts are conditional, because read_set_record_chain returns immediately when no GUNBC_READ_SET_OUT is set, no collection is active and no fact frame is open, so a level costs digests and recorded facts only while a recorder is running. With the corpus this small the whole descent ran in about 19 ms, which is why the duplicated listings stay invisible today. One more route into the walk, from source inspection at the sighted revision and not from a run: an acquisition opens a read-fact frame -- DemandAcquisition::new runs the census inside with_read_facts, which pushes a frame -- so read_fact_frame_open() holds for the whole walk, and read_set_record_chain's early return does not fire. While a frame is held, recording a dir fact goes through read_set_record_to, whose dir arm calls resolved_program_store::observe_directory, and observe's dir arm lists the directory with collect_dag_files_result: the walk again, from inside the recording of a fact. The chain then walks the recorded path component by component and calls read_set_record_to again for each followed link and the directory it names, so a directory can be listed afresh before the listing of the directory that contains it has returned. A visited set held per invocation of the walker therefore cannot bound the total work -- each re-entry is a fresh invocation with a fresh set -- and the row owes a control taken with a recorder open, which is the only way to see this route rather than infer it.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome {
+      model: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "collect_dag_files_typed"),
+    },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire", decl_name: "custom_root_census_walk"),
+        control: decl_ref(module_path: "v1_compiler.cli_run.demand_acquire.tests", decl_name: "a_custom_corpus_and_its_alias_admit_their_roster_in_either_root_order"),
+        statement: "one directory standing under two names contributes one roster in either argv order, so a visited-directory guard must key on the directory's identity and not on its spelling -- a guard that refused the alias by spelling would drop the contribution the second name is there to make",
+      },
+      PreservedObligation {
+        holder: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "is_cargo_target_output_dir"),
+        control: decl_ref(module_path: "v1_compiler.cli_run.module_path_index_tests", decl_name: "cargo_target_dir_output_never_enters_the_module_index"),
+        statement: "a cargo build-output directory -- a child named target beside a Cargo.toml -- never enters a module index, while a source root passed FROM inside a target dir is still walked; the prune is of the output dir itself, and a guard added beside it must not widen that prune into a general refusal to descend",
+      },
+    ],
+    next: climbs_when(capability: "the walk enters each directory at most once per walk by the identity of the directory rather than of its spelling, so a root holding a link to an ancestor lists its bytes once, and a control names a corpus under such a link and counts the listings the walk takes -- the per-run form, one listing across the several walks a run performs, additionally owes a visited set shared across those walks and a control that counts listings across two roots naming one directory"),
+  },
+}

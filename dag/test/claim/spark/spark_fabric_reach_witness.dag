@@ -62,7 +62,7 @@ test fn a_sold_units_allocated_name_and_tailnet_name_also_refuse() -> Bool {
   let sold = disposed_spark_identities(units: dgx_spark_disposed_units)
   let rows = filter(fleet_machine_registry, a => any(sold, h => h == a.fleet_slot))
   count(rows) == 4 && all(rows, row =>
-    all([allocated_canonical_hostname(allocation: row) as String,
+    all([row.fleet_slot as String, allocated_canonical_hostname(allocation: row) as String,
          tailnet_host_of_name(name: allocated_canonical_hostname(allocation: row)) as String], selector =>
       match fleet_probe_target_for(host: selector) {
         ProbeTargetRefused { host: _, cause: EndpointUnobserved { note: _ } } => true

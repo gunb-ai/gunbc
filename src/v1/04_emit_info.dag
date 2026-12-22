@@ -164,13 +164,18 @@ fn dedupe_nonempty_strings(items: List<String>) -> List<String> {
 type TypeSurfaceOccurrence {
   name: String
   applied_argument: Bool
+  span: SourceSpan?
+}
+
+fn type_surface_token_span(n: Node) -> SourceSpan? {
+  if n.connective == NoConnective && n.children |> count == 0 { n.ident_span } else { none }
 }
 
 fn collect_type_node_import_surface_occurrences(n: Node, applied_argument: Bool, source_indices: Map<String, NewlineIndex>) -> List<TypeSurfaceOccurrence> {
   let peeled = normalize_access_type_node(n: n)
   let name = authored_name_at(source_indices: source_indices, node: peeled)
   let is_tv = if peeled.inferred != none { is_type_variable(inferred: peeled.inferred.value) } else { false }
-  let own = if name != "" && name != "Dynamic" && !is_tv { [TypeSurfaceOccurrence { name: name, applied_argument: applied_argument }] } else { [] }
+  let own = if name != "" && name != "Dynamic" && !is_tv { [TypeSurfaceOccurrence { name: name, applied_argument: applied_argument, span: type_surface_token_span(n: peeled) }] } else { [] }
   if peeled.module_item_kind == ModuleItemTypeDeclaration && peeled.connective != NoConnective && name != "" { return own }
   let children_are_applied_arguments = name != "" && peeled.connective == NoConnective && peeled.children |> count > 0
   let child_names = peeled.children |> flat_map(ch =>

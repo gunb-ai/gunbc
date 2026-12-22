@@ -1,12 +1,14 @@
 module product.printed_chassis.cassette_profiles
-import std.measure {micrometer_count}
 import std.types {List}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutline,BoardOutlineKnown,BoardOutlinePending,RetainPlatformPowerAssembly,IndependentPowerCassette,transplant_obligations,retained_platform_subsystems}
-import product.printed_chassis.board_mechanical_reference {standard_location_reference,fit_confirmation_for,fit_confirmed_location_reference,ImageLocationReference,MountingReferencePending,jade_image_mount_reading}
+import product.printed_chassis.board_mechanical_reference {standard_location_reference,fit_confirmation_for,fit_confirmed_location_reference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending,jade_image_mount_reading,BoardMountingReference,MeasuredMountReading,MeasuredMountPoint,MeasuredOutlineEdge,PublishedExtent,KeyholePadRoundEnd,FasteningUndetermined,KeyholePadsOnly,FrontLeftBoundingBoxXRightDepthRear}
+import product.printed_chassis.mt_collins_board_survey {collins_board_survey_2026_12_21,collins_board_survey_provenance,centre_readings,guide_correspondence,guide_spacing_checks,collins_ocp_guide_spacing_2026_12_21,collins_ocp_guide_hole_diameter_2026_12_21,hole_assignment,survey_refusal_text,collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolution,CollinsSurveySolved,CollinsSurveyRefused,edge_letter,edge_place,edge_position_axis,hole_silkscreen}
+import std.orthogonal_geometry {Axis2X,Axis2Y}
 import extdeps.external_authority {CitedToAuthority}
 import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
 import extdeps.ocp.mt_jade.subject {mt_jade_subject_authority_anchor}
 import extdeps.portwell.aptsa_627211_b4 {collins_datasheet_mechanicals}
+import extdeps.standards.ocp_nic_3_0 {ocp_nic_3_sff_straddle_guide_reference}
 import extdeps.boards.asrock_rack {asrock_altrad8ud_extent_along_rear_io,asrock_altrad8ud_extent_depth,asrock_altrad8ud_standard_location_roster,extdeps_external_authority_anchor}
 import extdeps.standards.motherboard_mounting_location {MountingLocationId}
 import product.printed_chassis.standoff_gauge {altrad8ud_standoff_gauge_a,altrad8ud_standoff_gauge_b}
@@ -44,15 +46,32 @@ data mt_jade_profile:CassetteProfile = CassetteProfile {
  mounting:ImageLocationReference {reading:jade_image_mount_reading},
  power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:transplant_obligations
 }
+data collins_survey_solution:CollinsSurveySolution = collins_board_survey_solution()
 fn collins_outline() -> BoardOutline {
- let r=collins_datasheet_mechanicals
- if micrometer_count(m:r.first_board_dimension)>micrometer_count(m:r.chassis_width) && micrometer_count(m:r.second_board_dimension)<micrometer_count(m:r.chassis_width) {
- BoardOutlineKnown {width:r.second_board_dimension,depth:r.first_board_dimension,standing:r.standing}
- } else {BoardOutlinePending}
+ match collins_survey_solution {
+ CollinsSurveyRefused {cause:_}=>BoardOutlinePending
+ CollinsSurveySolved {edges:_,holes:_,outline:_,envelope:e}=>BoardOutlineKnown {width:e.width,depth:e.depth,standing:collins_board_survey_standing()}
+ }
+}
+fn collins_mounting() -> BoardMountingReference {
+ match collins_survey_solution {
+ CollinsSurveyRefused {cause:c}=>MountingReferencePending {read_obligation:survey_refusal_text(c:c)}
+ CollinsSurveySolved {edges:es,holes:hs,outline:_,envelope:e}=>MeasuredLocationReference {reading:MeasuredMountReading {
+ datum:FrontLeftBoundingBoxXRightDepthRear {},
+ edges:map(es,x=>MeasuredOutlineEdge {letter:edge_letter(e:x.edge),place:edge_place(e:x.edge),axis:match edge_position_axis(e:x.edge) {Axis2X=>"x" Axis2Y=>"y"},low_nm:x.position.low_nm,high_nm:x.position.high_nm}),
+ points:map(hs,h=>MeasuredMountPoint {label:hole_silkscreen(h:h.hole),kind:KeyholePadRoundEnd,assignment:hole_assignment(survey:collins_board_survey_2026_12_21.value,h:h.hole),from_left_low_nm:h.from_left.low_nm,from_left_high_nm:h.from_left.high_nm,from_front_low_nm:h.from_front.low_nm,from_front_high_nm:h.from_front.high_nm}),
+ envelope_width:e.width,envelope_depth:e.depth,
+ centre_readings:centre_readings(survey:collins_board_survey_2026_12_21.value),
+ standard_features:guide_correspondence(edges:es,g:ocp_nic_3_sff_straddle_guide_reference),
+ standard_spacing:guide_spacing_checks(g:ocp_nic_3_sff_straddle_guide_reference,readings:collins_ocp_guide_spacing_2026_12_21.value,observed_diameter:collins_ocp_guide_hole_diameter_2026_12_21.value),
+ published:[PublishedExtent {source:extdeps.portwell.aptsa_627211_b4.extdeps_external_authority_anchor,width:collins_datasheet_mechanicals.second_board_dimension,depth:collins_datasheet_mechanicals.first_board_dimension}],
+ fastening:FasteningUndetermined,resolution:collins_board_survey_2026_12_21.value.resolution,coverage:KeyholePadsOnly,provenance:collins_board_survey_provenance,standing:collins_board_survey_standing()
+ }}
+ }
 }
 data mt_collins_profile:CassetteProfile = CassetteProfile {
- id:"mt-collins",requested_hardware:"Ampere Mt. Collins board transplant; exact chassis/board revision pending",outline:collins_outline(),
- mounting:MountingReferencePending {read_obligation:"Full-board revision-matched drawing required. Guide Figures 11/12 are cropped or occluded; do not copy Jade's map. Recheck Portwell metric/inch disagreement and inferred axis assignment."},
+ id:"mt-collins",requested_hardware:"Ampere Mt. Collins board transplant (mtcollins1, measured out of its 1U chassis)",outline:collins_outline(),
+ mounting:collins_mounting(),
  power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:transplant_obligations
 }
 data cassette_profiles:List<CassetteProfile> = [altra_profile,h11ssl_i_profile,gh200_p4261_profile,mt_collins_profile,mt_jade_profile]

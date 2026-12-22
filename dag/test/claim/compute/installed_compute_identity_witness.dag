@@ -1,0 +1,35 @@
+module test.claim.compute.installed_compute_identity_witness
+
+import std.types { String, Bool, NonEmptyStr }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.compute.installed_compute_identity {
+  installed_compute_identities, installed_compute_key, machine_for_installed_door,
+}
+import gunbc.compute.host_capacity { host_capacity_pool_partition, ComputeBuildPool, AgentSessionPool }
+import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance_id }
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa }
+import gunbc.hostname_allocation { fleet_machine_registry }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+test fn the_installed_door_and_live_capacity_chain_survive_the_butch_rekey() -> Bool {
+  let host = operator_host_3598aa as NonEmptyStr
+  machine_for_installed_door(argument: "srv14") == (host as String)
+    && (installed_compute_key(host: host) as String) == "srv14"
+    && (host_capacity_pool_partition(pool: ComputeBuildPool, host: host) as String) == "compute-memory-srv14"
+    && (remote_build_serving_instance_id(host: operator_host_3598aa) as String) == "remote-build-srv14"
+}
+
+test fn installed_keys_are_unique_and_cannot_redirect_a_registered_machine() -> Bool {
+  all(fleet_machine_registry, row => {
+    let id = row.fleet_slot as NonEmptyStr
+    machine_for_installed_door(argument: id as String) == (id as String)
+      && machine_for_installed_door(argument: installed_compute_key(host: id) as String) == (id as String)
+  })
+    && all(installed_compute_identities, row =>
+      count(filter(installed_compute_identities, other => other.machine == row.machine || other.key == row.key)) == 1
+        && count(filter(fleet_machine_registry, m => m.fleet_slot == row.machine)) == 1
+        && all([ComputeBuildPool, AgentSessionPool { slots: 1 }], pool =>
+          host_capacity_pool_partition(pool: pool, host: row.machine as NonEmptyStr)
+            == host_capacity_pool_partition(pool: pool, host: row.key)))
+}

@@ -63,8 +63,8 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv2,
   operator_host_srv3,
   operator_host_srv4,
-  operator_host_srv14,
-  operator_host_srv15,
+  operator_host_3598aa,
+  operator_host_021171,
 }
 import gunbc.fleet.fleet_fan_tier_policy {
   CapCoolerLawGap,
@@ -147,7 +147,7 @@ test fn w_listening_offset_raises_the_one_metre_budget_by_the_attenuation() -> B
 
 test fn w_frozen_policy_budgets_at_its_pinned_offset_not_the_sites() -> Bool {
   let expected = dba_tenths(level: operator_site_tier_scale.across_room_quiet_at_most) - group_share_reduction_tenths()
-  let hosts = [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14]
+  let hosts = [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa]
   fan_tier_policy_frozen_listening_offset.attenuation.tenths_dba == 0
     && operator_site_listening_offset.attenuation.tenths_dba == 200
     && expected == 289
@@ -237,7 +237,7 @@ test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> B
 }
 
 test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap() -> Bool {
-  match host_fan_tier_policy(host: operator_host_srv14) {
+  match host_fan_tier_policy(host: operator_host_3598aa) {
     Absent => false
     Present { value: p } =>
       match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 79 && dba_tenths(level: l) == 205  _ => false }
@@ -247,12 +247,12 @@ test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap()
               && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1600000000 && watt_count(w: w) == 45  _ => false }
           _ => false
         }
-  } && match host_fan_group_duties(host: operator_host_srv14) { Present { value: _ } => true  Absent => false }
+  } && match host_fan_group_duties(host: operator_host_3598aa) { Present { value: _ } => true  Absent => false }
     && match fan_host_program(host: butch_fan_host) { Present { value: json } => json.contains("\"setpoint\": 79")  Absent => false }
 }
 
 test fn w_bobo_refuses_a_cap_on_its_unread_processor() -> Bool {
-  match host_fan_tier_policy(host: operator_host_srv15) {
+  match host_fan_tier_policy(host: operator_host_021171) {
     Present { value: p } => match p.clock_cap { CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: _ } } => true  _ => false }
     Absent => false
   }
@@ -356,7 +356,7 @@ test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
   } && match residence_duty_verdict(host: operator_host_srv3, header: "FAN9", standing: witness_standing_at(host: operator_host_srv3, header: "FAN9", duty: 40)) {
     ResidenceHeaderUnattributed { header: _ } => true
     _ => false
-  } && match residence_duty_verdict(host: operator_host_srv14, header: "FAN2", standing: witness_standing_at(host: operator_host_srv14, header: "FAN2", duty: 40)) {
+  } && match residence_duty_verdict(host: operator_host_3598aa, header: "FAN2", standing: witness_standing_at(host: operator_host_3598aa, header: "FAN2", duty: 40)) {
     ResidenceAgainstGroupCeiling { group: ChassisFans, verdict: FanDutyWithinCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 79
     _ => false
   } && match residence_against(group: ChassisFans, ceiling: FanGroupMembersNotRead { read_obligation: "supplied" }, standing: witness_standing_at(host: operator_host_srv3, header: "FAN3", duty: 40)) {

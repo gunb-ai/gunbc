@@ -56,7 +56,7 @@ import gunbc.auth.standing_operator_grant {
   StandingArrivalArchive, StandingArrivalFirmwareQualification,
 }
 import gunbc.auth.authorization_pattern_selection { StandingDestructiveAuthorization, InterlockPending }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv14, operator_host_srv15 }
+import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_3598aa, operator_host_021171 }
 import gunbc.fleet.site_pxe_edge_converge {
   site_pxe_edge_request_admission, site_pxe_edge_request_bindings,
   site_pxe_edge_request_withheld, site_pxe_edge_request_gate_causes,
@@ -72,7 +72,7 @@ import gunbc.host.install_boot_subject {
   ControllerIsNotTheBoundOne,
   WriteControllerRefused,
 }
-import gunbc.fleet.fleet_intent { srv15_baseboard }
+import gunbc.fleet.fleet_intent { host_021171_baseboard }
 import gunbc.host.network_install {
   DiskContentsReader, LsblkBlockDeviceReport, SfdiskPartitionTableReport,
   DiskContentsReport, ContentsNotRead,
@@ -137,7 +137,7 @@ import extdeps.bmc.ipmitool_observed_output {
 
 data identity_artifact: NonEmptyStr = "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt"
 
-data install_unit: HostIdentity = operator_host_srv15
+data install_unit: HostIdentity = operator_host_021171
 
 data dispatch_owner: NonEmptyStr = "run-2c-0001"
 
@@ -272,189 +272,189 @@ fn secured_standing() -> Optional<BmcSecureStanding> {
   }
 }
 
-data srv15_witness_unit_serial: NonEmptyStr = "ALTRAD8UD1L2T-000451"
+data host_021171_witness_unit_serial: NonEmptyStr = "ALTRAD8UD1L2T-000451"
 
-data srv15_witness_assembly: AssemblyManifest = AssemblyManifest {
+data host_021171_witness_assembly: AssemblyManifest = AssemblyManifest {
   chassis_part_number: "SRV-1U-ASROCK-ALT" as NonEmptyStr,
   components: [],
 }
 
-data srv15_witness_firmware_manifest: FirmwareManifest = FirmwareManifest {
+data host_021171_witness_firmware_manifest: FirmwareManifest = FirmwareManifest {
   entries: [FirmwareEntry { component: "bmc" as NonEmptyStr, version: "3.22.00" as NonEmptyStr }],
   configuration_digests: [],
 }
 
-data srv15_witness_unit_key: UnitKey = UnitKey { kind: BoardUnitKey, value: srv15_witness_unit_serial }
+data host_021171_witness_unit_key: UnitKey = UnitKey { kind: BoardUnitKey, value: host_021171_witness_unit_serial }
 
-data srv15_witness_subject: QualificationSubject = qualification_subject_of(
-  unit_key: srv15_witness_unit_key,
-  assembly: srv15_witness_assembly,
-  firmware: srv15_witness_firmware_manifest,
+data host_021171_witness_subject: QualificationSubject = qualification_subject_of(
+  unit_key: host_021171_witness_unit_key,
+  assembly: host_021171_witness_assembly,
+  firmware: host_021171_witness_firmware_manifest,
 )
 
-data srv15_witness_intake_subject: MachineIntakeSubject = MachineIntakeSubject {
-  subject: srv15_witness_subject,
-  attempt_id: "intake-srv15-20261110-0001" as IntakeAttemptId,
+data host_021171_witness_intake_subject: MachineIntakeSubject = MachineIntakeSubject {
+  subject: host_021171_witness_subject,
+  attempt_id: join(["intake-", operator_host_021171 as String, "-20261110-0001"], "") as IntakeAttemptId,
 }
 
-fn srv15_witness_evidence(label: NonEmptyStr) -> EvidenceRef {
+fn host_021171_witness_evidence(label: NonEmptyStr) -> EvidenceRef {
   EvidenceRef { label: label, digest: content_hash_of_value(value: label as String) }
 }
 
-data srv15_published_user: IpmiUserId = 3
-data srv15_lan_channel: IpmiChannelNumber = 1
-data srv15_serial_channel: IpmiChannelNumber = 2
-data srv15_lan_backup_channel: IpmiChannelNumber = 8
-data srv15_lan_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248)
-data srv15_lan_backup_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 249)
+data host_021171_published_user: IpmiUserId = 3
+data host_021171_lan_channel: IpmiChannelNumber = 1
+data host_021171_serial_channel: IpmiChannelNumber = 2
+data host_021171_lan_backup_channel: IpmiChannelNumber = 8
+data host_021171_lan_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248)
+data host_021171_lan_backup_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 249)
 
-data srv15_bootstrap_probe: CredentialProbeOutcome = CredentialAccepted {
-  evidence: srv15_witness_evidence(label: "srv15-bootstrap-login"), observed_at: 1793200001000
+data host_021171_bootstrap_probe: CredentialProbeOutcome = CredentialAccepted {
+  evidence: host_021171_witness_evidence(label: join([operator_host_021171 as String, "-bootstrap-login"], "") as NonEmptyStr), observed_at: 1793200001000
 }
 
-data srv15_managed_probe: CredentialProbeOutcome = CredentialAccepted {
-  evidence: srv15_witness_evidence(label: "srv15-managed-login"), observed_at: 1793200006000
+data host_021171_managed_probe: CredentialProbeOutcome = CredentialAccepted {
+  evidence: host_021171_witness_evidence(label: join([operator_host_021171 as String, "-managed-login"], "") as NonEmptyStr), observed_at: 1793200006000
 }
 
-data srv15_published_rejected: CredentialProbeOutcome = CredentialRejected {
-  evidence: srv15_witness_evidence(label: "srv15-published-login-401"), observed_at: 1793200007000
+data host_021171_published_rejected: CredentialProbeOutcome = CredentialRejected {
+  evidence: host_021171_witness_evidence(label: join([operator_host_021171 as String, "-published-login-401"], "") as NonEmptyStr), observed_at: 1793200007000
 }
 
-data srv15_managed_secret: SecretRef = SecretRef {
+data host_021171_managed_secret: SecretRef = SecretRef {
   project: "gunbai-secrets" as NonEmptyStr,
-  secret: "bmc-srv15-intake-admin" as NonEmptyStr,
+  secret: join(["bmc-", operator_host_021171 as String, "-intake-admin"], "") as NonEmptyStr,
   version: "1" as NonEmptyStr,
   hash_state: HashPending,
 }
 
-data srv15_managed_reference: ManagedCredentialReference = ManagedCredentialReference {
+data host_021171_managed_reference: ManagedCredentialReference = ManagedCredentialReference {
   account: "intake-admin" as NonEmptyStr,
   role: AccountRoleAdministrator,
-  secret: srv15_managed_secret,
+  secret: host_021171_managed_secret,
   credential_epoch: 1,
 }
 
-data srv15_rotation_applied_at: EpochMs = 1793200005000
+data host_021171_rotation_applied_at: EpochMs = 1793200005000
 
-fn srv15_lan_member(channel: IpmiChannelNumber, address: Ipv4Address) -> IpmiChannelCensusMember {
+fn host_021171_lan_member(channel: IpmiChannelNumber, address: Ipv4Address) -> IpmiChannelCensusMember {
   ipmi_lan_channel_member(channel: channel, medium: IpmiMedium8023Lan, address: address)
 }
 
-fn srv15_published_access(channel: IpmiChannelNumber) -> IpmiUserChannelAccess {
-  ipmi_user_channel_access(channel: channel, user: srv15_published_user, privilege: IpmiPrivilegeAdministrator)
+fn host_021171_published_access(channel: IpmiChannelNumber) -> IpmiUserChannelAccess {
+  ipmi_user_channel_access(channel: channel, user: host_021171_published_user, privilege: IpmiPrivilegeAdministrator)
 }
 
-data srv15_channel_census: IpmiControllerChannelCensus = ipmi_controller_channel_census(
+data host_021171_channel_census: IpmiControllerChannelCensus = ipmi_controller_channel_census(
   members: [
-    srv15_lan_member(channel: srv15_lan_channel, address: srv15_lan_address),
-    ipmi_non_lan_channel_member(channel: srv15_serial_channel, medium: IpmiMediumSerialAsync),
-    srv15_lan_member(channel: srv15_lan_backup_channel, address: srv15_lan_backup_address),
+    host_021171_lan_member(channel: host_021171_lan_channel, address: host_021171_lan_address),
+    ipmi_non_lan_channel_member(channel: host_021171_serial_channel, medium: IpmiMediumSerialAsync),
+    host_021171_lan_member(channel: host_021171_lan_backup_channel, address: host_021171_lan_backup_address),
   ],
   user_access: [
-    srv15_published_access(channel: srv15_lan_channel),
+    host_021171_published_access(channel: host_021171_lan_channel),
     ipmi_user_channel_access(
-      channel: srv15_serial_channel, user: srv15_published_user, privilege: IpmiPrivilegeNoAccess
+      channel: host_021171_serial_channel, user: host_021171_published_user, privilege: IpmiPrivilegeNoAccess
     ),
-    srv15_published_access(channel: srv15_lan_backup_channel),
+    host_021171_published_access(channel: host_021171_lan_backup_channel),
   ],
 )
 
-data srv15_published_retired: PublishedCredentialAccountObservation = PublishedCredentialRetired {
-  evidence: srv15_witness_evidence(label: "srv15-user-list-absent"), observed_at: 1793200009000
+data host_021171_published_retired: PublishedCredentialAccountObservation = PublishedCredentialRetired {
+  evidence: host_021171_witness_evidence(label: join([operator_host_021171 as String, "-user-list-absent"], "") as NonEmptyStr), observed_at: 1793200009000
 }
 
-fn srv15_secured_standing(endpoint: BmcControllerEndpoint) -> BmcSecureStanding {
+fn host_021171_secured_standing(endpoint: BmcControllerEndpoint) -> BmcSecureStanding {
   derive_bmc_secure(
-    subject: srv15_witness_intake_subject,
+    subject: host_021171_witness_intake_subject,
     observation: observed_bmc_credential_rotation(
-      subject: srv15_witness_intake_subject,
+      subject: host_021171_witness_intake_subject,
       endpoint: endpoint,
       previous_credential_epoch: 0,
-      bootstrap_probe: srv15_bootstrap_probe,
+      bootstrap_probe: host_021171_bootstrap_probe,
       rotation: RotationApplied {
-        reference: srv15_managed_reference,
-        applied_at: srv15_rotation_applied_at,
-        evidence: srv15_witness_evidence(label: "srv15-account-create-201"),
+        reference: host_021171_managed_reference,
+        applied_at: host_021171_rotation_applied_at,
+        evidence: host_021171_witness_evidence(label: join([operator_host_021171 as String, "-account-create-201"], "") as NonEmptyStr),
       },
-      managed_probe: srv15_managed_probe,
-      channel_census: srv15_channel_census,
-      census_evidence: srv15_witness_evidence(label: "srv15-channel-census"),
-      census_observed_at: srv15_rotation_applied_at,
+      managed_probe: host_021171_managed_probe,
+      channel_census: host_021171_channel_census,
+      census_evidence: host_021171_witness_evidence(label: join([operator_host_021171 as String, "-channel-census"], "") as NonEmptyStr),
+      census_observed_at: host_021171_rotation_applied_at,
       published_probes: [
         PublishedCredentialLanProbe {
-          channel: srv15_lan_channel, address: srv15_lan_address, outcome: srv15_published_rejected
+          channel: host_021171_lan_channel, address: host_021171_lan_address, outcome: host_021171_published_rejected
         },
         PublishedCredentialLanProbe {
-          channel: srv15_lan_backup_channel, address: srv15_lan_backup_address, outcome: srv15_published_rejected
+          channel: host_021171_lan_backup_channel, address: host_021171_lan_backup_address, outcome: host_021171_published_rejected
         },
       ],
-      published_user: srv15_published_user,
-      published_account: srv15_published_retired,
+      published_user: host_021171_published_user,
+      published_account: host_021171_published_retired,
     ),
     policy: machine_qualification_policy(admits: TestRisk),
   )
 }
 
-data srv15_observed_firmware: BmcFirmwareReleaseIdentity = BmcFirmwareReleaseIdentity {
+data host_021171_observed_firmware: BmcFirmwareReleaseIdentity = BmcFirmwareReleaseIdentity {
   family: OpenBmc,
   raw_version: "3.22.00" as NonEmptyStr,
   semantic_version: none,
 }
 
-data srv15_observed_identity: BmcObservedIdentity = BmcObservedIdentity {
+data host_021171_observed_identity: BmcObservedIdentity = BmcObservedIdentity {
   board: BoardFruRead { fru: BoardFruIdentity {
     manufacturer: "ASRock Rack" as NonEmptyStr,
-    product: srv15_baseboard.catalog.model_label,
+    product: host_021171_baseboard.catalog.model_label,
     part_number: none,
   } },
   chassis_part_number: none,
-  firmware: srv15_observed_firmware,
+  firmware: host_021171_observed_firmware,
 }
 
-data srv15_observed_boot_route: BmcBootControlRouteObservation = BmcBootControlRouteObservation {
+data host_021171_observed_boot_route: BmcBootControlRouteObservation = BmcBootControlRouteObservation {
   route: IpmiLanplusRoute { cipher_suite: Absent },
-  raw_response: content_hash_of_value(value: "srv15-witness-lanplus-route"),
-  observed_at: srv15_rotation_applied_at,
+  raw_response: content_hash_of_value(value: join([operator_host_021171 as String, "-witness-lanplus-route"], "")),
+  observed_at: host_021171_rotation_applied_at,
 }
 
-fn srv15_access_observation(endpoint: BmcControllerEndpoint) -> BmcAccessObservationStanding {
+fn host_021171_access_observation(endpoint: BmcControllerEndpoint) -> BmcAccessObservationStanding {
   BmcAccessObserved { observation: BmcAccessObservation {
     endpoint: endpoint,
-    identity: srv15_observed_identity,
+    identity: host_021171_observed_identity,
     discovered_surfaces: [SurfaceSystemInventory, SurfaceBootControl],
-    boot_control_routes: [srv15_observed_boot_route],
+    boot_control_routes: [host_021171_observed_boot_route],
     redfish_virtual_media_probe: none,
     successful_read_surfaces: [SurfaceSystemInventory, SurfaceBootControl],
     successful_write_surfaces: [],
-    raw_response: content_hash_of_value(value: "srv15-witness-access-observation"),
-    observed_at: captured_point(at: srv15_rotation_applied_at),
+    raw_response: content_hash_of_value(value: join([operator_host_021171 as String, "-witness-access-observation"], "")),
+    observed_at: captured_point(at: host_021171_rotation_applied_at),
   } }
 }
 
-fn srv15_install_controller() -> Optional<BmcControllerEndpoint> {
-  match bmc_write_controller_row(host: operator_host_srv15) {
+fn host_021171_install_controller() -> Optional<BmcControllerEndpoint> {
+  match bmc_write_controller_row(host: operator_host_021171) {
     Absent => Absent
     Present { value: row } => Present { value: row.endpoint }
   }
 }
 
-fn srv15_admitted_standing_for(endpoint: BmcControllerEndpoint) -> Optional<BmcSecureStanding> {
-  match srv15_secured_standing(endpoint: endpoint).outcome {
+fn host_021171_admitted_standing_for(endpoint: BmcControllerEndpoint) -> Optional<BmcSecureStanding> {
+  match host_021171_secured_standing(endpoint: endpoint).outcome {
     BmcSecured { endpoint: _, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
-      Present { value: srv15_secured_standing(endpoint: endpoint) }
+      Present { value: host_021171_secured_standing(endpoint: endpoint) }
     BmcSecureRefused { cause: _ } => Absent
   }
 }
 
-fn srv15_committed_standing() -> Optional<BmcSecureStanding> {
-  match srv15_committed_rows() {
+fn host_021171_committed_standing() -> Optional<BmcSecureStanding> {
+  match host_021171_committed_rows() {
     Absent => Absent
     Present { value: m } => Present { value: m.secure }
   }
 }
 
-fn srv15_committed_rows() -> Optional<ManagedHost> {
-  match managed_host_binding_for(host: operator_host_srv15 as NonEmptyStr) {
+fn host_021171_committed_rows() -> Optional<ManagedHost> {
+  match managed_host_binding_for(host: operator_host_021171 as NonEmptyStr) {
     ManagedHostFound { host: h, control: _ } => Present { value: h }
     ManagedHostFoundUnderDeclaredDrop {
       host: h, control: _, drop: _, standing_subject: _, current_subject: _
@@ -472,9 +472,9 @@ fn dispatch(
   reading: TargetDiskReading,
   decided_at: EpochMs
 ) -> NetworkInstallDispatch {
-  match srv15_install_controller() {
+  match host_021171_install_controller() {
     Absent => NetworkInstallDispatchRefused { cause: JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
-    Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
+    Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       Absent => NetworkInstallDispatchRefused { cause: JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
       Present { value: secured } => network_install_dispatch_admission(
         population: population,
@@ -483,9 +483,9 @@ fn dispatch(
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
         intended_controller: controller,
-        observed: srv15_access_observation(endpoint: controller),
+        observed: host_021171_access_observation(endpoint: controller),
         secured: secured,
-        board: Present { value: srv15_baseboard.catalog.model },
+        board: Present { value: host_021171_baseboard.catalog.model },
         route: ByPerWriteApproval,
         capability_row: install_capability_row(),
         qualification: Absent,
@@ -503,9 +503,9 @@ fn dispatch(
 }
 
 fn dispatch_with_os(os_observation: NetworkInstallOsObservation) -> NetworkInstallDispatch {
-  match srv15_install_controller() {
+  match host_021171_install_controller() {
     Absent => NetworkInstallDispatchRefused { cause: JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
-    Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
+    Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       Absent => NetworkInstallDispatchRefused { cause: JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
       Present { value: secured } => network_install_dispatch_admission(
         population: population_of(host: install_unit),
@@ -514,9 +514,9 @@ fn dispatch_with_os(os_observation: NetworkInstallOsObservation) -> NetworkInsta
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
         intended_controller: controller,
-        observed: srv15_access_observation(endpoint: controller),
+        observed: host_021171_access_observation(endpoint: controller),
         secured: secured,
-        board: Present { value: srv15_baseboard.catalog.model },
+        board: Present { value: host_021171_baseboard.catalog.model },
         route: ByPerWriteApproval,
         capability_row: install_capability_row(),
         qualification: Absent,
@@ -615,7 +615,7 @@ test fn w_the_slot_key_carries_the_unit_and_the_disk() -> Bool {
   let a = network_install_journal_slot_key(host: install_unit, serial: "25466Q801557" as NonEmptyStr)
   let b = network_install_journal_slot_key(host: install_unit, serial: "ANOTHER-SERIAL" as NonEmptyStr)
   (a as String) != (b as String) &&
-    (a as String) == "network-install-completion/srv15/25466Q801557" &&
+    (a as String) == join(["network-install-completion/", operator_host_021171 as String, "/25466Q801557"], "") &&
     match network_install_journal_reading(payload: Present { value: "0" }) {
       JournalSlotMalformed { payload: _ } => true
       JournalSlotAbsent => false
@@ -921,16 +921,16 @@ test fn w_the_committed_controller_this_file_drives_is_bound() -> Bool {
 }
 
 test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -> Bool {
-  match srv15_install_controller() {
+  match host_021171_install_controller() {
     Absent => false
-    Present { value: controller } => match srv15_admitted_standing_for(endpoint: controller) {
+    Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
       Absent => false
       Present { value: secured } => {
         let other = missing_controller_endpoint()
         all([controller, other], intended => match admit_install_boot_subject(
           population: population_of(host: install_unit), managed: [], subject: install_unit,
-          intended_controller: intended, observed: srv15_access_observation(endpoint: controller),
-          secured: secured, board: Present { value: srv15_baseboard.catalog.model },
+          intended_controller: intended, observed: host_021171_access_observation(endpoint: controller),
+          secured: secured, board: Present { value: host_021171_baseboard.catalog.model },
           route: ByPerWriteApproval, capability_row: install_capability_row(), qualification: Absent,
         ) {
           InstallBootSubjectAdmitted { subject } =>
@@ -945,12 +945,12 @@ test fn only_the_controller_bound_to_the_arrival_can_supply_the_boot_subject() -
   }
 }
 
-test fn w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing() -> Bool {
-  match srv15_install_controller() {
+test fn w_host_021171_is_refused_by_the_committed_inputs_for_want_of_a_standing() -> Bool {
+  match host_021171_install_controller() {
     Absent => false
-    Present { value: controller } => match srv15_committed_standing() {
+    Present { value: controller } => match host_021171_committed_standing() {
       Present { value: _ } => false
-      Absent => match srv15_admitted_standing_for(endpoint: controller) {
+      Absent => match host_021171_admitted_standing_for(endpoint: controller) {
         Absent => false
         Present { value: standing } => match standing.outcome {
           BmcSecured {
@@ -1164,7 +1164,7 @@ test fn w_a_withheld_boot_still_writes_a_receipt_carrying_the_controllers_words(
 
 test fn w_bobo_s_derived_request_binds_his_nic_exactly_once() -> Bool {
   let admissions = map(
-    network_install_requests_for(host: operator_host_srv15),
+    network_install_requests_for(host: operator_host_021171),
     r => site_pxe_edge_request_admission(request: r, decided_at: reading_instant + window)
   )
   length(site_pxe_edge_request_withheld(admissions: admissions)) == 0 &&
@@ -1173,9 +1173,9 @@ test fn w_bobo_s_derived_request_binds_his_nic_exactly_once() -> Bool {
 }
 
 test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {
-  match network_install_client_for(host: operator_host_srv14) {
+  match network_install_client_for(host: operator_host_3598aa) {
     Absent =>
-      length(network_install_requests_for(host: operator_host_srv14)) == 0 &&
+      length(network_install_requests_for(host: operator_host_3598aa)) == 0 &&
         match network_install_client_for(host: install_unit) {
           Present { value: _ } =>
             length(network_install_requests_for(host: install_unit)) == 1 && match dispatch_with_os(
@@ -1192,9 +1192,9 @@ test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {
   }
 }
 
-test fn the_fixture_fru_product_resolves_to_srv15s_catalog_row() -> Bool {
-  match srv15_observed_identity.board {
-    BoardFruRead { fru: fru } => fru.product == srv15_baseboard.catalog.model_label
+test fn the_fixture_fru_product_resolves_to_host_021171s_catalog_row() -> Bool {
+  match host_021171_observed_identity.board {
+    BoardFruRead { fru: fru } => fru.product == host_021171_baseboard.catalog.model_label
     BoardFruNotRead { cause: _reason } => false
   }
 }

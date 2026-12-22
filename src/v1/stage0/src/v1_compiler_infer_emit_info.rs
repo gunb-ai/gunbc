@@ -320,6 +320,17 @@ pub fn dedupe_nonempty_strings(items: Rc<Vec<String>>) -> Rc<Vec<String>> {
 pub struct TypeSurfaceOccurrence {
     pub name: String,
     pub applied_argument: bool,
+    pub span: Option<Rc<SourceSpan>>,
+}
+
+pub fn type_surface_token_span(n: Rc<Node>) -> Option<Rc<SourceSpan>> {
+    if ((n.connective.clone() == Connective::NoConnective)
+        && ((n.children.clone().len() as i64) == 0))
+    {
+        n.ident_span.clone()
+    } else {
+        std::option::Option::None
+    }
 }
 
 pub fn collect_type_node_import_surface_occurrences(
@@ -341,6 +352,7 @@ pub fn collect_type_node_import_surface_occurrences(
             Rc::new(vec![Rc::new(TypeSurfaceOccurrence {
                 name: name.clone(),
                 applied_argument: applied_argument.clone(),
+                span: type_surface_token_span(peeled.clone()),
             })])
         } else {
             Rc::new(vec![])

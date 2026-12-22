@@ -9,7 +9,7 @@ import product.fabric.isolation { FreshWritableRoot }
 import extdeps.git.object_store { GitObjectId, GitSha1ObjectId }
 import std.content_hash { Sha1Digest, Sha1DigestHex }
 import extdeps.toolchain.types { Aarch64, X86_64, Riscv64, architecture_diagnostic_name }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv9, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_5b57b9, operator_host_3598aa, operator_host_e2d4b7 }
 import gunbc.fabric.fabric_executor_class {
   ExecutorExecutionClass, HostArchitectureKnown, HostArchitectureUnclassified,
   ExecutionClassStanding, ExecutionClassObserved, ExecutionClassExpected,
@@ -152,7 +152,7 @@ test fn a_request_no_host_can_execute_is_refused_before_anything_is_pushed() -> 
     && !remote_build_any_host_admits(requirements: x86_only, classes: executor_execution_class_roster, hosts: arm64_only_roster)
     && match remote_build_placement_gate(requirements: x86_only, pin: none) { RemoteBuildPlacementOpen => true  RemoteBuildPlacementBlocked { detail: _ } => false }
     && match remote_build_placement_gate(requirements: riscv_only, pin: none) {
-        RemoteBuildPlacementBlocked { detail } => detail.contains("srv3") && detail.contains("srv4") && detail.contains("srv14") && detail.contains(operator_host_e2d4b7 as String)
+        RemoteBuildPlacementBlocked { detail } => detail.contains("srv3") && detail.contains("srv4") && detail.contains((operator_host_3598aa as String)) && detail.contains(operator_host_e2d4b7 as String)
         RemoteBuildPlacementOpen => false
       }
     && match remote_build_placement_gate(requirements: arm64_only, pin: none) { RemoteBuildPlacementOpen => true  RemoteBuildPlacementBlocked { detail: _ } => false }
@@ -200,8 +200,8 @@ test fn the_execution_class_row_is_the_architecture_authority() -> Bool {
     && match executor_host_architecture(host: operator_host_e2d4b7) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_e2d4b7 && a == X86_64  _ => false }
     && match executor_host_architecture(host: operator_host_srv1) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_srv1 && a == Aarch64  _ => false }
     && match executor_host_architecture(host: operator_host_srv2) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_srv2 && a == Aarch64  _ => false }
-    && match executor_host_architecture(host: operator_host_srv9) { HostArchitectureUnclassified { host: h } => h == operator_host_srv9  _ => false }
-    && match executor_host_architecture(host: operator_host_srv14) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_srv14 && a == Aarch64  _ => false }
+    && match executor_host_architecture(host: operator_host_5b57b9) { HostArchitectureUnclassified { host: h } => h == operator_host_5b57b9  _ => false }
+    && match executor_host_architecture(host: operator_host_3598aa) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_3598aa && a == Aarch64  _ => false }
 }
 
 test fn the_placed_upon_rows_cite_what_they_rest_on() -> Bool {
@@ -215,8 +215,8 @@ test fn the_placed_upon_rows_cite_what_they_rest_on() -> Bool {
         HostArchitectureKnown { host: _, arch: _ } => true
         HostArchitectureUnclassified { host: _ } => false
       })
-    && any(placed, h => h == operator_host_srv14)
-    && row_is_observed(host: operator_host_srv14)
+    && any(placed, h => h == operator_host_3598aa)
+    && row_is_observed(host: operator_host_3598aa)
     && !any(placed, h => h == operator_host_srv2)
     && !any(candidates, h => h == operator_host_srv2)
     && match executor_host_architecture(host: operator_host_srv2) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_srv2 && a == Aarch64 && row_is_expected(host: operator_host_srv2)  _ => false }
