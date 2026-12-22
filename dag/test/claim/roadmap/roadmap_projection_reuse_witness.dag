@@ -9,7 +9,7 @@ import gunbc.roadmap.roadmap_served_observation {
   ServedObservationAccount, ServedObservationSource, ServedObservationSnapshot, ServedObservationSurface,
   ServedProjectionInputs, ProjectionJson, served_projection_inputs, served_projection_previous_entry,
   served_observation_index_wire, served_observation_index_of_snapshot, served_observation_body_digest,
-  served_observation_decode, ServedObservationPresent,
+  served_observation_decode, ServedObservationPresent, served_observation_daily_surface_over,
 }
 import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source }
 import gunbc.roadmap.roadmap_belt_actuate {
@@ -17,7 +17,8 @@ import gunbc.roadmap.roadmap_belt_actuate {
 }
 import gunbc.roadmap.roadmap_session_placement { SessionSlotsAbsent, SessionSlotsRefused, session_snapshot_worker_ordinal }
 import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_page { daily_workspace_projection, issue_query_snapshot_for_workspace, DailyWorkspaceProjection, DailyGoals, daily_workspace_main_prefix }
+import gunbc.roadmap.roadmap_page { daily_workspace_projection, issue_query_snapshot_for_workspace, DailyWorkspaceProjection, DailyGoals, daily_workspace_main_prefix, roadmap_render_source_unrecorded }
+import gunbc.site.document { site_styles }
 import gunbc.site.markup { el }
 import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
 import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of }
@@ -268,4 +269,17 @@ test fn a_refused_plan_heads_the_main_region_with_its_refusal_in_place_of_the_go
     present: ["plan refused in the witness"],
     absent: ["class=\"goals-ledger\""],
   )
+}
+
+test fn the_served_daily_route_renders_the_goals_its_projection_carries() -> Bool {
+  let base = goals_page_base()
+  let served = served_observation_daily_surface_over(
+    projection: DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
+    source: roadmap_render_source_unrecorded(),
+    stylesheet: site_styles(rules: []),
+  )
+  served.status == 200
+    && string_contains(s: served.body, pattern: "<main class=\"daily-workspace\"")
+    && string_contains(s: served.body, pattern: "class=\"goals-ledger\"")
+    && string_contains(s: served.body, pattern: "1 of 2 accepted")
 }
