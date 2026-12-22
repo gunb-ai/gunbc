@@ -53,7 +53,8 @@ use crate::std_algebra::CollectionSizeEffect::ShrinkEffect;
 pub use crate::std_algebra::{
     algebra_carriers, carrier_container_equality_rows, carrier_spelling_row_present,
     kernel_carrier_admits_numeral, list_at_optional, list_find_first, list_snoc_item,
-    AlgebraProfile, AlgebraTypeTemplate, CollectionSizeEffect, FreeMonoid, FreeSemigroup,
+    string_contains, AlgebraProfile, AlgebraTypeTemplate, CollectionSizeEffect, FreeMonoid,
+    FreeSemigroup,
 };
 pub use crate::std_algebra::{AlgebraCarrier, CarrierSpelling};
 use crate::std_coercion::ArithmeticCarrierSelection::{
@@ -166,8 +167,8 @@ pub use crate::std_literal_elaboration::{
     SignedViewDisagreement, SignedViewReading,
 };
 pub use crate::std_node::{compiler_inductive_fields, compiler_recursive_types};
-pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
+pub use crate::std_occurrence_identity::{authored_occurrence_of, NodeOccurrenceIdentity};
 use crate::std_operator_realization::EqualityDeclarationReading::{
     DeclarationRead, DeclarationUnreadable,
 };
@@ -20453,17 +20454,22 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                                                 elem.clone(),
                                             )
                                         }
-                                        std::option::Option::None => {
-                                            type_variable_node("empty_list_element".to_string())
-                                        }
+                                        std::option::Option::None => empty_list_element_var(
+                                            texpr.occurrence_identity.clone(),
+                                            span.clone(),
+                                        ),
                                     }
                                 } else {
-                                    type_variable_node("empty_list_element".to_string())
+                                    empty_list_element_var(
+                                        texpr.occurrence_identity.clone(),
+                                        span.clone(),
+                                    )
                                 }
                             }
-                            std::option::Option::None => {
-                                type_variable_node("empty_list_element".to_string())
-                            }
+                            std::option::Option::None => empty_list_element_var(
+                                texpr.occurrence_identity.clone(),
+                                span.clone(),
+                            ),
                         }
                     }
                 }
@@ -21680,7 +21686,7 @@ pub fn is_never_constrained_enclosing_generic_base(
                 }
                 __found
             };
-            ((id.clone() == "empty_list_element".to_string())
+            (is_empty_list_element_var(id.clone())
                 || (in_enclosing.clone()
                     && !field_base_is_in_flight_lambda_param(base_expr, scope.clone())))
         }
@@ -46763,6 +46769,37 @@ pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> b
         }
         std::option::Option::None => false,
     }
+}
+
+pub fn empty_list_element_marker() -> String {
+    "empty_list_element#".to_string()
+}
+
+pub fn empty_list_element_var_key(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    span: Rc<SourceSpan>,
+) -> String {
+    match crate::std_occurrence_identity::authored_occurrence_of(occurrence_identity) {
+        Some(id) => v1_rt::concat(empty_list_element_marker(), (id.value.clone()).to_string()),
+        std::option::Option::None => v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(empty_list_element_marker(), span.file.clone()),
+                ":".to_string(),
+            ),
+            (span.start.clone()).to_string(),
+        ),
+    }
+}
+
+pub fn empty_list_element_var(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    span: Rc<SourceSpan>,
+) -> Rc<Node> {
+    type_variable_node(empty_list_element_var_key(occurrence_identity, span))
+}
+
+pub fn is_empty_list_element_var(id: String) -> bool {
+    v1_rt::string_contains(&id, empty_list_element_marker())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

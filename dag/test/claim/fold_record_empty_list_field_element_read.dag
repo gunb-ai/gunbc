@@ -1,0 +1,29 @@
+module test.claim.fold_record_empty_list_field_element_read
+
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  cmp_eq,
+}
+
+data record_empty_list_field_source: String = "module test.claim.record_empty_list_field_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list, list_snoc_item, Cons }\ntype Row { v: Int }\ntype Acc { buf: List<Row> }\nfn probe(xs: List<Int>) -> Int {\n  let final = fold_list(xs: xs, empty: Acc { buf: [] }, cons: fn(a, x) { Acc { buf: list_snoc_item(xs: a.buf, item: Row { v: x }) } })\n  match final.buf { Cons { head: e, tail: _ } => e.v  _ => 0 }\n}\n"
+
+test fn a_record_empty_list_field_reads_its_grown_element_as_the_element() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: record_empty_list_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+}
+
+data record_grow_by_field_source: String = "module test.claim.record_grow_by_field_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list, list_snoc_item, Cons }\ntype Row { v: Int }\ntype Acc { buf: List<Row>, n: Int }\nfn probe(xs: List<Int>) -> Int {\n  let final = fold_list(xs: xs, empty: Acc { buf: [], n: 0 }, cons: fn(a, x) { Acc { buf: list_snoc_item(xs: a.buf, item: Row { v: x }), n: a.n } })\n  match final.buf { Cons { head: e, tail: _ } => e.v + final.n  _ => final.n }\n}\n"
+
+test fn a_record_grow_pairs_by_field_name_not_index() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: record_grow_by_field_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+}
+
+data concrete_record_empty_list_field_never_grown_source: String = "module test.claim.concrete_record_empty_list_field_never_grown_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list, Cons }\ntype Row { v: Int }\ntype Acc { total: Int, buf: List<Row> }\nfn probe(xs: List<Row>) -> Int {\n  let acc = fold_list(xs: xs, empty: Acc { total: 0, buf: [] }, cons: fn(a, r) { Acc { total: a.total, buf: a.buf } })\n  match acc.buf { Cons { head: e, tail: _ } => e.v  _ => 0 }\n}\n"
+
+test fn a_concrete_record_empty_list_field_never_grown_is_accepted_by_its_declared_field_type() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: concrete_record_empty_list_field_never_grown_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+}
