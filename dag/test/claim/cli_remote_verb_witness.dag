@@ -5,7 +5,7 @@ import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.cli_dispatch_surface {
-  CliOptionRow, CliAtMostOne, CliTextValue, cli_remote_build_host_option_field, cli_remote_build_host_pin_doc,
+  CliOptionRow, CliAtMostOne, CliRequired, CliTextValue, CliToggleValue, cli_remote_build_host_option_field, cli_remote_build_host_pin_doc,
 }
 import gunbc.cli_dispatch_surface {
   gunbc_cli_subcommands, cli_claim_label_forms, CliSubcommandRow,
@@ -86,8 +86,40 @@ test fn the_test_target_help_teaches_the_claim_label_forms() -> Bool {
     && string_contains(s: local, pattern: "`//dag/test/claim:<file>` is refused")
 }
 
+fn verb_option_rows(verb: String, field: String) -> List<CliOptionRow> {
+  gunbc_cli_subcommands() |> filter(sub => sub.verb == verb) |> flat_map(sub => sub.options) |> filter(o => o.field == field)
+}
+
 fn test_option_rows(field: String) -> List<CliOptionRow> {
-  gunbc_cli_subcommands() |> filter(sub => sub.verb == "test") |> flat_map(sub => sub.options) |> filter(o => o.field == field)
+  verb_option_rows(verb: "test", field: field)
+}
+
+fn unbounded_text_at_most_once(r: CliOptionRow) -> Bool {
+  (match r.arity { CliAtMostOne => true  _ => false })
+    && (match r.value { CliTextValue { text_default } => match text_default { Absent => true  Present { value: _ } => false }  _ => false })
+}
+
+test fn the_compile_verb_pins_a_remote_host_through_the_same_host_option_as_test() -> Bool {
+  let field = cli_remote_build_host_option_field()
+  let compile_rows = verb_option_rows(verb: "compile", field: field)
+  let test_rows = test_option_rows(field: field)
+  count(compile_rows) == 1 && count(test_rows) == 1
+    && all(concat(compile_rows, test_rows), r => r.long == "host" && r.doc == cli_remote_build_host_pin_doc() && unbounded_text_at_most_once(r: r))
+    && string_contains(s: join(cli_remote_build_host_pin_doc(), " "), pattern: "`gunbc compile` check")
+    && string_contains(s: join(cli_remote_build_host_pin_doc(), " "), pattern: "--output-dir")
+}
+
+test fn a_compile_without_output_dir_is_a_check_and_local_moves_it_here() -> Bool {
+  let output = verb_option_rows(verb: "compile", field: "output_dir")
+  let target = verb_option_rows(verb: "compile", field: "target")
+  let local = verb_option_rows(verb: "compile", field: "local")
+  count(output) == 1 && count(target) == 1 && count(local) == 1
+    && all(output, r => unbounded_text_at_most_once(r: r) && string_contains(s: join(r.doc, " "), pattern: "compiles on this host, as before"))
+    && all(target, r => unbounded_text_at_most_once(r: r) && string_contains(s: join(r.doc, " "), pattern: "a remote check emits dag"))
+    && all(local, r => r.long == "local"
+      && (match r.value { CliToggleValue => true  _ => false })
+      && (match r.arity { CliRequired => true  _ => false })
+      && string_contains(s: join(r.doc, " "), pattern: "remote check by default"))
 }
 
 test fn the_test_verb_pins_a_remote_host_through_the_remote_clients_own_host_parameter() -> Bool {

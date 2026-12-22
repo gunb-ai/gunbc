@@ -18057,6 +18057,16 @@ fn emit_candidate_refusal_host_method(method: String, params: String, verb: Stri
 fn emit_candidate_compile_host_method(params: String) -> String {
   concat(
     "    fn retained_host_kernel(&self, ", params, ") -> ! {\n",
+    "        let _ = local;\n",
+    "        if let Some(pin) = host {\n",
+    "            eprintln!(\"REFUSED: emitted compiler compiles here, and --host {} pins a remote-build host\", pin);\n",
+    "            std::process::exit(2);\n",
+    "        }\n",
+    "        let Some(output_dir) = output_dir else {\n",
+    "            eprintln!(\"REFUSED: emitted compiler writes its emission and has no remote check: name --output-dir\");\n",
+    "            std::process::exit(2);\n",
+    "        };\n",
+    "        let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());\n",
     "        let render_targets = parse_render_targets(&target);\n",
     "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n",
     "        let subject = match (&entry, &source_roots.is_empty()) {\n",
