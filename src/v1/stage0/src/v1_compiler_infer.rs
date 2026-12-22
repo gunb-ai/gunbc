@@ -19382,7 +19382,7 @@ let bare_data_refusal = match global_bare_callable.clone() {
     node: gnode.clone(),
 })) {
     Some(_) => std::option::Option::None,
-    std::option::Option::None => Some(true),
+    Absent => std::option::Option::None,
 }
                                                     } else {
                                                         std::option::Option::None
