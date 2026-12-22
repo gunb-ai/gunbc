@@ -386,7 +386,12 @@ test data nested_alias_matching_carried_declarations_accepted: CompileFixtureRow
     k: 0,
   measure: measure_occurrences())
 
-data nested_alias_mismatching_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, Str }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_str(r: Rec<Inner<Str>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_str) }\n"
+data nested_alias_mismatching_string_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_str(r: Rec<Inner<String>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_str) }\n"
 
 test data nested_alias_mismatching_carried_declarations_refuses: CompileFixtureRow =
-  refuses_as_type_mismatch(source: nested_alias_mismatching_source)
+  refuses_naming_the_produced_instantiation(source: nested_alias_mismatching_string_source, produced: "Rec<Node(Inner<")
+
+data nested_alias_mismatching_wrap_string_source: String = "module test.claim.tmp_fn_value_arrow_probe\nimport std.types { Int, String }\ntype Wrap<T> { value: T }\ntype Alias<T> = Wrap<T>\ntype Inner<T> { v: T }\ntype Rec<T> { payload: T }\nfn apply_rec<T>(r: Rec<T>, f: fn(Rec<T>) -> Int) -> Int { f(r) }\nfn take_inner_wrap_str(r: Rec<Inner<Wrap<String>>>) -> Int { 0 }\nfn host(x: Rec<Inner<Alias<Int>>>) -> Int { apply_rec(r: x, f: take_inner_wrap_str) }\n"
+
+test data nested_alias_mismatching_instantiation_refuses: CompileFixtureRow =
+  refuses_naming_the_produced_instantiation(source: nested_alias_mismatching_wrap_string_source, produced: "Rec<Node(Inner<Wrap<")
