@@ -1405,6 +1405,8 @@ test fn the_setup_preflight_runs_the_routes_entries_and_holds_only_on_a_stored_p
   let bin = remote_build_serving_instance(host: operator_host_3598aa).serve_binary as String
   count(runs) == 2
     && any(door, w => w == "remote_build_serve_front_door_cli")
+    && any(door, w => w == "host=srv14")
+    && any(child, w => w == concat("host=", operator_host_3598aa as String))
     && any(child, w => w == "restricted_compile_serve_cli")
     && (match first(door) { Present { value: d } => d == bin  Absent => false })
     && (match first(child) { Present { value: c } => c == bin  Absent => false })
