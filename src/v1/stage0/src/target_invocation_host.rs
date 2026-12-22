@@ -3454,7 +3454,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let unix_socket_path = unix_socket_dir
         .as_ref()
         .map(|dir| dir.0.join("serve.sock").display().to_string());
-    // Every launch's argv is the reader's (gunbc.native_serve_probe_plan native_serve_probe_launch); a
+    // Every launch's argv is the reader's (gunbc.http_ingress native_serve_probe_launch); a
     // phase the row does not declare owes no function.
     let unix_launch = |path: &str| -> Result<Vec<String>, String> {
         let value = crate::v1_interpreter::evaluate_entry(
