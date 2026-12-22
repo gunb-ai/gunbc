@@ -307,6 +307,10 @@ pub fn gunbc_cli_about() -> String {
     "A causal compiler: write .dag, get Rust/Python/Go.".to_string()
 }
 
+pub fn gunbc_cli_test_command() -> String {
+    "gunbc test".to_string()
+}
+
 pub fn gunbc_cli_version_identity(
     source_commit: String,
     source_dirty: bool,
