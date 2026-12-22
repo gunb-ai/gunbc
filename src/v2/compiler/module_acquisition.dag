@@ -181,6 +181,10 @@ type HeldReadLookup
   | HeldReadNone
   | HeldReadMisfiled { held: v2.compiler.source_authority.ModuleFileRef }
 
+fn held_source_read_of(file: v2.compiler.source_authority.ModuleFileRef, content: String) -> HeldSourceRead {
+  HeldSourceRead { file: file, content: content }
+}
+
 fn held_read_of(held: std.types.Map<String, HeldSourceRead>, file: v2.compiler.source_authority.ModuleFileRef) -> HeldReadLookup {
   match std.algebra.map_lookup(m: held, key: v2.compiler.source_authority.module_file_key(file: file)) {
     std.optional.Absent => HeldReadNone {}
@@ -1852,7 +1856,17 @@ type PopulationMember
   = PopulationMemberRead { member: AcquiredModule }
   | PopulationMemberRefused { cause: String }
 
-fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String) -> PopulationMember {
+fn population_member_of(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String, held: std.types.Map<String, HeldSourceRead>) -> PopulationMember {
+  match held_read_of(held: held, file: file) {
+    HeldReadFor { read: kept } => PopulationMemberRead {
+      member: AcquiredModule { name: name, file: file, host_directory: host_directory, content: kept.content, requests: [], test_markers: [], origin: AcquiredFromFile }
+    }
+    HeldReadMisfiled { held: other } => PopulationMemberRefused { cause: held_misfiled_cause(file: file, held: other) }
+    HeldReadNone {} => population_member_from_source(name: name, file: file, host_directory: host_directory)
+  }
+}
+
+fn population_member_from_source(name: String, file: v2.compiler.source_authority.ModuleFileRef, host_directory: String) -> PopulationMember {
   match acquisition_probe(host_directory: host_directory, file: file) {
     v2.compiler.source_authority.ModuleFilePresent { file: _, content: content } =>
       PopulationMemberRead {
@@ -1889,7 +1903,7 @@ fn population_member_held(layout: v2.compiler.source_authority.SourceStorageLayo
         std.optional.Present { value: host_directory } =>
           match v2.compiler.source_authority.derived_roster_named(layout: layout, module: name) {
             std.optional.Present { value: roster } => population_derived_member(roster: roster, name: name, file: file, host_directory: host_directory, held: held, derived: derived)
-            std.optional.Absent => PopulationMemberMemo { member: population_member_of(name: name, file: file, host_directory: host_directory), derived: derived }
+            std.optional.Absent => PopulationMemberMemo { member: population_member_of(name: name, file: file, host_directory: host_directory, held: held), derived: derived }
           }
       }
   }

@@ -362,24 +362,60 @@ fn population_parse_owed_by_pending_roster(view: v2.cli.shared_input_view.Shared
 fn population_parse_member_release(view: v2.cli.shared_input_view.SharedInputView, name: String, member: v2.compiler.module_acquisition.AcquiredModule, rest: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
   match member.origin {
     v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: _, siblings: siblings, roster_key: roster_key } =>
-      std.algebra.fold_list(xs: siblings, empty: population_release_roster(view: view, name: name, roster_key: roster_key), cons: fn(acc, sibling) {
-        v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: acc, key: sibling.module), key: v2.compiler.source_authority.module_file_key(file: sibling.read.file))
+      std.algebra.fold_list(xs: siblings, empty: population_release_roster(view: view, name: name, roster_key: roster_key, rest: rest), cons: fn(acc, sibling) {
+        if population_sibling_owed(view: view, sibling_module: sibling.module, roster_key: roster_key, rest: rest) {
+          acc
+        } else {
+          v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: acc, key: sibling.module), key: v2.compiler.source_authority.module_file_key(file: sibling.read.file))
+        }
       })
     _ =>
       if population_parse_owed_by_pending_roster(view: view, name: name, rest: rest) {
         view
       } else {
-        v2.cli.shared_input_view.shared_input_release(view: view, key: name)
+        v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: view, key: name), key: v2.compiler.source_authority.module_file_key(file: member.file))
       }
   }
 }
 
-fn population_release_roster(view: v2.cli.shared_input_view.SharedInputView, name: String, roster_key: String) -> v2.cli.shared_input_view.SharedInputView {
-  if name == roster_key {
-    v2.cli.shared_input_view.shared_input_release_roster_memo(view: v2.cli.shared_input_view.shared_input_release(view: view, key: name), roster_key: roster_key)
+fn population_release_roster(view: v2.cli.shared_input_view.SharedInputView, name: String, roster_key: String, rest: std.types.List<String>) -> v2.cli.shared_input_view.SharedInputView {
+  let released = v2.cli.shared_input_view.shared_input_release(view: view, key: name)
+  let consumed_later = std.algebra.fold_list(xs: rest, empty: false, cons: fn(acc, other) {
+    if acc {
+      true
+    } else {
+      match v2.compiler.source_authority.derived_roster_named(layout: view.env.layout, module: other) {
+        std.optional.Present { value: roster } => v2.compiler.source_authority.derived_roster_module(roster: roster) == roster_key
+        std.optional.Absent => false
+      }
+    }
+  })
+  if name == roster_key && !consumed_later {
+    std.algebra.fold_list(xs: v2.cli.shared_input_view.shared_input_roster_memo_siblings(view: released, roster_key: roster_key), empty: v2.cli.shared_input_view.shared_input_release_roster_memo(view: released, roster_key: roster_key), cons: fn(acc, sibling) {
+      if population_sibling_owed(view: view, sibling_module: sibling.module, roster_key: roster_key, rest: rest) {
+        acc
+      } else {
+        v2.cli.shared_input_view.shared_input_release(view: v2.cli.shared_input_view.shared_input_release(view: acc, key: sibling.module), key: v2.compiler.source_authority.module_file_key(file: sibling.read.file))
+      }
+    })
   } else {
-    v2.cli.shared_input_view.shared_input_release(view: view, key: name)
+    released
   }
+}
+
+fn population_sibling_owed(view: v2.cli.shared_input_view.SharedInputView, sibling_module: String, roster_key: String, rest: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(xs: rest, empty: false, cons: fn(acc, other) {
+    if acc {
+      true
+    } else if other == sibling_module {
+      true
+    } else {
+      match v2.compiler.source_authority.derived_roster_named(layout: view.env.layout, module: other) {
+        std.optional.Present { value: roster } => v2.compiler.source_authority.derived_roster_module(roster: roster) == roster_key
+        std.optional.Absent => false
+      }
+    }
+  })
 }
 
 fn population_parse_member(view: v2.cli.shared_input_view.SharedInputView, name: String, tally: PopulationParse, rest: std.types.List<String>) -> PopulationParseStep {

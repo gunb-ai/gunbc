@@ -5,8 +5,8 @@ import std.algebra { string_contains, Cons, fold_list, is_empty, length, list_ap
 import std.optional { Absent, Optional, Present }
 import std.annotation_reference { annotation_reference_marker }
 import v2.compiler.live_resolution_context { LiveContextLoad, RetainedInput, live_context_census_bump, live_context_load_phase_tags, retained_input }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquiredModule, AcquiredDerivedRoster, RetainedDerivedRoster, HeldSourceRead, PopulationHeldInput, PopulationMemberMemo, PopulationMemberRead, PopulationMemberRefused, acquisition_probe, acquisition_witness, population_held, population_member_held }
-import v2.compiler.source_authority { ModuleFileAbsent, ModuleFilePresent, ModuleFileRef, ModuleFileRefused, derived_roster_named, module_file_key }
+import v2.compiler.module_acquisition { AcquisitionEnv, AcquiredModule, AcquiredDerivedRoster, RetainedDerivedRoster, HeldSourceRead, PopulationHeldInput, PopulationMemberMemo, PopulationMemberRead, held_source_read_of, PopulationMemberRefused, acquisition_probe, acquisition_witness, population_held, population_member_held }
+import v2.compiler.source_authority { ModuleFileAbsent, ModuleFileRef, ModuleFileRefused, derived_roster_named, module_file, module_file_key }
 import v2.compiler.tokenize { tokenize_artifact_prepared }
 import v2.std.compilers.lexing { LexArtifact, lex_artifact_semantic_tokens }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
@@ -69,7 +69,16 @@ fn shared_input_held(view: SharedInputView) -> Map<String, HeldSourceRead> {
 fn shared_input_held_for(view: SharedInputView, name: String) -> Map<String, HeldSourceRead> {
   match derived_roster_named(layout: view.env.layout, module: name) {
     Present { value: _ } => shared_input_held(view: view)
-    Absent => empty_map()
+    Absent =>
+      match module_file(layout: view.env.layout, name: name) {
+        v2.compiler.source_authority.ModuleFileDerived { file: file } =>
+          match map_lookup(m: view.file_reads, key: module_file_key(file: file)) {
+            Present { value: SharedInputFilePresent { file: kept, content: content } } =>
+              map_insert(m: empty_map(), key: module_file_key(file: kept), value: held_source_read_of(file: kept, content: content))
+            _ => empty_map()
+          }
+        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => empty_map()
+      }
   }
 }
 
@@ -115,7 +124,20 @@ fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
           PopulationMemberRead { member: member } => SharedInputPresent { member: member }
         }
         let rows = shared_input_adopt_rows(view: view, next: next)
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), file_reads: rows.reads, lexes: view.lexes, tags: live_context_census_bump(census: rows.tags, module: name, phase: "read"), derived: got.derived }
+        let reused = live_context_census_bump(census: rows.tags, module: name, phase: "read")
+        let tagged = match next {
+          SharedInputPresent { member: member } =>
+            match member.origin {
+              AcquiredFromFile =>
+                match map_lookup(m: view.file_reads, key: module_file_key(file: member.file)) {
+                  Present { value: SharedInputFilePresent { file: _, content: _ } } => live_context_census_bump(census: reused, module: module_file_key(file: member.file), phase: "file_reuse")
+                  _ => reused
+                }
+              _ => reused
+            }
+          _ => reused
+        }
+        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), file_reads: rows.reads, lexes: view.lexes, tags: tagged, derived: got.derived }
       }
   }
 }
@@ -384,6 +406,13 @@ fn shared_input_release(view: SharedInputView, key: String) -> SharedInputView {
     lexes: shared_input_release_lexes(view: view, key: key),
     tags: view.tags,
     derived: view.derived,
+  }
+}
+
+fn shared_input_roster_memo_siblings(view: SharedInputView, roster_key: String) -> List<v2.compiler.module_acquisition.DerivedSiblingRead> {
+  match map_lookup(m: view.derived, key: roster_key) {
+    Present { value: d } => d.siblings
+    Absent => []
   }
 }
 
