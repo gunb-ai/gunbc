@@ -4,6 +4,8 @@ import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptLaunchIdentity, attempt_state_read_at }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_of_read }
 import gunbc.site.markup { page_render_refusal_body }
+import gunbc.site.document { SiteStyles }
+import gunbc.roadmap.roadmap_style { roadmap_styles }
 
 import gunbc.roadmap.roadmap_event_log { RoadmapStandings, StandingsObserved, StandingsUnobserved, RoadmapEventEnvelope, roadmap_acceptance_day, roadmap_node_standing_key }
 import gunbc.roadmap.roadmap_work_item_projection {
@@ -310,8 +312,8 @@ fn served_workspace_projection(plan: RoadmapAuthorityProjection, views: ServedAt
   )
 }
 
-fn served_observation_daily_surface_over(projection: DailyWorkspaceProjection, source: RoadmapRenderSource) -> ServedObservationSurface {
-  let page = daily_workspace_page_from_projection(projection: projection, source: source)
+fn served_observation_daily_surface_over(projection: DailyWorkspaceProjection, source: RoadmapRenderSource, stylesheet: SiteStyles = roadmap_styles()) -> ServedObservationSurface {
+  let page = daily_workspace_page_from_projection(projection: projection, source: source, stylesheet: stylesheet)
   match try_serialize_html_source(node: page) {
     EmitOk { html } => ServedObservationSurface { kind: DailyPage, status: 200, body: html }
     EmitRejected { reason } => ServedObservationSurface { kind: DailyPage, status: 500, body: page_render_refusal_body(reason: reason) }
