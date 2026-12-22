@@ -234,7 +234,7 @@ test fn a_500_answering_healthz_plans_the_replacement_too() -> Bool {
     identity: ProcessAt {
       process: ProcessObservedUnhealthy {
         active: Active,
-        status: server_error_status(),
+        status: server_error_status,
         detail: status_said_server_error(),
       },
     },
@@ -246,8 +246,8 @@ test fn a_500_answering_healthz_plans_the_replacement_too() -> Bool {
     })),
     wanted: join(["restart ", unit_name() as String], ""),
   )
-    && match healthz_effective_read_from_status_body(status: server_error_status(), body: identity_free_body()) {
-      HealthzAnsweredUnhealthy { status, detail: _ } => status == server_error_status()
+    && match healthz_effective_read_from_status_body(status: server_error_status, body: identity_free_body()) {
+      HealthzAnsweredUnhealthy { status, detail: _ } => status == server_error_status
       HealthzBodyRead { body: _ } => false
       HealthzProbeRefused { probe_error: _ } => false
     }
