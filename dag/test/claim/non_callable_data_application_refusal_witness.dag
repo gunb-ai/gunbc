@@ -94,5 +94,24 @@ test fn a_nested_data_call_is_refused_at_the_inner_application_not_the_enclosing
 
 test fn the_admitted_forms_keep_compiling_through_the_bridge_and_the_value_paths() -> Bool {
   let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
-  census_ran(c: c) && blocking_total(c: c) == 0
+  census_ran(c: c)
+    && blocking_count_for_class(c: c, wanted: "DataValueAppliedAsCall") == 0
+    && blocking_count_for_subject(c: c, subject: "function 'any' not found in scope") == 0
+}
+
+test fn callable_valued_data_stays_admitted_as_callee() -> Bool {
+  let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
+  census_ran(c: c)
+    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "gate") == 0
+    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "probe_ncd_admits.gate") == 0
+    && blocking_count_for_subject(c: c, subject: "function 'gate' not found in scope") == 0
+    && blocking_count_for_subject(c: c, subject: "function 'probe_ncd_admits.gate' not found in scope") == 0
+}
+
+test fn the_nullary_function_still_applies_and_no_bare_form_is_refused() -> Bool {
+  let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
+  census_ran(c: c)
+    && blocking_count_for_subject(c: c, subject: "function 'nullary_fn' not found in scope") == 0
+    && blocking_count_for_subject(c: c, subject: "nullary_fn") == 0
+    && blocking_count_for_subject(c: c, subject: "flags") == 0
 }

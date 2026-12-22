@@ -628,12 +628,12 @@ fn global_bare_callable_node(type_env: TypeEnv, name: String) -> Node? {
   }
   match lookup_binding_by_name(env: type_env, name: name) {
     Present { value: binding } =>
-      if callable_kind_admits(node: binding.resolved, admit_data_values: true) && ((binding.resolved.params |> count) > 0 || binding.resolved.inferred != none) { Present { value: binding.resolved } }
+      if callable_kind_admits(node: binding.resolved, admit_data_values: true) { Present { value: binding.resolved } }
       else { none }
     Absent =>
       match symbol_index_lookup(index: type_env.symbol_index, qualified_name: name) {
         Present { value: node } =>
-          if callable_kind_admits(node: node, admit_data_values: true) && ((node.params |> count) > 0 || node.inferred != none) { Present { value: node } }
+          if callable_kind_admits(node: node, admit_data_values: true) { Present { value: node } }
           else { none }
         Absent => none
       }
