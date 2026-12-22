@@ -16,7 +16,10 @@ import gunbc.rust_emitted_edge {
 import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow }
 import gunbc.stage0.stage0_host_shell_modules { stage0_host_shell_modules }
 import gunbc.stage0.stage0_partition_package_graph {
-  partition_package_dependency_names_over
+  Stage0PartitionKind,
+  partition_package_dependency_names_over,
+  stage0_partition_kind_is_module_bearing,
+  stage0_partition_kind_of_generated_crate_kind
 }
 
 type Stage0EmittedTreePackages {
@@ -29,12 +32,6 @@ type Stage0EmittedModuleOwner
   = Stage0EmittedModuleOwned { package_name: String }
   | Stage0EmittedModuleNotCovered
   | Stage0EmittedModuleOwnedByTwoPackages { module_basename: String, packages: List<String> }
-
-type Stage0PartitionKind
-  = PartitionModuleBearingFoundation
-  | PartitionModuleBearingLayeredCore
-  | PartitionEmitCore
-  | PartitionFacade
 
 type Stage0PartitionOwnerRow {
   package_name: String
@@ -72,15 +69,6 @@ type Stage0EmittedEdgeAdmission
   | Stage0EmittedEdgesRefused { crossings: List<Stage0EmittedEdgeCrossing> }
   | Stage0EmittedEdgesPartitionAmbiguous { ambiguous: List<Stage0EmittedEdgePartitionAmbiguous> }
 
-fn stage0_partition_kind_is_module_bearing(kind: Stage0PartitionKind) -> Bool {
-  match kind {
-    PartitionModuleBearingFoundation => true
-    PartitionModuleBearingLayeredCore => true
-    PartitionEmitCore => false
-    PartitionFacade => false
-  }
-}
-
 fn stage0_partition_module_owner_package_name(module_basename: String, rows: List<Stage0PartitionOwnerRow>) -> Stage0PartitionModuleOwner {
   let owners = rows
     |> filter(row =>
@@ -104,12 +92,7 @@ fn stage0_partition_module_owner_package_name(module_basename: String, rows: Lis
 fn stage0_generated_partition_row_to_owner_input(row: GeneratedPartitionCrateRow) -> Stage0PartitionOwnerRow {
   Stage0PartitionOwnerRow {
     package_name: row.package_name,
-    kind: match row.kind {
-      GeneratedFoundationCrate => PartitionModuleBearingFoundation
-      GeneratedLayeredCoreCrate => PartitionModuleBearingLayeredCore
-      GeneratedEmitCoreCrate => PartitionEmitCore
-      GeneratedFacadeCrate => PartitionFacade
-    },
+    kind: stage0_partition_kind_of_generated_crate_kind(kind: row.kind),
     modules: row.modules
   }
 }

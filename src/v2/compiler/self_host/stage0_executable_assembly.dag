@@ -69,23 +69,6 @@ fn stage0_module_is_partition_owned(
   }
 }
 
-fn stage0_partition_owner_packages(
-  module_basename: String,
-  partition_rows: List<Stage0PartitionCrateRow>
-) -> List<String> {
-  fold(
-    partition_rows,
-    init: [],
-    f: fn(acc, row) {
-      if any(xs: row.modules, predicate: fn(m) { m == module_basename }) {
-        concat(acc, [row.package_name])
-      } else {
-        acc
-      }
-    }
-  )
-}
-
 fn stage0_retained_module_file_path(module_basename: String) -> String {
   concat("src/", module_basename, ".rs")
 }
