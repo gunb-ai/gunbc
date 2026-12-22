@@ -37,7 +37,8 @@ fn native_infer_advisory_counts(d: v2.std.diagnostic.Diagnostics) -> std.types.L
       std.algebra.fold_list(
         xs: std.algebra.Cons { head: ne.head, tail: ne.tail },
         empty: [],
-        cons: fn(acc, diag) {
+        cons: fn(acc, item) {
+          let diag: v2.std.diagnostic.Diagnostic = item
           native_infer_advisory_counts_add(acc: acc, reason: diag.reason)
         }
       )
@@ -110,7 +111,8 @@ fn native_infer_declaring_identities(index: v2.std.symbol_index.SymbolIndex, pat
       if declaring == path {
         [declaring]
       } else {
-        []
+        let empty: std.types.List<v2.std.qualified_name.QualifiedName> = []
+        empty
       }
     v2.std.symbol_index.MentionDeclaringContested { claimants: claimants } => claimants
     v2.std.symbol_index.MentionDeclaringUnavailable => []
@@ -1432,7 +1434,7 @@ fn native_lane_universe_after_labels(
     v2.workflow.floor_discovery_source_authority.FloorDiscoveryRefused { reason: reason } =>
       native_lane_refused(reason: ^native_lane_universe_derivation_refused, detail: reason)
     v2.workflow.floor_discovery_source_authority.FloorDiscoveryAccepted { rows: _ } => {
-      let modules = std.algebra.fold_list(
+      let modules: std.types.List<NativeLaneUniverseModule> = std.algebra.fold_list(
         xs: sources,
         empty: [],
         cons: fn(acc, source) {
@@ -3702,9 +3704,10 @@ fn native_demand_settled_label(state: v2.std.demand_engine.DemandState<NativeDem
                 std.algebra.Cons { head: row, tail: _ } =>
                   match row.verdict {
                     v2.compiler.native_test_vocabulary.NativeTestRefused { stage: _, diagnostics: d } =>
+                      let diagnostics: v2.std.diagnostic.NonEmptyDiagnostics = d
                       concat(
                         "resolve_refused first=",
-                        v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: d.head, index: v2.std.provenance.span_index_empty())
+                        v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: diagnostics.head, index: v2.std.provenance.span_index_empty())
                       )
                     v2.compiler.native_test_vocabulary.NativeTestPassed => "resolve_refused"
                     v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => "resolve_refused"
@@ -5217,4 +5220,20 @@ fn native_demand_schedule_universe_step(
     compiler: compiler,
     fuel: native_demand_plan_size(plan: plan) + 1
   )
+}
+
+fn native_driver_frontier(
+  receipt: v2.workflow.v2_native_route.NativeRouteReceipt,
+  admission: v2.workflow.v2_native_route.NativeRouteAdmission,
+  pattern: extdeps.bazel.target_pattern.TargetPattern
+) -> v2.workflow.native_frontier_ratchet.NativeFrontierVerdict {
+  v2.workflow.native_frontier_ratchet.native_frontier_verdict(receipt: receipt, admission: admission, pattern: pattern)
+}
+
+fn native_driver_member_termination(
+  rows: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteMemberRow>,
+  universe: Int,
+  file_refusals: Int
+) -> gunbc.invocation_termination.InvocationTermination {
+  v2.workflow.native_route_member_termination.native_route_member_termination(rows: rows, universe: universe, file_refusals: file_refusals)
 }
