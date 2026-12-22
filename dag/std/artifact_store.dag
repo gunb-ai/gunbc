@@ -1,21 +1,8 @@
 module std.artifact_store
 
-import std.types { NonEmptyStr, List, Int, Bool, String }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged,
-  content_hash_tagged_structural,
-  as_content_hash_structural,
-  content_hash_equal,
-}
-import std.measure { ByteSize, byte_size, measure_count }
-import std.materialization_ladder { CacheProvider }
-import std.cache_interface {
-  ProviderRetention,
-  ReleasedAtProviderScopeExit,
+import std.retention {
+  Retention,
+  ReleasedAtOwnerScopeExit,
   ReleasedNever,
   ReleasedManually,
   ReleasedAfterInterval,
@@ -36,8 +23,21 @@ import std.cache_interface {
   AtCapacityUnobserved,
   ReplacementStrategy,
   LeastRecentlyUsed,
-  ProviderNativeReplacement,
+  ProviderNativeReplacement
 }
+import std.types { NonEmptyStr, List, Int, Bool, String }
+import std.content_hash {
+  ContentHash,
+  Fnv1a64Structural,
+  content_hash_atom,
+  content_hash_combine_structural,
+  content_hash_tagged,
+  content_hash_tagged_structural,
+  as_content_hash_structural,
+  content_hash_equal,
+}
+import std.measure { ByteSize, byte_size, measure_count }
+import std.materialization_ladder { CacheProvider }
 import std.disposition { Disposition, Terminal }
 
 type ArtifactKey {
@@ -116,13 +116,13 @@ type StoreConstruction
   = StoreReady { store: ArtifactStore }
   | StoreRefusedRetention {
       provider_id: String,
-      declared: ProviderRetention,
+      declared: Retention,
       cause: StoreRefusalCause
     }
 
 fn store_over_provider(provider: CacheProvider) -> StoreConstruction {
   match provider.retention.release_policy {
-    ReleasedAtProviderScopeExit => store_refused(provider: provider, cause: ProviderScopeReleased)
+    ReleasedAtOwnerScopeExit => store_refused(provider: provider, cause: ProviderScopeReleased)
     ReleasedNever => store_from_capacity(provider: provider, c: provider.retention.capacity)
     ReleasedManually => store_from_capacity(provider: provider, c: provider.retention.capacity)
     ReleasedAfterInterval { after_write: _ } => store_refused(provider: provider, cause: ProviderTimedReleaseUnrealized)

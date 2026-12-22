@@ -1,51 +1,46 @@
 module test.claim.optional_at_required_position_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
+  row_blocking_classes_at_least,
+  row_blocking_classes_eq,
   row_with_emitted_text,
   single_module_fixture
-}
-
-fn not_inhabited_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-    CensusNotRunnable { cause: _ } => -1
-  }
 }
 
 fn oar_direct_negative_source() -> String {
   "module oar.direct\n\nimport std.types { Int, String }\n\nfn maybe_s(x: Int) -> String? {\n  if x > 0 { Present { value: \"v\" } } else { none }\n}\n\nfn take_s(s: String) -> String {\n  s\n}\n\nfn take_l(xs: List<String>) -> Int {\n  xs |> count\n}\n\nfn take_o(s: String?) -> Int {\n  match s {\n    Present { value: _ } => 1\n    Absent => 0\n  }\n}\n\nfn probe() -> String {\n  take_s(s: maybe_s(x: 1))\n}\n"
 }
 
-test fn an_optional_at_a_string_parameter_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_direct_negative_source()) >= 1
-}
+test data an_optional_at_a_string_parameter_must_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(oar_direct_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_list_arg_negative_source() -> String {
   "module oar.list_arg\n\nimport std.types { Int, String }\n\nfn maybe_s(x: Int) -> String? {\n  if x > 0 { Present { value: \"v\" } } else { none }\n}\n\nfn take_s(s: String) -> String {\n  s\n}\n\nfn take_l(xs: List<String>) -> Int {\n  xs |> count\n}\n\nfn take_o(s: String?) -> Int {\n  match s {\n    Present { value: _ } => 1\n    Absent => 0\n  }\n}\n\nfn probe() -> Int {\n  take_l(xs: [\"p\", maybe_s(x: 1)])\n}\n"
 }
 
-test fn an_optional_member_of_a_declared_string_list_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_list_arg_negative_source()) >= 1
-}
+test data an_optional_member_of_a_declared_string_list_must_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(oar_list_arg_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_join_negative_source() -> String {
   "module oar.join\n\nimport std.types { Int, String }\n\nfn maybe_s(x: Int) -> String? {\n  if x > 0 { Present { value: \"v\" } } else { none }\n}\n\nfn take_s(s: String) -> String {\n  s\n}\n\nfn take_l(xs: List<String>) -> Int {\n  xs |> count\n}\n\nfn take_o(s: String?) -> Int {\n  match s {\n    Present { value: _ } => 1\n    Absent => 0\n  }\n}\n\nfn probe() -> String {\n  join([\"id-\", maybe_s(x: 1)], \"\")\n}\n"
 }
 
-test fn an_optional_member_of_an_undeclared_list_literal_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_join_negative_source()) >= 1
-}
+test data an_optional_member_of_an_undeclared_list_literal_must_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(oar_join_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_direct_positive_source() -> String {
   "module oar.direct_ok\n\nimport std.types { Int, String }\n\nfn maybe_s(x: Int) -> String? {\n  if x > 0 { Present { value: \"v\" } } else { none }\n}\n\nfn take_s(s: String) -> String {\n  s\n}\n\nfn take_l(xs: List<String>) -> Int {\n  xs |> count\n}\n\nfn take_o(s: String?) -> Int {\n  match s {\n    Present { value: _ } => 1\n    Absent => 0\n  }\n}\n\nfn probe() -> String {\n  take_s(s: \"v\")\n}\n"
@@ -79,49 +74,67 @@ fn oar_field_parse_int_negative_source() -> String {
   "module oar.field_parse_int\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\nfn probe(s: String) -> Code {\n  Code { code: parse_int(s: s) }\n}\n"
 }
 
-test fn parse_int_at_a_required_int_field_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_field_parse_int_negative_source()) == 1
-}
+test data parse_int_at_a_required_int_field_must_refuse: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(oar_field_parse_int_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_field_negative_source() -> String {
   "module oar.field\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\nfn probe() -> Code {\n  Code { code: maybe_i(x: 1) }\n}\n"
 }
 
-test fn an_optional_at_a_required_record_field_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_field_negative_source()) == 1
-}
+test data an_optional_at_a_required_record_field_must_refuse: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(oar_field_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_return_negative_source() -> String {
   "module oar.ret\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\nfn probe() -> Int {\n  maybe_i(x: 1)\n}\n"
 }
 
-test fn an_optional_at_a_required_declared_return_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_return_negative_source()) == 1
-}
+test data an_optional_at_a_required_declared_return_must_refuse: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(oar_return_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_early_return_negative_source() -> String {
   "module oar.early_ret\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\nfn probe(c: Bool) -> Int {\n  if c { return maybe_i(x: 1) }\n  0\n}\n"
 }
 
-test fn an_optional_at_an_early_return_of_a_required_declared_return_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_early_return_negative_source()) == 1
-}
+test data an_optional_at_an_early_return_of_a_required_declared_return_must_refuse: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(oar_early_return_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_data_negative_source() -> String {
   "module oar.data_init\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\ndata probe: Int = maybe_i(x: 1)\n"
 }
 
-test fn an_optional_at_a_required_data_initializer_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_data_negative_source()) == 1
-}
+test data an_optional_at_a_required_data_initializer_must_refuse: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(oar_data_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_let_negative_source() -> String {
   "module oar.let_anno\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\nfn probe() -> Int {\n  let v: Int = maybe_i(x: 1)\n  v\n}\n"
 }
 
-test fn an_optional_at_a_required_let_annotation_must_refuse() -> Bool {
-  not_inhabited_blocking_count(source: oar_let_negative_source()) == 1
-}
+test data an_optional_at_a_required_let_annotation_must_refuse: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(inline_fixture_module(oar_let_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 1,
+  )
 
 fn oar_field_positive_source() -> String {
   "module oar.field_ok\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\ntype MaybeCode { code: Int? }\n\nfn maybe_i(x: Int) -> Int? {\n  if x > 0 { Present { value: x } } else { none }\n}\n\nfn probe(s: String) -> MaybeCode {\n  MaybeCode { code: parse_int(s: s) }\n}\n"
@@ -173,9 +186,12 @@ fn oar_index_positive_source() -> String {
   "module oar.index_positive\n\nimport std.types { Int, String }\n\ntype Code { code: Int }\n\nfn probe(xs: List<Int>) -> Int {\n  match xs[0] {\n    Present { value: v } => v\n    Absent => 0\n  }\n}\n\nfn probe_field(xs: List<Int>) -> Code? {\n  match xs[0] {\n    Present { value: v } => Present { value: Code { code: v } }\n    Absent => none\n  }\n}\n"
 }
 
-test fn an_index_access_at_a_required_position_refuses() -> Bool {
-  not_inhabited_blocking_count(source: oar_index_negative_source()) >= 2
-}
+test data an_index_access_at_a_required_position_refuses: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(inline_fixture_module(oar_index_negative_source())),
+    classes: ["DeclaredTypeNotInhabited"],
+    k: 2,
+  )
 
 test data an_index_access_eliminated_by_a_match_compiles_as_rust: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(oar_index_positive_source())), "src/oar_index_positive.rs", [], [])

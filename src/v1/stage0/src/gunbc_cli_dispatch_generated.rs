@@ -185,6 +185,13 @@ pub enum Commands {
         /// or GUNBC_TEST_ROUTE=local.
         #[arg(long)]
         local: bool,
+        /// Pin a //test/claim request to one remote-build host. The remote client reads
+        /// the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
+        /// host is pinned, an admitted measuring host is pinned as measuring, and any
+        /// other name refuses with the roster. Without it the client walks the roster.
+        /// Refused with --local, --wet, --record or --fixture-store, which run here.
+        #[arg(long)]
+        host: Option<String>,
     },
 }
 
@@ -224,6 +231,7 @@ pub trait CliDispatchHost {
         source_roots: Vec<String>,
         eval_step_standing: bool,
         local: bool,
+        host: Option<String>,
     ) -> !;
 }
 
@@ -335,6 +343,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 source_roots,
                 eval_step_standing,
                 local,
+                host,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -346,6 +355,7 @@ pub fn dispatch<H: CliDispatchHost>(
             source_roots,
             eval_step_standing,
             local,
+            host,
         ),
     }
 }

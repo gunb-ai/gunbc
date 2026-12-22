@@ -61,7 +61,7 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_mtcollins1,
   operator_host_srv1,
   operator_host_srv3,
-  operator_host_srv9,
+  operator_host_5b57b9,
   operator_host_srv14,
   operator_host_021171,
 }
@@ -389,13 +389,13 @@ test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
 }
 
 test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_naming_it() -> Bool {
-  machine_is_registered(machine: operator_host_srv9)
-    && !any(fleet_enrollments, e => host_identity_eq(a: e.host, b: operator_host_srv9))
+  machine_is_registered(machine: operator_host_5b57b9)
+    && !any(fleet_enrollments, e => host_identity_eq(a: e.host, b: operator_host_5b57b9))
     && match admit_machine_transition(
-      t: ChangeParticipation { machine: operator_host_srv9, to: [CiRunnerParticipation] },
+      t: ChangeParticipation { machine: operator_host_5b57b9, to: [CiRunnerParticipation] },
     ) {
       TransitionRefused { transition: _, cause: ParticipationNotAdmitted { machine: m } } =>
-        host_identity_eq(a: m, b: operator_host_srv9)
+        host_identity_eq(a: m, b: operator_host_5b57b9)
       _ => false
     }
 }
@@ -461,9 +461,9 @@ test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
 
 test fn replacing_a_live_handle_refuses() -> Bool {
   match admit_machine_transition(
-    t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_021171 },
+    t: ReplaceRetiredMachine { retired: operator_host_5b57b9, replacement: operator_host_021171 },
   ) {
-    TransitionRefused { transition: _, cause: MachineNotRetired { machine: m } } => host_identity_eq(a: m, b: operator_host_srv9)
+    TransitionRefused { transition: _, cause: MachineNotRetired { machine: m } } => host_identity_eq(a: m, b: operator_host_5b57b9)
     _ => false
   }
 }
@@ -558,9 +558,9 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
         }
     _ => false
   }
-    && match machine_lifecycle_standing(machine: operator_host_srv9) {
+    && match machine_lifecycle_standing(machine: operator_host_5b57b9) {
       MachineStanding { machine: m, status: s } =>
-        host_identity_eq(a: m, b: operator_host_srv9)
+        host_identity_eq(a: m, b: operator_host_5b57b9)
           && match s {
             Registered => true
             _ => false
