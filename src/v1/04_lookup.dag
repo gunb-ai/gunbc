@@ -190,6 +190,17 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
 }
 
 
+fn data_value_is_callable(n: Node) -> Bool {
+  match n.type_annotation {
+    Present { value: ann } => type_node_is_callable(n: ann)
+    Absent =>
+      match n.inferred {
+        Present { value: Resolved { node: t } } => type_node_is_callable(n: t)
+        _ => false
+      }
+  }
+}
+
 fn callable_kind_admits(node: Node, admit_data_values: Bool) -> Bool {
   if node.connective == Disj {
     false
@@ -200,7 +211,7 @@ fn callable_kind_admits(node: Node, admit_data_values: Bool) -> Bool {
       TypeItem => false
       ServiceItem => false
       ResourceItem => false
-      DataItem => admit_data_values
+      DataItem => admit_data_values && data_value_is_callable(n: node)
       FnItem => true
       OtherItem => true
     }
@@ -307,7 +318,7 @@ fn qualified_owner_callable_candidates(
   } else {
     match symbol_index_lookup(index: type_env.symbol_index, qualified_name: concat(concat(owner, "."), leaf)) {
       Present { value: node } =>
-        if callable_kind_admits(node: node, admit_data_values: true) && ((node.params |> count) > 0 || node.inferred != none) {
+        if callable_kind_admits(node: node, admit_data_values: false) && ((node.params |> count) > 0 || node.inferred != none) {
           [callable_candidate_from_declaration(
             type_env: type_env,
             name: concat(concat(owner, "."), leaf),
@@ -617,9 +628,15 @@ fn global_bare_callable_node(type_env: TypeEnv, name: String) -> Node? {
   }
   match lookup_binding_by_name(env: type_env, name: name) {
     Present { value: binding } =>
-      if (binding.resolved.params |> count) > 0 || binding.resolved.inferred != none { Present { value: binding.resolved } }
+      if callable_kind_admits(node: binding.resolved, admit_data_values: true) && ((binding.resolved.params |> count) > 0 || binding.resolved.inferred != none) { Present { value: binding.resolved } }
       else { none }
-    Absent => none
+    Absent =>
+      match symbol_index_lookup(index: type_env.symbol_index, qualified_name: name) {
+        Present { value: node } =>
+          if callable_kind_admits(node: node, admit_data_values: true) && ((node.params |> count) > 0 || node.inferred != none) { Present { value: node } }
+          else { none }
+        Absent => none
+      }
   }
 }
 

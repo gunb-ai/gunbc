@@ -273,6 +273,7 @@ pub use crate::v1_compiler_infer_items::{
     resource_requirements_of_uses, ItemInfo, ItemKind, ModuleInterface, ModuleTypecheckProgress,
     ResolvedGraph, ResourceRequirement, TypedGraph, TypedModule,
 };
+use crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound;
 use crate::v1_compiler_infer_lookup::ConstructorDeclarationLookup::{
     AdmissionBearingDeclarationUnavailable, ExactConstructorDeclaration,
     NotAdmissionBearingReference,
@@ -282,15 +283,16 @@ use crate::v1_compiler_infer_lookup::DeclaredArgContract::{
     ContractKnown, ContractUnavailable, MethodUnresolved,
 };
 pub use crate::v1_compiler_infer_lookup::{
-    census_declaration_identity, constructor_declaration_for_admission,
+    borrowed_census_decl, census_declaration_identity, constructor_declaration_for_admission,
     declared_arg_types_for_method, field_summary_for_type, func_env_declared_func_sig,
     func_sig_from_global_bare, global_bare_callable_node, lookup_coproduct_common_field_node,
     lookup_field_type_node, lookup_func_sig, lookup_in_scope, lookup_structural_method,
     map_key_type_in_env, map_value_type_in_env, product_field_result_type,
     resolve_known_method_node, resolve_method_receiver_type, resolve_scrutinee_type_node,
     resolved_declaration_call_target, resolved_plain_call_target_for_outcome,
-    set_element_type_in_env, ConstructorDeclarationLookup, DeclarationLookupFailure,
-    DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
+    set_element_type_in_env, BorrowedCensusDecl, BorrowedCensusDeclLookup,
+    ConstructorDeclarationLookup, DeclarationLookupFailure, DeclaredArgContract,
+    ExactDeclarationIdentity, KnownMethodResolution,
 };
 use crate::v1_compiler_infer_method::NonDeclarationBinding::{
     BuiltinFunction, DeclarationOnly, EmptyCollectionConstructor, KernelMethodOnly,
@@ -407,7 +409,7 @@ use crate::v1_std_core::CompilerDiagnostic::{
     ArithmeticUndecidedCarrier, ArithmeticWithoutCarrier, BareNoneNotAdmittedByFieldType,
     CallArgumentDuplicate, CallArgumentNameUnknown, CallNamedArgOnFunctionValue,
     CallPositionalDeficit, CallPositionalSurplus, CollectionKeyReachesEqualityRoute,
-    ConstructorCallAdmissionRefused, EqualityInstantiationBlindGenericSite,
+    ConstructorCallAdmissionRefused, DataValueAppliedAsCall, EqualityInstantiationBlindGenericSite,
     EqualityMemberUnjudgeable, EqualityOnFunctionMember, EqualityOnInadmissibleType,
     EqualityOptionalityMismatch, FieldNotFound, FrontierOccurrenceBudgetExceeded, InternalError,
     KernelMintShapeMismatch, MethodExistenceFrontierAdmitted, MethodExistenceUndecided,
@@ -19335,10 +19337,27 @@ let resolved_type = match type_match.clone() {
     std::option::Option::None => error_type(),
 },
 };
+let data_census_refusal = if (func_name.clone() == crate::v1_std_core::qualified_last_segment(func_name.clone())) {
+                                                    match (*crate::v1_compiler_infer_lookup::borrowed_census_decl(scope.type_env.clone(), func_name.clone())).clone() {
+    crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound { declaration: bd, .. } => if (crate::v1_compiler_infer_items::item_kind(bd.node.clone()) == ItemKind::DataItem) {
+                                                        Some(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::DataValueAppliedAsCall {
+    name: func_name.clone(),
+    span: span.clone(),
+}), scope.module_name.clone())]))
+                                                    } else {
+                                                        std::option::Option::None
+                                                    },
+    _ => std::option::Option::None,
+}
+                                                } else {
+                                                    std::option::Option::None
+                                                };
 let call_diags = match type_match.clone() {
     Some(_) => Rc::new(vec![]),
     std::option::Option::None => match global_bare_callable.clone() {
     Some(_) => Rc::new(vec![]),
+    std::option::Option::None => match data_census_refusal.clone() {
+    Some(refusal_diags) => refusal_diags.clone(),
     std::option::Option::None => {
                                                     let call_ambiguity_cands = crate::v1_compiler_infer_env::global_bare_strict_ambiguity_candidates(scope.type_env.clone(), func_name.clone());
 if ((call_ambiguity_cands.clone().len() as i64) > 0) {
@@ -19357,6 +19376,7 @@ if ((method_blocking_diags.clone().len() as i64) > 0) {
                                                             }
 }
                                                     }
+},
 },
 },
 };

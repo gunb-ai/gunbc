@@ -1,0 +1,98 @@
+module test.claim.non_callable_data_application_refusal_witness
+
+import std.types { String, Bool, Int, List }
+import extdeps.filesystem.filesystem_io
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+}
+
+fn probe_source(name: String) -> String {
+  match filesystem_io.read_text(path: concat("dag/test/probe/", concat(name, ".dag"))) {
+    Ok { value: body } => body
+    Err { .. } => ""
+  }
+}
+
+fn census_of(source: String) -> CompileDiagnosticCensus {
+  CompileDiagnosticCensus {
+    outcome: CensusObserved { rows: compile_diagnostic_census_rows(diagnostics: compile_fixture_diagnostic_nodes(source: source)) },
+  }
+}
+
+fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
+  match c.outcome {
+    CensusObserved { rows: rows } =>
+      rows
+        |> filter(
+            fn: r => r.diagnostic_class == wanted && r.blocking,
+            over: _,
+          )
+        |> census_total_count(rows: _)
+    CensusNotRunnable { .. } => -1
+  }
+}
+
+fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+  match c.outcome {
+    CensusObserved { rows: rows } =>
+      rows
+        |> filter(
+            fn: r => r.diagnostic_class == wanted && r.blocking && r.subject_name == subject,
+            over: _,
+          )
+        |> census_total_count(rows: _)
+    CensusNotRunnable { .. } => -1
+  }
+}
+
+fn blocking_count_for_subject(c: CompileDiagnosticCensus, subject: String) -> Int {
+  match c.outcome {
+    CensusObserved { rows: rows } =>
+      rows
+        |> filter(
+            fn: r => r.blocking && r.subject_name == subject,
+            over: _,
+          )
+        |> census_total_count(rows: _)
+    CensusNotRunnable { .. } => -1
+  }
+}
+
+fn blocking_total(c: CompileDiagnosticCensus) -> Int {
+  match c.outcome {
+    CensusObserved { rows: rows } =>
+      rows
+        |> filter(
+            fn: r => r.blocking,
+            over: _,
+          )
+        |> census_total_count(rows: _)
+    CensusNotRunnable { .. } => -1
+  }
+}
+
+fn census_ran(c: CompileDiagnosticCensus) -> Bool {
+  match c.outcome {
+    CensusObserved { .. } => true
+    CensusNotRunnable { .. } => false
+  }
+}
+
+test fn a_data_value_applied_as_a_zero_argument_call_is_refused_at_its_own_occurrence() -> Bool {
+  let c = census_of(source: probe_source(name: "non_callable_data_bare_refuse_probe"))
+  census_ran(c: c)
+    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "flags") >= 1
+}
+
+test fn a_nested_data_call_is_refused_at_the_inner_application_not_the_enclosing_any() -> Bool {
+  let c = census_of(source: probe_source(name: "non_callable_data_nested_refuse_probe"))
+  census_ran(c: c)
+    && blocking_count_for_class_and_subject(c: c, wanted: "DataValueAppliedAsCall", subject: "flags") >= 1
+    && blocking_count_for_subject(c: c, subject: "function 'any' not found in scope") == 0
+}
+
+test fn the_admitted_forms_keep_compiling_through_the_bridge_and_the_value_paths() -> Bool {
+  let c = census_of(source: probe_source(name: "non_callable_data_admits_probe"))
+  census_ran(c: c) && blocking_total(c: c) == 0
+}

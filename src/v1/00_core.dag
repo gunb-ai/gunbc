@@ -307,6 +307,7 @@ type CompilerDiagnostic
   | CallArgumentDuplicate { callee: String, argument: String, span: SourceSpan }
   | CallPositionalDeficit { callee: String, parameter: String, supplied: Int, required: Int, span: SourceSpan }
   | CallNamedArgOnFunctionValue { callee: String, argument: String, span: SourceSpan }
+  | DataValueAppliedAsCall { name: String, span: SourceSpan }
   | EqualityOnFunctionMember { type_name: String, member: String, span: SourceSpan }
   | EqualityMemberUnjudgeable { type_name: String, member: String, span: SourceSpan }
   | EqualityOnInadmissibleType { type_name: String, span: SourceSpan }
@@ -536,6 +537,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> SourceSpan {
     CallArgumentDuplicate { callee: _, argument: _, span: s } => s
     CallPositionalDeficit { callee: _, parameter: _, supplied: _, required: _, span: s } => s
     CallNamedArgOnFunctionValue { callee: _, argument: _, span: s } => s
+    DataValueAppliedAsCall { name: _, span: s } => s
     EqualityOnFunctionMember { type_name: _, member: _, span: s } => s
     EqualityMemberUnjudgeable { type_name: _, member: _, span: s } => s
     EqualityOnInadmissibleType { type_name: _, span: s } => s
@@ -669,6 +671,8 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("call shape mismatch calling '", c, "': missing required argument '", p, "' (", to_string(value: s), " of ", to_string(value: r), " required argument(s) supplied)")
     CallNamedArgOnFunctionValue { callee: c, argument: a, span: _ } =>
       concat("call shape mismatch calling function value '", c, "': named argument '", a, "' is not supported — use positional arguments")
+    DataValueAppliedAsCall { name: n, span: _ } =>
+      concat("application of a non-callable data value '", n, "' as a call; a data value is written by name, without parentheses")
     EqualityOnFunctionMember { type_name: t, member: m, span: _ } =>
       concat("equality is not defined for '", t, "': member '", m, "' is function-valued, and function equality has no denotation — compare a declared identity for this type instead of '=='")
     EqualityOnInadmissibleType { type_name: t, span: _ } =>
@@ -811,6 +815,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     CallArgumentDuplicate { callee: _, argument: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CallPositionalDeficit { callee: _, parameter: _, supplied: _, required: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     CallNamedArgOnFunctionValue { callee: _, argument: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    DataValueAppliedAsCall { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EqualityOnFunctionMember { type_name: _, member: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EqualityMemberUnjudgeable { type_name: _, member: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EqualityOnInadmissibleType { type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }

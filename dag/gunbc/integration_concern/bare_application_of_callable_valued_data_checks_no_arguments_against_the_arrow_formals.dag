@@ -1,0 +1,37 @@
+module gunbc.integration_concern.bare_application_of_callable_valued_data_checks_no_arguments_against_the_arrow_formals
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, SuspectedCapabilityGap, RequirementUnestablished }
+
+data bare_application_of_callable_valued_data_checks_no_arguments_against_the_arrow_formals: IntegrationConcern = IntegrationConcern {
+  identity: "bare_application_of_callable_valued_data_checks_no_arguments_against_the_arrow_formals",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "global_bare_callable_node"),
+    requirement: "a bare application of a callable-valued data value, written name with an argument list, checks the supplied arguments against the formal parameters of the value's arrow type -- each surplus positional argument refuses at the application, the way a declared function refuses too many positional arguments",
+    standing: RequirementUnestablished {
+      decided_by: "the global bare callable node admits an application by callable KIND alone, and the application arm's shape checks read only the declared parameter list of a function declaration; a value whose callability comes from its arrow TYPE carries no declared parameter list at the use site, so nothing compares the supplied arguments with the arrow's formals",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "global_bare_callable_node"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "data_value_is_callable"),
+      decl_ref(module_path: "test.probe.non_callable_data_admits_probe", decl_name: "j5_callable_in_data_applied"),
+    ],
+  },
+  question: "Which subject compares the supplied arguments of an application whose callee resolved through the callable-valued data path with the formals of the value's arrow type -- the application arm of inference reading the established arrow, or a shape check owned beside the value's declaration -- and where does the refusal land on the use site?",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "d4109ddd702127ea4900c318889641aabc0e20f3",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "global_bare_callable_node") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "test.probe.non_callable_data_admits_probe", decl_name: "j5_callable_in_data_applied") },
+        ],
+      },
+      account: "The trace that located the non-callable-data refusal measured, on the pre-fix compiler, that an application of a callable-valued data value with a wrong number of arguments reaches the declared-shape check only through the function-declaration path, and a value path carrying an arrow type reports no surplus-argument refusal at the application; the gate admitted by kind alone. This row records that half of the boundary -- the non-callable refusal shipped by this change, the argument-shape half stays open here.",
+    },
+  },
+  disposition: Open,
+}
