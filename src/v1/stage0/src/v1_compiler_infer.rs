@@ -42912,6 +42912,27 @@ pub fn equality_synthesis_scope(env: Rc<TypeEnv>, module_name: String) -> Rc<Inf
     })
 }
 
+pub fn equality_dependency_refused(
+    dep: Rc<DeclarationEqualityPlan>,
+    identity: String,
+    scope: Rc<InferScope>,
+) -> bool {
+    if (dep.declaration.clone() == identity.clone()) {
+        false
+    } else {
+        match (*dep.reading.clone()).clone() {
+    crate::std_operator_realization::EqualityDeclarationReading::DeclarationUnreadable { declaration_name: _, .. } => false,
+    crate::std_operator_realization::EqualityDeclarationReading::DeclarationRead { reference: r, .. } => match crate::v1_compiler_infer_env::declaration_node_of_ref(r.clone(), scope.type_env.clone()) {
+    std::option::Option::None => false,
+    Some(target) => {
+            let walk = equality_declaration_walk(target.clone(), target.clone(), r.decl_name.clone(), dep.declaration.clone(), scope.clone(), v1_rt::rc_empty_map::<String, bool>(), 0, false);
+(walk.refusal.clone() != std::option::Option::None)
+},
+},
+}
+    }
+}
+
 pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>>> {
     {
         let is_type_decl = (((item.connective.clone() == Connective::Conj)
@@ -42927,7 +42948,22 @@ pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec
                     item.clone(),
                     si.clone(),
                 );
-                let w = equality_declaration_walk(
+                let resolved_item = match crate::v1_compiler_infer_env::lookup_type_by_name(
+                    scope.type_env.clone(),
+                    name.clone(),
+                ) {
+                    Some(d) => {
+                        if ((d.span.file.clone() == item.span.file.clone())
+                            && (d.span.start.clone() == item.span.start.clone()))
+                        {
+                            d.clone()
+                        } else {
+                            item.clone()
+                        }
+                    }
+                    std::option::Option::None => item.clone(),
+                };
+                let raw = equality_declaration_walk(
                     item.clone(),
                     item.clone(),
                     name.clone(),
@@ -42937,33 +42973,64 @@ pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec
                     0,
                     false,
                 );
-                if (w.refusal.clone() != std::option::Option::None) {
+                let resolved = equality_declaration_walk(
+                    resolved_item.clone(),
+                    resolved_item.clone(),
+                    name.clone(),
+                    identity.clone(),
+                    scope.clone(),
+                    v1_rt::rc_empty_map::<String, bool>(),
+                    0,
+                    false,
+                );
+                if ((raw.refusal.clone() != std::option::Option::None)
+                    || (resolved.refusal.clone() != std::option::Option::None))
+                {
                     Rc::new(vec![])
                 } else {
-                    match equality_plan_of_walk(w.clone()) {
-                        std::option::Option::None => Rc::new(vec![]),
-                        Some(plan) => {
-                            if !equality_plan_synthesizable(plan.clone()) {
-                                Rc::new(vec![])
-                            } else {
-                                match Rc::new({
-                                    let mut __result = Vec::new();
-                                    for d in plan.declarations.clone().iter().cloned() {
-                                        if (d.declaration.clone() == identity.clone()) {
-                                            __result.push(d);
+                    {
+                        let chosen = match equality_plan_of_walk(resolved.clone()) {
+                            Some(resolved_plan) => Some(resolved_plan.clone()),
+                            std::option::Option::None => equality_plan_of_walk(raw.clone()),
+                        };
+                        match chosen.clone() {
+                            std::option::Option::None => Rc::new(vec![]),
+                            Some(plan) => {
+                                if (!equality_plan_synthesizable(plan.clone()) || {
+                                    let mut __found = false;
+                                    for dep in plan.declarations.clone().iter().cloned() {
+                                        if equality_dependency_refused(
+                                            dep.clone(),
+                                            identity.clone(),
+                                            scope.clone(),
+                                        ) {
+                                            __found = true;
+                                            break;
                                         }
                                     }
-                                    __result
-                                })
-                                .first()
-                                .cloned()
-                                {
-                                    std::option::Option::None => Rc::new(vec![]),
-                                    Some(dp) => Rc::new(vec![equality_derived_declaration(
-                                        scope.module_name.clone(),
-                                        name.clone(),
-                                        dp.clone(),
-                                    )]),
+                                    __found
+                                }) {
+                                    Rc::new(vec![])
+                                } else {
+                                    match Rc::new({
+                                        let mut __result = Vec::new();
+                                        for d in plan.declarations.clone().iter().cloned() {
+                                            if (d.declaration.clone() == identity.clone()) {
+                                                __result.push(d);
+                                            }
+                                        }
+                                        __result
+                                    })
+                                    .first()
+                                    .cloned()
+                                    {
+                                        std::option::Option::None => Rc::new(vec![]),
+                                        Some(dp) => Rc::new(vec![equality_derived_declaration(
+                                            scope.module_name.clone(),
+                                            name.clone(),
+                                            dp.clone(),
+                                        )]),
+                                    }
                                 }
                             }
                         }
