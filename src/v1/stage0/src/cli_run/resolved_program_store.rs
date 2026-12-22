@@ -18,16 +18,17 @@
 //! resolved, and that store's own import closure is hundreds of modules the seed does not carry. So
 //! this store is the seed's own, with its own layout, at its own root -- never inside the `.dag`
 //! store's root, whose sweep owns every name under it. The precedent is `native_product_cache`, which
-//! diverges for the same reason. The family budget is the modeled row's, restated below and pinned by
-//! a claim. RETIREMENT TRIGGER: the resolved program of a run is produced and served by a self-emitted
+//! diverges for the same reason. The family budget is the modeled row's, read from the authority that
+//! declares it and pinned to that row by a claim. RETIREMENT TRIGGER: the resolved program of a run is
+//! produced and served by a self-emitted
 //! compiler through `std.materialization_provider` `provider_serve` against the instance store, so the
 //! seed no longer resolves an entry closure itself (`gunbc.resolved_program_store_seed_growth`); this
-//! module, its layout and its stated copies are deleted in that change.
+//! module and its layout are deleted in that change.
 //!
 //! WHERE THE STORE IS: BESIDE THE RUNNING BINARY, AND ONLY IF IT WAS PROVISIONED. The store root is
-//! the directory `resolved-programs` next to the executable this process runs
-//! (`gunbc.resolved_program_materialization` `resolved_program_store_root`, restated here as
-//! `STORE_LEAF`). Every unit that runs `gunbc` already names its binary -- the forced command, the
+//! the leaf `gunbc.resolved_program_store_root` `resolved_program_store_leaf` declares, next to the
+//! executable this process runs, read through that module's emitted rows together with the layout
+//! directories and suffixes below. Every unit that runs `gunbc` already names its binary -- the forced command, the
 //! hand-off, a service's start line -- so naming the binary names the store, and no flag and no
 //! environment variable carries it (gunbc.design_ruling
 //! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
@@ -70,12 +71,21 @@
 //! run proceeds: the run resolved correctly, so the answer it gives is not in question.
 //!
 //! RETENTION IS BOUNDED BY THE FAMILY BUDGET. After a commit, the least recently used programs are
-//! removed until the programs held fit `FAMILY_BUDGET_BYTES`; a hit refreshes its program's recency.
-//! `FAMILY_BUDGET_BYTES` restates `gunbc.materialization_store_budgets`
-//! `materialization_store_resolved_program_budget_policy`, and
-//! `test.claim.resolved_program_store_seed_copy_witness::the_seed_carries_the_modeled_entry_budget_verbatim`
-//! pins the copy to the row.
+//! removed until the programs held fit `resolved_program_family_budget_bytes` of
+//! `gunbc.resolved_program_store_root` -- the row `gunbc.materialization_store_budgets`
+//! `materialization_store_resolved_program_budget_policy` types as a `ByteSize` -- and a hit refreshes
+//! its program's recency. Nothing in this module carries the number, the leaf or a directory name; the
+//! seed-side legs of `test.claim.resolved_program_store_seed_copy_witness` pin what the store computes
+//! to those rows.
 
+use crate::gunbc_resolved_program_store_root::{
+    resolved_program_family_budget_bytes, resolved_program_key_tag,
+    resolved_program_layout_directory, resolved_program_manifest_header,
+    resolved_program_manifest_suffix, resolved_program_program_suffix,
+    resolved_program_programs_directory, resolved_program_scopes_directory,
+    resolved_program_service_leaf, resolved_program_slice_export_prefix,
+    resolved_program_store_leaf, resolved_program_store_root,
+};
 use crate::shared_codec::{
     self, decode_root, encode_root, DecodeError, Decoder, Encoder, SharedCodec,
 };
@@ -86,20 +96,6 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-
-/// Mirrors `gunbc.resolved_program_materialization::resolved_program_store_leaf`.
-const STORE_LEAF: &str = "resolved-programs";
-/// Mirrors gunbc.resolved_program_store_root::resolved_program_service_leaf.
-const SERVICE_LEAF: &str = "service";
-const LAYOUT_DIR: &str = "v2";
-const SCOPES_DIR: &str = "scopes";
-const PROGRAMS_DIR: &str = "programs";
-const PROGRAM_SUFFIX: &str = "rp";
-const MANIFEST_SUFFIX: &str = "readset";
-const KEY_TAG: &[u8] = b"gunbc-resolved-program-v2\n";
-const MANIFEST_HEADER: &str = "gunbc-resolved-program-readset v2";
-/// Mirrors `gunbc.materialization_store_budgets::materialization_store_resolved_program_budget_policy`.
-const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 
 /// The stored program: the resolved graph AND the source-index map its evaluation context is built
 /// from. Both are the resolve's output, so both are stored; a payload that carried only the graph
@@ -135,7 +131,9 @@ fn hex(bytes: &[u8]) -> String {
 /// The store root beside an executable, as `gunbc.resolved_program_materialization`
 /// `resolved_program_store_root` derives it from a serve binary's path.
 pub(crate) fn store_root_beside(executable: &Path) -> Option<PathBuf> {
-    executable.parent().map(|dir| dir.join(STORE_LEAF))
+    executable
+        .parent()
+        .map(|dir| dir.join(resolved_program_store_leaf()))
 }
 
 /// The store this process may use: the provisioned directory beside the running binary. `Ok(None)`
@@ -164,7 +162,7 @@ fn provisioned_store(root: PathBuf, uid: u32) -> Result<Option<PathBuf>, super::
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(&root) {
         Ok(parent) if parent.is_dir() => {
-            let service = root.join(SERVICE_LEAF);
+            let service = root.join(resolved_program_service_leaf());
             match std::fs::symlink_metadata(&service) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Some(root)),
                 Err(e) => Err(match fault(&root, "inspecting", &service, e) {
@@ -337,7 +335,7 @@ pub(super) fn program_scope(
         }
     }
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
+    field(&mut h, resolved_program_key_tag().as_bytes());
     field(&mut h, b"scope");
     field(&mut h, workspace_root.to_string_lossy().as_bytes());
     Ok(finish_scope(
@@ -371,7 +369,7 @@ fn finish_scope(
     }
     let scope = format!("{:x}", h.finalize());
     let mut s = Sha256::new();
-    field(&mut s, KEY_TAG);
+    field(&mut s, resolved_program_key_tag().as_bytes());
     field(&mut s, b"slot");
     field(&mut s, compiler.as_bytes());
     field(&mut s, scope.as_bytes());
@@ -384,8 +382,8 @@ fn finish_scope(
 
 /// THE FOLD: tag | compiler | closure | scope -> the program's address.
 pub(super) fn program_key(scope: &ProgramScope, closure: &str) -> String {
-    let mut fold = Vec::with_capacity(KEY_TAG.len() + 3 * 72);
-    fold.extend_from_slice(KEY_TAG);
+    let mut fold = Vec::with_capacity(resolved_program_key_tag().len() + 3 * 72);
+    fold.extend_from_slice(resolved_program_key_tag().as_bytes());
     fold.extend_from_slice(scope.compiler.as_bytes());
     fold.push(b'\n');
     fold.extend_from_slice(closure.as_bytes());
@@ -407,21 +405,23 @@ fn key_bytes(digest: &str) -> Result<[u8; 32], String> {
 }
 
 fn layout(root: &Path) -> PathBuf {
-    root.join(LAYOUT_DIR)
+    root.join(resolved_program_layout_directory())
 }
 
 fn scope_dir(root: &Path, scope: &ProgramScope) -> PathBuf {
-    layout(root).join(SCOPES_DIR).join(&scope.slot)
+    layout(root)
+        .join(resolved_program_scopes_directory())
+        .join(&scope.slot)
 }
 
 pub(super) fn program_path(root: &Path, key: &str) -> PathBuf {
     layout(root)
-        .join(PROGRAMS_DIR)
-        .join(format!("{key}.{PROGRAM_SUFFIX}"))
+        .join(resolved_program_programs_directory())
+        .join(format!("{key}.{}", resolved_program_program_suffix()))
 }
 
 fn manifest_path(root: &Path, scope: &ProgramScope, closure: &str) -> PathBuf {
-    scope_dir(root, scope).join(format!("{closure}.{MANIFEST_SUFFIX}"))
+    scope_dir(root, scope).join(format!("{closure}.{}", resolved_program_manifest_suffix()))
 }
 
 // ── THE CLOSURE AXIS: THE READ SET, OBSERVED ──────────────────────────────────────────────────────────
@@ -526,8 +526,10 @@ fn path_kind(at: &Path) -> Result<String, String> {
 /// The manifest's text: the header, the compiler and scope it belongs to, then one line per fact in order.
 pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
     let mut out = format!(
-        "{MANIFEST_HEADER}\ncompiler {}\nscope {}\n",
-        scope.compiler, scope.scope
+        "{}\ncompiler {}\nscope {}\n",
+        resolved_program_manifest_header(),
+        scope.compiler,
+        scope.scope
     );
     for f in facts {
         out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
@@ -538,7 +540,7 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
 /// The closure axis: the digest of the facts, in order.
 pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
+    field(&mut h, resolved_program_key_tag().as_bytes());
     field(&mut h, b"closure");
     h.update((facts.len() as u64).to_le_bytes());
     for f in facts {
@@ -554,7 +556,7 @@ pub(super) fn parse_manifest(
     scope: &ProgramScope,
 ) -> Result<Vec<ObservedFact>, String> {
     let mut lines = text.lines();
-    if lines.next() != Some(MANIFEST_HEADER) {
+    if lines.next() != Some(resolved_program_manifest_header().as_str()) {
         return Err("the manifest header is not this format's".to_string());
     }
     if lines.next() != Some(&format!("compiler {}", scope.compiler)) {
@@ -711,7 +713,10 @@ fn manifests_newest_first(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, Looku
     for entry in listing {
         let entry = entry.map_err(|e| unreadable(root, "listing", dir, e))?;
         let path = entry.path();
-        if path.extension().is_some_and(|x| x == MANIFEST_SUFFIX) {
+        if path
+            .extension()
+            .is_some_and(|x| x == resolved_program_manifest_suffix().as_str())
+        {
             let modified = entry
                 .metadata()
                 .and_then(|m| m.modified())
@@ -781,9 +786,10 @@ fn read_program(root: &Path, key: &str, closure: &str, facts: Vec<ObservedFact>)
         entry: program.clone(),
         cause,
     };
-    if size > FAMILY_BUDGET_BYTES {
+    let family_budget_bytes = resolved_program_family_budget_bytes() as u64;
+    if size > family_budget_bytes {
         return corrupt_program(format!(
-            "{size} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}"
+            "{size} bytes exceed the family budget of {family_budget_bytes}"
         ));
     }
     let key32 = match key_bytes(key) {
@@ -923,7 +929,7 @@ pub(super) fn commit(
 /// The commit's last step, after a program of `size` bytes was linked under `key`: hold the family
 /// budget, never evicting `key`, and answer [`Commit::Stored`].
 fn stored_within_budget(root: &Path, key: String, size: u64, facts: usize) -> Commit {
-    let evicted = match bound_to_budget(root, &key, FAMILY_BUDGET_BYTES) {
+    let evicted = match bound_to_budget(root, &key, resolved_program_family_budget_bytes() as u64) {
         Ok(n) => n,
         Err(Fault::Denied(m)) => return Commit::Denied(m),
         Err(Fault::Cause(cause)) => {
@@ -950,7 +956,7 @@ fn seal_program(
     record: &ResolvedProgramRecord,
 ) -> Result<(u64, bool), Commit> {
     let key32 = key_bytes(key).map_err(|cause| Commit::Refused { cause })?;
-    let programs = layout(root).join(PROGRAMS_DIR);
+    let programs = layout(root).join(resolved_program_programs_directory());
     if let Err(e) = std::fs::create_dir_all(&programs) {
         return Err(fault(root, "creating", &programs, e).into());
     }
@@ -971,11 +977,12 @@ fn seal_program(
             return Err(fault(root, "writing", &staging, e).into());
         }
     };
-    if size > FAMILY_BUDGET_BYTES {
+    let family_budget_bytes = resolved_program_family_budget_bytes() as u64;
+    if size > family_budget_bytes {
         let _ = std::fs::remove_file(&staging);
         return Err(Commit::Refused {
             cause: format!(
-                "the program is {size} bytes, over the family budget of {FAMILY_BUDGET_BYTES}"
+                "the program is {size} bytes, over the family budget of {family_budget_bytes}"
             ),
         });
     }
@@ -992,13 +999,16 @@ fn seal_program(
 /// committed; then remove every manifest whose program is gone, so a lookup does not observe a read set
 /// for a program that no longer exists. Answers how many programs were removed.
 pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<usize, Fault> {
-    let dir = layout(root).join(PROGRAMS_DIR);
+    let dir = layout(root).join(resolved_program_programs_directory());
     let mut held = Vec::new();
     let mut total: u64 = 0;
     for entry in std::fs::read_dir(&dir).map_err(|e| fault(root, "listing", &dir, e))? {
         let entry = entry.map_err(|e| fault(root, "listing", &dir, e))?;
         let path = entry.path();
-        if path.extension().is_none_or(|x| x != PROGRAM_SUFFIX) {
+        if path
+            .extension()
+            .is_none_or(|x| x != resolved_program_program_suffix().as_str())
+        {
             continue;
         }
         let m = entry
@@ -1035,7 +1045,7 @@ pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<us
 }
 
 fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
-    let scopes = layout(root).join(SCOPES_DIR);
+    let scopes = layout(root).join(resolved_program_scopes_directory());
     let listing = match std::fs::read_dir(&scopes) {
         Ok(l) => l,
         Err(e) if is_absent(&e) => return Ok(()),
@@ -1165,7 +1175,7 @@ pub(super) struct BinarySourceSlice {
 /// The closure axis of a slice: its roots and their tree objects, in order, under the key tag.
 pub(super) fn binary_slice_closure(roots: &[(String, String)]) -> String {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
+    field(&mut h, resolved_program_key_tag().as_bytes());
     field(&mut h, b"binary-slice");
     h.update((roots.len() as u64).to_le_bytes());
     for (root, tree) in roots {
@@ -1243,7 +1253,7 @@ pub(super) fn binary_slice_scope(
     functions: &[String],
 ) -> ProgramScope {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
+    field(&mut h, resolved_program_key_tag().as_bytes());
     field(&mut h, b"binary-slice-scope");
     finish_scope(h, compiler, source_roots, admission, entry_file, functions)
 }
@@ -1269,9 +1279,6 @@ fn inside_a_source_root(path: &str, slice: &BinarySourceSlice) -> bool {
             .any(|(root, _)| spelled.starts_with(root))
 }
 
-/// The directory prefix of a slice exported for one resolve.
-const SLICE_EXPORT_PREFIX: &str = "gunbc-binary-slice-";
-
 /// Remove a slice exported for one resolve. Removal is best effort: a slice left behind by a failed
 /// removal, or by a process killed mid-resolve, is removed by the next export
 /// (`remove_orphan_exports`).
@@ -1291,7 +1298,7 @@ fn remove_orphan_exports(parent: &Path) {
     };
     for entry in listing.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(rest) = name.strip_prefix(SLICE_EXPORT_PREFIX) else {
+        let Some(rest) = name.strip_prefix(resolved_program_slice_export_prefix().as_str()) else {
             continue;
         };
         let pid = rest.split('-').next().and_then(|p| p.parse::<i32>().ok());
@@ -1313,7 +1320,8 @@ pub(super) fn export_binary_source_slice(
     remove_orphan_exports(&parent);
     let sequence = EXPORT_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = parent.join(format!(
-        "{SLICE_EXPORT_PREFIX}{}-{sequence}",
+        "{}{}-{sequence}",
+        resolved_program_slice_export_prefix(),
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1544,7 +1552,7 @@ mod key_algebra_tests {
     fn scope(ws: &Path, compiler: &str, functions: &[&str]) -> ProgramScope {
         program_scope(
             compiler,
-            &ws.join("bin").join(STORE_LEAF),
+            &ws.join("bin").join(resolved_program_store_leaf()),
             ws,
             &["dag".to_string()],
             "Modules/Refuse",
@@ -1718,7 +1726,7 @@ mod key_algebra_tests {
         let s = Scratch::new("nested");
         let err = program_scope(
             "sha256:aaaa",
-            &s.0.join("dag").join(STORE_LEAF),
+            &s.0.join("dag").join(resolved_program_store_leaf()),
             &s.0,
             &["dag".to_string()],
             "Modules/Refuse",
@@ -1734,8 +1742,8 @@ mod key_algebra_tests {
     fn a_private_service_store_is_selected_only_for_its_owner() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let scratch = Scratch::new("private-service");
-        let root = scratch.0.join(STORE_LEAF);
-        let service = root.join(SERVICE_LEAF);
+        let root = scratch.0.join(resolved_program_store_leaf());
+        let service = root.join(resolved_program_service_leaf());
         std::fs::create_dir_all(&service).unwrap();
         let owner = service.metadata().unwrap().uid();
         let other = owner.wrapping_add(1);
@@ -1756,9 +1764,12 @@ mod key_algebra_tests {
     /// THE STORE IS BESIDE THE BINARY: the leaf next to the executable's own path.
     #[test]
     fn the_store_root_is_the_leaf_beside_the_executable() {
+        let executable = "/srv/instance/bin/gunbc";
         assert_eq!(
-            store_root_beside(Path::new("/srv/instance/bin/gunbc")),
-            Some(PathBuf::from("/srv/instance/bin/resolved-programs"))
+            store_root_beside(Path::new(executable)),
+            Some(PathBuf::from(resolved_program_store_root(
+                executable.to_string(),
+            )))
         );
     }
 
@@ -1767,9 +1778,9 @@ mod key_algebra_tests {
     #[test]
     fn the_budget_removes_the_least_recently_used_program_and_its_manifest() {
         let s = Scratch::new("budget");
-        let root = s.0.join(STORE_LEAF);
+        let root = s.0.join(resolved_program_store_leaf());
         let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
-        std::fs::create_dir_all(layout(&root).join(PROGRAMS_DIR)).unwrap();
+        std::fs::create_dir_all(layout(&root).join(resolved_program_programs_directory())).unwrap();
         std::fs::create_dir_all(scope_dir(&root, &sc)).unwrap();
         let old_key = program_key(&sc, "old");
         let new_key = program_key(&sc, "new");
@@ -2061,7 +2072,7 @@ mod binary_slice_tests {
     #[test]
     fn a_committed_program_is_read_back_by_its_slice() {
         let (r, c) = two_root_repo("round-trip");
-        let store = r.0.join("bin").join(STORE_LEAF);
+        let store = r.0.join("bin").join(resolved_program_store_leaf());
         let slice =
             observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
                 .expect("slice");
@@ -2117,7 +2128,7 @@ mod binary_slice_tests {
     #[test]
     fn a_program_of_another_binary_is_missed_or_refused_never_served() {
         let (r, c) = two_root_repo("stale-identity");
-        let store = r.0.join("bin").join(STORE_LEAF);
+        let store = r.0.join("bin").join(resolved_program_store_leaf());
         let slice =
             observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
                 .expect("slice");
@@ -2165,7 +2176,7 @@ mod binary_slice_tests {
     #[test]
     fn a_read_set_outside_the_slice_commits_nothing() {
         let (r, c) = two_root_repo("outside-read");
-        let store = r.0.join("bin").join(STORE_LEAF);
+        let store = r.0.join("bin").join(resolved_program_store_leaf());
         let slice =
             observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
                 .expect("slice");

@@ -1,35 +1,56 @@
 module test.claim.resolved_program_store_seed_copy_witness
 
 import std.types { Bool, String }
-import gunbc.resolved_program_store_root { resolved_program_service_leaf, resolved_program_store_leaf }
+import gunbc.resolved_program_store_root {
+  resolved_program_family_budget_bytes, resolved_program_layout_directory,
+  resolved_program_manifest_suffix, resolved_program_program_suffix, resolved_program_programs_directory,
+  resolved_program_scopes_directory, resolved_program_service_leaf, resolved_program_service_store,
+  resolved_program_store_leaf, resolved_program_store_root,
+}
 import std.measure { byte_size }
 import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.materialization_store_budgets {
-  materialization_store_resolved_program_budget_policy, materialization_store_resolved_program_family_budget,
-}
+import gunbc.materialization_store_budgets { materialization_store_resolved_program_budget_policy }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data resolved_program_entry_budget_bytes: Int = 4294967296
-
 data resolved_program_store_source_path: String = "src/v1/stage0/src/cli_run/resolved_program_store.rs"
 
-test fn the_seed_carries_the_modeled_entry_budget_verbatim() -> Bool {
+test fn the_seed_applies_the_row_entry_budget() -> Bool {
   let read = Filesystem.Read(path: resolved_program_store_source_path)
-  let seed_says = string_contains(
-    s: read.content,
-    pattern: "const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;"
-  )
-  let model_says = materialization_store_resolved_program_budget_policy
-    == byte_size(count: resolved_program_entry_budget_bytes)
-  read.success && seed_says && model_says
+  let model_agrees = materialization_store_resolved_program_budget_policy
+    == byte_size(count: resolved_program_family_budget_bytes)
+  read.success
+    && model_agrees
+    && resolved_program_family_budget_bytes == 4294967296
+    && !string_contains(s: read.content, pattern: "4_294_967_296")
+    && !string_contains(s: read.content, pattern: "4294967296")
+    && string_contains(s: read.content, pattern: "resolved_program_family_budget_bytes(")
 }
 
 test fn the_seed_reads_only_the_declared_store_and_service_names() -> Bool {
   let read = Filesystem.Read(path: resolved_program_store_source_path)
+  let composition_agrees =
+    (resolved_program_store_root(serve_binary: "/workspace/bin/gunbc") as String) == "/workspace/bin/resolved-programs"
+    && (resolved_program_service_store(serve_binary: "/workspace/bin/gunbc") as String) == "/workspace/bin/resolved-programs/service"
+    && (resolved_program_store_leaf as String) == "resolved-programs"
+    && (resolved_program_service_leaf as String) == "service"
+    && (resolved_program_layout_directory as String) == "v2"
+    && (resolved_program_scopes_directory as String) == "scopes"
+    && (resolved_program_programs_directory as String) == "programs"
+    && (resolved_program_program_suffix as String) == "rp"
+    && (resolved_program_manifest_suffix as String) == "readset"
   read.success
-    && string_contains(s: read.content, pattern: join(["const STORE_LEAF: &str = \"", resolved_program_store_leaf as String, "\";"], ""))
-    && string_contains(s: read.content, pattern: join(["const SERVICE_LEAF: &str = \"", resolved_program_service_leaf as String, "\";"], ""))
+    && composition_agrees
+    && !string_contains(s: read.content, pattern: "\"resolved-programs\"")
+    && !string_contains(s: read.content, pattern: "\"services\"")
+    && !string_contains(s: read.content, pattern: "\"v2\"")
+    && !string_contains(s: read.content, pattern: "\"scopes\"")
+    && !string_contains(s: read.content, pattern: "\"programs\"")
+    && string_contains(s: read.content, pattern: "resolved_program_store_leaf(")
+    && string_contains(s: read.content, pattern: "resolved_program_service_leaf(")
+    && string_contains(s: read.content, pattern: "resolved_program_layout_directory(")
+    && string_contains(s: read.content, pattern: "resolved_program_program_suffix(")
+    && string_contains(s: read.content, pattern: "resolved_program_manifest_suffix(")
 }

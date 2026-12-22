@@ -2,7 +2,7 @@ module gunbc.native_claim_program
 
 import std.types { Int, List, String, Bool }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { Cons, Empty }
+import std.algebra { Cons, Empty, contains }
 
 data native_claim_no_observation_code: Int = 2
 data native_claim_not_held_code: Int = 1
@@ -132,4 +132,21 @@ fn native_claim_program_standing(stdout: String, status: Int) -> ProcessExit {
         no_observation(reason: concat("exit status ", concat(to_string(value: status), concat(" disagrees with the rows (", concat(to_string(value: failed |> count), " not held)")))))
       }
   }
+}
+
+data native_cache_measurement_claims: List<String> = [
+  "emit_on_demand_kernel_native_one_build_holds",
+  "emit_on_demand_classical_not_native_one_build_holds",
+  "emit_on_demand_variant_construct_native_one_build_holds",
+  "emit_on_demand_match_loop_fold_family_one_build_holds",
+  "emit_on_demand_field_access_native_one_build_holds",
+  "family_crate_one_build_members_warm_holds",
+  "family_crate_member_change_cold_rebuild_holds",
+  "family_crate_dispatch_change_cold_rebuild_holds",
+  "native_selected_witness_bundle_cold_warm_equivalence_holds",
+  "native_selected_witness_bundle_discriminating_red_holds",
+]
+
+fn native_claim_requires_cache_namespace(function: String) -> Bool {
+  contains(xs: native_cache_measurement_claims, item: function, eq: (a, b) => a == b)
 }

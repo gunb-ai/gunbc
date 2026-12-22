@@ -2,7 +2,9 @@ module test.claim.native_claim_program_standing_witness
 
 import std.types { Int, String, Bool }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.native_claim_program { native_claim_program_standing }
+import gunbc.native_claim_program {
+  native_cache_measurement_claims, native_claim_program_standing, native_claim_requires_cache_namespace,
+}
 
 fn code_of(e: ProcessExit) -> Int {
   match e {
@@ -76,4 +78,12 @@ test fn an_out_of_vocabulary_status_is_no_observation_even_with_every_row_held()
 
 test fn the_programs_own_no_observation_terminal_stays_no_observation() -> Bool {
   code_of(e: native_claim_program_standing(stdout: two_held, status: 2)) == 2
+}
+
+test fn the_roster_is_the_ten_native_cache_measurement_identities() -> Bool {
+  count(native_cache_measurement_claims) == 10
+    && native_claim_requires_cache_namespace(function: "emit_on_demand_kernel_native_one_build_holds")
+    && native_claim_requires_cache_namespace(function: "family_crate_dispatch_change_cold_rebuild_holds")
+    && native_claim_requires_cache_namespace(function: "native_selected_witness_bundle_discriminating_red_holds")
+    && !native_claim_requires_cache_namespace(function: "an_identity_no_roster_holds")
 }

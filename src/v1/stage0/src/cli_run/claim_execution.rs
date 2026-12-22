@@ -128,30 +128,31 @@ pub fn run_claim_measured(
     let fill_steps_before = v1_interpreter::shared_artifact_fill_eval_steps();
     let fill_before_nanos = shared_artifact_fill_cpu_nanos();
     let fill_wall_before_nanos = shared_artifact_fill_wall_nanos();
-    let cache_namespace = if super::native_cache_namespace::NATIVE_CACHE_MEASUREMENT_CLAIMS
-        .contains(&function)
-        && v1_interpreter::execution_mode_is_wet_dispatch(ctx.execution_mode)
-    {
-        match super::native_cache_namespace::provision_cache_namespace(function) {
-            Ok(namespace) => Some(namespace),
-            Err((cause, detail, path)) => {
-                return (
-                    ClaimOutcome::CacheNamespaceUnobserved {
-                        cause,
-                        detail,
-                        path,
-                    },
-                    v1_interpreter::PerformanceReceipt {
-                        wall_nanos: 0,
-                        cpu_nanos: 0,
-                        eval_steps: 0,
-                    },
-                );
+    let cache_namespace =
+        if crate::gunbc_native_claim_program::native_claim_requires_cache_namespace(
+            function.to_string(),
+        ) && v1_interpreter::execution_mode_is_wet_dispatch(ctx.execution_mode)
+        {
+            match super::native_cache_namespace::provision_cache_namespace(function) {
+                Ok(namespace) => Some(namespace),
+                Err((cause, detail, path)) => {
+                    return (
+                        ClaimOutcome::CacheNamespaceUnobserved {
+                            cause,
+                            detail,
+                            path,
+                        },
+                        v1_interpreter::PerformanceReceipt {
+                            wall_nanos: 0,
+                            cpu_nanos: 0,
+                            eval_steps: 0,
+                        },
+                    );
+                }
             }
-        }
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     let outcome = run_claim(ctx, function);
     drop(cache_namespace);
     // CPU consumed by THIS (witness-eval) thread — the budget metric, so the completion-side

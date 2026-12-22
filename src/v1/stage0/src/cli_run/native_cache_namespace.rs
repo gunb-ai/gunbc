@@ -2,19 +2,6 @@ use std::path::PathBuf;
 
 pub(crate) use super::CacheNamespaceRefusal;
 
-pub(crate) const NATIVE_CACHE_MEASUREMENT_CLAIMS: &[&str] = &[
-    "emit_on_demand_kernel_native_one_build_holds",
-    "emit_on_demand_classical_not_native_one_build_holds",
-    "emit_on_demand_variant_construct_native_one_build_holds",
-    "emit_on_demand_match_loop_fold_family_one_build_holds",
-    "emit_on_demand_field_access_native_one_build_holds",
-    "family_crate_one_build_members_warm_holds",
-    "family_crate_member_change_cold_rebuild_holds",
-    "family_crate_dispatch_change_cold_rebuild_holds",
-    "native_selected_witness_bundle_cold_warm_equivalence_holds",
-    "native_selected_witness_bundle_discriminating_red_holds",
-];
-
 pub(crate) struct RunnerCacheNamespace {
     path: PathBuf,
     previous_binding: Option<Option<std::ffi::OsString>>,
@@ -107,17 +94,6 @@ pub(crate) fn provision_cache_namespace(
 #[cfg(test)]
 mod runner_cache_namespace_tests {
     use super::*;
-
-    #[test]
-    fn roster_is_the_ten_native_cache_measurement_identities() {
-        assert_eq!(NATIVE_CACHE_MEASUREMENT_CLAIMS.len(), 10);
-        assert!(NATIVE_CACHE_MEASUREMENT_CLAIMS
-            .contains(&"emit_on_demand_kernel_native_one_build_holds"));
-        assert!(NATIVE_CACHE_MEASUREMENT_CLAIMS
-            .contains(&"family_crate_dispatch_change_cold_rebuild_holds"));
-        assert!(NATIVE_CACHE_MEASUREMENT_CLAIMS
-            .contains(&"native_selected_witness_bundle_discriminating_red_holds"));
-    }
 
     #[test]
     fn provisioned_namespace_binds_scoped_and_leaves_foreign_entries_alone() {
