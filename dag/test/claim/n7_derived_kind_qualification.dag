@@ -1,0 +1,280 @@
+module test.claim.n7_derived_kind_qualification
+
+data ndk_cross_helper_referrer: String = "module probe.n7dk\n\nfn f() -> Int {\n  helper(1)\n}\n"
+
+data ndk_type_site_referrer: String = "module probe.n7dk\n\nfn f(x: Registry) -> Int {\n  0\n}\n"
+
+data ndk_frame_binder_referrer: String = "module probe.n7dk\n\nfn g(helper: Int, y: Int) -> Int {\n  helper\n}\n"
+
+data ndk_home_helper_text: String = "module probe.n7dkhome\n\nfn helper(x: Int) -> Int {\n  x\n}\n"
+
+data ndk_home_registry_text: String = "module probe.n7dkreg\n\ntype Registry { size: Int }\n"
+
+data ndk_home_a_text: String = "module probe.n7dka\n\ntype Twin { a: Int }\n"
+
+data ndk_home_b_text: String = "module probe.n7dqb\n\ntype Twin { b: Int }\n"
+
+data ndk_home_unread_text: String = "module probe.n7dkbad\n\nfn broken( {\n"
+
+fn ndk_last_segment_matches(qn: v2.std.qualified_name.QualifiedName, name: String) -> Bool {
+  match qn {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } =>
+      match t {
+        std.algebra.Empty => v2.std.node.symbol_lexeme(sym: h) == name
+        _ => ndk_last_segment_matches(qn: t, name: name)
+      }
+  }
+}
+
+fn ndk_site_by_name(text: String, name: String) -> std.optional.Optional<v2.compiler.reference_site_collector.ScopedReferenceSite> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^ndk_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: grammar) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
+                  ndk_fold_site(
+                    sites: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
+                      root: scoped.tree.root,
+                      imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
+                    ).sites,
+                    name: name
+                  )
+              }
+          }
+      }
+  }
+}
+
+fn ndk_fold_site(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, name: String) -> std.optional.Optional<v2.compiler.reference_site_collector.ScopedReferenceSite> {
+  match sites {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: st, tail: rest } =>
+      if ndk_last_segment_matches(qn: st.site.spelling, name: name) {
+        std.optional.Present { value: st }
+      } else {
+        ndk_fold_site(sites: rest, name: name)
+      }
+  }
+}
+
+fn ndk_fold_type_site(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, name: String) -> std.optional.Optional<v2.compiler.reference_site_collector.ScopedReferenceSite> {
+  match sites {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: st, tail: rest } =>
+      if ndk_last_segment_matches(qn: st.site.spelling, name: name) && st.position == std.occurrence_identity.TypeAnnotationPosition {
+        std.optional.Present { value: st }
+      } else {
+        ndk_fold_type_site(sites: rest, name: name)
+      }
+  }
+}
+
+fn ndk_type_site_by_name(text: String, name: String) -> std.optional.Optional<v2.compiler.reference_site_collector.ScopedReferenceSite> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^ndk_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: grammar) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
+                  ndk_fold_type_site(
+                    sites: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
+                      root: scoped.tree.root,
+                      imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
+                    ).sites,
+                    name: name
+                  )
+              }
+          }
+      }
+  }
+}
+
+fn ndk_home_text_read(home: String, file: String, text: String, prepared: v2.compiler.parse.PreparedGrammar) -> v2.compiler.module_file_read.HomeModuleRead {
+  v2.workflow.roster_import_sweep.roster_home_text_read(home: home, file: file, text: text, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
+}
+
+fn ndk_join_homes(homes: std.types.List<String>) -> String {
+  std.algebra.fold_list(xs: homes, empty: "", cons: fn(acc, h) {
+    if std.algebra.is_empty(xs: acc) { concat(h, ",") } else { concat(acc, h, ",") }
+  })
+}
+
+fn ndk_row_to(row: v2.workflow.roster_import_sweep.RosterHeadRow) -> String {
+  match row.head {
+    v2.workflow.roster_import_sweep.QualifyHead { to: to, positional: _, appended: _ } => to
+    _ => ""
+  }
+}
+
+fn ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.DerivedHead, want: String) -> Bool {
+  match head_result {
+    v2.workflow.roster_import_sweep.DerivedRow { row: row } => ndk_row_to(row: row) == want
+    _ => false
+  }
+}
+
+test fn ndk_fn_cross_site_derives_holds() -> Bool {
+  match ndk_site_by_name(text: ndk_cross_helper_referrer, name: "helper") {
+    std.optional.Absent => false
+    std.optional.Present { value: st } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.workflow.roster_import_sweep.roster_derived_head_for_site(site: st, head: "helper", reads: [ndk_home_text_read(home: "probe.n7dkhome", file: "probe/n7dkhome.dag", text: ndk_home_helper_text, prepared: grammar)]) {
+            v2.workflow.roster_import_sweep.DerivedRow { row: row } => ndk_row_to(row: row) == "probe.n7dkhome.helper"
+            _ => false
+          }
+      }
+  }
+}
+
+test fn ndk_type_position_synthetic_holds() -> Bool {
+  match ndk_type_site_by_name(text: ndk_type_site_referrer, name: "Registry") {
+    std.optional.Absent => false
+    std.optional.Present { value: st } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.workflow.roster_import_sweep.roster_derived_head_for_site(site: st, head: "Registry", reads: [ndk_home_text_read(home: "probe.n7dkreg", file: "probe/n7dkreg.dag", text: ndk_home_registry_text, prepared: grammar)]) {
+            v2.workflow.roster_import_sweep.DerivedRow { row: row } => ndk_row_to(row: row) == "probe.n7dkreg.Registry"
+            _ => false
+          }
+      }
+  }
+}
+
+test fn ndk_result_real_home_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "Result", homes: ["std.error_primitives"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.error_primitives.Result")
+  }
+}
+
+test fn ndk_ok_variant_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "Ok", homes: ["std.error_primitives"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.error_primitives.Ok")
+  }
+}
+
+test fn ndk_err_variant_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "Err", homes: ["std.error_primitives"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.error_primitives.Err")
+  }
+}
+
+test fn ndk_empty_variant_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "std.algebra.Empty", homes: ["std.algebra"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.algebra.Empty")
+  }
+}
+
+test fn ndk_unicode_constant_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "unicode_surrogate_first_code_point", homes: ["std.unicode.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.unicode.types.unicode_surrogate_first_code_point")
+  }
+}
+
+test fn ndk_char_type_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "Char", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.types.Char")
+  }
+}
+
+test fn ndk_list_alias_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "std.types.List", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.types.List")
+  }
+}
+
+test fn ndk_frame_binder_value_stays_bare_holds() -> Bool {
+  match ndk_site_by_name(text: ndk_frame_binder_referrer, name: "helper") {
+    std.optional.Absent => false
+    std.optional.Present { value: st } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.workflow.roster_import_sweep.roster_derived_head_for_site(site: st, head: "helper", reads: [ndk_home_text_read(home: "probe.n7dkhome", file: "probe/n7dkhome.dag", text: ndk_home_helper_text, prepared: grammar)]) {
+            v2.workflow.roster_import_sweep.DerivedBare { reason: v2.workflow.roster_import_sweep.BinderAtFrame } => true
+            _ => false
+          }
+      }
+  }
+}
+
+test fn ndk_unknown_refused_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.workflow.roster_import_sweep.roster_derived_head_row(head: "ndk_no_such_head", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.workflow.roster_import_sweep.DerivedRefused { head: h, cause: c } =>
+          h == "ndk_no_such_head" &&
+            match c {
+              v2.workflow.roster_import_sweep.DerivedUnknown => true
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndk_ambiguous_refused_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "Twin", reads: [
+        ndk_home_text_read(home: "probe.n7dka", file: "probe/n7dka.dag", text: ndk_home_a_text, prepared: grammar),
+        ndk_home_text_read(home: "probe.n7dqb", file: "probe/n7dqb.dag", text: ndk_home_b_text, prepared: grammar)
+      ]) {
+        v2.workflow.roster_import_sweep.DerivedRefused { head: h, cause: c } =>
+          h == "Twin" &&
+            match c {
+              v2.workflow.roster_import_sweep.DerivedAmbiguous { homes: homes } => std.algebra.length(xs: homes) == 2 && std.algebra.string_contains(s: ndk_join_homes(homes: homes), pattern: "probe.n7dka") && std.algebra.string_contains(s: ndk_join_homes(homes: homes), pattern: "probe.n7dqb")
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndk_unread_refused_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "broken", reads: [ndk_home_text_read(home: "probe.n7dkbad", file: "probe/n7dkbad.dag", text: ndk_home_unread_text, prepared: grammar)]) {
+        v2.workflow.roster_import_sweep.DerivedRefused { head: h, cause: c } =>
+          h == "broken" &&
+            match c {
+              v2.workflow.roster_import_sweep.DerivedHomeUnread { causes: _ } => true
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
