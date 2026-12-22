@@ -701,6 +701,12 @@ pub enum CompilerDiagnostic {
         second_operand: String,
         span: Rc<SourceSpan>,
     },
+    CallerResourceNotEstablished {
+        caller: String,
+        callee: String,
+        binding_name: String,
+        span: Rc<SourceSpan>,
+    },
     PresentArmScrutineeTypeUnresolved {
         pattern: String,
         span: Rc<SourceSpan>,
@@ -1146,6 +1152,9 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
             span: s,
             ..
         } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallerResourceNotEstablished {
+            span: s, ..
+        } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved {
             span: s,
             ..
@@ -1339,6 +1348,7 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { referrer: r, target: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), r.clone()), "' references test code '".to_string()), t.clone()), "': a `test` declaration is entered only by the witness runner, so no declaration may call, name or import it. Move shared logic into an ordinary fn, or delete a test that only re-asserts other tests".to_string()),
     crate::v1_std_core::CompilerDiagnostic::MissingField { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("missing required field '".to_string(), f.clone()), "' in literal of type '".to_string()), t.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two sibling operands of '".to_string(), c.clone()), "' each reach a declared effect ('".to_string()), a.clone()), "' and '".to_string()), b.clone()), "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '".to_string()), c.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallerResourceNotEstablished { caller: k, callee: c, binding_name: b, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the effectful call to '".to_string(), c.clone()), "' requires the resource binding '".to_string()), b.clone()), "' of the calling declaration '".to_string()), k.clone()), "', and that declaration does not establish it: a resource is realized by the declaration that establishes it, so this call would hand the callee a binding with no realization in this caller. Establish the resource on '".to_string()), k.clone()), "', or route the call through a declaration that establishes it".to_string()),
     crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { pattern: p, .. } => v1_rt::concat(v1_rt::concat("a '".to_string(), p.clone()), "' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { missing: ms, .. } => v1_rt::concat("non-exhaustive match: missing variant(s) ".to_string(), ms.clone().join(&", ".to_string())),
     crate::v1_std_core::CompilerDiagnostic::CircularDependency { modules: ms, .. } => v1_rt::concat("circular dependency detected: ".to_string(), ms.clone().join(&" -> ".to_string())),
@@ -1539,6 +1549,10 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::CallerResourceNotEstablished { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),

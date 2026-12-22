@@ -8,12 +8,12 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_simple_method_spec, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
+pub use crate::extdeps_languages_rust_emit::{rust_callable_param_type, rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_simple_method_spec, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_languages_rust_types::{box_template, rust_optional_template};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
-pub use crate::gunbc_cli_dispatch_surface::{CliSubcommandRow, cli_dispatch_field_type, cli_dispatch_host_method_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields};
+pub use crate::gunbc_cli_dispatch_surface::{admitted_bootstrap_operation_declaration, CliArmRealization, CliBootstrapDagOperationBinding, CliBootstrapSourceOrigin, CliOperandRow, CliOptionRow, CliOptionValue, CliSubcommandRow, cli_subcommand_generated_dispatch_operands, cli_subcommand_generated_dispatch_options, dispatch_local_binding_names, gunbc_cli_dispatch_executor_binding_prefix, gunbc_cli_about, gunbc_cli_binary_name, gunbc_cli_generated_dispatch_subcommands, modeled_subcommand_bound_fields, CliBootstrapExecutionClass, CliOptionArity};
 pub use crate::gunbc_namespace_cut_reference_derived_candidate::{ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow};
 pub use crate::gunbc_rust_decl_type_overlay::{rust_decl_type_container_overlay_is_admitted};
 pub use crate::gunbc_rust_emitted_crate::{EmittedRustCrate, EmittedCrateDependencyDemand};
@@ -72,6 +72,11 @@ pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_c
 pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, callable_identity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, find_field_init_named, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
+use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
+use crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::{BootstrapSuccessorOperation};
+use crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::{CallerWorktreeSources, RunningBinarySources};
+use crate::gunbc_cli_dispatch_surface::CliOptionArity::{CliAtMostOne, CliRepeated, CliRequired};
+use crate::gunbc_cli_dispatch_surface::CliOptionValue::{CliMillisecondValue, CliPortValue, CliTextValue, CliToggleValue};
 use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::{CandidateSurvived, CandidateOwnModule, CandidateVariantDelegatedToParent, CandidateVariantParentUnresolved, CandidateRegistryAbsent, CandidateLeafAmbiguous, CandidateExportProofFailed};
 use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::{RuntimePrelude, ReexportFacade};
 use crate::std_coercion::TypeDeclarationProvenance::{CorpusDeclared, KernelMinted, DeclarationIdentityAbsent};
@@ -148,6 +153,8 @@ use self::TypeNodeUnitVariantOwnership::*;
 use self::TypeLeafVariantOwnership::*;
 use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
+use self::GeneratedFragmentSource::*;
+use self::GeneratedFragmentCarriage::*;
 use self::RecordLiteralPhantom::*;
 use self::SealReading::*;
 use self::BoundFixpointOutcome::*;
@@ -7833,6 +7840,11 @@ pub fn emit_rust_selected(
             native_effects.clone(),
             native_ingress.clone(),
         );
+        let cli_dispatch_file = if has_pipeline.clone() {
+            Rc::new(vec![emit_gunbc_cli_dispatch_generated(crate_name.clone())])
+        } else {
+            Rc::new(vec![])
+        };
         let cli_host_boundary_file = if has_pipeline.clone() {
             Rc::new(vec![emit_gunbc_cli_dispatch_host_generated()])
         } else {
@@ -7874,40 +7886,64 @@ pub fn emit_rust_selected(
         let all_mod_files = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
-                    v2_std_integer_stub.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
+                        v2_std_integer_stub.clone(),
+                    ),
+                    Rc::new(vec![rt_file.clone()]),
                 ),
-                Rc::new(vec![rt_file.clone()]),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in dry_run_file.iter().cloned() {
+                        __result.push(g.file.clone());
+                    }
+                    __result
+                }),
             ),
-            dry_run_file.clone(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for g in cli_dispatch_file.iter().cloned() {
+                    __result.push(g.file.clone());
+                }
+                __result
+            }),
         );
         let all_mod_paths = v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        module_paths.clone(),
+                        v1_rt::concat(
+                            module_paths.clone(),
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for f in v2_std_text_stub.iter().cloned() {
+                                    __result.push(f.path.clone());
+                                }
+                                __result
+                            }),
+                        ),
                         Rc::new({
                             let mut __result = Vec::new();
-                            for f in v2_std_text_stub.iter().cloned() {
+                            for f in v2_std_integer_stub.iter().cloned() {
                                 __result.push(f.path.clone());
                             }
                             __result
                         }),
                     ),
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for f in v2_std_integer_stub.iter().cloned() {
-                            __result.push(f.path.clone());
-                        }
-                        __result
-                    }),
+                    Rc::new(vec![rt_file.path.clone()]),
                 ),
-                Rc::new(vec![rt_file.path.clone()]),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in dry_run_file.iter().cloned() {
+                        __result.push(g.file.path.clone());
+                    }
+                    __result
+                }),
             ),
             Rc::new({
                 let mut __result = Vec::new();
-                for f in dry_run_file.iter().cloned() {
-                    __result.push(f.path.clone());
+                for g in cli_dispatch_file.iter().cloned() {
+                    __result.push(g.file.path.clone());
                 }
                 __result
             }),
@@ -7987,13 +8023,52 @@ pub fn emit_rust_selected(
                 v1_rt::rc_map_insert(acc, rust_emitted_module_basename(f.path.clone()), true)
             },
         );
-        let generated_fragment_files = v1_rt::concat(
+        let generated_fragment_carriages = v1_rt::concat(
             v1_rt::concat(
-                v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
-                Rc::new(vec![rt_file.clone()]),
+                v1_rt::concat(
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for f in
+                            v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone())
+                                .iter()
+                                .cloned()
+                        {
+                            __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
+                                file: f.clone(),
+                            }));
+                        }
+                        __result
+                    }),
+                    Rc::new(vec![Rc::new(
+                        GeneratedFragmentCarriage::ScanFragmentSource {
+                            file: rt_file.clone(),
+                        },
+                    )]),
+                ),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for g in v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone())
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(Rc::new(GeneratedFragmentCarriage::CarryFragmentSource {
+                            facts: g.clone(),
+                        }));
+                    }
+                    __result
+                }),
             ),
-            v1_rt::concat(dry_run_file.clone(), compiler_tests_file.clone()),
+            Rc::new({
+                let mut __result = Vec::new();
+                for f in compiler_tests_file.iter().cloned() {
+                    __result.push(Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
+                        file: f.clone(),
+                    }));
+                }
+                __result
+            }),
         );
+        let generated_fragment_files = generated_fragment_sources(generated_fragment_carriages);
         let inline_edges = emitted_fragment_edges(
             published_module_emissions.clone(),
             generated_fragment_files,
@@ -8148,9 +8223,93 @@ pub fn emitted_inline_path_edges(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GeneratedFileFacts {
+    pub file: Rc<TextFile>,
+    pub crate_targets: Rc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DispatchArmFacts {
+    pub text: String,
+    pub crate_targets: Rc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum GeneratedFragmentSource {
+    ScannedGeneratedBlob {
+        file: Rc<TextFile>,
+    },
+    CarriedGeneratedFile {
+        file: Rc<TextFile>,
+        crate_targets: Rc<Vec<String>>,
+    },
+}
+impl GeneratedFragmentSource {
+    pub fn file(&self) -> Rc<TextFile> {
+        match self {
+            GeneratedFragmentSource::ScannedGeneratedBlob { file: __val, .. } => __val.clone(),
+            GeneratedFragmentSource::CarriedGeneratedFile { file: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum GeneratedFragmentCarriage {
+    ScanFragmentSource { file: Rc<TextFile> },
+    CarryFragmentSource { facts: Rc<GeneratedFileFacts> },
+}
+
+pub fn generated_fragment_sources(
+    sources: Rc<Vec<Rc<GeneratedFragmentCarriage>>>,
+) -> Rc<Vec<Rc<GeneratedFragmentSource>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for s in sources.iter().cloned() {
+            __result.push(match (*s.clone()).clone() {
+                crate::v1_compiler_emit_rust::GeneratedFragmentCarriage::ScanFragmentSource {
+                    file: file,
+                    ..
+                } => Rc::new(GeneratedFragmentSource::ScannedGeneratedBlob { file: file.clone() }),
+                crate::v1_compiler_emit_rust::GeneratedFragmentCarriage::CarryFragmentSource {
+                    facts: facts,
+                    ..
+                } => Rc::new(GeneratedFragmentSource::CarriedGeneratedFile {
+                    file: facts.file.clone(),
+                    crate_targets: facts.crate_targets.clone(),
+                }),
+            });
+        }
+        __result
+    })
+}
+
+pub fn generated_fragment_edges(
+    source: Rc<GeneratedFragmentSource>,
+    module_basenames: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<EmittedEdge>>> {
+    match (*source.clone()).clone() {
+        crate::v1_compiler_emit_rust::GeneratedFragmentSource::ScannedGeneratedBlob {
+            file: file,
+            ..
+        } => emitted_inline_path_edges(file.clone(), module_basenames.clone()),
+        crate::v1_compiler_emit_rust::GeneratedFragmentSource::CarriedGeneratedFile {
+            file,
+            crate_targets,
+            ..
+        } => inline_path_edges_from_targets(
+            rust_emitted_module_basename(file.path.clone()),
+            crate_targets.clone(),
+            module_basenames.clone(),
+        ),
+    }
+}
+
 pub fn emitted_fragment_edges(
     emissions: Rc<Vec<Rc<ModuleEmission>>>,
-    generated_files: Rc<Vec<Rc<TextFile>>>,
+    generated_files: Rc<Vec<Rc<GeneratedFragmentSource>>>,
     module_basenames: Rc<HashMap<String, bool>>,
 ) -> Rc<Vec<Rc<EmittedEdge>>> {
     {
@@ -8171,9 +8330,9 @@ pub fn emitted_fragment_edges(
         });
         let from_generated = Rc::new({
             let mut __result = Vec::new();
-            for f in generated_files.iter().cloned() {
+            for s in generated_files.iter().cloned() {
                 __result.extend(
-                    (*emitted_inline_path_edges(f.clone(), module_basenames.clone()))
+                    (*generated_fragment_edges(s.clone(), module_basenames.clone()))
                         .iter()
                         .cloned(),
                 );
@@ -23642,16 +23801,6 @@ pub fn rust_host_seam_is_realized(
         && rust_seam_bridge_exists_for_declaration(module_path, name.clone()))
 }
 
-pub fn rust_host_seam_is_unrealized(
-    module_path: String,
-    name: String,
-    body: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    (rust_body_is_bare_self_call(name.clone(), body, source_indices)
-        && (rust_seam_bridge_exists_for_declaration(module_path, name.clone()) == false))
-}
-
 pub fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> bool {
     match crate::extdeps_languages_rust_emit::rust_seam_bridge_for_declaration(
         crate::std_decl_ref::decl_ref(module_path, name),
@@ -24142,17 +24291,6 @@ pub fn emit_fn_def(
                     ),
                     "\n}".to_string(),
                 );
-            }
-        }
-        if rust_host_seam_is_unrealized(
-            scope.module_name.clone(),
-            name.clone(),
-            body.clone(),
-            si.clone(),
-        ) {
-            {
-                let kw = rust_items().func_keyword.clone();
-                return v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)), type_params_str.clone()), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(1)), "panic!(\"unrealized host seam '".to_string()), name.clone()), "' in ".to_string()), scope.module_name.clone()), ": this declaration's whole body is a self-call, so it has no behaviour on this target. ".to_string()), "It compiles as a refusal rather than as recursion. Give it a row in ".to_string()), "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}".to_string());
             }
         }
         if (realized_seam.clone() && ((value_params.clone().len() as i64) == 0)) {
@@ -32971,37 +33109,10 @@ pub fn emit_typed_call(
                         let resource_args = Rc::new({
                             let mut __result = Vec::new();
                             for rr in info.resource_requirements.clone().iter().cloned() {
-                                __result.push(
-                                    match crate::v1_compiler_infer::established_resource_binding(
-                                        scope.clone(),
-                                        rr.clone(),
-                                        established.clone(),
-                                    ) {
-                                        Some(binding_name) => v1_rt::concat(
-                                            "&".to_string(),
-                                            crate::v1_compiler_emit::emit_ident(
-                                                binding_name.clone(),
-                                                RenderTarget::Rust,
-                                            ),
-                                        ),
-                                        std::option::Option::None => {
-                                            emit_rust_compile_error_expr(v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            "call to ".to_string(),
-                                                            func.clone(),
-                                                        ),
-                                                        " requires resource ".to_string(),
-                                                    ),
-                                                    rr.binding_name.clone(),
-                                                ),
-                                                " that the calling declaration does not establish"
-                                                    .to_string(),
-                                            ))
-                                        }
-                                    },
-                                );
+                                __result.push(match crate::v1_compiler_infer::established_resource_binding(scope.clone(), rr.clone(), established.clone()) {
+    Some(binding_name) => v1_rt::concat("&".to_string(), crate::v1_compiler_emit::emit_ident(binding_name.clone(), RenderTarget::Rust)),
+    std::option::Option::None => crate::v1_compiler_emit::emit_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("caller resource '".to_string(), rr.binding_name.clone()), "' for call to '".to_string()), v1_rt::concat(func.clone(), "' was not established before Rust emission".to_string())), RenderTarget::Rust),
+});
                             }
                             __result
                         });
@@ -35939,7 +36050,7 @@ if spec.wraps_result.clone() {
                 }
             }
             crate::v1_std_core::MethodSemantics::PlainMethodSemantics => {
-                if (rust_callable_field_method_call(
+                let plain_field_call = rust_callable_field_method_call(
                     method.clone(),
                     receiver.clone(),
                     args.clone(),
@@ -35948,115 +36059,100 @@ if spec.wraps_result.clone() {
                     depth.clone(),
                     shared_types.clone(),
                     emit_info.clone(),
-                ) != std::option::Option::None)
-                {
-                    match rust_callable_field_method_call(
-                        method.clone(),
-                        receiver.clone(),
-                        args.clone(),
-                        registry.clone(),
-                        scope.clone(),
-                        depth.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
-                    ) {
-                        Some(field_call) => field_call.clone(),
-                        std::option::Option::None => "".to_string(),
-                    }
-                } else {
-                    if ((method.clone() == "get".to_string())
-                        && is_collection_typed_expr(
-                            receiver.clone(),
-                            scope.type_env.source_indices.clone(),
-                        ))
-                    {
-                        emit_rust_get_method_call(
-                            receiver.clone(),
-                            args.clone(),
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                        )
-                    } else {
-                        {
-                            let recv_str = emit_typed_expr(
+                );
+                match plain_field_call.clone() {
+                    Some(field_call) => field_call.clone(),
+                    std::option::Option::None => {
+                        if ((method.clone() == "get".to_string())
+                            && is_collection_typed_expr(
                                 receiver.clone(),
+                                scope.type_env.source_indices.clone(),
+                            ))
+                        {
+                            emit_rust_get_method_call(
+                                receiver.clone(),
+                                args.clone(),
                                 registry.clone(),
                                 scope.clone(),
                                 depth.clone(),
                                 shared_types.clone(),
                                 emit_info.clone(),
-                                1024,
-                            );
-                            match crate::extdeps_languages_rust_emit::rust_simple_method_spec(
-                                method.clone(),
-                            ) {
-                                Some(spec) => {
-                                    let first_arg_str = emit_typed_first_arg(
-                                        args.clone(),
-                                        registry.clone(),
-                                        scope.clone(),
-                                        depth.clone(),
-                                        shared_types.clone(),
-                                        emit_info.clone(),
-                                    );
-                                    let bindings = v1_rt::rc_map_insert(
-                                        crate::v1_compiler_emit::seed_bindings(
-                                            "recv".to_string(),
-                                            recv_str.clone(),
-                                        ),
-                                        "arg".to_string(),
-                                        first_arg_str.clone(),
-                                    );
-                                    let raw =
-                                        crate::v1_compiler_emit_core_support::apply_named_template(
-                                            spec.template.clone(),
-                                            bindings.clone(),
+                            )
+                        } else {
+                            {
+                                let recv_str = emit_typed_expr(
+                                    receiver.clone(),
+                                    registry.clone(),
+                                    scope.clone(),
+                                    depth.clone(),
+                                    shared_types.clone(),
+                                    emit_info.clone(),
+                                    1024,
+                                );
+                                match crate::extdeps_languages_rust_emit::rust_simple_method_spec(
+                                    method.clone(),
+                                ) {
+                                    Some(spec) => {
+                                        let first_arg_str = emit_typed_first_arg(
+                                            args.clone(),
+                                            registry.clone(),
+                                            scope.clone(),
+                                            depth.clone(),
+                                            shared_types.clone(),
+                                            emit_info.clone(),
                                         );
-                                    if spec.wraps_result.clone() {
-                                        rust_shared_wrap_ctor(raw.clone())
-                                    } else {
-                                        raw.clone()
-                                    }
-                                }
-                                std::option::Option::None => {
-                                    let arg_strs = Rc::new({
-                                        let mut __result = Vec::new();
-                                        for a in args.iter().cloned() {
-                                            __result.push(emit_typed_expr(
-                                                crate::v1_std_core::arg_value(a.clone()),
-                                                registry.clone(),
-                                                scope.clone(),
-                                                depth.clone(),
-                                                shared_types.clone(),
-                                                emit_info.clone(),
-                                                1024,
-                                            ));
+                                        let bindings = v1_rt::rc_map_insert(
+                                            crate::v1_compiler_emit::seed_bindings(
+                                                "recv".to_string(),
+                                                recv_str.clone(),
+                                            ),
+                                            "arg".to_string(),
+                                            first_arg_str.clone(),
+                                        );
+                                        let raw = crate::v1_compiler_emit_core_support::apply_named_template(spec.template.clone(), bindings.clone());
+                                        if spec.wraps_result.clone() {
+                                            rust_shared_wrap_ctor(raw.clone())
+                                        } else {
+                                            raw.clone()
                                         }
-                                        __result
-                                    });
-                                    let args_str = arg_strs.clone().join(&", ".to_string());
-                                    v1_rt::concat(
+                                    }
+                                    std::option::Option::None => {
+                                        let arg_strs = Rc::new({
+                                            let mut __result = Vec::new();
+                                            for a in args.iter().cloned() {
+                                                __result.push(emit_typed_expr(
+                                                    crate::v1_std_core::arg_value(a.clone()),
+                                                    registry.clone(),
+                                                    scope.clone(),
+                                                    depth.clone(),
+                                                    shared_types.clone(),
+                                                    emit_info.clone(),
+                                                    1024,
+                                                ));
+                                            }
+                                            __result
+                                        });
+                                        let args_str = arg_strs.clone().join(&", ".to_string());
                                         v1_rt::concat(
                                             v1_rt::concat(
                                                 v1_rt::concat(
                                                     v1_rt::concat(
-                                                        recv_str.clone(),
-                                                        ".".to_string(),
+                                                        v1_rt::concat(
+                                                            recv_str.clone(),
+                                                            ".".to_string(),
+                                                        ),
+                                                        crate::v1_compiler_emit::emit_ident(
+                                                            method.clone(),
+                                                            RenderTarget::Rust,
+                                                        ),
                                                     ),
-                                                    crate::v1_compiler_emit::emit_ident(
-                                                        method.clone(),
-                                                        RenderTarget::Rust,
-                                                    ),
+                                                    "(".to_string(),
                                                 ),
-                                                "(".to_string(),
+                                                args_str.clone(),
                                             ),
-                                            args_str.clone(),
-                                        ),
-                                        ")".to_string(),
-                                    )
+                                            ")".to_string(),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -49560,6 +49656,90 @@ pub fn emit_cargo_features_section(features: Rc<Vec<Rc<CargoFeature>>>) -> Strin
     }
 }
 
+pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> String {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for o in crate::gunbc_cli_dispatch_surface::cli_subcommand_generated_dispatch_operands(
+            sub.clone(),
+        )
+        .iter()
+        .cloned()
+        {
+            if (o.field.clone() == field.clone()) {
+                __result.push(o);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        Some(operand) => match operand.arity.clone() {
+            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliExactlyOneOperand => {
+                "String".to_string()
+            }
+            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliOneOrMoreOperands => {
+                "Vec<String>".to_string()
+            }
+        },
+        std::option::Option::None => match Rc::new({
+            let mut __result = Vec::new();
+            for o in crate::gunbc_cli_dispatch_surface::cli_subcommand_generated_dispatch_options(
+                sub.clone(),
+            )
+            .iter()
+            .cloned()
+            {
+                if (o.field.clone() == field.clone()) {
+                    __result.push(o);
+                }
+            }
+            __result
+        })
+        .first()
+        .cloned()
+        {
+            Some(opt) => cli_option_rust_type(opt.clone()),
+            std::option::Option::None => {
+                "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
+                    .to_string()
+            }
+        },
+    }
+}
+
+pub fn emit_cli_dispatch_host_method(sub: Rc<CliSubcommandRow>, method: String) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let params = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat(field.clone(), ": ".to_string()),
+                    cli_dispatch_field_type(sub.clone(), field.clone()),
+                ));
+            }
+            __result
+        })
+        .join(&", ".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat("    fn ".to_string(), method.clone()),
+                    "(&self".to_string(),
+                ),
+                if (params.clone() == "".to_string()) {
+                    "".to_string()
+                } else {
+                    v1_rt::concat(", ".to_string(), params.clone())
+                },
+            ),
+            ") -> !;\n".to_string(),
+        )
+    }
+}
+
 pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String) -> String {
     {
         let fields =
@@ -49569,10 +49749,7 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
             for field in fields.iter().cloned() {
                 __result.push(v1_rt::concat(
                     v1_rt::concat(field.clone(), ": ".to_string()),
-                    crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                        sub.clone(),
-                        field.clone(),
-                    ),
+                    cli_dispatch_field_type(sub.clone(), field.clone()),
                 ));
             }
             __result
@@ -49612,10 +49789,7 @@ pub fn emit_candidate_host_boundary_delegation(
                         v1_rt::concat(
                             ": ".to_string(),
                             v1_rt::concat(
-                                crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                                    sub.clone(),
-                                    field.clone(),
-                                ),
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
                                 ",\n".to_string(),
                             ),
                         ),
@@ -49689,10 +49863,7 @@ pub fn emit_stage0_host_boundary_function(sub: Rc<CliSubcommandRow>, method: Str
                         v1_rt::concat(
                             ": ".to_string(),
                             v1_rt::concat(
-                                crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                                    sub.clone(),
-                                    field.clone(),
-                                ),
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
                                 ",\n".to_string(),
                             ),
                         ),
@@ -49761,7 +49932,15 @@ pub fn cli_dispatch_host_boundary_template(method: String) -> Option<String> {
         if (method.clone() == "run_verb".to_string()) {
             Some("run_verb".to_string())
         } else {
-            std::option::Option::None
+            if (method.clone() == "compiler_identity_verb".to_string()) {
+                Some("identity_verb".to_string())
+            } else {
+                if (method.clone() == "build_slice_identity_verb".to_string()) {
+                    Some("identity_verb".to_string())
+                } else {
+                    std::option::Option::None
+                }
+            }
         }
     }
 }
@@ -49777,10 +49956,15 @@ pub fn emit_host_boundary_function(
         if (template.clone() == "run_verb".to_string()) {
             emit_run_verb_host_boundary_function(sub.clone(), method.clone())
         } else {
-            v1_rt::concat(
-                "compile_error!(\"REFUSED: host boundary template has no renderer: ".to_string(),
-                v1_rt::concat(template.clone(), "\");\n".to_string()),
-            )
+            if (template.clone() == "identity_verb".to_string()) {
+                emit_identity_verb_host_boundary_function(sub.clone(), method.clone())
+            } else {
+                v1_rt::concat(
+                    "compile_error!(\"REFUSED: host boundary template has no renderer: "
+                        .to_string(),
+                    v1_rt::concat(template.clone(), "\");\n".to_string()),
+                )
+            }
         }
     }
 }
@@ -49825,10 +50009,7 @@ pub fn run_verb_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String)
         "        host.dry_run,\n".to_string()
     } else {
         {
-            let ty = crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                sub.clone(),
-                slot.clone(),
-            );
+            let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
             let bound = ((Rc::new({
                 let mut __result = Vec::new();
                 for name in
@@ -49867,10 +50048,7 @@ pub fn emit_run_verb_host_boundary_function(sub: Rc<CliSubcommandRow>, method: S
                         v1_rt::concat(
                             ": ".to_string(),
                             v1_rt::concat(
-                                crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                                    sub.clone(),
-                                    field.clone(),
-                                ),
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
                                 ",\n".to_string(),
                             ),
                         ),
@@ -49892,6 +50070,158 @@ pub fn emit_run_verb_host_boundary_function(sub: Rc<CliSubcommandRow>, method: S
     }
 }
 
+pub fn identity_verb_derivation_path(method: String) -> Option<String> {
+    if (method.clone() == "compiler_identity_verb".to_string()) {
+        Some("v1_compiler::cli_run::compiler_identity_for_subject".to_string())
+    } else {
+        if (method.clone() == "build_slice_identity_verb".to_string()) {
+            Some(
+                "v1_compiler::cli_run::target_invocation_host::build_slice_identity_report"
+                    .to_string(),
+            )
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
+pub fn identity_verb_print_form(method: String) -> Option<String> {
+    if (method.clone() == "compiler_identity_verb".to_string()) {
+        Some("println!".to_string())
+    } else {
+        if (method.clone() == "build_slice_identity_verb".to_string()) {
+            Some("print!".to_string())
+        } else {
+            std::option::Option::None
+        }
+    }
+}
+
+pub fn identity_verb_path_operand(method: String, field: String) -> Option<String> {
+    {
+        let key = v1_rt::concat(
+            v1_rt::concat(method.clone(), ".".to_string()),
+            field.clone(),
+        );
+        if (key.clone() == "compiler_identity_verb.subject_root".to_string()) {
+            Some(key.clone())
+        } else {
+            if (key.clone() == "build_slice_identity_verb.checkout".to_string()) {
+                Some(key.clone())
+            } else {
+                std::option::Option::None
+            }
+        }
+    }
+}
+
+pub fn identity_verb_host_body_argument_slots(method: String) -> Rc<Vec<String>> {
+    if (method.clone() == "compiler_identity_verb".to_string()) {
+        Rc::new(vec!["subject_root".to_string(), "toolchain".to_string()])
+    } else {
+        if (method.clone() == "build_slice_identity_verb".to_string()) {
+            Rc::new(vec!["checkout".to_string()])
+        } else {
+            Rc::new(vec![])
+        }
+    }
+}
+
+pub fn identity_verb_host_body_slot_argument(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+    slot: String,
+) -> String {
+    {
+        let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
+        let bound = ((Rc::new({
+            let mut __result = Vec::new();
+            for name in
+                crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone())
+                    .iter()
+                    .cloned()
+            {
+                if (name.clone() == slot.clone()) {
+                    __result.push(name);
+                }
+            }
+            __result
+        })
+        .len() as i64)
+            > 0);
+        if !bound.clone() {
+            v1_rt::concat("        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
+        } else {
+            if (ty.clone() != "String".to_string()) {
+                v1_rt::concat("        compile_error!(\"REFUSED: identity verb host body has no argument form for field type ".to_string(), v1_rt::concat(ty.clone(), "\"),\n".to_string()))
+            } else {
+                match identity_verb_path_operand(method, slot.clone()) {
+                    Some(_) => v1_rt::concat(
+                        "        std::path::Path::new(&".to_string(),
+                        v1_rt::concat(slot.clone(), "),\n".to_string()),
+                    ),
+                    std::option::Option::None => v1_rt::concat(
+                        "        &".to_string(),
+                        v1_rt::concat(slot.clone(), ",\n".to_string()),
+                    ),
+                }
+            }
+        }
+    }
+}
+
+pub fn emit_identity_verb_host_boundary_function(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let param_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "    ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let call_args = Rc::new({
+            let mut __result = Vec::new();
+            for slot in identity_verb_host_body_argument_slots(method.clone())
+                .iter()
+                .cloned()
+            {
+                __result.push(identity_verb_host_body_slot_argument(
+                    sub.clone(),
+                    method.clone(),
+                    slot.clone(),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        match identity_verb_derivation_path(method.clone()) {
+    Some(derivation) => match identity_verb_print_form(method.clone()) {
+    Some(print_form) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub fn ".to_string(), method.clone()), "_host_body(\n".to_string()), "    _host: &RetainedCliHost,\n".to_string()), param_fields.clone()), ") -> ! {\n".to_string()), "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n".to_string()), "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n".to_string()), "    // host-side is what the body REACHES: the one derivation it calls, the print that\n".to_string()), "    // reports it, and the two exit codes that carry it to the process.\n".to_string()), "    match ".to_string()), derivation.clone()), "(\n".to_string()), call_args.clone()), "    ) {\n".to_string()), "        Ok(value) => {\n".to_string()), "            ".to_string()), print_form.clone()), "(\"{value}\");\n".to_string()), "            std::process::exit(0);\n".to_string()), "        }\n".to_string()), "        Err(cause) => {\n".to_string()), "            eprintln!(\"REFUSED: {cause}\");\n".to_string()), "            std::process::exit(2);\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}\n".to_string()),
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"REFUSED: identity verb host body has no print form for method ".to_string(), v1_rt::concat(method.clone(), "\");\n".to_string())), "\n".to_string()),
+},
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"REFUSED: identity verb host body has no derivation for method ".to_string(), v1_rt::concat(method.clone(), "\");\n".to_string())), "\n".to_string()),
+}
+    }
+}
+
 pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
     Rc::new({
         let mut __result = Vec::new();
@@ -49900,9 +50230,7 @@ pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
             .cloned()
         {
             __result.extend(
-                (*match crate::gunbc_cli_dispatch_surface::cli_dispatch_host_method_name(
-                    sub.clone(),
-                ) {
+                (*match cli_dispatch_host_method_name(sub.clone()) {
                     Some(method) => match cli_dispatch_host_boundary_template(method.clone()) {
                         Some(template) => Rc::new(vec![emit_host_boundary_function(
                             sub.clone(),
@@ -49961,10 +50289,7 @@ pub fn emit_candidate_invoke_bound_host_method(
                         v1_rt::concat(
                             ": ".to_string(),
                             v1_rt::concat(
-                                crate::gunbc_cli_dispatch_surface::cli_dispatch_field_type(
-                                    sub.clone(),
-                                    field.clone(),
-                                ),
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
                                 ",\n".to_string(),
                             ),
                         ),
@@ -49985,7 +50310,7 @@ pub fn emit_candidate_invoke_bound_host_method(
             __result
         })
         .join(&"".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "                dry_run: self.dry_run,\n".to_string()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "                dry_run: self.dry_run,\n".to_string()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n".to_string()), "                outcome.termination,\n".to_string()), "            ) as i32,\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
     }
 }
 
@@ -50014,9 +50339,7 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
                 .cloned()
             {
                 __result.extend(
-                    (*match crate::gunbc_cli_dispatch_surface::cli_dispatch_host_method_name(
-                        sub.clone(),
-                    ) {
+                    (*match cli_dispatch_host_method_name(sub.clone()) {
                         Some(method) => Rc::new(vec![emit_candidate_cli_host_method(
                             sub.clone(),
                             method.clone(),
@@ -50048,6 +50371,163 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
             "}\n\n".to_string(),
         )
     }
+}
+
+pub fn cli_dispatch_host_method_name(sub: Rc<CliSubcommandRow>) -> Option<String> {
+    match (*sub.realization.clone()).clone() {
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
+            Some("retained_host_kernel".to_string())
+        }
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn {
+            symbol: symbol,
+            ..
+        } => Some(symbol.clone()),
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => {
+            Some("invoke_bound_target_producer".to_string())
+        }
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired {
+            successor: _,
+            ..
+        } => std::option::Option::None,
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
+            operation: _,
+            ..
+        } => std::option::Option::None,
+        crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation {
+            binding: _,
+            ..
+        } => std::option::Option::None,
+    }
+}
+
+pub fn emit_generated_dispatch_match_arm(
+    sub: Rc<CliSubcommandRow>,
+    crate_name: String,
+    executor_name: String,
+) -> Rc<DispatchArmFacts> {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let binds = fields.clone().join(&", ".to_string());
+        let call_args = fields.clone().join(&", ".to_string());
+        match cli_dispatch_host_method_name(sub.clone()) {
+    Some(method) => Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), if (binds.clone() == "".to_string()) {
+            "".to_string()
+        } else {
+            v1_rt::concat(v1_rt::concat(" { ".to_string(), binds.clone()), " }".to_string())
+        }), ", _)".to_string()), " => ".to_string()), executor_name.clone()), ".".to_string()), method.clone()), "(".to_string()), call_args.clone()), "),".to_string()),
+    crate_targets: Rc::new(vec![]),
+}),
+    std::option::Option::None => match (*sub.realization.clone()).clone() {
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired { successor: successor, .. } => Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: ".to_string()), successor.clone()), " is not wired\"); std::process::exit(2); },".to_string()),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization { operation: operation, .. } => Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        (Commands::".to_string(), sub.variant.clone()), " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ".to_string()), operation.module_path.clone()), ".".to_string()), operation.decl_name.clone()), "\"); std::process::exit(2); },".to_string()),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBootstrapDagOperation { binding: binding, .. } => emit_bootstrap_dag_operation_match_arm(sub.clone(), binding.clone(), crate_name),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => Rc::new(DispatchArmFacts {
+    text: "".to_string(),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliDelegatesToHostFn { symbol: _, .. } => Rc::new(DispatchArmFacts {
+    text: "".to_string(),
+    crate_targets: Rc::new(vec![]),
+}),
+    crate::gunbc_cli_dispatch_surface::CliArmRealization::CliInvokesBoundTargetProducer => Rc::new(DispatchArmFacts {
+    text: "".to_string(),
+    crate_targets: Rc::new(vec![]),
+}),
+},
+}
+    }
+}
+
+pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
+    crate_name: String,
+    rows: Rc<Vec<Rc<CliSubcommandRow>>>,
+    executor_name: String,
+) -> Rc<GeneratedFileFacts> {
+    {
+        let variants = Rc::new({
+            let mut __result = Vec::new();
+            for sub in rows.iter().cloned() {
+                __result.push(emit_modeled_subcommand_variant(sub.clone(), 0));
+            }
+            __result
+        })
+        .join(&"\n".to_string());
+        let host_methods = Rc::new({
+            let mut __result = Vec::new();
+            for sub in rows.iter().cloned() {
+                __result.extend(
+                    (*match cli_dispatch_host_method_name(sub.clone()) {
+                        Some(method) => Rc::new(vec![emit_cli_dispatch_host_method(
+                            sub.clone(),
+                            method.clone(),
+                        )]),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let arm_facts = Rc::new({
+            let mut __result = Vec::new();
+            for sub in rows.iter().cloned() {
+                __result.push(emit_generated_dispatch_match_arm(
+                    sub.clone(),
+                    crate_name.clone(),
+                    executor_name.clone(),
+                ));
+            }
+            __result
+        });
+        let arms = Rc::new({
+            let mut __result = Vec::new();
+            for a in arm_facts.iter().cloned() {
+                __result.push(a.text.clone());
+            }
+            __result
+        })
+        .join(&"\n".to_string());
+        let crate_targets = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
+            let mut __result = Vec::new();
+            for a in arm_facts.iter().cloned() {
+                __result.extend((*a.crate_targets.clone()).iter().cloned());
+            }
+            __result
+        }));
+        Rc::new(GeneratedFileFacts {
+    file: Rc::new(TextFile {
+    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "gunbc_cli_dispatch_generated".to_string()), rust_source_ext()),
+    content: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n".to_string(), "// Authority: gunbc.cli_dispatch_surface.\n\n".to_string()), "use clap::{Parser, Subcommand};\n\n".to_string()), emit_cli_root_struct(crate::gunbc_cli_dispatch_surface::gunbc_cli_binary_name(), crate::gunbc_cli_dispatch_surface::gunbc_cli_about(), true)), "\n\n".to_string()), "#[derive(Subcommand)]\npub enum Commands {\n".to_string()), variants.clone()), "\n}\n\n".to_string()), "pub trait CliDispatchHost {\n".to_string()), host_methods.clone()), "}\n\n".to_string()), "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ".to_string()), executor_name.clone()), ": &H) -> ! {\n    match (command, dry_run) {\n".to_string()), arms.clone()), "\n    }\n}\n".to_string()),
+}),
+    crate_targets: crate_targets.clone(),
+})
+    }
+}
+
+pub fn emit_gunbc_cli_dispatch_generated_for_rows(
+    crate_name: String,
+    rows: Rc<Vec<Rc<CliSubcommandRow>>>,
+) -> Rc<GeneratedFileFacts> {
+    match crate::extdeps_languages_rust_emit::fresh_rust_value_binding_name(crate::gunbc_cli_dispatch_surface::dispatch_local_binding_names(rows.clone()), crate::gunbc_cli_dispatch_surface::gunbc_cli_dispatch_executor_binding_prefix()) {
+    Some(executor_name) => emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name, rows.clone(), executor_name.clone()),
+    std::option::Option::None => Rc::new(GeneratedFileFacts {
+    file: Rc::new(TextFile {
+    path: v1_rt::concat(v1_rt::concat(rust_source_root(), "gunbc_cli_dispatch_generated".to_string()), rust_source_ext()),
+    content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n".to_string(),
+}),
+    crate_targets: Rc::new(vec![]),
+}),
+}
 }
 
 pub fn compiler_entry_driver_type_name() -> String {
@@ -50318,6 +50798,13 @@ pub fn emit_ambiguous_compiler_pipeline_main_rs(module_names: String) -> Rc<Text
     path: v1_rt::concat(v1_rt::concat(rust_source_root(), "main".to_string()), rust_source_ext()),
     content: v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n\n".to_string(), "compile_error!(\"REFUSED: the corpus declares more than one compiler pipeline entry (".to_string()), module_names.clone()), ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them\");\n".to_string()),
 })
+}
+
+pub fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> Rc<GeneratedFileFacts> {
+    emit_gunbc_cli_dispatch_generated_for_rows(
+        crate_name,
+        crate::gunbc_cli_dispatch_surface::gunbc_cli_generated_dispatch_subcommands(),
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -52646,6 +53133,454 @@ pub fn entry_point_absent_refusal_text(crate_name: String) -> String {
     v1_rt::concat(v1_rt::concat(v1_rt::concat(entry_point_absent_refusal_marker(), " -- crate ".to_string()), crate_name.clone()), " was emitted from a corpus that declares no compiler_pipeline_entry, so it is a library and there is nothing to run".to_string())
 }
 
+pub fn emit_cli_root_struct(binary_name: String, about: String, public: bool) -> String {
+    {
+        let about_attr = if (about.clone() != "".to_string()) {
+            v1_rt::concat(
+                v1_rt::concat(", about = \"".to_string(), about.clone()),
+                "\"".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let visibility = if public.clone() {
+            "pub ".to_string()
+        } else {
+            "".to_string()
+        };
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        v1_rt::concat(
+                                                            v1_rt::concat(
+                                                                v1_rt::concat(
+                                                                    v1_rt::concat(
+                                                                        v1_rt::concat(
+                                                                            "#[derive(Parser)]\n"
+                                                                                .to_string(),
+                                                                            "#[command(name = \""
+                                                                                .to_string(),
+                                                                        ),
+                                                                        binary_name.clone(),
+                                                                    ),
+                                                                    "\"".to_string(),
+                                                                ),
+                                                                about_attr.clone(),
+                                                            ),
+                                                            ")]\n".to_string(),
+                                                        ),
+                                                        visibility.clone(),
+                                                    ),
+                                                    "struct Cli {\n".to_string(),
+                                                ),
+                                                "    #[command(subcommand)]\n".to_string(),
+                                            ),
+                                            "    ".to_string(),
+                                        ),
+                                        visibility.clone(),
+                                    ),
+                                    "command: Commands,\n".to_string(),
+                                ),
+                                "    /// Run in dry-run mode (mock all service calls)\n"
+                                    .to_string(),
+                            ),
+                            "    #[arg(long, global = true)]\n".to_string(),
+                        ),
+                        "    ".to_string(),
+                    ),
+                    visibility.clone(),
+                ),
+                "dry_run: bool,\n".to_string(),
+            ),
+            "}".to_string(),
+        )
+    }
+}
+
+pub fn emit_modeled_subcommand_variant(sub: Rc<CliSubcommandRow>, depth: i64) -> String {
+    {
+        let doc_lines = Rc::new({
+            let mut __result = Vec::new();
+            for d in sub.doc.clone().iter().cloned() {
+                __result.push(v1_rt::concat("/// ".to_string(), d.clone()));
+            }
+            __result
+        });
+        let doc_str = if ((doc_lines.clone().len() as i64) == 0) {
+            "".to_string()
+        } else {
+            v1_rt::concat(
+                doc_lines.clone().join(&v1_rt::concat(
+                    "\n".to_string(),
+                    crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                        depth.clone(),
+                        1,
+                    )),
+                )),
+                "\n".to_string(),
+            )
+        };
+        let emitted_operands =
+            crate::gunbc_cli_dispatch_surface::cli_subcommand_generated_dispatch_operands(
+                sub.clone(),
+            );
+        let emitted_options =
+            crate::gunbc_cli_dispatch_surface::cli_subcommand_generated_dispatch_options(
+                sub.clone(),
+            );
+        if (((emitted_operands.clone().len() as i64) == 0)
+            && ((emitted_options.clone().len() as i64) == 0))
+        {
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        doc_str.clone(),
+                        crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                            depth.clone(),
+                            1,
+                        )),
+                    ),
+                    sub.variant.clone(),
+                ),
+                ",".to_string(),
+            )
+        } else {
+            {
+                let operand_fields = Rc::new({
+                    let mut __result = Vec::new();
+                    for operand in emitted_operands.iter().cloned() {
+                        __result.push(emit_modeled_operand_field(
+                            operand.clone(),
+                            v1_rt::int_add(depth.clone(), 2),
+                        ));
+                    }
+                    __result
+                });
+                let option_fields = Rc::new({
+                    let mut __result = Vec::new();
+                    for opt in emitted_options.iter().cloned() {
+                        __result.push(emit_modeled_option_field(
+                            opt.clone(),
+                            v1_rt::int_add(depth.clone(), 2),
+                        ));
+                    }
+                    __result
+                });
+                let field_str = v1_rt::concat(operand_fields.clone(), option_fields.clone())
+                    .join(&"".to_string());
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        doc_str.clone(),
+                                        crate::v1_compiler_emit_core_support::make_indent(
+                                            v1_rt::int_add(depth.clone(), 1),
+                                        ),
+                                    ),
+                                    sub.variant.clone(),
+                                ),
+                                " {\n".to_string(),
+                            ),
+                            field_str.clone(),
+                        ),
+                        crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(
+                            depth.clone(),
+                            1,
+                        )),
+                    ),
+                    "},".to_string(),
+                )
+            }
+        }
+    }
+}
+
+pub fn emit_modeled_operand_field(operand: Rc<CliOperandRow>, depth: i64) -> String {
+    {
+        let indent = crate::v1_compiler_emit_core_support::make_indent(depth);
+        let doc_str = Rc::new({
+            let mut __result = Vec::new();
+            for d in operand.doc.clone().iter().cloned() {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat(v1_rt::concat(indent.clone(), "/// ".to_string()), d.clone()),
+                    "\n".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        match operand.arity.clone() {
+            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliExactlyOneOperand => {
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(doc_str.clone(), indent.clone()),
+                                        "#[arg(value_name = \"".to_string(),
+                                    ),
+                                    operand.placeholder.clone(),
+                                ),
+                                "\")]\n".to_string(),
+                            ),
+                            indent.clone(),
+                        ),
+                        operand.field.clone(),
+                    ),
+                    ": String,\n".to_string(),
+                )
+            }
+            crate::gunbc_cli_dispatch_surface::CliOperandArity::CliOneOrMoreOperands => {
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(doc_str.clone(), indent.clone()),
+                                        "#[arg(value_name = \"".to_string(),
+                                    ),
+                                    operand.placeholder.clone(),
+                                ),
+                                "\", num_args = 1..)]\n".to_string(),
+                            ),
+                            indent.clone(),
+                        ),
+                        operand.field.clone(),
+                    ),
+                    ": Vec<String>,\n".to_string(),
+                )
+            }
+        }
+    }
+}
+
+pub fn emit_modeled_option_field(opt: Rc<CliOptionRow>, depth: i64) -> String {
+    {
+        let indent = crate::v1_compiler_emit_core_support::make_indent(depth);
+        let doc_str = Rc::new({
+            let mut __result = Vec::new();
+            for d in opt.doc.clone().iter().cloned() {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat(v1_rt::concat(indent.clone(), "/// ".to_string()), d.clone()),
+                    "\n".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(doc_str.clone(), indent.clone()),
+                                        "#[arg(".to_string(),
+                                    ),
+                                    cli_option_arg_attribute_body(opt.clone()),
+                                ),
+                                ")]\n".to_string(),
+                            ),
+                            indent.clone(),
+                        ),
+                        opt.field.clone(),
+                    ),
+                    ": ".to_string(),
+                ),
+                cli_option_rust_type(opt.clone()),
+            ),
+            ",\n".to_string(),
+        )
+    }
+}
+
+pub fn cli_option_arg_attribute_body(opt: Rc<CliOptionRow>) -> String {
+    {
+        let derived_long = v1_rt::replace(opt.field.clone(), "_".to_string(), "-".to_string());
+        let long_part = if (derived_long.clone() == opt.long.clone()) {
+            "long".to_string()
+        } else {
+            v1_rt::concat(
+                v1_rt::concat("long = \"".to_string(), opt.long.clone()),
+                "\"".to_string(),
+            )
+        };
+        match cli_option_default_literal(opt.value.clone()) {
+            Some(v) => v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(long_part.clone(), ", default_value = \"".to_string()),
+                    v.clone(),
+                ),
+                "\"".to_string(),
+            ),
+            std::option::Option::None => long_part.clone(),
+        }
+    }
+}
+
+pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
+    match (*value.clone()).clone() {
+        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue {
+            text_default: d, ..
+        } => d.clone(),
+        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliToggleValue => {
+            std::option::Option::None
+        }
+        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliPortValue {
+            port_default: d, ..
+        } => match d.clone() {
+            Some(p) => Some(crate::v1_compiler_emit_core_support::to_string(p.clone())),
+            std::option::Option::None => std::option::Option::None,
+        },
+        crate::gunbc_cli_dispatch_surface::CliOptionValue::CliMillisecondValue {
+            millisecond_default: d,
+            ..
+        } => match d.clone() {
+            Some(ms) => Some(crate::v1_compiler_emit_core_support::to_string(
+                crate::std_measure::millisecond_count(ms.clone()),
+            )),
+            std::option::Option::None => std::option::Option::None,
+        },
+    }
+}
+
+pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
+    {
+        let base = match (*opt.value.clone()).clone() {
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue { .. } => {
+                "String".to_string()
+            }
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliToggleValue => "bool".to_string(),
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliPortValue { .. } => {
+                "u16".to_string()
+            }
+            crate::gunbc_cli_dispatch_surface::CliOptionValue::CliMillisecondValue { .. } => {
+                "u64".to_string()
+            }
+        };
+        match opt.arity.clone() {
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRequired => base.clone(),
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliAtMostOne => {
+                crate::v1_compiler_emit_core_support::apply_type_template1(
+                    rust_optional_template(),
+                    base.clone(),
+                )
+            }
+            crate::gunbc_cli_dispatch_surface::CliOptionArity::CliRepeated => v1_rt::concat(
+                v1_rt::concat("Vec<".to_string(), base.clone()),
+                ">".to_string(),
+            ),
+        }
+    }
+}
+
+pub fn bootstrap_dag_operation_launcher(origin: CliBootstrapSourceOrigin) -> String {
+    match origin.clone() {
+        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::CallerWorktreeSources => {
+            "run_bootstrap_dag_operation".to_string()
+        }
+        crate::gunbc_cli_dispatch_surface::CliBootstrapSourceOrigin::RunningBinarySources => {
+            "run_bootstrap_dag_operation_from_running_binary".to_string()
+        }
+    }
+}
+
+pub fn cli_dispatch_runtime_module() -> String {
+    "cli_run".to_string()
+}
+
+pub fn emit_bootstrap_dag_operation_match_arm(
+    sub: Rc<CliSubcommandRow>,
+    binding: Rc<CliBootstrapDagOperationBinding>,
+    crate_name: String,
+) -> Rc<DispatchArmFacts> {
+    {
+        let operation = crate::gunbc_cli_dispatch_surface::admitted_bootstrap_operation_declaration(
+            binding.operation.clone(),
+        );
+        let launcher = bootstrap_dag_operation_launcher(binding.source_origin.clone());
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let binds = fields.clone().join(&", ".to_string());
+        let roots = Rc::new({
+            let mut __result = Vec::new();
+            for root in binding.source_roots.clone().iter().cloned() {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat("\"".to_string(), root.clone()),
+                    "\".to_string()".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&", ".to_string());
+        let public_args = v1_rt::concat(
+            Rc::new({
+                let mut __result = Vec::new();
+                for arg in binding.public_operands.clone().iter().cloned() {
+                    __result.push(v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat("(\"".to_string(), arg.parameter.clone()),
+                                "\".to_string(), ".to_string(),
+                            ),
+                            arg.operand_field.clone(),
+                        ),
+                        ")".to_string(),
+                    ));
+                }
+                __result
+            }),
+            Rc::new({
+                let mut __result = Vec::new();
+                for opt in binding.public_options.clone().iter().cloned() {
+                    __result.push(v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat("(\"".to_string(), opt.parameter.clone()),
+                                "\".to_string(), ".to_string(),
+                            ),
+                            opt.option_field.clone(),
+                        ),
+                        ")".to_string(),
+                    ));
+                }
+                __result
+            }),
+        )
+        .join(&", ".to_string());
+        let runtime_module =
+            crate::gunbc_rust_emitted_edge::module_to_filename(cli_dispatch_runtime_module());
+        match binding.execution_class.clone() {
+    crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::BootstrapSuccessorOperation => if (operation.field.clone() != Rc::new(DeclField::WholeDeclaration)) {
+            Rc::new(DispatchArmFacts {
+    text: "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");".to_string(),
+    crate_targets: Rc::new(vec![]),
+})
+        } else {
+            Rc::new(DispatchArmFacts {
+    text: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("(Commands::".to_string(), sub.variant.clone()), " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n".to_string()), "        (Commands::".to_string()), sub.variant.clone()), " { ".to_string()), binds.clone()), " }, false) => crate::".to_string()), runtime_module.clone()), "::".to_string()), launcher.clone()), "(\n".to_string()), "            &[".to_string()), roots.clone()), "],\n".to_string()), "            &crate::".to_string()), runtime_module.clone()), "::bootstrap_declaration_entry(\"".to_string()), operation.module_path.clone()), "\"),\n".to_string()), "            \"".to_string()), operation.module_path.clone()), "\",\n".to_string()), "            \"".to_string()), operation.decl_name.clone()), "\",\n".to_string()), "            vec![".to_string()), public_args.clone()), "],\n".to_string()), "            \"".to_string()), binding.receipt.parameter.clone()), "\",\n".to_string()), "            \"".to_string()), binding.receipt.path.clone()), "\",\n".to_string()), "        ),".to_string()),
+    crate_targets: Rc::new(vec![runtime_module.clone()]),
+})
+        },
+}
+    }
+}
+
 pub fn emit_main_pipeline_fns(crate_name: String, pipeline_module: String) -> String {
     {
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
@@ -52689,15 +53624,18 @@ pub fn emit_main_diagnostic_fns(crate_name: String) -> String {
     }
 }
 
-pub fn emit_dry_run_module() -> Rc<TextFile> {
+pub fn emit_dry_run_module() -> Rc<GeneratedFileFacts> {
     {
         let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// Generated by v1 compiler -- do not edit.\n".to_string(), "//\n".to_string()), "// Dry-run support: when DryRunMode(true), service methods return\n".to_string()), "// mock data instead of performing real I/O.\n\n".to_string()), "#[derive(Debug, Clone)]\n".to_string()), "pub struct DryRunMode(pub bool);\n\n".to_string()), "impl DryRunMode {\n".to_string()), "    pub fn is_dry_run(&self) -> bool {\n".to_string()), "        self.0\n".to_string()), "    }\n".to_string()), "}\n\n".to_string()), "impl Default for DryRunMode {\n".to_string()), "    fn default() -> Self {\n".to_string()), "        DryRunMode(false)\n".to_string()), "    }\n".to_string()), "}\n".to_string());
-        Rc::new(TextFile {
-            path: v1_rt::concat(
-                v1_rt::concat(rust_source_root(), "dry_run".to_string()),
-                rust_source_ext(),
-            ),
-            content: content.clone(),
+        Rc::new(GeneratedFileFacts {
+            file: Rc::new(TextFile {
+                path: v1_rt::concat(
+                    v1_rt::concat(rust_source_root(), "dry_run".to_string()),
+                    rust_source_ext(),
+                ),
+                content: content.clone(),
+            }),
+            crate_targets: Rc::new(vec![]),
         })
     }
 }
