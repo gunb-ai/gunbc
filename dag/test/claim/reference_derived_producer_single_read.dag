@@ -313,7 +313,14 @@ fn srd_refuses_ambiguous_path(pop: List<v2.lens.module_graph.LocatedModuleRoot>)
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^reference_derived_importer_path_ambiguous
+        && ds.head.at == srd_ambiguous_expected_locus()
   }
+}
+
+fn srd_ambiguous_expected_locus() -> v2.std.diagnostic.Locus {
+  v2.std.diagnostic.textual_whole_file_locus(
+    file: v2.std.node.symbol_intern_lexeme(lexeme: srd_alpha_path)
+  )
 }
 
 test fn the_duplicated_importer_path_is_refused_forward_order() -> Bool {
