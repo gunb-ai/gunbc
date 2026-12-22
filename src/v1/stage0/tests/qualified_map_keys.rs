@@ -10,7 +10,7 @@ fn named(name: &str, children: Vec<Rc<Node>>) -> Rc<Node> {
         name: name.to_owned(),
         span: span.clone(),
         ident_span: Some(span),
-        children: Rc::new(children),
+        children: Rc::new(children.into_iter().collect()),
         ..(*string_type()).clone()
     })
 }
@@ -26,8 +26,16 @@ fn qualified_standard_maps_require_key_derives_and_generic_bounds() {
         let map = named(name, vec![named("K", vec![]), named("V", vec![])]);
         let heads = v1_map_key_head_names_in_type_expr(map.clone(), Default::default());
         let bounds = v1_map_key_nested_names_in_type_expr(map, Default::default());
-        assert_eq!(heads.as_slice(), ["K"], "{name}");
-        assert_eq!(bounds.as_slice(), ["K"], "{name}");
+        assert_eq!(
+            heads.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["K"],
+            "{name}"
+        );
+        assert_eq!(
+            bounds.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["K"],
+            "{name}"
+        );
     }
 }
 
