@@ -1,0 +1,30 @@
+module gunbc.recurring_failure_mode.a_nested_inline_pattern_on_an_rc_valued_field_emits_a_pattern_that_does_not_typecheck
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_nested_inline_pattern_on_an_rc_valued_field_emits_a_pattern_that_does_not_typecheck: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_nested_inline_pattern_on_an_rc_valued_field_emits_a_pattern_that_does_not_typecheck" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "pattern emission is uniform over Rc-valued fields: every data shape the checker admits for a nested inline pattern emits the Rc unwrap the same way bind-then-match emits it, so a checker-admitted .dag source never first fails to typecheck at heal_repair's internal rebuild"
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: a .dag source that nests an inline constructor pattern inside a field pattern of an Rc-valued (or Option<Rc<_>>-typed) field is admitted by the checker, but the emitter emits the inner pattern directly against the field value. For `ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } }, descent_evidence: _ }` on the Option<Rc<CallSemantics>>-typed call_semantics field, the emitted Rust reads `Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics { application_plan: plan, .. })` and does not typecheck: error[E0308] expected Rc<CallSemantics>, found CallSemantics.",
+    "DISTINGUISHING FACT: the bind-then-match idiom emits correctly. `ExprCall { call_semantics: cs, descent_evidence: _ } => match cs { Present { value: ResolvedDirectCallSemantics { .. } } => ... }` is emitted with a `cs.clone().as_deref().cloned()` unwrap before the inner match (see the generated map_key_retention_call_spelling in src/v1/stage0/src/v1_compiler_infer.rs), so only the INLINE nested form fails. Same data, same constructors, opposite outcomes; nothing in the checker distinguishes them.",
+    "HARM: the refusal arrives late and far from the cause. dt compiles the emitted product as it stands in the checkout, so a stale mirror hides the defect from dt entirely; the first build that consumes the newly emitted file is heal_repair's internal rebuild (heal_rebuild_compiler), hours into a heavy-fifo turn, after heal has already written the generated files into the working tree, which the worker must then revert by hand before retrying. A checker-admitted source that cannot emit is refused at parse nowhere and at check nowhere; only the rebuild notices.",
+    "SIGHTING, 2026-12-22, sunny-koi-712 on #17729 at head 7026c028920d99ea51cb2a1b87afee6183b618b0: heal_repair generation 1 wrote the regenerated src/v1/stage0/src/v1_compiler_infer.rs and its rebuild refused with error[E0308] at the emitted map_key_retention_write_call_plan (written-file lines 6199-6201), `heal-repair: generation 1: the written tree's compiler did not build: exit 101`. The .dag helper was rewritten to the bind-then-match idiom (commit 7893163cd8e268c94662f6274adc2b1fe8adb50b) and the repair proceeded; the emitter defect itself is untouched, so the next author writing the inline form hits it again at their own heal round.",
+    "RUNG FOUND AT: mitigatable, by authors conforming to the bind-then-match idiom for any Option<Rc<_>>- or Rc-valued field (the idiom already exists in main for call_semantics and similar fields). CEILING: structurally guaranteed, by either half: the emitter emits the Rc unwrap inside inline nested patterns exactly as it does for bind-then-match, or the checker refuses the inline form with a named diagnostic that names the field's Rc-valued type and the idiom to use. NEXT TRIGGER: retire this row when a checker RED refuses the inline nested pattern on an Rc-valued field (or an emitter GREEN emits it typechecking) with a witness on the native route; the RED stays enrolled with the control per dissolution on climb.",
+  ],
+
+  evidence: [],
+}
