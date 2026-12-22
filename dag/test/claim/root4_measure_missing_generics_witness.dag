@@ -1,47 +1,39 @@
 module test.claim.root4_measure_missing_generics_witness
 
-import gunbc.rust_decl_type_overlay { rust_decl_type_container_overlay_is_admitted }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data w_applied_generic_carrier_preserves_arguments: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module root4_applied_carrier\n\ntype ProbeQuantity { value: Int }\ntype ProbeMagnitude { value: Int }\ntype Root4AppliedCarrier<Q, S, M> { payload: M }\n\nfn witness<S>(items: List<Root4AppliedCarrier<ProbeQuantity, S, ProbeMagnitude>>) -> List<Root4AppliedCarrier<ProbeQuantity, S, ProbeMagnitude>> {\n  items\n}\n")), "src/root4_applied_carrier.rs", ["Vec<Rc<Root4AppliedCarrier<ProbeQuantity, S, ProbeMagnitude>>"], ["Vec<Rc<Root4AppliedCarrier>>", "Rc<Root4AppliedCarrier>>"])
+test data w_applied_generic_carrier_preserves_arguments: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module root4_applied_carrier\n\ntype ProbeQuantity { value: Int }\ntype ProbeMagnitude { value: Int }\ntype Root4AppliedCarrier<Q, S, M> { payload: M }\n\nfn witness<S>(items: List<Root4AppliedCarrier<ProbeQuantity, S, ProbeMagnitude>>) -> List<Root4AppliedCarrier<ProbeQuantity, S, ProbeMagnitude>> {\n  items\n}\n")), "src/root4_applied_carrier.rs", ["Vec<Rc<Root4AppliedCarrier<ProbeQuantity, S, ProbeMagnitude>>"], ["Vec<Rc<Root4AppliedCarrier>>", "Rc<Root4AppliedCarrier>>"])
 
 test fn w_resolved_children_admit_an_open_leaf_overlay() -> Bool {
-  rust_decl_type_container_overlay_is_admitted(
+  gunbc.rust_decl_type_overlay.rust_decl_type_container_overlay_is_admitted(
     authored_is_leaf: true,
     closed_alias: false,
     resolved_child_count: 1,
   )
-    && !rust_decl_type_container_overlay_is_admitted(
+    && !gunbc.rust_decl_type_overlay.rust_decl_type_container_overlay_is_admitted(
       authored_is_leaf: true,
       closed_alias: false,
       resolved_child_count: 0,
     )
-    && !rust_decl_type_container_overlay_is_admitted(
+    && !gunbc.rust_decl_type_overlay.rust_decl_type_container_overlay_is_admitted(
       authored_is_leaf: true,
       closed_alias: true,
       resolved_child_count: 1,
     )
-    && !rust_decl_type_container_overlay_is_admitted(
+    && !gunbc.rust_decl_type_overlay.rust_decl_type_container_overlay_is_admitted(
       authored_is_leaf: false,
       closed_alias: false,
       resolved_child_count: 1,
     )
 }
 
-test data w_zero_param_alias_use_site_stays_bare: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module root4_closed_alias\n\ntype ProbeQuantity\ntype ProbeScale\ntype ProbeMagnitude\ntype Root4AliasCarrier<Q, S, M> { payload: M }\ntype ClosedCarrierAlias = Root4AliasCarrier<ProbeQuantity, ProbeScale, ProbeMagnitude>\n\nfn witness(items: List<ClosedCarrierAlias>) -> List<ClosedCarrierAlias> {\n  items\n}\n")), "src/root4_closed_alias.rs", ["pub type ClosedCarrierAlias = Rc<Root4AliasCarrier<ProbeQuantity, ProbeScale, ProbeMagnitude>>;", "Rc<Vec<ClosedCarrierAlias>>"], ["ClosedCarrierAlias<", "Vec<Rc<Root4AliasCarrier"])
+test data w_zero_param_alias_use_site_stays_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module root4_closed_alias\n\ntype ProbeQuantity\ntype ProbeScale\ntype ProbeMagnitude\ntype Root4AliasCarrier<Q, S, M> { payload: M }\ntype ClosedCarrierAlias = Root4AliasCarrier<ProbeQuantity, ProbeScale, ProbeMagnitude>\n\nfn witness(items: List<ClosedCarrierAlias>) -> List<ClosedCarrierAlias> {\n  items\n}\n")), "src/root4_closed_alias.rs", ["pub type ClosedCarrierAlias = Rc<Root4AliasCarrier<ProbeQuantity, ProbeScale, ProbeMagnitude>>;", "Rc<Vec<ClosedCarrierAlias>>"], ["ClosedCarrierAlias<", "Vec<Rc<Root4AliasCarrier"])
 
-test data w_unrelated_zero_param_leaf_unchanged: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module root4.unrelated_zero_param\nimport std.nat { Nat }\n\ntype Root4ZeroArityCarrier { count: Nat }\n\nfn witness(items: List<Root4ZeroArityCarrier>) -> Root4ZeroArityCarrier {\n  Root4ZeroArityCarrier { count: 0 }\n}\n")), "src/root4_unrelated_zero_param.rs", ["Vec<Rc<Root4ZeroArityCarrier>>"], ["Root4ZeroArityCarrier<(),", "Root4ZeroArityCarrier<Probe", "< S,"])
+test data w_unrelated_zero_param_leaf_unchanged: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module root4.unrelated_zero_param\nimport std.nat { Nat }\n\ntype Root4ZeroArityCarrier { count: Nat }\n\nfn witness(items: List<Root4ZeroArityCarrier>) -> Root4ZeroArityCarrier {\n  Root4ZeroArityCarrier { count: 0 }\n}\n")), "src/root4_unrelated_zero_param.rs", ["Vec<Rc<Root4ZeroArityCarrier>>"], ["Root4ZeroArityCarrier<(),", "Root4ZeroArityCarrier<Probe", "< S,"])
 
-test data w_positive_int_refined_alias_rhs_stays_bare_nat: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module std.integer_positive_int_probe\nimport std.nat { Nat }\ntype PositiveInt = Nat where gt_zero\n")), "src/std_integer_positive_int_probe.rs", ["pub type PositiveInt = Nat;"], ["Nat<Magnitude>", "Nat<"])
+test data w_positive_int_refined_alias_rhs_stays_bare_nat: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module std.integer_positive_int_probe\nimport std.nat { Nat }\ntype PositiveInt = Nat where gt_zero\n")), "src/std_integer_positive_int_probe.rs", ["pub type PositiveInt = Nat;"], ["Nat<Magnitude>", "Nat<"])

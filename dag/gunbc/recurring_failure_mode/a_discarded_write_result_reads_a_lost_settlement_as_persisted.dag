@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.a_discarded_write_result_reads_a_lost_settlement_as_persisted
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
 
-data a_discarded_write_result_reads_a_lost_settlement_as_persisted: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_discarded_write_result_reads_a_lost_settlement_as_persisted" as NonEmptyStr,
+data a_discarded_write_result_reads_a_lost_settlement_as_persisted: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_discarded_write_result_reads_a_lost_settlement_as_persisted" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: NoRungStated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.NoRungStated },
 
   receipts: [
     "INVALID STATE: belt_commit_outcome_persist ignored the Filesystem.Write result, so the outcome record, the durable capture-settled fact worktree release reads, could be absent while the step reported persisted. HARM: a lost settlement write is indistinguishable from a settled capture; downstream treats the capture as settled or never retries it (silent wrongness, gunbc.design_argument::fail_closed). Found by PR 14235 slice 3 at mitigatable.  DISTINGUISHING FACTS: the effect result was dropped at the call, so nothing in the types or a happy-path run differs; only a failing write shows it. Red-on-main receipt: PR 14235 body, belt_commit_outcome_persist_wet_witness passed on the branch and failed on main (behavioural RED, same cell).",
@@ -16,7 +13,7 @@ data a_discarded_write_result_reads_a_lost_settlement_as_persisted: RecurringFai
   ],
 
   evidence: [
-    DeclarationRef { module_path: "test.claim.roadmap.belt_commit_outcome_persist_wet_witness", decl_name: "live_tree_disposition", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_commit_outcome_persist", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.roadmap.belt_commit_outcome_persist_wet_witness", decl_name: "live_tree_disposition", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_commit_outcome_persist", field: std.decl_ref.WholeDeclaration },
   ],
 }

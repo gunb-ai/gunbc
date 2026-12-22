@@ -1,56 +1,39 @@
 module test.claim.complexity_accumulator_copy_roster_gate_std
 
-import v2.lens.complexity_accumulator_copy.roster_gate {
-  RosterGateDisposition,
-  file_gate_disposition,
-  GateClean,
-  GateSuspectObserved,
-  GateRefusalBudgetExceeded,
-  GateNotEstablished
-}
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.types { String, Int }
-import std.algebra { length }
-import std.error_primitives { pure_dag_seam_unreachable_int }
-import gunbc.guarantee_stall { BoundedPopulation, UncountedNotEnumerable }
-import gunbc.guarantee_stall.accumulator_copy_untyped_combiner_refusals_stall {
-  accumulator_copy_untyped_combiner_refusals_stall
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data std_tranche_string_carrier_debt_count: Int = 7
 
 fn std_change_refusal_ceiling() -> Int {
-  match accumulator_copy_untyped_combiner_refusals_stall.population {
-    BoundedPopulation { members: ms } => length(xs: filter(
+  match gunbc.guarantee_stall.accumulator_copy_untyped_combiner_refusals_stall.accumulator_copy_untyped_combiner_refusals_stall.population {
+    gunbc.guarantee_stall.BoundedPopulation { members: ms } => std.algebra.length(xs: filter(
       xs: ms,
       predicate: m => starts_with(s: m, prefix: "std.change ")
     ))
-    UncountedNotEnumerable { reason: _ } => pure_dag_seam_unreachable_int()
+    gunbc.guarantee_stall.UncountedNotEnumerable { reason: _ } => std.error_primitives.pure_dag_seam_unreachable_int()
   }
 }
 
-fn std_change_disposition_text(d: RosterGateDisposition) -> String {
+fn std_change_disposition_text(d: v2.lens.complexity_accumulator_copy.roster_gate.RosterGateDisposition) -> String {
   match d {
-    GateClean => "clean"
-    GateSuspectObserved { suspects: n } => concat("suspects: ", to_string(value: n))
-    GateRefusalBudgetExceeded { refusals: r, ceiling: c } => concat(
+    v2.lens.complexity_accumulator_copy.roster_gate.GateClean => "clean"
+    v2.lens.complexity_accumulator_copy.roster_gate.GateSuspectObserved { suspects: n } => concat("suspects: ", to_string(value: n))
+    v2.lens.complexity_accumulator_copy.roster_gate.GateRefusalBudgetExceeded { refusals: r, ceiling: c } => concat(
       "refusal-budget-exceeded: refusals=", to_string(value: r), " ceiling=", to_string(value: c)
     )
-    GateNotEstablished { cause: _ } => "not-established (cause not renderable; see gunbc.guarantee_stall.accumulator_copy_roster_gate_bool_names_no_suspect_stall)"
+    v2.lens.complexity_accumulator_copy.roster_gate.GateNotEstablished { cause: _ } => "not-established (cause not renderable; see gunbc.guarantee_stall.accumulator_copy_roster_gate_bool_names_no_suspect_stall)"
   }
 }
 
-test fn roster_std_change_dag_zero_suspects_within_ratchet() -> ProcessExit {
-  let d = file_gate_disposition(
+test fn roster_std_change_dag_zero_suspects_within_ratchet() -> std.process.ProcessExit {
+  let d = v2.lens.complexity_accumulator_copy.roster_gate.file_gate_disposition(
     path: "dag/std/change.dag",
     refusal_ceiling: std_change_refusal_ceiling()
   )
   match d {
-    GateClean => ExitSuccess
-    other => exit_failure(reason: concat(
+    v2.lens.complexity_accumulator_copy.roster_gate.GateClean => std.process.ExitSuccess
+    other => std.process.exit_failure(reason: concat(
       "accumulator-copy roster gate refused dag/std/change.dag -- ",
       std_change_disposition_text(d: other),
       " (ceiling derived from gunbc.guarantee_stall.accumulator_copy_untyped_combiner_refusals_stall std.change members)"

@@ -1,110 +1,94 @@
 module test.claim.fabric.fabric_terminal_contract_witness
 
-import std.durable_exclusive_hold { hold_fence_of }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-import std.durable_compare_and_set { cas_generation_first }
 
-import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
-import std.types { NonEmptyStr, String, Bool, Int }
-import std.measure { money_amount_micro, money_amount_micro_count, hardware_thread_count, second, Second, MoneyRate }
-import std.content_hash { content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.identity { FabricIdentity, fabric_identity_key, DemandKey, WorkKey, OfferKey }
-import product.fabric.work { MaterializedProgram, CapacityClass, ControlPlaneCapacity, Shape, HardRequirements, Work, WorkContract, ExecutionRequirements, WorkStep, derive_work_key, work_for, ReceiptSatisfiable, IdempotentUnderKey, OpaqueEffects, declared_terminal_obligations, WarmResidencyRequired }
-import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, demand_work, demand_reservation_price, demand_maximum_buy_order, admission_terms, debt_payoff_objective }
-import product.fabric.supply { UnobservedSupply, SupplierOffer, QuotedPerSecond, offer_quote_amount, offer_quote_currency, ObservedSupply, QuotedSupply }
-import product.fabric.execution { execution_lease_identity, Attempt, InitialAttempt, InfrastructureRetry, CapabilityEscalation, LeaseIdentity, Receipt, ExecutionReceipt, ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, ReceiptAdmissible, ReceiptFromDifferentLease, ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale, admit_receipt_for_grant }
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fixture_shape: Shape = Shape {
-  hard: HardRequirements { threads: hardware_thread_count(8) },
-  envelope: unstated_envelope(),
+data fixture_shape: product.fabric.work.Shape = product.fabric.work.Shape {
+  hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(8) },
+  envelope: product.fabric.envelope.unstated_envelope(),
 }
 
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: ControlPlaneCapacity,
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.ControlPlaneCapacity,
   shape: fixture_shape,
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-data fixture_contract: WorkContract = WorkContract {
-  execution: MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-abc", runtime_closure: "toolchain-rust-1.89" },
-  steps: [WorkStep { step_id: "floor", resumability: ReceiptSatisfiable }],
+data fixture_contract: product.fabric.work.WorkContract = product.fabric.work.WorkContract {
+  execution: product.fabric.work.MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-abc", runtime_closure: "toolchain-rust-1.89" },
+  steps: [product.fabric.work.WorkStep { step_id: "floor", resumability: product.fabric.work.ReceiptSatisfiable }],
   inputs: "manifest-inputs-1",
   effect_contract: "effects-read-only",
   output_contract: "outputs-verdict",
-  output_obligations: declared_terminal_obligations(ids: ["outputs-verdict"]),
+  output_obligations: product.fabric.work.declared_terminal_obligations(ids: ["outputs-verdict"]),
 }
 
-data fixture_work_key: WorkKey = derive_work_key(
+data fixture_work_key: product.fabric.identity.WorkKey = product.fabric.work.derive_work_key(
   contract: fixture_contract,
   requirements: fixture_requirements,
 )
 
-fn work_for_principal(p: NonEmptyStr) -> Work<NonEmptyStr> {
-  work_for(principal: p, contract: fixture_contract, requirements: fixture_requirements)
+fn work_for_principal(p: std.types.NonEmptyStr) -> product.fabric.work.Work<std.types.NonEmptyStr> {
+  product.fabric.work.work_for(principal: p, contract: fixture_contract, requirements: fixture_requirements)
 }
 
-data other_source_contract: WorkContract = WorkContract {
-  execution: MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-DIFFERENT", runtime_closure: "toolchain-rust-1.89" },
-  steps: [WorkStep { step_id: "floor", resumability: ReceiptSatisfiable }],
+data other_source_contract: product.fabric.work.WorkContract = product.fabric.work.WorkContract {
+  execution: product.fabric.work.MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-DIFFERENT", runtime_closure: "toolchain-rust-1.89" },
+  steps: [product.fabric.work.WorkStep { step_id: "floor", resumability: product.fabric.work.ReceiptSatisfiable }],
   inputs: "manifest-inputs-1",
   effect_contract: "effects-read-only",
   output_contract: "outputs-verdict",
-  output_obligations: declared_terminal_obligations(ids: ["outputs-verdict"]),
+  output_obligations: product.fabric.work.declared_terminal_obligations(ids: ["outputs-verdict"]),
 }
 
-data bigger_shape_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: ControlPlaneCapacity,
-  shape: Shape {
-    hard: HardRequirements { threads: hardware_thread_count(64) },
-    envelope: unstated_envelope(),
+data bigger_shape_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.ControlPlaneCapacity,
+  shape: product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(64) },
+    envelope: product.fabric.envelope.unstated_envelope(),
   },
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-data other_runtime_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: ControlPlaneCapacity,
+data other_runtime_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.ControlPlaneCapacity,
   shape: fixture_shape,
   capabilities: "linux-amd64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-fn buy_terms(reservation: Int, ceiling: Int) -> BuyTerms {
-  BuyTerms {
+fn buy_terms(reservation: Int, ceiling: Int) -> product.fabric.demand.BuyTerms {
+  product.fabric.demand.BuyTerms {
     budget_account: "acct-fleet",
-    currency: Usd,
-    reservation_price: money_amount_micro(reservation),
-    maximum_buy_order: money_amount_micro(ceiling),
+    currency: extdeps.currency.currency.Usd,
+    reservation_price: std.measure.money_amount_micro(reservation),
+    maximum_buy_order: std.measure.money_amount_micro(ceiling),
   }
 }
 
 fn demand_from_binding(
-  key: DemandKey,
-  provenance: NonEmptyStr,
+  key: product.fabric.identity.DemandKey,
+  provenance: std.types.NonEmptyStr,
   reservation: Int,
   ceiling: Int,
-) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: "operator", key: key },
-    work: FabricIdentity { principal: "operator", key: fixture_work_key },
+) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: "operator", key: key },
+    work: product.fabric.identity.FabricIdentity { principal: "operator", key: fixture_work_key },
     origin: provenance,
     submitted_at: "2026-08-18T00:00:00Z",
-    admission: admission_terms(buy: buy_terms(reservation: reservation, ceiling: ceiling), deadline: none, objective: debt_payoff_objective),
-    satisfaction: SatisfactionRequirement {
+    admission: product.fabric.demand.admission_terms(buy: buy_terms(reservation: reservation, ceiling: ceiling), deadline: none, objective: product.fabric.demand.debt_payoff_objective),
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -112,14 +96,14 @@ fn demand_from_binding(
   }
 }
 
-data github_binding_demand: Demand<NonEmptyStr> = demand_from_binding(
+data github_binding_demand: product.fabric.demand.Demand<std.types.NonEmptyStr> = demand_from_binding(
   key: "demand-gh-1",
   provenance: "github:pull/8387/head",
   reservation: 500,
   ceiling: 1000,
 )
 
-data gitlab_binding_demand: Demand<NonEmptyStr> = demand_from_binding(
+data gitlab_binding_demand: product.fabric.demand.Demand<std.types.NonEmptyStr> = demand_from_binding(
   key: "demand-gl-1",
   provenance: "gitlab:merge_request/42/head",
   reservation: 250,
@@ -127,49 +111,49 @@ data gitlab_binding_demand: Demand<NonEmptyStr> = demand_from_binding(
 )
 
 test fn two_bindings_project_into_one_work_identity() -> Bool {
-  fabric_identity_key(id: demand_work(d: github_binding_demand))
-    == fabric_identity_key(id: demand_work(d: gitlab_binding_demand))
+  product.fabric.identity.fabric_identity_key(id: product.fabric.demand.demand_work(d: github_binding_demand))
+    == product.fabric.identity.fabric_identity_key(id: product.fabric.demand.demand_work(d: gitlab_binding_demand))
     && github_binding_demand.origin != gitlab_binding_demand.origin
-    && fabric_identity_key(id: github_binding_demand.id)
-      != fabric_identity_key(id: gitlab_binding_demand.id)
+    && product.fabric.identity.fabric_identity_key(id: github_binding_demand.id)
+      != product.fabric.identity.fabric_identity_key(id: gitlab_binding_demand.id)
 }
 
 test fn one_changed_semantic_input_changes_the_work_key() -> Bool {
-  derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
-    != derive_work_key(contract: other_source_contract, requirements: fixture_requirements)
+  product.fabric.work.derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
+    != product.fabric.work.derive_work_key(contract: other_source_contract, requirements: fixture_requirements)
 }
 
 test fn changed_execution_requirements_change_the_work_key() -> Bool {
-  derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
-    != derive_work_key(contract: fixture_contract, requirements: other_runtime_requirements)
+  product.fabric.work.derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
+    != product.fabric.work.derive_work_key(contract: fixture_contract, requirements: other_runtime_requirements)
 }
 
 test fn identical_contracts_derive_one_key_regardless_of_who_asked() -> Bool {
-  derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
-    == derive_work_key(
-      contract: WorkContract {
-        execution: MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-abc", runtime_closure: "toolchain-rust-1.89" },
-        steps: [WorkStep { step_id: "floor", resumability: ReceiptSatisfiable }],
+  product.fabric.work.derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
+    == product.fabric.work.derive_work_key(
+      contract: product.fabric.work.WorkContract {
+        execution: product.fabric.work.MaterializedProgram { program: "gunbc-required-floor", source: "sha256:tree-abc", runtime_closure: "toolchain-rust-1.89" },
+        steps: [product.fabric.work.WorkStep { step_id: "floor", resumability: product.fabric.work.ReceiptSatisfiable }],
         inputs: "manifest-inputs-1",
         effect_contract: "effects-read-only",
         output_contract: "outputs-verdict",
-        output_obligations: declared_terminal_obligations(ids: ["outputs-verdict"]),
+        output_obligations: product.fabric.work.declared_terminal_obligations(ids: ["outputs-verdict"]),
       },
       requirements: fixture_requirements,
     )
 }
 
 test fn a_different_machine_shape_changes_the_work_key() -> Bool {
-  derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
-    != derive_work_key(contract: fixture_contract, requirements: bigger_shape_requirements)
+  product.fabric.work.derive_work_key(contract: fixture_contract, requirements: fixture_requirements)
+    != product.fabric.work.derive_work_key(contract: fixture_contract, requirements: bigger_shape_requirements)
 }
 
 test fn cost_terms_differ_without_forking_work() -> Bool {
-  money_amount_micro_count(m: demand_reservation_price(d: github_binding_demand)) == 500
-    && money_amount_micro_count(m: demand_reservation_price(d: gitlab_binding_demand)) == 250
-    && money_amount_micro_count(m: demand_maximum_buy_order(d: github_binding_demand)) == 1000
-    && (demand_work(d: github_binding_demand).key as String)
-      == (demand_work(d: gitlab_binding_demand).key as String)
+  std.measure.money_amount_micro_count(m: product.fabric.demand.demand_reservation_price(d: github_binding_demand)) == 500
+    && std.measure.money_amount_micro_count(m: product.fabric.demand.demand_reservation_price(d: gitlab_binding_demand)) == 250
+    && std.measure.money_amount_micro_count(m: product.fabric.demand.demand_maximum_buy_order(d: github_binding_demand)) == 1000
+    && (product.fabric.demand.demand_work(d: github_binding_demand).key as String)
+      == (product.fabric.demand.demand_work(d: gitlab_binding_demand).key as String)
 }
 
 test fn principals_do_not_share_work_identity() -> Bool {
@@ -179,34 +163,34 @@ test fn principals_do_not_share_work_identity() -> Bool {
     && (mine.id.principal as String) != (theirs.id.principal as String)
 }
 
-data owned_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
-  id: FabricIdentity { principal: "operator", key: "offer-srv3-slot" },
+data owned_offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> = product.fabric.supply.SupplierOffer {
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "offer-srv3-slot" },
   executor: "srv3",
-  route: fixture_route(),
+  route: test.claim.fabric.provider_use_fixture.fixture_route(),
   shape: fixture_shape,
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
   quantity_bound: 1,
   ready_at: "2026-08-18T00:00:00Z",
-  quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(0), currency: Usd }),
-  billing_quantum: second(count: 0),
-  evidence: ObservedSupply { observed_at: "2026-08-18T00:00:00Z", receipt: "obs-srv3-1" },
+  quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(0), currency: extdeps.currency.currency.Usd }),
+  billing_quantum: std.measure.second(count: 0),
+  evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-08-18T00:00:00Z", receipt: "obs-srv3-1" },
 }
 
-data rented_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
-  id: FabricIdentity { principal: "operator", key: "offer-rented-1" },
+data rented_offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> = product.fabric.supply.SupplierOffer {
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "offer-rented-1" },
   executor: "rented-pool",
-  route: fixture_route(),
+  route: test.claim.fabric.provider_use_fixture.fixture_route(),
   shape: fixture_shape,
   capabilities: "linux-arm64",
   trust_domain: "rented",
-  isolation: shared_kernel_sandbox_profile(),
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
   quantity_bound: 64,
   ready_at: "2026-08-18T00:04:00Z",
-  quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(900), currency: Usd }),
-  billing_quantum: second(count: 0),
-  evidence: QuotedSupply {
+  quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(900), currency: extdeps.currency.currency.Usd }),
+  billing_quantum: std.measure.second(count: 0),
+  evidence: product.fabric.supply.QuotedSupply {
     quoted_at: "2026-08-18T00:00:00Z",
     valid_until: "2026-08-18T01:00:00Z",
     receipt: "quote-rented-1",
@@ -214,45 +198,45 @@ data rented_offer: SupplierOffer<NonEmptyStr> = SupplierOffer {
 }
 
 test fn owned_supply_states_zero_rather_than_absent() -> Bool {
-  money_amount_micro_count(m: offer_quote_amount(q: owned_offer.quote)) == 0
-    && money_amount_micro_count(m: offer_quote_amount(q: rented_offer.quote)) == 900
-    && offer_quote_currency(q: owned_offer.quote) == Usd
+  std.measure.money_amount_micro_count(m: product.fabric.supply.offer_quote_amount(q: owned_offer.quote)) == 0
+    && std.measure.money_amount_micro_count(m: product.fabric.supply.offer_quote_amount(q: rented_offer.quote)) == 900
+    && product.fabric.supply.offer_quote_currency(q: owned_offer.quote) == extdeps.currency.currency.Usd
     && owned_offer.quantity_bound == 1
     && rented_offer.quantity_bound == 64
 }
 
 test fn observed_and_quoted_supply_share_one_offer_type() -> Bool {
   match owned_offer.evidence {
-    ObservedSupply { observed_at: _, receipt: _ } =>
+    product.fabric.supply.ObservedSupply { observed_at: _, receipt: _ } =>
       match rented_offer.evidence {
-        QuotedSupply { quoted_at: _, valid_until: _, receipt: _ } => true
-        ObservedSupply { observed_at: _, receipt: _ } => false
-        UnobservedSupply { obligation: _ } => false
+        product.fabric.supply.QuotedSupply { quoted_at: _, valid_until: _, receipt: _ } => true
+        product.fabric.supply.ObservedSupply { observed_at: _, receipt: _ } => false
+        product.fabric.supply.UnobservedSupply { obligation: _ } => false
       }
-    QuotedSupply { quoted_at: _, valid_until: _, receipt: _ } => false
-    UnobservedSupply { obligation: _ } => false
+    product.fabric.supply.QuotedSupply { quoted_at: _, valid_until: _, receipt: _ } => false
+    product.fabric.supply.UnobservedSupply { obligation: _ } => false
   }
 }
 
-data lease_gen_9: LeaseIdentity = execution_lease_identity(
+data lease_gen_9: product.fabric.execution.LeaseIdentity = product.fabric.execution.execution_lease_identity(
   resource: "lease-attempt-1",
-  resource_fingerprint: content_hash_of_value(value: "srv3-slot-2"),
+  resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-2"),
   generation: 9)
 
-data first_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "operator", key: "attempt-1" },
-  work: FabricIdentity { principal: "operator", key: fixture_work_key },
-  lineage: InitialAttempt {
-    initiating_demand: FabricIdentity { principal: "operator", key: "demand-gh-1" },
+data first_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-1" },
+  work: product.fabric.identity.FabricIdentity { principal: "operator", key: fixture_work_key },
+  lineage: product.fabric.execution.InitialAttempt {
+    initiating_demand: product.fabric.identity.FabricIdentity { principal: "operator", key: "demand-gh-1" },
   },
   created_at: "2026-08-18T00:00:00Z",
 }
 
-data retry_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "operator", key: "attempt-2" },
-  work: FabricIdentity { principal: "operator", key: fixture_work_key },
-  lineage: InfrastructureRetry {
-    prior_attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
+data retry_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-2" },
+  work: product.fabric.identity.FabricIdentity { principal: "operator", key: fixture_work_key },
+  lineage: product.fabric.execution.InfrastructureRetry {
+    prior_attempt: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-1" },
     cause_receipt: "obs-worker-lost-1",
   },
   created_at: "2026-08-18T00:10:00Z",
@@ -262,19 +246,19 @@ test fn retry_is_a_new_attempt_naming_its_cause() -> Bool {
   (first_attempt.id.key as String) != (retry_attempt.id.key as String)
     && (first_attempt.work.key as String) == (retry_attempt.work.key as String)
     && match retry_attempt.lineage {
-      InfrastructureRetry { prior_attempt: prior, cause_receipt: _ } =>
+      product.fabric.execution.InfrastructureRetry { prior_attempt: prior, cause_receipt: _ } =>
         (prior.key as String) == (first_attempt.id.key as String)
-      InitialAttempt { initiating_demand: _ } => false
-      CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => false
+      product.fabric.execution.InitialAttempt { initiating_demand: _ } => false
+      product.fabric.execution.CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => false
       RequestedReexecution { initiating_demand: _ } => false
     }
 }
 
-data escalated_attempt: Attempt<NonEmptyStr> = Attempt {
-  id: FabricIdentity { principal: "operator", key: "attempt-3" },
-  work: FabricIdentity { principal: "operator", key: fixture_work_key },
-  lineage: CapabilityEscalation {
-    prior_attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
+data escalated_attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr> = product.fabric.execution.Attempt {
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-3" },
+  work: product.fabric.identity.FabricIdentity { principal: "operator", key: fixture_work_key },
+  lineage: product.fabric.execution.CapabilityEscalation {
+    prior_attempt: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-1" },
     cause_receipt: "obs-local-model-terminal-1",
   },
   created_at: "2026-08-18T00:20:00Z",
@@ -287,65 +271,65 @@ test fn escalation_is_a_new_attempt_at_the_same_work() -> Bool {
 
 test fn escalation_names_the_attempt_it_escalated_from() -> Bool {
   match escalated_attempt.lineage {
-    CapabilityEscalation { prior_attempt: prior, cause_receipt: _ } =>
+    product.fabric.execution.CapabilityEscalation { prior_attempt: prior, cause_receipt: _ } =>
       (prior.key as String) == (first_attempt.id.key as String)
-    InitialAttempt { initiating_demand: _ } => false
-    InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => false
+    product.fabric.execution.InitialAttempt { initiating_demand: _ } => false
+    product.fabric.execution.InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => false
     RequestedReexecution { initiating_demand: _ } => false
   }
 }
 
 test fn escalation_and_infrastructure_retry_do_not_read_as_each_other() -> Bool {
   let escalation_is_not_a_retry = match escalated_attempt.lineage {
-    InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => false
+    product.fabric.execution.InfrastructureRetry { prior_attempt: _, cause_receipt: _ } => false
     _ => true
   }
   let retry_is_not_an_escalation = match retry_attempt.lineage {
-    CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => false
+    product.fabric.execution.CapabilityEscalation { prior_attempt: _, cause_receipt: _ } => false
     _ => true
   }
   escalation_is_not_a_retry && retry_is_not_an_escalation
 }
 
-data stale_receipt: Receipt<NonEmptyStr> = Receipt {
-  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
-  id: FabricIdentity { principal: "operator", key: "receipt-1" },
-  attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
-  lease: execution_lease_identity(
+data stale_receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr> = product.fabric.execution.Receipt {
+  acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "receipt-1" },
+  attempt: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-1" },
+  lease: product.fabric.execution.execution_lease_identity(
     resource: "lease-attempt-1",
-    resource_fingerprint: content_hash_of_value(value: "srv3-slot-2"),
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-2"),
     generation: 8),
-  payload: ExecutionReceipt {
+  payload: product.fabric.execution.ExecutionReceipt {
     step_id: "floor",
-    outputs: content_hash_of_value(value: "outputs-1"),
-    billable: second(count: 3600),
+    outputs: std.content_hash.content_hash_of_value(value: "outputs-1"),
+    billable: std.measure.second(count: 3600),
     completed_at: "2026-08-18T01:00:00Z",
   },
 }
 
-fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
-  match fixture_permit_for(
+fn fixture_grant() -> product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>? {
+  match test.claim.fabric.provider_use_fixture.fixture_permit_for(
     route: owned_offer.route,
     offer: owned_offer.id,
     demand: github_binding_demand.id,
-    work: FabricIdentity { principal: "operator", key: fixture_work_key },
+    work: (product.fabric.identity.FabricIdentity { principal: "operator", key: fixture_work_key }),
   ) {
     Absent => none
     Present { value: permit } => Present {
-      value: ExecutionGrant {
-        id: FabricIdentity { principal: "operator", key: "grant-1" },
-        object: FabricGrantObject { offer: owned_offer.id, quote: owned_offer.quote },
-        context: FabricGrantContext {
+      value: product.fabric.execution.ExecutionGrant {
+        id: product.fabric.identity.FabricIdentity { principal: "operator", key: "grant-1" },
+        object: product.fabric.execution.FabricGrantObject { offer: owned_offer.id, quote: owned_offer.quote },
+        context: product.fabric.execution.FabricGrantContext {
           demand: github_binding_demand.id,
-          work: FabricIdentity { principal: "operator", key: fixture_work_key },
+          work: product.fabric.identity.FabricIdentity { principal: "operator", key: fixture_work_key },
           attempt: first_attempt.id,
           executor: "srv3",
           lease: lease_gen_9,
-          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
+          acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
           issued_at: "2026-08-18T01:00:00Z",
-          maximum_liability: money_amount_micro(1000000),
+          maximum_liability: std.measure.money_amount_micro(1000000),
         },
-        evidence: FabricGrantEvidence {
+        evidence: product.fabric.execution.FabricGrantEvidence {
           fungibility_receipt: "fungibility-1",
           offer_authority: "offer-authority-1",
           resource_conservation: "resource-conservation-1",
@@ -360,58 +344,58 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
   }
 }
 
-data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
-  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
-  id: FabricIdentity { principal: "operator", key: "receipt-2" },
-  attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
-  lease: execution_lease_identity(
+data other_slice_receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr> = product.fabric.execution.Receipt {
+  acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "receipt-2" },
+  attempt: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-1" },
+  lease: product.fabric.execution.execution_lease_identity(
     resource: "lease-attempt-1",
-    resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
+    resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
     generation: 9),
-  payload: ExecutionReceipt {
+  payload: product.fabric.execution.ExecutionReceipt {
     step_id: "floor",
-    outputs: content_hash_of_value(value: "outputs-2"),
-    billable: second(count: 3600),
+    outputs: std.content_hash.content_hash_of_value(value: "outputs-2"),
+    billable: std.measure.second(count: 3600),
     completed_at: "2026-08-18T01:00:00Z",
   },
 }
 
-data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
-  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
-  id: FabricIdentity { principal: "other-tenant", key: "receipt-4" },
-  attempt: FabricIdentity { principal: "other-tenant", key: "attempt-1" },
+data foreign_principal_receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr> = product.fabric.execution.Receipt {
+  acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
+  id: product.fabric.identity.FabricIdentity { principal: "other-tenant", key: "receipt-4" },
+  attempt: product.fabric.identity.FabricIdentity { principal: "other-tenant", key: "attempt-1" },
   lease: lease_gen_9,
-  payload: ExecutionReceipt {
+  payload: product.fabric.execution.ExecutionReceipt {
     step_id: "floor",
-    outputs: content_hash_of_value(value: "outputs-4"),
-    billable: second(count: 3600),
+    outputs: std.content_hash.content_hash_of_value(value: "outputs-4"),
+    billable: std.measure.second(count: 3600),
     completed_at: "2026-08-18T01:00:00Z",
   },
 }
 
-data foreign_attempt_receipt: Receipt<NonEmptyStr> = Receipt {
-  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
-  id: FabricIdentity { principal: "operator", key: "receipt-3" },
-  attempt: FabricIdentity { principal: "operator", key: "attempt-99" },
+data foreign_attempt_receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr> = product.fabric.execution.Receipt {
+  acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "receipt-3" },
+  attempt: product.fabric.identity.FabricIdentity { principal: "operator", key: "attempt-99" },
   lease: lease_gen_9,
-  payload: ExecutionReceipt {
+  payload: product.fabric.execution.ExecutionReceipt {
     step_id: "floor",
-    outputs: content_hash_of_value(value: "outputs-3"),
-    billable: second(count: 3600),
+    outputs: std.content_hash.content_hash_of_value(value: "outputs-3"),
+    billable: std.measure.second(count: 3600),
     completed_at: "2026-08-18T01:00:00Z",
   },
 }
 
-fn admission_label(r: Receipt<NonEmptyStr>) -> NonEmptyStr {
+fn admission_label(r: product.fabric.execution.Receipt<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match fixture_grant() {
     Absent => "no-permit"
     Present { value: g } =>
-      match admit_receipt_for_grant(r: r, g: g) {
-        ReceiptAdmissible => "admissible"
-        ReceiptFromDifferentLease => "different-lease"
-        ReceiptFromDifferentAttempt => "different-attempt"
-        ReceiptFingerprintIncomparable => "fingerprint-incomparable"
-        ReceiptGenerationStale { presented: _, current: _ } => "generation-stale"
+      match product.fabric.execution.admit_receipt_for_grant(r: r, g: g) {
+        product.fabric.execution.ReceiptAdmissible => "admissible"
+        product.fabric.execution.ReceiptFromDifferentLease => "different-lease"
+        product.fabric.execution.ReceiptFromDifferentAttempt => "different-attempt"
+        product.fabric.execution.ReceiptFingerprintIncomparable => "fingerprint-incomparable"
+        product.fabric.execution.ReceiptGenerationStale { presented: _, current: _ } => "generation-stale"
       }
   }
 }
@@ -426,15 +410,15 @@ test fn a_receipt_from_another_principal_is_not_the_same_attempt() -> Bool {
   admission_label(r: foreign_principal_receipt) == "different-attempt"
 }
 
-data granted_lease_receipt: Receipt<NonEmptyStr> = Receipt {
-  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
-  id: FabricIdentity { principal: "operator", key: "receipt-ok" },
+data granted_lease_receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr> = product.fabric.execution.Receipt {
+  acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
+  id: product.fabric.identity.FabricIdentity { principal: "operator", key: "receipt-ok" },
   attempt: first_attempt.id,
   lease: lease_gen_9,
-  payload: ExecutionReceipt {
+  payload: product.fabric.execution.ExecutionReceipt {
     step_id: "floor",
-    outputs: content_hash_of_value(value: "outputs-ok"),
-    billable: second(count: 10),
+    outputs: std.content_hash.content_hash_of_value(value: "outputs-ok"),
+    billable: std.measure.second(count: 10),
     completed_at: "2026-08-18T01:00:00Z",
   },
 }
@@ -443,36 +427,36 @@ test fn a_receipt_from_the_granted_lease_is_admissible() -> Bool {
   match fixture_grant() {
     Absent => false
     Present { value: g } =>
-      match admit_receipt_for_grant(r: granted_lease_receipt, g: g) {
-        ReceiptAdmissible => true
-        ReceiptFromDifferentLease => false
-        ReceiptFromDifferentAttempt => false
-        ReceiptFingerprintIncomparable => false
-        ReceiptGenerationStale { presented: _, current: _ } => false
+      match product.fabric.execution.admit_receipt_for_grant(r: granted_lease_receipt, g: g) {
+        product.fabric.execution.ReceiptAdmissible => true
+        product.fabric.execution.ReceiptFromDifferentLease => false
+        product.fabric.execution.ReceiptFromDifferentAttempt => false
+        product.fabric.execution.ReceiptFingerprintIncomparable => false
+        product.fabric.execution.ReceiptGenerationStale { presented: _, current: _ } => false
       }
   }
 }
 
-fn resumability_tier_of(step: WorkStep) -> NonEmptyStr {
+fn resumability_tier_of(step: product.fabric.work.WorkStep) -> std.types.NonEmptyStr {
   match step.resumability {
-    ReceiptSatisfiable => "receipt-satisfiable"
-    IdempotentUnderKey { idempotency_key: _ } => "idempotent-under-key"
-    OpaqueEffects { reason: _ } => "opaque-effects"
+    product.fabric.work.ReceiptSatisfiable => "receipt-satisfiable"
+    product.fabric.work.IdempotentUnderKey { idempotency_key: _ } => "idempotent-under-key"
+    product.fabric.work.OpaqueEffects { reason: _ } => "opaque-effects"
   }
 }
 
 test fn resumability_is_declared_not_assumed() -> Bool {
-  let satisfiable = resumability_tier_of(step: WorkStep {
+  let satisfiable = resumability_tier_of(step: product.fabric.work.WorkStep {
     step_id: "build",
-    resumability: ReceiptSatisfiable,
+    resumability: product.fabric.work.ReceiptSatisfiable,
   })
-  let idempotent_tier = resumability_tier_of(step: WorkStep {
+  let idempotent_tier = resumability_tier_of(step: product.fabric.work.WorkStep {
     step_id: "deploy",
-    resumability: IdempotentUnderKey { idempotency_key: content_hash_of_value(value: "deploy-1") },
+    resumability: product.fabric.work.IdempotentUnderKey { idempotency_key: std.content_hash.content_hash_of_value(value: "deploy-1") },
   })
-  let opaque = resumability_tier_of(step: WorkStep {
+  let opaque = resumability_tier_of(step: product.fabric.work.WorkStep {
     step_id: "arbitrary-shell",
-    resumability: OpaqueEffects { reason: "foreign workflow step declares no effects" },
+    resumability: product.fabric.work.OpaqueEffects { reason: "foreign workflow step declares no effects" },
   })
   satisfiable == "receipt-satisfiable"
     && idempotent_tier == "idempotent-under-key"

@@ -1,49 +1,28 @@
 module test.claim.app_attest_sample_decode_witness
 
-import std.types { Int, String, List, NonEmptyStr }
-import std.measure { byte_size_count }
-import std.encoding { base64_decode, Standard }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256 }
-import extdeps.standards.rfc_8949 {
-  CborValue, CborTextString, CborByteString, CborArray, CborMap, CborSimple,
-  CborDocumentDecoded, CborDocumentRefused, cbor_decode_document,
-  CborMemberFound, cbor_map_unique_text_member, cbor_byte_string_octets, cbor_text_string_value, cbor_array_items,
-}
-import extdeps.standards.rfc_9052 { CoseEc2P256KeyRead, CoseEc2P256KeyRefused, cose_ec2_p256_key }
-import extdeps.standards.webauthn_authenticator_data {
-  AuthenticatorData, AuthenticatorDataDecoded, AuthenticatorDataRefused, decode_authenticator_data,
-  AuthenticatorDataTruncated, AuthenticatorDataTrailingOctets,
-  AuthenticatorDataPrefixDecoded, AuthenticatorDataPrefixRefused, decode_authenticator_data_prefix,
-}
-import extdeps.apple.app_attest { app_attest_app_id, AppIdPrefix }
-import extdeps.apple.app_attest_sample_ios_14_4 {
-  sample_attestation_octets, sample_assertion_octets, sample_key_id_b64, sample_team_identifier, sample_bundle_identifier,
-  sample_assertion_counter,
-}
 
-fn octets_or_empty(b64: String) -> List<Int> {
-  match base64_decode(s: b64, variant: Standard) {
+fn octets_or_empty(b64: String) -> std.types.List<Int> {
+  match std.encoding.base64_decode(s: b64, variant: std.encoding.Standard) {
     Present { value: o } => o
     Absent => []
   }
 }
 
-fn sample_ascii(s: String) -> List<Int> {
-  bytes_octets(b: utf8_encode_bytes(s: s))
+fn sample_ascii(s: String) -> std.types.List<Int> {
+  std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: s))
 }
 
-fn sample_attestation() -> CborValue {
-  match cbor_decode_document(octets: sample_attestation_octets) {
-    CborDocumentDecoded { value: v } => v
-    CborDocumentRefused { cause: _ } => CborSimple { value: 23 }
+fn sample_attestation() -> extdeps.standards.rfc_8949.CborValue {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets) {
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: v } => v
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => extdeps.standards.rfc_8949.CborSimple { value: 23 }
   }
 }
 
-fn member_octets(v: CborValue, key: String) -> List<Int> {
-  match cbor_map_unique_text_member(v: v, key: key) {
-    CborMemberFound { value: m } =>
-      match cbor_byte_string_octets(v: m) {
+fn member_octets(v: extdeps.standards.rfc_8949.CborValue, key: String) -> std.types.List<Int> {
+  match extdeps.standards.rfc_8949.cbor_map_unique_text_member(v: v, key: key) {
+    extdeps.standards.rfc_8949.CborMemberFound { value: m } =>
+      match extdeps.standards.rfc_8949.cbor_byte_string_octets(v: m) {
         Present { value: o } => o
         Absent => []
       }
@@ -51,34 +30,34 @@ fn member_octets(v: CborValue, key: String) -> List<Int> {
   }
 }
 
-fn member_value(v: CborValue, key: String) -> CborValue {
-  match cbor_map_unique_text_member(v: v, key: key) {
-    CborMemberFound { value: m } => m
-    _ => CborSimple { value: 23 }
+fn member_value(v: extdeps.standards.rfc_8949.CborValue, key: String) -> extdeps.standards.rfc_8949.CborValue {
+  match extdeps.standards.rfc_8949.cbor_map_unique_text_member(v: v, key: key) {
+    extdeps.standards.rfc_8949.CborMemberFound { value: m } => m
+    _ => extdeps.standards.rfc_8949.CborSimple { value: 23 }
   }
 }
 
 test fn the_sample_attestation_decodes_to_apples_shape() -> Bool {
   let att = sample_attestation()
-  let fmt = match cbor_text_string_value(v: member_value(v: att, key: "fmt")) {
+  let fmt = match extdeps.standards.rfc_8949.cbor_text_string_value(v: member_value(v: att, key: "fmt")) {
     Present { value: t } => t
     Absent => ""
   }
   let stmt = member_value(v: att, key: "attStmt")
-  let x5c = match cbor_array_items(v: member_value(v: stmt, key: "x5c")) {
+  let x5c = match extdeps.standards.rfc_8949.cbor_array_items(v: member_value(v: stmt, key: "x5c")) {
     Present { value: items } => items
     Absent => []
   }
   let leaf_len = match x5c |> get(0) {
     null => 0
-    c => count(match cbor_byte_string_octets(v: c) {
+    c => count(match extdeps.standards.rfc_8949.cbor_byte_string_octets(v: c) {
       Present { value: o } => o
       Absent => []
     })
   }
   let ca_len = match x5c |> get(1) {
     null => 0
-    c => count(match cbor_byte_string_octets(v: c) {
+    c => count(match extdeps.standards.rfc_8949.cbor_byte_string_octets(v: c) {
       Present { value: o } => o
       Absent => []
     })
@@ -88,10 +67,10 @@ test fn the_sample_attestation_decodes_to_apples_shape() -> Bool {
     && count(member_octets(v: att, key: "authData")) == 164
 }
 
-fn sample_auth_data() -> AuthenticatorData? {
-  match decode_authenticator_data(octets: member_octets(v: sample_attestation(), key: "authData")) {
-    AuthenticatorDataDecoded { data: d } => Present { value: d }
-    AuthenticatorDataRefused { cause: _ } => none
+fn sample_auth_data() -> extdeps.standards.webauthn_authenticator_data.AuthenticatorData? {
+  match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data(octets: member_octets(v: sample_attestation(), key: "authData")) {
+    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataDecoded { data: d } => Present { value: d }
+    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataRefused { cause: _ } => none
   }
 }
 
@@ -105,7 +84,7 @@ test fn the_sample_auth_data_carries_apples_facts() -> Bool {
           d.flags.attested_credential_data_included && !d.flags.extension_data_included
             && d.sign_count == 0
             && c.aaguid == sample_ascii(s: "appattestdevelop")
-            && c.credential_id == octets_or_empty(b64: sample_key_id_b64)
+            && c.credential_id == octets_or_empty(b64: extdeps.apple.app_attest_sample_ios_14_4.sample_key_id_b64)
             && match d.extensions {
               Absent => true
               Present { value: _ } => false
@@ -118,7 +97,7 @@ test fn the_sample_rp_id_hash_is_sha256_of_the_app_id() -> Bool {
   match sample_auth_data() {
     Absent => false
     Present { value: d } =>
-      d.rp_id_hash == sha256(message: sample_ascii(s: app_attest_app_id(prefix: sample_team_identifier as AppIdPrefix, bundle_id: sample_bundle_identifier) as String))
+      d.rp_id_hash == extdeps.crypto.sha2.sha256(message: sample_ascii(s: extdeps.apple.app_attest.app_attest_app_id(prefix: extdeps.apple.app_attest_sample_ios_14_4.sample_team_identifier as extdeps.apple.app_attest.AppIdPrefix, bundle_id: extdeps.apple.app_attest_sample_ios_14_4.sample_bundle_identifier) as String))
   }
 }
 
@@ -129,30 +108,30 @@ test fn the_sample_credential_key_hashes_to_the_key_id() -> Bool {
       match d.attested_credential {
         Absent => false
         Present { value: c } =>
-          match cose_ec2_p256_key(key: c.credential_public_key) {
-            CoseEc2P256KeyRefused { cause: _ } => false
-            CoseEc2P256KeyRead { sec1_uncompressed: pt } =>
-              count(pt) == 65 && sha256(message: pt) == octets_or_empty(b64: sample_key_id_b64)
+          match extdeps.standards.rfc_9052.cose_ec2_p256_key(key: c.credential_public_key) {
+            extdeps.standards.rfc_9052.CoseEc2P256KeyRefused { cause: _ } => false
+            extdeps.standards.rfc_9052.CoseEc2P256KeyRead { sec1_uncompressed: pt } =>
+              count(pt) == 65 && extdeps.crypto.sha2.sha256(message: pt) == octets_or_empty(b64: extdeps.apple.app_attest_sample_ios_14_4.sample_key_id_b64)
           }
       }
   }
 }
 
 test fn the_sample_assertion_decodes_as_a_prefix_with_counter_one() -> Bool {
-  match cbor_decode_document(octets: sample_assertion_octets) {
-    CborDocumentRefused { cause: _ } => false
-    CborDocumentDecoded { value: v } => {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets) {
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => false
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: v } => {
       let ad = member_octets(v: v, key: "authenticatorData")
-      match decode_authenticator_data_prefix(octets: ad) {
-        AuthenticatorDataPrefixRefused { cause: _ } => false
-        AuthenticatorDataPrefixDecoded { prefix: p } =>
-          count(ad) == 37 && p.sign_count == sample_assertion_counter
+      match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data_prefix(octets: ad) {
+        extdeps.standards.webauthn_authenticator_data.AuthenticatorDataPrefixRefused { cause: _ } => false
+        extdeps.standards.webauthn_authenticator_data.AuthenticatorDataPrefixDecoded { prefix: p } =>
+          count(ad) == 37 && p.sign_count == extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_counter
             && p.flags.attested_credential_data_included
             && count(member_octets(v: v, key: "signature")) == 70
-            && match decode_authenticator_data(octets: ad) {
-              AuthenticatorDataDecoded { data: _ } => false
-              AuthenticatorDataRefused { cause: AuthenticatorDataTruncated { at: 37, needed: n, available: a } } => byte_size_count(b: n) == 18 && byte_size_count(b: a) == 0
-              AuthenticatorDataRefused { cause: _ } => false
+            && match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data(octets: ad) {
+              extdeps.standards.webauthn_authenticator_data.AuthenticatorDataDecoded { data: _ } => false
+              extdeps.standards.webauthn_authenticator_data.AuthenticatorDataRefused { cause: extdeps.standards.webauthn_authenticator_data.AuthenticatorDataTruncated { at: 37, needed: n, available: a } } => std.measure.byte_size_count(b: n) == 18 && std.measure.byte_size_count(b: a) == 0
+              extdeps.standards.webauthn_authenticator_data.AuthenticatorDataRefused { cause: _ } => false
             }
       }
     }
@@ -163,11 +142,11 @@ test fn the_sample_auth_data_reds_when_cut_or_extended() -> Bool {
   let ad = member_octets(v: sample_attestation(), key: "authData")
   let cut = ad |> take(163)
   let extended = ad |> list_push(0)
-  match decode_authenticator_data(octets: cut) {
-    AuthenticatorDataDecoded { data: _ } => false
-    AuthenticatorDataRefused { cause: _ } =>
-      match decode_authenticator_data(octets: extended) {
-        AuthenticatorDataRefused { cause: AuthenticatorDataTrailingOctets { consumed: c, total: t } } => byte_size_count(b: c) == 164 && byte_size_count(b: t) == 165
+  match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data(octets: cut) {
+    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataDecoded { data: _ } => false
+    extdeps.standards.webauthn_authenticator_data.AuthenticatorDataRefused { cause: _ } =>
+      match extdeps.standards.webauthn_authenticator_data.decode_authenticator_data(octets: extended) {
+        extdeps.standards.webauthn_authenticator_data.AuthenticatorDataRefused { cause: extdeps.standards.webauthn_authenticator_data.AuthenticatorDataTrailingOctets { consumed: c, total: t } } => std.measure.byte_size_count(b: c) == 164 && std.measure.byte_size_count(b: t) == 165
         _ => false
       }
   }

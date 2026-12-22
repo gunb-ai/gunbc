@@ -1,67 +1,60 @@
 module gunbc.provisioning.install_media_store
 
-import std.types { NonEmptyStr, FilePath }
-import extdeps.provisioning.ubuntu_install_media { UbuntuInstallMediaArtifactRow, ubuntu_install_media_install_path, ubuntu_install_media_part_path }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse }
-import extdeps.posix.identity { PosixOwnerNames }
 
-import extdeps.filesystem.filesystem_io { filesystem_listing_observation, Filesystem, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
 
-type InstallMediaSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type InstallMediaSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data install_media_slots: InstallMediaSlotsDeclaration = InstallMediaSlotsDeclaration {
-  member: "artifacts" as NonEmptyStr,
-  mode: DirectoryOwnerAllEveryoneTraverse,
+  member: "artifacts" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
 }
 
-fn install_media_store_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", install_media_slots.member as String], "") as NonEmptyStr
+fn install_media_store_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", install_media_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type InstallMediaStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type InstallMediaStoreReading
   = InstallMediaStoreReady { store: InstallMediaStore }
   | InstallMediaStoreUnready { detail: String }
 
-fn install_media_store(tree: HostStateTree) -> InstallMediaStoreReading {
+fn install_media_store(tree: gunbc.host_state_root.HostStateTree) -> InstallMediaStoreReading {
   let root = install_media_store_path(tree: tree)
-  let listing = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
       InstallMediaStoreUnready { detail: join(["the install media store's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } =>
       InstallMediaStoreUnready { detail: join(["the install media store's directory could not be listed (it is a demanded provisioning directory; a host that has not converged it is refused, not built): ", e], "") }
-    FilesystemDirectoryListed(_) => InstallMediaStoreReady { store: InstallMediaStore { root: root } }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => InstallMediaStoreReady { store: InstallMediaStore { root: root } }
   }
 }
 
-fn install_media_install_path(store: InstallMediaStore, artifact: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
-  ubuntu_install_media_install_path(dir: store.root, artifact: artifact)
+fn install_media_install_path(store: InstallMediaStore, artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_install_path(dir: store.root, artifact: artifact)
 }
 
-fn install_media_part_path(store: InstallMediaStore, artifact: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
-  ubuntu_install_media_part_path(install_path: install_media_install_path(store: store, artifact: artifact))
+fn install_media_part_path(store: InstallMediaStore, artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_part_path(install_path: install_media_install_path(store: store, artifact: artifact))
 }
 
-fn install_media_install_path_on_tree(tree: HostStateTree, artifact: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
-  ubuntu_install_media_install_path(dir: install_media_store_path(tree: tree), artifact: artifact)
+fn install_media_install_path_on_tree(tree: gunbc.host_state_root.HostStateTree, artifact: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_install_path(dir: install_media_store_path(tree: tree), artifact: artifact)
 }
 
-fn install_media_parent_directory(store: InstallMediaStore) -> NonEmptyStr {
+fn install_media_parent_directory(store: InstallMediaStore) -> std.types.NonEmptyStr {
   store.root
 }
 
-fn install_media_store_directory(tree: HostStateTree, owner: PosixOwnerNames) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn install_media_store_directory(tree: gunbc.host_state_root.HostStateTree, owner: extdeps.posix.identity.PosixOwnerNames) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: install_media_slots.member,
-    path: install_media_store_path(tree: tree) as String as FilePath,
+    path: install_media_store_path(tree: tree) as String as std.types.FilePath,
     owner: owner,
     mode: install_media_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }

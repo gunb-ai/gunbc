@@ -1,51 +1,24 @@
 module v2.lens.cost.valuation
 
-import v2.std.node { node_same_occurrence, node_occurrence_eq }
-import std.types { List }
-import std.algebra { Cons, Empty, FreeSemigroup, fold_list, non_empty_append, non_empty_singleton }
-import std.decl_ref { DeclarationRef }
-import v2.lens.cost { SizeVariable }
-import v2.lens.cost.expr {
-  CostAdd,
-  CostConst,
-  CostEffect,
-  CostExpr,
-  CostExprRefusalCause,
-  CostLog,
-  CostMax,
-  CostMul,
-  CostRefused,
-  CostSum,
-  InvalidLogBase,
-  SizeAdd,
-  SizeConst,
-  SizeExpr,
-  SizeLength,
-  SizeMax,
-  SizeOf
-}
-import v2.std.diagnostic { Locus, textual_whole_file_locus }
-import std.nat { Nat, Succ, Zero, nat_add, nat_cata, nat_mul, nat_max }
-import std.optional { Absent, Optional, Present, optional_present }
 
 type CostValuationBinding {
-  variable: SizeVariable
-  value: Nat
+  variable: v2.lens.cost.SizeVariable
+  value: std.nat.Nat
 }
 
 type CostEvaluationRefusal
-  = MissingSizeBinding { variable: SizeVariable, at: Locus }
-  | DuplicateSizeBinding { variable: SizeVariable, at: Locus }
-  | UnmodeledEffectCost { operation: DeclarationRef, at: Locus }
-  | IntegerLogarithmUnavailable { base: Nat, argument: SizeExpr, at: Locus }
-  | ExpressionRefused { cause: CostExprRefusalCause, at: Locus }
+  = MissingSizeBinding { variable: v2.lens.cost.SizeVariable, at: v2.std.diagnostic.Locus }
+  | DuplicateSizeBinding { variable: v2.lens.cost.SizeVariable, at: v2.std.diagnostic.Locus }
+  | UnmodeledEffectCost { operation: std.decl_ref.DeclarationRef, at: v2.std.diagnostic.Locus }
+  | IntegerLogarithmUnavailable { base: std.nat.Nat, argument: v2.lens.cost.expr.SizeExpr, at: v2.std.diagnostic.Locus }
+  | ExpressionRefused { cause: v2.lens.cost.expr.CostExprRefusalCause, at: v2.std.diagnostic.Locus }
 
 type CostEvaluation
-  = ExactCost { value: Nat }
-  | CostEvaluationRefused { causes: FreeSemigroup<CostEvaluationRefusal> }
+  = ExactCost { value: std.nat.Nat }
+  | CostEvaluationRefused { causes: std.algebra.FreeSemigroup<CostEvaluationRefusal> }
 
 type CostValuationEnv {
-  bindings: List<CostValuationBinding>
+  bindings: std.types.List<CostValuationBinding>
 }
 
 type CostEvaluationZeroStanding
@@ -56,28 +29,28 @@ fn cost_evaluation_zero_standing(e: CostEvaluation) -> CostEvaluationZeroStandin
   match e {
     ExactCost { value: n } =>
       match n {
-        Zero => ExactZero
-        Succ { prev: _ } => NotExactZero
+        std.nat.Zero => ExactZero
+        std.nat.Succ { prev: _ } => NotExactZero
       }
     CostEvaluationRefused { causes: _ } => NotExactZero
   }
 }
 
 type BindingScan {
-  seen: List<SizeVariable>
-  duplicates: List<SizeVariable>
+  seen: std.types.List<v2.lens.cost.SizeVariable>
+  duplicates: std.types.List<v2.lens.cost.SizeVariable>
 }
 
-fn cost_valuation_authority_locus() -> Locus {
-  textual_whole_file_locus(file: ^cost_valuation_authority_virtual_file)
+fn cost_valuation_authority_locus() -> v2.std.diagnostic.Locus {
+  v2.std.diagnostic.textual_whole_file_locus(file: ^cost_valuation_authority_virtual_file)
 }
 
-fn size_variable_eq(a: SizeVariable, b: SizeVariable) -> Bool {
-  node_occurrence_eq(a: a.source, b: b.source)
+fn size_variable_eq(a: v2.lens.cost.SizeVariable, b: v2.lens.cost.SizeVariable) -> Bool {
+  v2.std.node.node_occurrence_eq(a: a.source, b: b.source)
 }
 
-fn size_variable_in(xs: List<SizeVariable>, wanted: SizeVariable) -> Bool {
-  fold_list(
+fn size_variable_in(xs: std.types.List<v2.lens.cost.SizeVariable>, wanted: v2.lens.cost.SizeVariable) -> Bool {
+  std.algebra.fold_list(
     xs: xs,
     empty: false,
     cons: fn(acc, item) { acc || size_variable_eq(a: item, b: wanted) }
@@ -85,35 +58,35 @@ fn size_variable_in(xs: List<SizeVariable>, wanted: SizeVariable) -> Bool {
 }
 
 fn refuse(cause: CostEvaluationRefusal) -> CostEvaluation {
-  CostEvaluationRefused { causes: non_empty_singleton(item: cause) }
+  CostEvaluationRefused { causes: std.algebra.non_empty_singleton(item: cause) }
 }
 
 fn env_bind(env: CostValuationEnv, binding: CostValuationBinding) -> CostValuationEnv {
   CostValuationEnv {
-    bindings: Cons { head: binding, tail: env.bindings }
+    bindings: std.algebra.Cons { head: binding, tail: env.bindings }
   }
 }
 
 fn lookup_bindings(
-  bindings: List<CostValuationBinding>,
-  variable: SizeVariable
-) -> Optional<Nat> {
+  bindings: std.types.List<CostValuationBinding>,
+  variable: v2.lens.cost.SizeVariable
+) -> std.optional.Optional<std.nat.Nat> {
   match bindings {
-    Empty => Absent
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: t } =>
       if size_variable_eq(a: h.variable, b: variable) {
-        optional_present(value: h.value)
+        std.optional.optional_present(value: h.value)
       } else {
         lookup_bindings(bindings: t, variable: variable)
       }
   }
 }
 
-fn env_lookup(env: CostValuationEnv, variable: SizeVariable) -> Optional<Nat> {
+fn env_lookup(env: CostValuationEnv, variable: v2.lens.cost.SizeVariable) -> std.optional.Optional<std.nat.Nat> {
   lookup_bindings(bindings: env.bindings, variable: variable)
 }
 
-fn unbound_size(variable: SizeVariable) -> CostEvaluation {
+fn unbound_size(variable: v2.lens.cost.SizeVariable) -> CostEvaluation {
   refuse(
     cause: MissingSizeBinding {
       variable: variable,
@@ -125,13 +98,13 @@ fn unbound_size(variable: SizeVariable) -> CostEvaluation {
 fn combine_evaluation(
   a: CostEvaluation,
   b: CostEvaluation,
-  op: fn(Nat, Nat) -> Nat
+  op: fn(std.nat.Nat, std.nat.Nat) -> std.nat.Nat
 ) -> CostEvaluation {
   match a {
     CostEvaluationRefused { causes: ca } =>
       match b {
         CostEvaluationRefused { causes: cb } =>
-          CostEvaluationRefused { causes: non_empty_append(left: ca, right: cb) }
+          CostEvaluationRefused { causes: std.algebra.non_empty_append(left: ca, right: cb) }
         ExactCost { value: vb } => CostEvaluationRefused { causes: ca }
       }
     ExactCost { value: va } =>
@@ -144,63 +117,63 @@ fn combine_evaluation(
 
 fn multiply_after_left_not_exact_zero(a: CostEvaluation, b: CostEvaluation) -> CostEvaluation {
   match cost_evaluation_zero_standing(e: b) {
-    ExactZero => ExactCost { value: Zero }
-    NotExactZero => combine_evaluation(a: a, b: b, op: nat_mul)
+    ExactZero => ExactCost { value: std.nat.Zero }
+    NotExactZero => combine_evaluation(a: a, b: b, op: std.nat.nat_mul)
   }
 }
 
 fn multiply_evaluations(a: CostEvaluation, b: CostEvaluation) -> CostEvaluation {
   match cost_evaluation_zero_standing(e: a) {
-    ExactZero => ExactCost { value: Zero }
+    ExactZero => ExactCost { value: std.nat.Zero }
     NotExactZero => multiply_after_left_not_exact_zero(a: a, b: b)
   }
 }
 
-fn evaluate_size_expr(size: SizeExpr, env: CostValuationEnv) -> CostEvaluation {
+fn evaluate_size_expr(size: v2.lens.cost.expr.SizeExpr, env: CostValuationEnv) -> CostEvaluation {
   match size {
-    SizeConst { value: v } => ExactCost { value: v }
-    SizeOf { variable: v } =>
+    v2.lens.cost.expr.SizeConst { value: v } => ExactCost { value: v }
+    v2.lens.cost.expr.SizeOf { variable: v } =>
       match env_lookup(env: env, variable: v) {
-        Present { value: n } => ExactCost { value: n }
-        Absent => unbound_size(variable: v)
+        std.optional.Present { value: n } => ExactCost { value: n }
+        std.optional.Absent => unbound_size(variable: v)
       }
-    SizeLength { of: v } =>
+    v2.lens.cost.expr.SizeLength { of: v } =>
       match env_lookup(env: env, variable: v) {
-        Present { value: n } => ExactCost { value: n }
-        Absent => unbound_size(variable: v)
+        std.optional.Present { value: n } => ExactCost { value: n }
+        std.optional.Absent => unbound_size(variable: v)
       }
-    SizeAdd { left: l, right: r } =>
+    v2.lens.cost.expr.SizeAdd { left: l, right: r } =>
       combine_evaluation(
         a: evaluate_size_expr(size: l, env: env),
         b: evaluate_size_expr(size: r, env: env),
-        op: nat_add
+        op: std.nat.nat_add
       )
-    SizeMax { left: l, right: r } =>
+    v2.lens.cost.expr.SizeMax { left: l, right: r } =>
       combine_evaluation(
         a: evaluate_size_expr(size: l, env: env),
         b: evaluate_size_expr(size: r, env: env),
-        op: nat_max
+        op: std.nat.nat_max
       )
   }
 }
 
 type SummationState {
-  index: Nat
+  index: std.nat.Nat
   accumulated: CostEvaluation
 }
 
 fn evaluate_summation(
-  binder: SizeVariable,
-  iterations: Nat,
+  binder: v2.lens.cost.SizeVariable,
+  iterations: std.nat.Nat,
   env: CostValuationEnv,
   evaluate_body: fn(CostValuationEnv) -> CostEvaluation
 ) -> CostEvaluation {
-  nat_cata(
+  std.nat.nat_cata(
     n: iterations,
-    zero: SummationState { index: Zero, accumulated: ExactCost { value: Zero } },
+    zero: SummationState { index: std.nat.Zero, accumulated: ExactCost { value: std.nat.Zero } },
     succ: fn(state) {
       SummationState {
-        index: Succ { prev: state.index },
+        index: std.nat.Succ { prev: state.index },
         accumulated: match state.accumulated {
           CostEvaluationRefused { causes: c } => CostEvaluationRefused { causes: c }
           ExactCost { value: acc } => combine_evaluation(
@@ -211,7 +184,7 @@ fn evaluate_summation(
                 binding: CostValuationBinding { variable: binder, value: state.index }
               )
             ),
-            op: nat_add
+            op: std.nat.nat_add
           )
         }
       }
@@ -220,14 +193,14 @@ fn evaluate_summation(
 }
 
 fn evaluate_cost_log(
-  base: Nat,
-  argument: SizeExpr,
+  base: std.nat.Nat,
+  argument: v2.lens.cost.expr.SizeExpr,
   env: CostValuationEnv
 ) -> CostEvaluation {
-  if base <= Succ { prev: Zero } {
+  if base <= (std.nat.Succ { prev: std.nat.Zero }) {
     refuse(
       cause: ExpressionRefused {
-        cause: InvalidLogBase {
+        cause: v2.lens.cost.expr.InvalidLogBase {
           base: base,
           at: cost_valuation_authority_locus()
         },
@@ -249,27 +222,27 @@ fn evaluate_cost_log(
   }
 }
 
-fn evaluate_cost_expr_in_env(expr: CostExpr, env: CostValuationEnv) -> CostEvaluation {
+fn evaluate_cost_expr_in_env(expr: v2.lens.cost.expr.CostExpr, env: CostValuationEnv) -> CostEvaluation {
   match expr {
-    CostConst { value: v } => ExactCost { value: v }
-    CostAdd { left: l, right: r } =>
+    v2.lens.cost.expr.CostConst { value: v } => ExactCost { value: v }
+    v2.lens.cost.expr.CostAdd { left: l, right: r } =>
       combine_evaluation(
         a: evaluate_cost_expr_in_env(expr: l, env: env),
         b: evaluate_cost_expr_in_env(expr: r, env: env),
-        op: nat_add
+        op: std.nat.nat_add
       )
-    CostMul { left: l, right: r } =>
+    v2.lens.cost.expr.CostMul { left: l, right: r } =>
       multiply_evaluations(
         a: evaluate_cost_expr_in_env(expr: l, env: env),
         b: evaluate_cost_expr_in_env(expr: r, env: env)
       )
-    CostMax { left: l, right: r } =>
+    v2.lens.cost.expr.CostMax { left: l, right: r } =>
       combine_evaluation(
         a: evaluate_cost_expr_in_env(expr: l, env: env),
         b: evaluate_cost_expr_in_env(expr: r, env: env),
-        op: nat_max
+        op: std.nat.nat_max
       )
-    CostSum { binder: bi, upper: u, body: bd } =>
+    v2.lens.cost.expr.CostSum { binder: bi, upper: u, body: bd } =>
       match evaluate_size_expr(size: u, env: env) {
         ExactCost { value: n } =>
           evaluate_summation(
@@ -282,16 +255,16 @@ fn evaluate_cost_expr_in_env(expr: CostExpr, env: CostValuationEnv) -> CostEvalu
           )
         CostEvaluationRefused { causes: c } => CostEvaluationRefused { causes: c }
       }
-    CostLog { base: b, argument: a } =>
+    v2.lens.cost.expr.CostLog { base: b, argument: a } =>
       evaluate_cost_log(base: b, argument: a, env: env)
-    CostEffect { operation: op } =>
+    v2.lens.cost.expr.CostEffect { operation: op } =>
       refuse(
         cause: UnmodeledEffectCost {
           operation: op,
           at: cost_valuation_authority_locus()
         }
       )
-    CostRefused { cause: c } =>
+    v2.lens.cost.expr.CostRefused { cause: c } =>
       refuse(
         cause: ExpressionRefused {
           cause: c,
@@ -301,19 +274,19 @@ fn evaluate_cost_expr_in_env(expr: CostExpr, env: CostValuationEnv) -> CostEvalu
   }
 }
 
-fn scan_bindings(bindings: List<CostValuationBinding>) -> BindingScan {
-  fold_list(
+fn scan_bindings(bindings: std.types.List<CostValuationBinding>) -> BindingScan {
+  std.algebra.fold_list(
     xs: bindings,
     empty: BindingScan { seen: [], duplicates: [] },
     cons: fn(acc, item) {
       if size_variable_in(xs: acc.seen, wanted: item.variable) {
         BindingScan {
           seen: acc.seen,
-          duplicates: Cons { head: item.variable, tail: acc.duplicates }
+          duplicates: std.algebra.Cons { head: item.variable, tail: acc.duplicates }
         }
       } else {
         BindingScan {
-          seen: Cons { head: item.variable, tail: acc.seen },
+          seen: std.algebra.Cons { head: item.variable, tail: acc.seen },
           duplicates: acc.duplicates
         }
       }
@@ -321,7 +294,7 @@ fn scan_bindings(bindings: List<CostValuationBinding>) -> BindingScan {
   )
 }
 
-fn refuse_duplicate(variable: SizeVariable) -> CostEvaluation {
+fn refuse_duplicate(variable: v2.lens.cost.SizeVariable) -> CostEvaluation {
   refuse(
     cause: DuplicateSizeBinding {
       variable: variable,
@@ -331,20 +304,20 @@ fn refuse_duplicate(variable: SizeVariable) -> CostEvaluation {
 }
 
 fn duplicate_binding_refusal(
-  duplicates: List<SizeVariable>
-) -> Optional<CostEvaluation> {
-  fold_list(
+  duplicates: std.types.List<v2.lens.cost.SizeVariable>
+) -> std.optional.Optional<CostEvaluation> {
+  std.algebra.fold_list(
     xs: duplicates,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, item) {
       match acc {
-        Absent => Present { value: refuse_duplicate(variable: item) }
-        Present { value: v } =>
-          Present {
+        std.optional.Absent => std.optional.Present { value: refuse_duplicate(variable: item) }
+        std.optional.Present { value: v } =>
+          std.optional.Present {
             value: combine_evaluation(
               a: v,
               b: refuse_duplicate(variable: item),
-              op: nat_add
+              op: std.nat.nat_add
             )
           }
       }
@@ -353,14 +326,14 @@ fn duplicate_binding_refusal(
 }
 
 fn evaluate_cost_expr(
-  expr: CostExpr,
-  bindings: List<CostValuationBinding>
+  expr: v2.lens.cost.expr.CostExpr,
+  bindings: std.types.List<CostValuationBinding>
 ) -> CostEvaluation {
   match duplicate_binding_refusal(
     duplicates: scan_bindings(bindings: bindings).duplicates
   ) {
-    Present { value: refusal } => refusal
-    Absent =>
+    std.optional.Present { value: refusal } => refusal
+    std.optional.Absent =>
       evaluate_cost_expr_in_env(
         expr: expr,
         env: CostValuationEnv { bindings: bindings }

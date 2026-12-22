@@ -1,49 +1,42 @@
 module gunbc.spark.pair_serving_authority
 
-import std.types { Bool, NonEmptyStr, List }
-import std.content_hash { ContentHash }
-import std.temporal_effect { HeldLease, HeldLeaseObservedState, held_lease_observed_verdict }
-import std.upsert_decision { ObservationVerdict, Converged, Absent, Drifted, Conflict, Inaccessible, UnknownRefused }
-import gunbc.spark.fabric_switch_observed { FabricGroup, FabricGroupB, fabric_group_wire, fabric_group_hosts }
-import product.host_identity { HostIdentity }
-import gunbc.spark.released_baseline { ReleasedBaselineSpec }
 
 type PairRealizationIdentity
-  = PairRealizationKeyed { key: ContentHash }
-  | PairRealizationUnestablished { obligation: NonEmptyStr }
+  = PairRealizationKeyed { key: std.content_hash.ContentHash }
+  | PairRealizationUnestablished { obligation: std.types.NonEmptyStr }
 
 type PairServingGroupAuthority
   = PairServingActive {
-      group: FabricGroup
+      group: gunbc.spark.fabric_switch_observed.FabricGroup
       exact_realization: PairRealizationIdentity
     }
   | SuspensionPendingReconciliation {
-      group: FabricGroup
-      hosts: List<HostIdentity>
-      transaction: NonEmptyStr
-      authorization_binding: ContentHash
-      lease: HeldLease
+      group: gunbc.spark.fabric_switch_observed.FabricGroup
+      hosts: std.types.List<product.host_identity.HostIdentity>
+      transaction: std.types.NonEmptyStr
+      authorization_binding: std.content_hash.ContentHash
+      lease: std.temporal_effect.HeldLease
     }
   | SuspendedForAuthorizedSuccessor {
-      group: FabricGroup
-      hosts: List<HostIdentity>
-      authorization: NonEmptyStr
+      group: gunbc.spark.fabric_switch_observed.FabricGroup
+      hosts: std.types.List<product.host_identity.HostIdentity>
+      authorization: std.types.NonEmptyStr
       exact_candidate_realization: PairRealizationIdentity
-      lease: HeldLease
-      cleanup: ReleasedBaselineSpec
+      lease: std.temporal_effect.HeldLease
+      cleanup: gunbc.spark.released_baseline.ReleasedBaselineSpec
     }
   | FencedRefusal {
-      group: FabricGroup
-      hosts: List<HostIdentity>
-      cause: NonEmptyStr
-      disposition_authority: NonEmptyStr
+      group: gunbc.spark.fabric_switch_observed.FabricGroup
+      hosts: std.types.List<product.host_identity.HostIdentity>
+      cause: std.types.NonEmptyStr
+      disposition_authority: std.types.NonEmptyStr
     }
   | ReleasedToFleet {
-      group: FabricGroup
-      release_receipt: ContentHash
+      group: gunbc.spark.fabric_switch_observed.FabricGroup
+      release_receipt: std.content_hash.ContentHash
     }
 
-fn pair_serving_authority_group(a: PairServingGroupAuthority) -> FabricGroup {
+fn pair_serving_authority_group(a: PairServingGroupAuthority) -> gunbc.spark.fabric_switch_observed.FabricGroup {
   match a {
     PairServingActive { group: g, exact_realization: _ } => g
     SuspensionPendingReconciliation { group: g, transaction: _, authorization_binding: _, lease: _ } => g
@@ -63,13 +56,13 @@ fn pair_serving_apply_admits(a: PairServingGroupAuthority) -> Bool {
   }
 }
 
-fn pair_serving_committed_hosts(a: PairServingGroupAuthority) -> List<HostIdentity> {
+fn pair_serving_committed_hosts(a: PairServingGroupAuthority) -> std.types.List<product.host_identity.HostIdentity> {
   match a {
-    PairServingActive { group: g, exact_realization: _ } => fabric_group_hosts(g: g)
+    PairServingActive { group: g, exact_realization: _ } => gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: g)
     SuspensionPendingReconciliation { group: _, hosts: hs } => hs
     SuspendedForAuthorizedSuccessor { group: _, hosts: hs } => hs
     FencedRefusal { group: _, hosts: hs } => hs
-    ReleasedToFleet { group: _, release_receipt: _ } => [] as List<HostIdentity>
+    ReleasedToFleet { group: _, release_receipt: _ } => [] as std.types.List<product.host_identity.HostIdentity>
   }
 }
 
@@ -84,9 +77,9 @@ fn pair_serving_commits_hosts(a: PairServingGroupAuthority) -> Bool {
 }
 
 type PairServingCapacitySubject
-  = CapacityOrdinarySubject { group: FabricGroup }
-  | CapacitySuspendedSubject { group: FabricGroup, reason: NonEmptyStr }
-  | CapacityReleasedSubject { group: FabricGroup }
+  = CapacityOrdinarySubject { group: gunbc.spark.fabric_switch_observed.FabricGroup }
+  | CapacitySuspendedSubject { group: gunbc.spark.fabric_switch_observed.FabricGroup, reason: std.types.NonEmptyStr }
+  | CapacityReleasedSubject { group: gunbc.spark.fabric_switch_observed.FabricGroup }
 
 fn pair_serving_capacity_subject(a: PairServingGroupAuthority) -> PairServingCapacitySubject {
   match a {
@@ -101,14 +94,14 @@ fn pair_serving_capacity_subject(a: PairServingGroupAuthority) -> PairServingCap
   }
 }
 
-fn pair_serving_lease_is_live(o: HeldLeaseObservedState) -> Bool {
-  match held_lease_observed_verdict(observed: o) {
-    Converged => true
-    Absent => false
-    Drifted => false
-    Conflict => false
-    Inaccessible => false
-    UnknownRefused => false
+fn pair_serving_lease_is_live(o: std.temporal_effect.HeldLeaseObservedState) -> Bool {
+  match std.temporal_effect.held_lease_observed_verdict(observed: o) {
+    std.upsert_decision.Converged => true
+    std.upsert_decision.Absent => false
+    std.upsert_decision.Drifted => false
+    std.upsert_decision.Conflict => false
+    std.upsert_decision.Inaccessible => false
+    std.upsert_decision.UnknownRefused => false
   }
 }
 
@@ -133,9 +126,9 @@ fn pair_serving_may_finish(a: PairServingGroupAuthority) -> Bool {
   }
 }
 
-data spark_pair_serving_authorities: List<PairServingGroupAuthority> = [] as List<PairServingGroupAuthority>
+data spark_pair_serving_authorities: std.types.List<PairServingGroupAuthority> = [] as std.types.List<PairServingGroupAuthority>
 
-fn pair_serving_authority_for(group: FabricGroup) -> PairServingGroupAuthority? {
+fn pair_serving_authority_for(group: gunbc.spark.fabric_switch_observed.FabricGroup) -> PairServingGroupAuthority? {
   first(filter(spark_pair_serving_authorities, a =>
-    (fabric_group_wire(g: pair_serving_authority_group(a: a)) as String) == (fabric_group_wire(g: group) as String)))
+    (gunbc.spark.fabric_switch_observed.fabric_group_wire(g: pair_serving_authority_group(a: a)) as String) == (gunbc.spark.fabric_switch_observed.fabric_group_wire(g: group) as String)))
 }

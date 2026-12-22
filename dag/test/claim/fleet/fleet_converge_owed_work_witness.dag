@@ -1,92 +1,42 @@
 module test.claim.fleet.fleet_converge_owed_work_witness
 
-import test.fixture.runner_slot_names { fixture_srv1_registration }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { string_contains }
-import gunbc.fleet.fleet_converge_plan {
-  FleetConvergePlanArtifact,
-  FleetConvergeSlotFamily,
-  fleet_converge_cap_plan_only_members,
-  fleet_converge_cap_plan_only_row_count,
-  fleet_converge_plan_artifact,
-  fleet_converge_slot_family,
-  slot_family_withheld_units,
-}
-import gunbc.fleet.fleet_converge_terminal {
-  AwaitingCapability,
-  FleetConvergeApplyTerminal,
-  FleetConvergeOwedWork,
-  FullyApplied,
-  PartiallyApplied,
-  fleet_converge_apply_terminal_of_wire,
-  fleet_converge_apply_terminal_wire,
-  fleet_converge_full_host_terminal,
-  OwedReportContradiction,
-  fleet_converge_owed_work_is_clear,
-}
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1,
-  operator_host_srv3,
-}
-import gunbc.fabric.fabric_cell_observation_admission { fabric_cell_observation_unobserved }
-import gunbc.host.host_axis_caps { CapMember }
-import gunbc.host.host_converge { gunbc_runner_per_slot_dropin_path }
-import gunbc.runner.runner_service_activation {
-  runner_activation_readiness_unobserved_no_transaction,
-  runner_unit_standings_unobserved_no_transaction,
-}
-import gunbc.runner.runner_slot_provision {
-  RunnerSlotMember,
-  SlotProvenanceObserved,
-  SlotUnregistered,
-  converge_line_is_withheld,
-  runner_slot_member_observed,
-}
-import gunbc.runner.runner_slot_retirement {
-  SlotRetirementEvidence,
-  SlotRetirementEvidenceAbsent,
-  SlotRetirementEvidencePresent,
-  srv1_width_interruption_authorization,
-  transition_retirement_admission_over,
-}
-import test.claim.fleet.fleet_host_grant_fixture { witness_grants_rendered }
 
-data owed_witness_host: NonEmptyStr = "srv1" as NonEmptyStr
+data owed_witness_host: std.types.NonEmptyStr = "srv1" as std.types.NonEmptyStr
 
-fn owed_witness_slots() -> List<RunnerSlotMember> {
+fn owed_witness_slots() -> std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> {
   [
-    runner_slot_member_observed(
-      instance_name: fixture_srv1_registration(index: 10),
-      provenance: SlotProvenanceObserved {
+    gunbc.runner.runner_slot_provision.runner_slot_member_observed(
+      instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 10),
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
         in_host_grammar: true,
-        registration: SlotUnregistered,
+        registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
         unit_active: false,
         unit_enabled: false,
       },
     ),
-    runner_slot_member_observed(
-      instance_name: fixture_srv1_registration(index: 11),
-      provenance: SlotProvenanceObserved {
+    gunbc.runner.runner_slot_provision.runner_slot_member_observed(
+      instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 11),
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
         in_host_grammar: true,
-        registration: SlotUnregistered,
+        registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
         unit_active: false,
         unit_enabled: false,
       },
     ),
-    runner_slot_member_observed(
-      instance_name: fixture_srv1_registration(index: 12),
-      provenance: SlotProvenanceObserved {
+    gunbc.runner.runner_slot_provision.runner_slot_member_observed(
+      instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 12),
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
         in_host_grammar: true,
-        registration: SlotUnregistered,
+        registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
         unit_active: false,
         unit_enabled: false,
       },
     ),
-    runner_slot_member_observed(
-      instance_name: fixture_srv1_registration(index: 14),
-      provenance: SlotProvenanceObserved {
+    gunbc.runner.runner_slot_provision.runner_slot_member_observed(
+      instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 14),
+      provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
         in_host_grammar: true,
-        registration: SlotUnregistered,
+        registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
         unit_active: false,
         unit_enabled: false,
       },
@@ -94,39 +44,39 @@ fn owed_witness_slots() -> List<RunnerSlotMember> {
   ]
 }
 
-fn srv1_width_dropin_observed() -> CapMember {
-  CapMember {
-    dropin_path: gunbc_runner_per_slot_dropin_path as NonEmptyStr,
+fn srv1_width_dropin_observed() -> gunbc.host.host_axis_caps.CapMember {
+  gunbc.host.host_axis_caps.CapMember {
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
     content: "[Service]\nMemoryMax=23622320128\n",
   }
 }
 
-fn owed_witness_evidence() -> SlotRetirementEvidence? {
-  match transition_retirement_admission_over(
-    host: operator_host_srv1,
-    auth: srv1_width_interruption_authorization,
+fn owed_witness_evidence() -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence? {
+  match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    auth: gunbc.runner.runner_slot_retirement.srv1_width_interruption_authorization,
     required: owed_witness_required_retirees(),
     standings: [],
     jobs: [],
   ) {
-    SlotRetirementEvidenceAbsent { cause: c } =>
-      Present { value: SlotRetirementEvidenceAbsent { cause: c } }
-    SlotRetirementEvidencePresent { authorization: _, standings: _, jobs: _ } => Absent
+    gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: c } =>
+      Present { value: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: c } }
+    gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: _, standings: _, jobs: _ } => Absent
   }
 }
 
-fn owed_witness_required_retirees() -> List<NonEmptyStr> {
+fn owed_witness_required_retirees() -> std.types.List<std.types.NonEmptyStr> {
   [
-    "actions-runner@srv1-07.service" as NonEmptyStr,
-    "actions-runner@srv1-08.service" as NonEmptyStr,
-    "actions-runner@srv1-09.service" as NonEmptyStr,
+    "actions-runner@srv1-07.service" as std.types.NonEmptyStr,
+    "actions-runner@srv1-08.service" as std.types.NonEmptyStr,
+    "actions-runner@srv1-09.service" as std.types.NonEmptyStr,
   ]
 }
 
 fn artifact_with(
-  observed_caps: List<CapMember>,
-  observed_slots: List<RunnerSlotMember>,
-) -> FleetConvergePlanArtifact? {
+  observed_caps: std.types.List<gunbc.host.host_axis_caps.CapMember>,
+  observed_slots: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>,
+) -> gunbc.fleet.fleet_converge_plan.FleetConvergePlanArtifact? {
   match owed_witness_evidence() {
     Absent => none
     Present { value: evidence } => artifact_with_evidence(
@@ -138,25 +88,25 @@ fn artifact_with(
 }
 
 fn artifact_with_evidence(
-  observed_caps: List<CapMember>,
-  observed_slots: List<RunnerSlotMember>,
-  evidence: SlotRetirementEvidence,
-) -> FleetConvergePlanArtifact? {
-  fleet_converge_plan_artifact(
+  observed_caps: std.types.List<gunbc.host.host_axis_caps.CapMember>,
+  observed_slots: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>,
+  evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
+) -> gunbc.fleet.fleet_converge_plan.FleetConvergePlanArtifact? {
+  gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
     host: owed_witness_host,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: observed_caps,
     observed_slots: observed_slots,
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv3),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-    observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+    observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: evidence,
-    observed_host_grants: witness_grants_rendered(host: owed_witness_host),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: owed_witness_host),
   )
 }
 
-fn artifact_with_withheld_teardowns() -> FleetConvergePlanArtifact? {
+fn artifact_with_withheld_teardowns() -> gunbc.fleet.fleet_converge_plan.FleetConvergePlanArtifact? {
   artifact_with(observed_caps: [], observed_slots: owed_witness_slots())
 }
 
@@ -165,15 +115,15 @@ fn plan_rows_starting_with(plan_body: String, prefix: String) -> Int {
 }
 
 fn withheld_lines_in(shell: String) -> Int {
-  count(filter(split(s: shell, delimiter: "\n"), l => converge_line_is_withheld(line: l)))
+  count(filter(split(s: shell, delimiter: "\n"), l => gunbc.runner.runner_slot_provision.converge_line_is_withheld(line: l)))
 }
 
-fn owed_of(terminal: FleetConvergeApplyTerminal) -> FleetConvergeOwedWork? {
+fn owed_of(terminal: gunbc.fleet.fleet_converge_terminal.FleetConvergeApplyTerminal) -> gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork? {
   match terminal {
-    PartiallyApplied { refused_axis_count: _, owed: o, detail: _ } => o
-    FullyApplied => Absent
-    AwaitingCapability { capability: _ } => Absent
-    OwedReportContradiction { detail: _ } => Absent
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: _, owed: o, detail: _ } => o
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => Absent
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => Absent
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => Absent
   }
 }
 
@@ -184,21 +134,21 @@ test fn a_plan_that_withholds_every_teardown_it_lists_is_not_fully_applied() -> 
       let listed = plan_rows_starting_with(plan_body: artifact.plan_body, prefix: "REMOVE runner-slot ")
       listed > 0
         && (match artifact.apply_terminal {
-          FullyApplied => false
-          AwaitingCapability { capability: _ } => false
-          OwedReportContradiction { detail: _ } => false
-          PartiallyApplied { refused_axis_count: _, owed: o, detail: _ } => match o {
+          gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+          gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+          gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
+          gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: _, owed: o, detail: _ } => match o {
             Absent => false
             Present { value: owed } =>
               owed.withheld_row_count == listed
                 && owed.withheld_row_count > 0
-                && fleet_converge_apply_terminal_wire(terminal: artifact.apply_terminal) != "fully_applied"
-                && (match fleet_converge_full_host_terminal(
+                && gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: artifact.apply_terminal) != "fully_applied"
+                && (match gunbc.fleet.fleet_converge_terminal.fleet_converge_full_host_terminal(
                   refused_axis_count: 0,
                   owed: owed,
                   detail: "slot=0 cap=0 timer=0 fabric-cell=0 activation=0",
                 ) {
-                  FullyApplied => false
+                  gunbc.fleet.fleet_converge_terminal.FullyApplied => false
                   _ => true
                 })
           }
@@ -241,11 +191,11 @@ test fn a_cap_row_is_rendered_as_plan_only_and_never_as_a_mutation() -> Bool {
     Present { value: artifact } => {
       let rows = plan_rows_starting_with(plan_body: artifact.plan_body, prefix: "PLAN-ONLY cap ")
       rows > 0
-        && string_contains(s: artifact.plan_body, pattern: "plan-only: live_deploy authority")
-        && !string_contains(s: artifact.plan_body, pattern: "content drift")
-        && !string_contains(s: artifact.plan_body, pattern: "CHANGE cap ")
-        && !string_contains(s: artifact.plan_body, pattern: "ADD cap ")
-        && !string_contains(s: artifact.plan_body, pattern: "REMOVE cap ")
+        && std.algebra.string_contains(s: artifact.plan_body, pattern: "plan-only: live_deploy authority")
+        && !std.algebra.string_contains(s: artifact.plan_body, pattern: "content drift")
+        && !std.algebra.string_contains(s: artifact.plan_body, pattern: "CHANGE cap ")
+        && !std.algebra.string_contains(s: artifact.plan_body, pattern: "ADD cap ")
+        && !std.algebra.string_contains(s: artifact.plan_body, pattern: "REMOVE cap ")
         && match owed_of(terminal: artifact.apply_terminal) {
           Absent => false
           Present { value: owed } => owed.plan_only_row_count == rows
@@ -258,52 +208,52 @@ test fn the_cap_row_names_the_directive_and_both_values_rather_than_drift() -> B
   match artifact_with(observed_caps: [srv1_width_dropin_observed()], observed_slots: []) {
     Absent => false
     Present { value: artifact } =>
-      string_contains(s: artifact.plan_body, pattern: "23622320128")
-        && string_contains(s: artifact.plan_body, pattern: "26843545600")
-        && string_contains(s: artifact.plan_body, pattern: "MemoryMax=")
+      std.algebra.string_contains(s: artifact.plan_body, pattern: "23622320128")
+        && std.algebra.string_contains(s: artifact.plan_body, pattern: "26843545600")
+        && std.algebra.string_contains(s: artifact.plan_body, pattern: "MemoryMax=")
   }
 }
 
 test fn the_44428803079_wire_decodes_with_nothing_to_say_about_owed_work() -> Bool {
   let wire = "partially_applied|7|slot=5 cap=0 timer=0 fabric-cell=0 activation=2"
-  match fleet_converge_apply_terminal_of_wire(text: wire) {
+  match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: wire) {
     Absent => false
     Present { value: terminal } => match terminal {
-      PartiallyApplied { refused_axis_count: n, owed: o, detail: d } =>
+      gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: n, owed: o, detail: d } =>
         n == 7
           && (match o {
             Absent => true
             Present { value: _ } => false
           })
-          && string_contains(s: d, pattern: "slot=5")
-          && string_contains(s: d, pattern: "activation=2")
-          && fleet_converge_apply_terminal_wire(terminal: terminal) == wire
-      FullyApplied => false
-      AwaitingCapability { capability: _ } => false
-      OwedReportContradiction { detail: _ } => false
+          && std.algebra.string_contains(s: d, pattern: "slot=5")
+          && std.algebra.string_contains(s: d, pattern: "activation=2")
+          && gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: terminal) == wire
+      gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+      gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+      gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
     }
   }
 }
 
 test fn a_count_carrying_wire_round_trips_and_is_not_the_legacy_shape() -> Bool {
-  let owed = FleetConvergeOwedWork {
+  let owed = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 4,
     plan_only_row_count: 2,
     withheld_line_total_count: 43,
     withheld_beyond_plan_rows_count: 39,
   }
-  let terminal = PartiallyApplied {
+  let terminal = gunbc.fleet.fleet_converge_terminal.PartiallyApplied {
     refused_axis_count: 7,
     owed: Present { value: owed },
     detail: "slot=5 cap=0 timer=0 fabric-cell=0 activation=2",
   }
-  let wire = fleet_converge_apply_terminal_wire(terminal: terminal)
-  match fleet_converge_apply_terminal_of_wire(text: wire) {
+  let wire = gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: terminal)
+  match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: wire) {
     Absent => false
     Present { value: back } => match back {
-      PartiallyApplied { refused_axis_count: n, owed: o, detail: d } =>
+      gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: n, owed: o, detail: d } =>
         n == 7
-          && string_contains(s: d, pattern: "activation=2")
+          && std.algebra.string_contains(s: d, pattern: "activation=2")
           && (match o {
             Absent => false
             Present { value: got } =>
@@ -312,63 +262,63 @@ test fn a_count_carrying_wire_round_trips_and_is_not_the_legacy_shape() -> Bool 
                 && got.withheld_line_total_count == 43
                 && got.withheld_beyond_plan_rows_count == 39
           })
-          && fleet_converge_apply_terminal_wire(terminal: back) == wire
-      FullyApplied => false
-      AwaitingCapability { capability: _ } => false
-      OwedReportContradiction { detail: _ } => false
+          && gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: back) == wire
+      gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+      gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+      gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
     }
   }
 }
 
 test fn every_owed_count_gates_fully_applied_on_its_own() -> Bool {
-  let zero = FleetConvergeOwedWork {
+  let zero = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 0,
     plan_only_row_count: 0,
     withheld_line_total_count: 0,
     withheld_beyond_plan_rows_count: 0,
   }
-  let withheld = FleetConvergeOwedWork {
+  let withheld = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 1,
     plan_only_row_count: 0,
     withheld_line_total_count: 1,
     withheld_beyond_plan_rows_count: 0,
   }
-  let plan_only = FleetConvergeOwedWork {
+  let plan_only = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 0,
     plan_only_row_count: 2,
     withheld_line_total_count: 0,
     withheld_beyond_plan_rows_count: 0,
   }
-  let beyond = FleetConvergeOwedWork {
+  let beyond = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 0,
     plan_only_row_count: 0,
     withheld_line_total_count: 39,
     withheld_beyond_plan_rows_count: 39,
   }
-  fleet_converge_owed_work_is_clear(owed: zero)
-    && !fleet_converge_owed_work_is_clear(owed: withheld)
-    && !fleet_converge_owed_work_is_clear(owed: plan_only)
-    && !fleet_converge_owed_work_is_clear(owed: beyond)
+  gunbc.fleet.fleet_converge_terminal.fleet_converge_owed_work_is_clear(owed: zero)
+    && !gunbc.fleet.fleet_converge_terminal.fleet_converge_owed_work_is_clear(owed: withheld)
+    && !gunbc.fleet.fleet_converge_terminal.fleet_converge_owed_work_is_clear(owed: plan_only)
+    && !gunbc.fleet.fleet_converge_terminal.fleet_converge_owed_work_is_clear(owed: beyond)
 }
 
 test fn zero_refusals_with_owed_work_is_not_fully_applied() -> Bool {
-  let owed = FleetConvergeOwedWork {
+  let owed = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 4,
     plan_only_row_count: 2,
     withheld_line_total_count: 43,
     withheld_beyond_plan_rows_count: 39,
   }
-  let terminal = fleet_converge_full_host_terminal(
+  let terminal = gunbc.fleet.fleet_converge_terminal.fleet_converge_full_host_terminal(
     refused_axis_count: 0,
     owed: owed,
     detail: "slot=0 cap=0 timer=0 fabric-cell=0 activation=0",
   )
-  let wire = fleet_converge_apply_terminal_wire(terminal: terminal)
+  let wire = gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: terminal)
   (match terminal {
-    FullyApplied => false
-    AwaitingCapability { capability: _ } => false
-    OwedReportContradiction { detail: _ } => false
-    PartiallyApplied { refused_axis_count: refused, owed: o, detail: _ } =>
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: refused, owed: o, detail: _ } =>
       refused == 0
         && (match o {
             Absent => false
@@ -377,11 +327,11 @@ test fn zero_refusals_with_owed_work_is_not_fully_applied() -> Bool {
           })
   })
     && wire != "fully_applied"
-    && string_contains(s: wire, pattern: "withheld=4")
-    && string_contains(s: wire, pattern: "plan-only=2")
-    && string_contains(s: wire, pattern: "withheld-lines=43")
-    && string_contains(s: wire, pattern: "withheld-beyond-plan-rows=39")
-    && !fleet_converge_owed_work_is_clear(owed: owed)
+    && std.algebra.string_contains(s: wire, pattern: "withheld=4")
+    && std.algebra.string_contains(s: wire, pattern: "plan-only=2")
+    && std.algebra.string_contains(s: wire, pattern: "withheld-lines=43")
+    && std.algebra.string_contains(s: wire, pattern: "withheld-beyond-plan-rows=39")
+    && !gunbc.fleet.fleet_converge_terminal.fleet_converge_owed_work_is_clear(owed: owed)
 }
 
 test fn the_plan_only_count_and_the_plan_lines_agree_by_construction() -> Bool {
@@ -389,7 +339,7 @@ test fn the_plan_only_count_and_the_plan_lines_agree_by_construction() -> Bool {
   match artifact_with(observed_caps: observed, observed_slots: []) {
     Absent => false
     Present { value: artifact } => {
-      let owed_members = fleet_converge_cap_plan_only_members(
+      let owed_members = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_plan_only_members(
         host: owed_witness_host,
         observed_caps: observed,
       )
@@ -397,7 +347,7 @@ test fn the_plan_only_count_and_the_plan_lines_agree_by_construction() -> Bool {
         && count(owed_members)
           == plan_rows_starting_with(plan_body: artifact.plan_body, prefix: "PLAN-ONLY cap ")
         && all(owed_members, m =>
-        string_contains(s: artifact.plan_body, pattern: concat("PLAN-ONLY cap ", m.dropin_path as String)),
+        std.algebra.string_contains(s: artifact.plan_body, pattern: concat("PLAN-ONLY cap ", m.dropin_path as String)),
       )
     }
   }
@@ -409,14 +359,14 @@ test fn every_withheld_plan_row_names_a_unit_the_script_echoes_as_withheld() -> 
     Present { value: artifact } => match owed_witness_evidence() {
       Absent => false
       Present { value: evidence } => {
-      let family = fleet_converge_slot_family(
+      let family = gunbc.fleet.fleet_converge_plan.fleet_converge_slot_family(
         host: owed_witness_host,
         observed_slots: owed_witness_slots(),
         retirement_evidence: evidence,
       )
-      let units = slot_family_withheld_units(family: family)
+      let units = gunbc.fleet.fleet_converge_plan.slot_family_withheld_units(family: family)
       count(units) > 0
-        && all(units, u => string_contains(s: artifact.apply_shell, pattern: u))
+        && all(units, u => std.algebra.string_contains(s: artifact.apply_shell, pattern: u))
       }
     }
   }
@@ -427,8 +377,8 @@ test fn owed_numbers_that_do_not_add_up_are_refused_on_the_wire() -> Bool {
     "partially_applied|7|withheld=4|plan-only=2|withheld-lines=43|withheld-beyond-plan-rows=40|slot=5 cap=0 timer=0 fabric-cell=0 activation=2"
   let negative_gap =
     "partially_applied|7|withheld=5|plan-only=0|withheld-lines=4|withheld-beyond-plan-rows=-1|slot=5 cap=0 timer=0 fabric-cell=0 activation=2"
-  match fleet_converge_apply_terminal_of_wire(text: does_not_add_up) {
-    Absent => match fleet_converge_apply_terminal_of_wire(text: negative_gap) {
+  match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: does_not_add_up) {
+    Absent => match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: negative_gap) {
       Absent => true
       Present { value: _ } => false
     }
@@ -439,7 +389,7 @@ test fn owed_numbers_that_do_not_add_up_are_refused_on_the_wire() -> Bool {
 test fn a_half_written_count_wire_is_refused_rather_than_read_as_legacy() -> Bool {
   let missing_one_key =
     "partially_applied|7|withheld=4|plan-only=2|withheld-lines=43|slot=5 cap=0 timer=0 fabric-cell=0 activation=2"
-  match fleet_converge_apply_terminal_of_wire(text: missing_one_key) {
+  match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: missing_one_key) {
     Absent => true
     Present { value: _ } => false
   }
@@ -460,29 +410,29 @@ test fn the_rendered_plan_and_script_reconcile_and_name_a_real_gap() -> Bool {
 }
 
 test fn a_disagreeing_owed_report_is_refused_at_the_mint_rather_than_written() -> Bool {
-  let disagreeing = FleetConvergeOwedWork {
+  let disagreeing = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 4,
     plan_only_row_count: 2,
     withheld_line_total_count: 43,
     withheld_beyond_plan_rows_count: 40,
   }
-  let terminal = fleet_converge_full_host_terminal(
+  let terminal = gunbc.fleet.fleet_converge_terminal.fleet_converge_full_host_terminal(
     refused_axis_count: 7,
     owed: disagreeing,
     detail: "slot=5 cap=0 timer=0 fabric-cell=0 activation=2",
   )
   match terminal {
-    FullyApplied => false
-    PartiallyApplied { refused_axis_count: _, owed: _, detail: _ } => false
-    AwaitingCapability { capability: _ } => false
-    OwedReportContradiction { detail: d } =>
-      string_contains(s: d, pattern: "withheld=4")
-        && string_contains(s: d, pattern: "beyond-plan-rows=40")
-        && string_contains(s: d, pattern: "does not reconcile")
-        && match fleet_converge_apply_terminal_of_wire(text: fleet_converge_apply_terminal_wire(terminal: terminal)) {
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: _, owed: _, detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: d } =>
+      std.algebra.string_contains(s: d, pattern: "withheld=4")
+        && std.algebra.string_contains(s: d, pattern: "beyond-plan-rows=40")
+        && std.algebra.string_contains(s: d, pattern: "does not reconcile")
+        && match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: terminal)) {
             Absent => false
             Present { value: read } => match read {
-              OwedReportContradiction { detail: back } => back == d
+              gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: back } => back == d
               _ => false
             }
           }
@@ -490,10 +440,10 @@ test fn a_disagreeing_owed_report_is_refused_at_the_mint_rather_than_written() -
 }
 
 test fn the_contradiction_wire_is_not_the_awaiting_capability_wire() -> Bool {
-  let disagreement_wire = fleet_converge_apply_terminal_wire(
-    terminal: fleet_converge_full_host_terminal(
+  let disagreement_wire = gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(
+    terminal: gunbc.fleet.fleet_converge_terminal.fleet_converge_full_host_terminal(
       refused_axis_count: 7,
-      owed: FleetConvergeOwedWork {
+      owed: gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
         withheld_row_count: 4,
         plan_only_row_count: 2,
         withheld_line_total_count: 43,
@@ -502,8 +452,8 @@ test fn the_contradiction_wire_is_not_the_awaiting_capability_wire() -> Bool {
       detail: "slot=5 cap=0 timer=0 fabric-cell=0 activation=2",
     ),
   )
-  let grant_wire = fleet_converge_apply_terminal_wire(
-    terminal: AwaitingCapability { capability: "host grant is missing: runner-ctl-reload" },
+  let grant_wire = gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(
+    terminal: gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: "host grant is missing: runner-ctl-reload" },
   )
   starts_with(s: disagreement_wire, prefix: "owed_report_contradiction|")
     && !starts_with(s: disagreement_wire, prefix: "awaiting_capability|")
@@ -512,22 +462,22 @@ test fn the_contradiction_wire_is_not_the_awaiting_capability_wire() -> Bool {
 }
 
 test fn a_reconciling_owed_report_is_minted_as_a_receipt_and_round_trips() -> Bool {
-  let reconciling = FleetConvergeOwedWork {
+  let reconciling = gunbc.fleet.fleet_converge_terminal.FleetConvergeOwedWork {
     withheld_row_count: 4,
     plan_only_row_count: 2,
     withheld_line_total_count: 43,
     withheld_beyond_plan_rows_count: 39,
   }
-  let terminal = fleet_converge_full_host_terminal(
+  let terminal = gunbc.fleet.fleet_converge_terminal.fleet_converge_full_host_terminal(
     refused_axis_count: 7,
     owed: reconciling,
     detail: "slot=5 cap=0 timer=0 fabric-cell=0 activation=2",
   )
   match terminal {
-    FullyApplied => false
-    AwaitingCapability { capability: _ } => false
-    OwedReportContradiction { detail: _ } => false
-    PartiallyApplied { refused_axis_count: refused, owed: owed, detail: detail } =>
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: refused, owed: owed, detail: detail } =>
       refused == 7
         && detail == "slot=5 cap=0 timer=0 fabric-cell=0 activation=2"
         && match owed {
@@ -538,10 +488,10 @@ test fn a_reconciling_owed_report_is_minted_as_a_receipt_and_round_trips() -> Bo
                 && o.withheld_line_total_count == 43
                 && o.withheld_beyond_plan_rows_count == 39
           }
-        && match fleet_converge_apply_terminal_of_wire(text: fleet_converge_apply_terminal_wire(terminal: terminal)) {
+        && match gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_of_wire(text: gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(terminal: terminal)) {
             Absent => false
             Present { value: read } => match read {
-              PartiallyApplied { refused_axis_count: _, owed: back, detail: _ } => match back {
+              gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: _, owed: back, detail: _ } => match back {
                 Absent => false
                 Present { value: o } => o.withheld_beyond_plan_rows_count == 39
               }

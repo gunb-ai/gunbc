@@ -1,19 +1,15 @@
 module gunbc.ipmitool_fru_text
 
-import std.types { String, NonEmptyStr }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import std.content_hash { sha256_hex_of_text }
 
 type FruFieldGapKind
-  = FruFieldAbsent { field: NonEmptyStr }
-  | FruFieldRepeated { field: NonEmptyStr }
-  | FruFieldEmpty { field: NonEmptyStr }
+  = FruFieldAbsent { field: std.types.NonEmptyStr }
+  | FruFieldRepeated { field: std.types.NonEmptyStr }
+  | FruFieldEmpty { field: std.types.NonEmptyStr }
 
 type FruCaptureGap
   = FruCaptureUnreadable { error: String }
-  | FruCaptureNotCommitted { unit: NonEmptyStr, read_that_would_ground_it: NonEmptyStr }
-  | FruCaptureDigestMismatch { expected: NonEmptyStr, observed: String }
+  | FruCaptureNotCommitted { unit: std.types.NonEmptyStr, read_that_would_ground_it: std.types.NonEmptyStr }
+  | FruCaptureDigestMismatch { expected: std.types.NonEmptyStr, observed: String }
   | FruFieldGapped { gap: FruFieldGapKind }
   | FruSubjectLinkUnobserved
   | FruBoundToAnotherLink { board_extra: String }
@@ -22,8 +18,8 @@ type FruCaptureDigestCheck
   = FruCaptureDigestAgrees
   | FruCaptureDigestDiffers { gap: FruCaptureGap }
 
-fn fru_capture_digest_check(content: String, expected_sha256: NonEmptyStr) -> FruCaptureDigestCheck {
-  let observed = sha256_hex_of_text(text: content)
+fn fru_capture_digest_check(content: String, expected_sha256: std.types.NonEmptyStr) -> FruCaptureDigestCheck {
+  let observed = std.content_hash.sha256_hex_of_text(text: content)
   if observed != (expected_sha256 as String) {
     FruCaptureDigestDiffers { gap: FruCaptureDigestMismatch { expected: expected_sha256, observed: observed } }
   } else {
@@ -32,31 +28,31 @@ fn fru_capture_digest_check(content: String, expected_sha256: NonEmptyStr) -> Fr
 }
 
 type FruFieldRead
-  = FruFieldValue { value: NonEmptyStr }
+  = FruFieldValue { value: std.types.NonEmptyStr }
   | FruFieldGap { gap: FruFieldGapKind }
 
 fn fru_line_key(line: String) -> String {
   match split(s: line, delimiter: " : ").first() {
-    Present { value: k } => trim(k)
-    Absent => ""
+    std.optional.Present { value: k } => std.algebra.trim(k)
+    std.optional.Absent => ""
   }
 }
 
 fn fru_line_value(line: String) -> String {
-  trim(join(split(s: line, delimiter: " : ").skip(n: 1), " : "))
+  std.algebra.trim(join(split(s: line, delimiter: " : ").skip(n: 1), " : "))
 }
 
-fn fru_field(content: String, field: NonEmptyStr) -> FruFieldRead {
+fn fru_field(content: String, field: std.types.NonEmptyStr) -> FruFieldRead {
   let hits = split(s: content, delimiter: "\n") |> filter(l => fru_line_key(line: l) == (field as String))
   match hits.first() {
-    Absent => FruFieldGap { gap: FruFieldAbsent { field: field } }
-    Present { value: line } =>
+    std.optional.Absent => FruFieldGap { gap: FruFieldAbsent { field: field } }
+    std.optional.Present { value: line } =>
       if length(hits) > 1 {
         FruFieldGap { gap: FruFieldRepeated { field: field } }
       } else if fru_line_value(line: line) == "" {
         FruFieldGap { gap: FruFieldEmpty { field: field } }
       } else {
-        FruFieldValue { value: fru_line_value(line: line) as NonEmptyStr }
+        FruFieldValue { value: fru_line_value(line: line) as std.types.NonEmptyStr }
       }
   }
 }

@@ -1,10 +1,5 @@
 module gunbc.fleet.fleet_host_truth_read
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.list { first_where, distinct_by_key }
-import std.optional { Present, Absent }
-import std.measure { ByteSize, byte_size_count }
 
 type HostTruthAxis
   = TruthDeclaredHardwareEnumerates
@@ -23,7 +18,7 @@ fn host_truth_axis_rule(axis: HostTruthAxis) -> String {
   }
 }
 
-fn host_truth_axes() -> List<HostTruthAxis> {
+fn host_truth_axes() -> std.types.List<HostTruthAxis> {
   [
     TruthDeclaredHardwareEnumerates,
     TruthEnabledUnitHasItsHardware,
@@ -43,7 +38,7 @@ fn host_truth_axes_match(left: HostTruthAxis, right: HostTruthAxis) -> Bool {
   }
 }
 
-fn host_truth_host_text(host: NonEmptyStr) -> String {
+fn host_truth_host_text(host: std.types.NonEmptyStr) -> String {
   host as String
 }
 
@@ -65,9 +60,9 @@ fn host_truth_read_cause_explains(cause: HostTruthReadCause) -> String {
 }
 
 type HostTruthValue
-  = TruthSize { size: ByteSize }
+  = TruthSize { size: std.measure.ByteSize }
   | TruthUnbounded
-  | TruthCount { count: Nat }
+  | TruthCount { count: std.nat.Nat }
   | TruthMarking { text: String }
 
 fn host_truth_relation_says(axis: HostTruthAxis, declared_by: String) -> String {
@@ -81,30 +76,30 @@ fn host_truth_relation_says(axis: HostTruthAxis, declared_by: String) -> String 
 }
 
 type HostTruthRead
-  = HostTruthObserved { host: NonEmptyStr, axis: HostTruthAxis, observed: HostTruthValue, at_run: NonEmptyStr, receipt: String }
-  | HostTruthReadBlank { host: NonEmptyStr, axis: HostTruthAxis }
-  | HostTruthReadRefused { host: NonEmptyStr, axis: HostTruthAxis, cause: HostTruthReadCause }
+  = HostTruthObserved { host: std.types.NonEmptyStr, axis: HostTruthAxis, observed: HostTruthValue, at_run: std.types.NonEmptyStr, receipt: String }
+  | HostTruthReadBlank { host: std.types.NonEmptyStr, axis: HostTruthAxis }
+  | HostTruthReadRefused { host: std.types.NonEmptyStr, axis: HostTruthAxis, cause: HostTruthReadCause }
 
 type HostTruthExpectation
-  = HostTruthDeclared { host: NonEmptyStr, axis: HostTruthAxis, expected: HostTruthValue, declared_by: String }
-  | HostTruthNothingDeclared { host: NonEmptyStr, axis: HostTruthAxis, because: String }
+  = HostTruthDeclared { host: std.types.NonEmptyStr, axis: HostTruthAxis, expected: HostTruthValue, declared_by: String }
+  | HostTruthNothingDeclared { host: std.types.NonEmptyStr, axis: HostTruthAxis, because: String }
 
-type HostTruthPairing { read_axis: HostTruthAxis, expectation_axis: HostTruthAxis, read_host: NonEmptyStr, expectation_host: NonEmptyStr }
+type HostTruthPairing { read_axis: HostTruthAxis, expectation_axis: HostTruthAxis, read_host: std.types.NonEmptyStr, expectation_host: std.types.NonEmptyStr }
 
 type HostTruthComparison
-  = TruthAgrees { host: NonEmptyStr, axis: HostTruthAxis, at_run: NonEmptyStr, receipt: String }
-  | TruthDivergent { host: NonEmptyStr, axis: HostTruthAxis, observed: HostTruthValue, expected: HostTruthValue, declared_by: String }
-  | TruthUnread { host: NonEmptyStr, axis: HostTruthAxis, cause: HostTruthReadCause }
-  | TruthReadBlank { host: NonEmptyStr, axis: HostTruthAxis }
-  | TruthNoReadSupplied { host: NonEmptyStr, axis: HostTruthAxis }
-  | TruthNoExpectationForRead { host: NonEmptyStr, axis: HostTruthAxis }
-  | TruthDuplicateRead { host: NonEmptyStr, axis: HostTruthAxis, read_count: Int }
-  | TruthDuplicateExpectation { host: NonEmptyStr, axis: HostTruthAxis, declaration_count: Int }
-  | TruthOutsideTheModel { host: NonEmptyStr, axis: HostTruthAxis, because: String }
-  | TruthValueShapeRefused { host: NonEmptyStr, axis: HostTruthAxis, why: String }
+  = TruthAgrees { host: std.types.NonEmptyStr, axis: HostTruthAxis, at_run: std.types.NonEmptyStr, receipt: String }
+  | TruthDivergent { host: std.types.NonEmptyStr, axis: HostTruthAxis, observed: HostTruthValue, expected: HostTruthValue, declared_by: String }
+  | TruthUnread { host: std.types.NonEmptyStr, axis: HostTruthAxis, cause: HostTruthReadCause }
+  | TruthReadBlank { host: std.types.NonEmptyStr, axis: HostTruthAxis }
+  | TruthNoReadSupplied { host: std.types.NonEmptyStr, axis: HostTruthAxis }
+  | TruthNoExpectationForRead { host: std.types.NonEmptyStr, axis: HostTruthAxis }
+  | TruthDuplicateRead { host: std.types.NonEmptyStr, axis: HostTruthAxis, read_count: Int }
+  | TruthDuplicateExpectation { host: std.types.NonEmptyStr, axis: HostTruthAxis, declaration_count: Int }
+  | TruthOutsideTheModel { host: std.types.NonEmptyStr, axis: HostTruthAxis, because: String }
+  | TruthValueShapeRefused { host: std.types.NonEmptyStr, axis: HostTruthAxis, why: String }
   | TruthPairingRefused { why: String, pairing: HostTruthPairing }
 
-fn host_of_read(read: HostTruthRead) -> NonEmptyStr {
+fn host_of_read(read: HostTruthRead) -> std.types.NonEmptyStr {
   match read {
     HostTruthObserved { host: h, axis: _, observed: _, at_run: _, receipt: _ } => h
     HostTruthReadBlank { host: h, axis: _ } => h
@@ -120,7 +115,7 @@ fn axis_of_read(read: HostTruthRead) -> HostTruthAxis {
   }
 }
 
-fn host_of_expectation(expectation: HostTruthExpectation) -> NonEmptyStr {
+fn host_of_expectation(expectation: HostTruthExpectation) -> std.types.NonEmptyStr {
   match expectation {
     HostTruthDeclared { host: h, axis: _, expected: _, declared_by: _ } => h
     HostTruthNothingDeclared { host: h, axis: _, because: _ } => h
@@ -146,13 +141,13 @@ fn host_truth_pairing_refusal(read: HostTruthRead, expectation: HostTruthExpecta
   }
 }
 
-fn host_truth_answer_against_declaration(host: NonEmptyStr, axis: HostTruthAxis, observed: HostTruthValue, expected: HostTruthValue, at_run: NonEmptyStr, receipt: String, declared_by: String) -> HostTruthComparison {
+fn host_truth_answer_against_declaration(host: std.types.NonEmptyStr, axis: HostTruthAxis, observed: HostTruthValue, expected: HostTruthValue, at_run: std.types.NonEmptyStr, receipt: String, declared_by: String) -> HostTruthComparison {
   match axis {
     TruthCapBindsDeclaredWorkingSet =>
       match observed {
         TruthSize { size: got } => match expected {
           TruthSize { size: wants } =>
-            if byte_size_count(b: got) >= byte_size_count(b: wants) {
+            if std.measure.byte_size_count(b: got) >= std.measure.byte_size_count(b: wants) {
               TruthAgrees { host: host, axis: axis, at_run: at_run, receipt: receipt }
             } else {
               TruthDivergent { host: host, axis: axis, observed: observed, expected: expected, declared_by: declared_by }
@@ -167,7 +162,7 @@ fn host_truth_answer_against_declaration(host: NonEmptyStr, axis: HostTruthAxis,
       match observed {
         TruthSize { size: got } => match expected {
           TruthSize { size: wants } =>
-            if byte_size_count(b: got) == byte_size_count(b: wants) {
+            if std.measure.byte_size_count(b: got) == std.measure.byte_size_count(b: wants) {
               TruthAgrees { host: host, axis: axis, at_run: at_run, receipt: receipt }
             } else {
               TruthDivergent { host: host, axis: axis, observed: observed, expected: expected, declared_by: declared_by }
@@ -242,10 +237,10 @@ fn host_truth_compare(read: HostTruthRead, expectation: HostTruthExpectation) ->
 }
 
 type HostTruthVerdict
-  = HostTruthFollowsDesiredState { host: NonEmptyStr, compared: Int, undeclared: Int }
-  | HostTruthDiverges { host: NonEmptyStr, divergences: List<HostTruthComparison> }
-  | HostTruthRefused { host: NonEmptyStr, refusals: List<HostTruthComparison> }
-  | HostTruthNothingRead { host: NonEmptyStr, why: String }
+  = HostTruthFollowsDesiredState { host: std.types.NonEmptyStr, compared: Int, undeclared: Int }
+  | HostTruthDiverges { host: std.types.NonEmptyStr, divergences: std.types.List<HostTruthComparison> }
+  | HostTruthRefused { host: std.types.NonEmptyStr, refusals: std.types.List<HostTruthComparison> }
+  | HostTruthNothingRead { host: std.types.NonEmptyStr, why: String }
 
 type HostTruthClass
   = TruthClassAgreement
@@ -270,13 +265,13 @@ fn host_truth_class(comparison: HostTruthComparison) -> HostTruthClass {
 }
 
 type HostTruthPartition {
-  agreements: List<HostTruthComparison>,
-  divergences: List<HostTruthComparison>,
-  refusals: List<HostTruthComparison>,
-  undeclared: List<HostTruthComparison>
+  agreements: std.types.List<HostTruthComparison>,
+  divergences: std.types.List<HostTruthComparison>,
+  refusals: std.types.List<HostTruthComparison>,
+  undeclared: std.types.List<HostTruthComparison>
 }
 
-fn host_truth_partition_by_class(comparisons: List<HostTruthComparison>) -> HostTruthPartition {
+fn host_truth_partition_by_class(comparisons: std.types.List<HostTruthComparison>) -> HostTruthPartition {
   comparisons |> fold(
     init: HostTruthPartition { agreements: [], divergences: [], refusals: [], undeclared: [] },
     f: (acc, comparison) => match host_truth_class(comparison: comparison) {
@@ -308,10 +303,10 @@ fn host_truth_partition_by_class(comparisons: List<HostTruthComparison>) -> Host
   )
 }
 
-fn host_truth_find_expectation(expectations: List<HostTruthExpectation>, read: HostTruthRead) -> HostTruthExpectation? {
+fn host_truth_find_expectation(expectations: std.types.List<HostTruthExpectation>, read: HostTruthRead) -> HostTruthExpectation? {
   let axis = axis_of_read(read: read)
   let host = host_truth_host_text(host: host_of_read(read: read))
-  first_where(
+  std.list.first_where(
     xs: expectations,
     keep: fn(expectation) {
       host_truth_axes_match(left: axis, right: axis_of_expectation(expectation: expectation))
@@ -320,10 +315,10 @@ fn host_truth_find_expectation(expectations: List<HostTruthExpectation>, read: H
   )
 }
 
-fn host_truth_find_read(reads: List<HostTruthRead>, expectation: HostTruthExpectation) -> HostTruthRead? {
+fn host_truth_find_read(reads: std.types.List<HostTruthRead>, expectation: HostTruthExpectation) -> HostTruthRead? {
   let axis = axis_of_expectation(expectation: expectation)
   let host = host_truth_host_text(host: host_of_expectation(expectation: expectation))
-  first_where(
+  std.list.first_where(
     xs: reads,
     keep: fn(read) {
       host_truth_axes_match(left: axis_of_read(read: read), right: axis)
@@ -332,19 +327,19 @@ fn host_truth_find_read(reads: List<HostTruthRead>, expectation: HostTruthExpect
   )
 }
 
-fn host_truth_reads_matching(reads: List<HostTruthRead>, host: NonEmptyStr, axis: HostTruthAxis) -> List<HostTruthRead> {
+fn host_truth_reads_matching(reads: std.types.List<HostTruthRead>, host: std.types.NonEmptyStr, axis: HostTruthAxis) -> std.types.List<HostTruthRead> {
   let key = host_truth_host_text(host: host)
   reads.filter(read => host_truth_axes_match(left: axis_of_read(read: read), right: axis)
     && host_truth_host_text(host: host_of_read(read: read)) == key)
 }
 
-fn host_truth_expectations_matching(expectations: List<HostTruthExpectation>, host: NonEmptyStr, axis: HostTruthAxis) -> List<HostTruthExpectation> {
+fn host_truth_expectations_matching(expectations: std.types.List<HostTruthExpectation>, host: std.types.NonEmptyStr, axis: HostTruthAxis) -> std.types.List<HostTruthExpectation> {
   let key = host_truth_host_text(host: host)
   expectations.filter(expectation => host_truth_axes_match(left: axis_of_expectation(expectation: expectation), right: axis)
     && host_truth_host_text(host: host_of_expectation(expectation: expectation)) == key)
 }
 
-fn host_truth_compare_for_expectation(reads: List<HostTruthRead>, expectation: HostTruthExpectation) -> HostTruthComparison {
+fn host_truth_compare_for_expectation(reads: std.types.List<HostTruthRead>, expectation: HostTruthExpectation) -> HostTruthComparison {
   let host = host_of_expectation(expectation: expectation)
   let axis = axis_of_expectation(expectation: expectation)
   let matches = host_truth_reads_matching(reads: reads, host: host, axis: axis)
@@ -353,14 +348,14 @@ fn host_truth_compare_for_expectation(reads: List<HostTruthRead>, expectation: H
   } else if matches.length() == 0 {
     TruthNoReadSupplied { host: host, axis: axis }
   } else {
-    match first_where(xs: matches, keep: read => true) {
-      Present { value: read } => host_truth_compare(read: read, expectation: expectation)
-      Absent => TruthNoReadSupplied { host: host, axis: axis }
+    match std.list.first_where(xs: matches, keep: read => true) {
+      std.optional.Present { value: read } => host_truth_compare(read: read, expectation: expectation)
+      std.optional.Absent => TruthNoReadSupplied { host: host, axis: axis }
     }
   }
 }
 
-fn host_truth_compare_roster(reads: List<HostTruthRead>, expectations: List<HostTruthExpectation>) -> List<HostTruthComparison> {
+fn host_truth_compare_roster(reads: std.types.List<HostTruthRead>, expectations: std.types.List<HostTruthExpectation>) -> std.types.List<HostTruthComparison> {
   let from_expectations = expectations.map(expectation => host_truth_compare_for_expectation(reads: reads, expectation: expectation))
   let duplicated_declarations = reads
     .filter(read => host_truth_expectations_matching(expectations: expectations, host: host_of_read(read: read), axis: axis_of_read(read: read)).length() > 1)
@@ -371,21 +366,21 @@ fn host_truth_compare_roster(reads: List<HostTruthRead>, expectations: List<Host
     })
   let orphan_reads = reads.filter(read =>
     match host_truth_find_expectation(expectations: expectations, read: read) {
-      Absent => true
-      Present { value: _ } => false
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
   ).map(read => TruthNoExpectationForRead { host: host_of_read(read: read), axis: axis_of_read(read: read) })
   from_expectations.concat(duplicated_declarations).concat(orphan_reads)
 }
-fn host_truth_reads_for(host: NonEmptyStr, reads: List<HostTruthRead>) -> List<HostTruthRead> {
+fn host_truth_reads_for(host: std.types.NonEmptyStr, reads: std.types.List<HostTruthRead>) -> std.types.List<HostTruthRead> {
   reads.filter(read => host_truth_host_text(host: host_of_read(read: read)) == host_truth_host_text(host: host))
 }
 
-fn host_truth_expectations_for(host: NonEmptyStr, expectations: List<HostTruthExpectation>) -> List<HostTruthExpectation> {
+fn host_truth_expectations_for(host: std.types.NonEmptyStr, expectations: std.types.List<HostTruthExpectation>) -> std.types.List<HostTruthExpectation> {
   expectations.filter(expectation => host_truth_host_text(host: host_of_expectation(expectation: expectation)) == host_truth_host_text(host: host))
 }
 
-fn fleet_host_truth_verdict_for_host(host: NonEmptyStr, reads: List<HostTruthRead>, expectations: List<HostTruthExpectation>) -> HostTruthVerdict {
+fn fleet_host_truth_verdict_for_host(host: std.types.NonEmptyStr, reads: std.types.List<HostTruthRead>, expectations: std.types.List<HostTruthExpectation>) -> HostTruthVerdict {
   let host_reads = host_truth_reads_for(host: host, reads: reads)
   let host_expectations = host_truth_expectations_for(host: host, expectations: expectations)
   if host_reads.length() == 0 && host_expectations.length() == 0 {
@@ -405,13 +400,13 @@ fn fleet_host_truth_verdict_for_host(host: NonEmptyStr, reads: List<HostTruthRea
   }
 }
 
-fn fleet_truth_roster_hosts(reads: List<HostTruthRead>, expectations: List<HostTruthExpectation>) -> List<NonEmptyStr> {
+fn fleet_truth_roster_hosts(reads: std.types.List<HostTruthRead>, expectations: std.types.List<HostTruthExpectation>) -> std.types.List<std.types.NonEmptyStr> {
   let named = reads.map(read => host_of_read(read: read))
     .concat(expectations.map(expectation => host_of_expectation(expectation: expectation)))
-  distinct_by_key(xs: named, key: fn(host) { host_truth_host_text(host: host) })
+  std.list.distinct_by_key(xs: named, key: fn(host) { host_truth_host_text(host: host) })
 }
 
-fn fleet_truth_roster_verdicts(reads: List<HostTruthRead>, expectations: List<HostTruthExpectation>) -> List<HostTruthVerdict> {
+fn fleet_truth_roster_verdicts(reads: std.types.List<HostTruthRead>, expectations: std.types.List<HostTruthExpectation>) -> std.types.List<HostTruthVerdict> {
   fleet_truth_roster_hosts(reads: reads, expectations: expectations)
     .map(host => fleet_host_truth_verdict_for_host(host: host, reads: reads, expectations: expectations))
 }
@@ -425,7 +420,7 @@ fn fleet_truth_admits_host(verdict: HostTruthVerdict) -> Bool {
   }
 }
 
-fn fleet_truth_roster_refusals(reads: List<HostTruthRead>, expectations: List<HostTruthExpectation>) -> List<HostTruthVerdict> {
+fn fleet_truth_roster_refusals(reads: std.types.List<HostTruthRead>, expectations: std.types.List<HostTruthExpectation>) -> std.types.List<HostTruthVerdict> {
   fleet_truth_roster_verdicts(reads: reads, expectations: expectations)
     .filter(verdict => fleet_truth_admits_host(verdict: verdict) == false)
 }

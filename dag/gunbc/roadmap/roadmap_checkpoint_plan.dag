@@ -1,63 +1,46 @@
 module gunbc.roadmap.roadmap_checkpoint_plan
 
-import gunbc.roadmap.roadmap_alignment_verdict { AlignmentVerdict, Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict }
-import std.types { String, Int, List, NonEmptyStr }
-import std.content_hash { content_hash_atom }
-import gunbc.planning.result { Result }
-import gunbc.roadmap.roadmap_alignment {
-  AlignmentChainLink,
-  AlignmentResolvedChain,
-  AlignmentLevel,
-  RootPrinciplesLevel,
-  ResultIntentLevel,
-  TaskContractLevel,
-  AlignmentCadenceState,
-  AlignmentCheckpointIdentity,
-  alignment_checkpoint_identity_digest,
-  alignment_chain_fingerprint,
-  alignment_levels,
-}
 
 type AlignmentProbeLevel
   = ProbePrinciples
-  | ProbeResult { results: List<Result> }
-  | ProbeTask { link: AlignmentChainLink }
+  | ProbeResult { results: std.types.List<gunbc.planning.result.Result> }
+  | ProbeTask { link: gunbc.roadmap.roadmap_alignment.AlignmentChainLink }
 
 type AlignmentProbeObligation {
-  checkpoint: AlignmentCheckpointIdentity
+  checkpoint: gunbc.roadmap.roadmap_alignment.AlignmentCheckpointIdentity
   level: AlignmentProbeLevel
   obligation_key: String
-  outstanding_guidance: List<String>
+  outstanding_guidance: std.types.List<String>
 }
 
 fn probe_plan_field_enc(s: String) -> String {
   join([to_string(value: string_length(s: s)), ":", s], "")
 }
 
-fn probe_plan_verdict_detail(v: AlignmentVerdict) -> String {
+fn probe_plan_verdict_detail(v: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict) -> String {
   match v {
-    Aligned => ""
-    Misaligned { direction } => direction
-    ExtremelyMisaligned { direction } => direction
-    CatastrophicallyMisaligned { reason } => reason
-    RoutedConflict { conflict } => conflict
+    gunbc.roadmap.roadmap_alignment_verdict.Aligned => ""
+    gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction } => direction
+    gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction } => direction
+    gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason } => reason
+    gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict } => conflict
   }
 }
 
-fn probe_plan_verdict_at(items: List<AlignmentVerdict>, index: Int) -> AlignmentVerdict? {
+fn probe_plan_verdict_at(items: std.types.List<gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict>, index: Int) -> gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict? {
   if index < 0 {
     none
   } else {
     let found = fold(
       items,
-      init: { seen: 0, hit: false, value: Aligned },
+      init: { seen: 0, hit: false, value: gunbc.roadmap.roadmap_alignment_verdict.Aligned },
       f: fn(acc, item) {
         if acc.hit {
           acc
         } else if acc.seen == index {
           { seen: acc.seen + 1, hit: true, value: item }
         } else {
-          { seen: acc.seen + 1, hit: false, value: Aligned }
+          { seen: acc.seen + 1, hit: false, value: gunbc.roadmap.roadmap_alignment_verdict.Aligned }
         }
       },
     )
@@ -69,16 +52,16 @@ fn probe_plan_verdict_at(items: List<AlignmentVerdict>, index: Int) -> Alignment
   }
 }
 
-fn probe_plan_outstanding_guidance(verdict: AlignmentVerdict?) -> List<String> {
+fn probe_plan_outstanding_guidance(verdict: gunbc.roadmap.roadmap_alignment_verdict.AlignmentVerdict?) -> std.types.List<String> {
   match verdict {
     Absent => {
-      let empty = [] as List<String>
+      let empty = [] as std.types.List<String>
       empty
     }
     Present { value: v } => {
       let detail = probe_plan_verdict_detail(v: v)
       if detail == "" {
-        let empty = [] as List<String>
+        let empty = [] as std.types.List<String>
         empty
       } else {
         [detail]
@@ -103,25 +86,25 @@ fn probe_plan_obligation_key(checkpoint_digest: String, level: AlignmentProbeLev
     ProbeResult { results: _ } => ""
     ProbeTask { link: _ } => ""
   }
-  content_hash_atom(value: join([
+  std.content_hash.content_hash_atom(value: join([
     "30:checkpoint-probe-obligation/v1",
     probe_plan_field_enc(s: checkpoint_digest),
     probe_plan_field_enc(s: kind),
     probe_plan_field_enc(s: subject_a),
     probe_plan_field_enc(s: subject_b),
-  ], "") as NonEmptyStr).digest as String
+  ], "") as std.types.NonEmptyStr).digest as String
 }
 
 type CheckpointProbePlan
-  = ProbePlanDerived { checkpoint_digest: String, obligations: List<AlignmentProbeObligation> }
+  = ProbePlanDerived { checkpoint_digest: String, obligations: std.types.List<AlignmentProbeObligation> }
   | ProbePlanRefused { detail: String }
 
 fn checkpoint_probe_obligations(
-  checkpoint: AlignmentCheckpointIdentity,
-  chain: AlignmentResolvedChain,
-  state: AlignmentCadenceState,
+  checkpoint: gunbc.roadmap.roadmap_alignment.AlignmentCheckpointIdentity,
+  chain: gunbc.roadmap.roadmap_alignment.AlignmentResolvedChain,
+  state: gunbc.roadmap.roadmap_alignment.AlignmentCadenceState,
 ) -> CheckpointProbePlan {
-  let current_fingerprint = alignment_chain_fingerprint(chain: chain)
+  let current_fingerprint = gunbc.roadmap.roadmap_alignment.alignment_chain_fingerprint(chain: chain)
   if checkpoint.chain_fingerprint != current_fingerprint {
     ProbePlanRefused {
       detail: join([
@@ -131,19 +114,19 @@ fn checkpoint_probe_obligations(
       ], ""),
     }
   } else {
-    let levels = alignment_levels(chain: chain)
+    let levels = gunbc.roadmap.roadmap_alignment.alignment_levels(chain: chain)
     let total = count(levels)
-    let checkpoint_digest = alignment_checkpoint_identity_digest(id: checkpoint)
+    let checkpoint_digest = gunbc.roadmap.roadmap_alignment.alignment_checkpoint_identity_digest(id: checkpoint)
     let root_module = chain.root.module_path as String
     let root_decl = chain.root.decl_name as String
     let derived = fold(
       levels,
-      init: { obligations: [] as List<AlignmentProbeObligation>, position: 0 },
+      init: { obligations: [] as std.types.List<AlignmentProbeObligation>, position: 0 },
       f: fn(acc, level) {
         let probe_level = match level {
-          RootPrinciplesLevel => ProbePrinciples
-          ResultIntentLevel { results: reached } => ProbeResult { results: reached }
-          TaskContractLevel { link } => ProbeTask { link: link }
+          gunbc.roadmap.roadmap_alignment.RootPrinciplesLevel => ProbePrinciples
+          gunbc.roadmap.roadmap_alignment.ResultIntentLevel { results: reached } => ProbeResult { results: reached }
+          gunbc.roadmap.roadmap_alignment.TaskContractLevel { link } => ProbeTask { link: link }
         }
         let leaf_distance = total - 1 - acc.position
         let verdict = probe_plan_verdict_at(items: state.last_verdicts, index: leaf_distance)

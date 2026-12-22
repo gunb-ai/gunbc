@@ -1,11 +1,5 @@
 module std.coercion
 
-import std.optional { Present, Absent }
-import std.types { NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.literal_elaboration { LiteralHomomorphism, LiteralSourceKind }
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map, list_head }
-import std.host_text { chars, text_of_chars }
 
 type TypeCheckpoint {
   dag_name: String
@@ -85,15 +79,15 @@ type CastRule {
 type RefinementCastRule {
   from_type: String
   to_type: String
-  to_declaration: DeclarationRef
+  to_declaration: std.decl_ref.DeclarationRef
 }
 
 type CastSyntax {
   template: String
-  cast_rules: List<CastRule>
+  cast_rules: std.types.List<CastRule>
 }
 
-data dag_cast_rules: List<CastRule> = [
+data dag_cast_rules: std.types.List<CastRule> = [
   { from_type: "Int",   to_type: "Int" },
   { from_type: "Int",   to_type: "Float" },
   { from_type: "Float", to_type: "Int" },
@@ -101,13 +95,13 @@ data dag_cast_rules: List<CastRule> = [
   { from_type: "Bool",  to_type: "Bool" },
 ]
 
-data grounded_primitive_coproduct_identities: List<CastRule> = [
+data grounded_primitive_coproduct_identities: std.types.List<CastRule> = [
   { from_type: "Int",    to_type: "Nat" },
   { from_type: "String", to_type: "FreeMonoid" },
 ]
 
-data refinement_cast_rules: List<RefinementCastRule> = [
-  { from_type: "Int", to_type: "Nat", to_declaration: decl_ref(module_path: "std.nat", decl_name: "Nat") },
+data refinement_cast_rules: std.types.List<RefinementCastRule> = [
+  { from_type: "Int", to_type: "Nat", to_declaration: std.decl_ref.decl_ref(module_path: "std.nat", decl_name: "Nat") },
 ]
 
 fn dag_cast_requires_proof(source_type: String, target_type: String) -> Bool {
@@ -115,20 +109,20 @@ fn dag_cast_requires_proof(source_type: String, target_type: String) -> Bool {
 }
 
 type ArithmeticCarrierSelection
-  = ArithmeticCarrierSelected { carrier: DeclarationRef }
+  = ArithmeticCarrierSelected { carrier: std.decl_ref.DeclarationRef }
   | ArithmeticNoCarrier
-  | ArithmeticCarrierAmbiguous { candidates: List<DeclarationRef> }
+  | ArithmeticCarrierAmbiguous { candidates: std.types.List<std.decl_ref.DeclarationRef> }
   | ArithmeticCarrierUndecided
 
 type InjectionFields {
-  source: DeclarationRef
-  target: DeclarationRef
+  source: std.decl_ref.DeclarationRef
+  target: std.decl_ref.DeclarationRef
   safety: InjectionSafety
 }
 
 fn injection_of(plan: ConversionPlan) -> InjectionFields? {
   match plan.phase {
-    InjectionPhase { source: sc, target: t, safety: sf } => Present { value: InjectionFields { source: sc, target: t, safety: sf } }
+    InjectionPhase { source: sc, target: t, safety: sf } => std.optional.Present { value: InjectionFields { source: sc, target: t, safety: sf } }
     UnfoldPhase { row: _ } => none
     InverseUnfoldPhase { row: _ } => none
   }
@@ -136,40 +130,40 @@ fn injection_of(plan: ConversionPlan) -> InjectionFields? {
 
 fn injection_is_implicit_safe(plan: ConversionPlan) -> Bool {
   match injection_of(plan: plan) {
-    Present { value: i } => i.safety.total && i.safety.exact && i.safety.pure && i.safety.consent_free
-    Absent => false
+    std.optional.Present { value: i } => i.safety.total && i.safety.exact && i.safety.pure && i.safety.consent_free
+    std.optional.Absent => false
   }
 }
 
-fn injection_targets(rows: List<ConversionPlan>, from: DeclarationRef, preserved: List<String>) -> List<DeclarationRef> {
-  list_flat_map(xs: rows, f: r => match injection_of(plan: r) {
-    Present { value: i } =>
-      if injection_is_implicit_safe(plan: r) && declaration_ref_eq(a: i.source, b: from) && (preserved |> all(f => i.safety.preserves |> any(g => g == f))) { [i.target] } else { [] }
-    Absent => []
+fn injection_targets(rows: std.types.List<ConversionPlan>, from: std.decl_ref.DeclarationRef, preserved: std.types.List<String>) -> std.types.List<std.decl_ref.DeclarationRef> {
+  std.algebra.list_flat_map(xs: rows, f: r => match injection_of(plan: r) {
+    std.optional.Present { value: i } =>
+      if injection_is_implicit_safe(plan: r) && std.decl_ref.declaration_ref_eq(a: i.source, b: from) && (preserved |> all(f => i.safety.preserves |> any(g => g == f))) { [i.target] } else { [] }
+    std.optional.Absent => []
   })
 }
 
-fn carrier_listed(xs: List<DeclarationRef>, d: DeclarationRef) -> Bool {
-  xs |> any(x => declaration_ref_eq(a: x, b: d))
+fn carrier_listed(xs: std.types.List<std.decl_ref.DeclarationRef>, d: std.decl_ref.DeclarationRef) -> Bool {
+  xs |> any(x => std.decl_ref.declaration_ref_eq(a: x, b: d))
 }
 
 fn select_arithmetic_carrier(
-  rows: List<ConversionPlan>,
-  left: DeclarationRef,
-  right: DeclarationRef?,
-  definers: List<DeclarationRef>,
-  preserved: List<String>
+  rows: std.types.List<ConversionPlan>,
+  left: std.decl_ref.DeclarationRef,
+  right: std.decl_ref.DeclarationRef?,
+  definers: std.types.List<std.decl_ref.DeclarationRef>,
+  preserved: std.types.List<String>
 ) -> ArithmeticCarrierSelection {
   let up_left = concat([left], injection_targets(rows: rows, from: left, preserved: preserved))
   let up_right = match right {
-    Absent => up_left
-    Present { value: r } => concat([r], injection_targets(rows: rows, from: r, preserved: preserved))
+    std.optional.Absent => up_left
+    std.optional.Present { value: r } => concat([r], injection_targets(rows: rows, from: r, preserved: preserved))
   }
   let common = up_left |> filter(c => carrier_listed(xs: up_right, d: c) && carrier_listed(xs: definers, d: c))
-  let minimal = common |> filter(c => !(common |> any(d => !declaration_ref_eq(a: d, b: c) && carrier_listed(xs: injection_targets(rows: rows, from: d, preserved: preserved), d: c))))
-  match list_head(xs: minimal) {
-    Absent => ArithmeticNoCarrier
-    Present { value: only } =>
+  let minimal = common |> filter(c => !(common |> any(d => !std.decl_ref.declaration_ref_eq(a: d, b: c) && carrier_listed(xs: injection_targets(rows: rows, from: d, preserved: preserved), d: c))))
+  match std.algebra.list_head(xs: minimal) {
+    std.optional.Absent => ArithmeticNoCarrier
+    std.optional.Present { value: only } =>
       if (minimal |> count) == 1 { ArithmeticCarrierSelected { carrier: only } } else { ArithmeticCarrierAmbiguous { candidates: minimal } }
   }
 }
@@ -186,41 +180,41 @@ fn is_dag_cast_domain_type(name: String) -> Bool {
 type InjectionSafety {
   total: Bool
   exact: Bool
-  preserves: List<String>
+  preserves: std.types.List<String>
   pure: Bool
   consent_free: Bool
 }
 
 type ConversionPhase
-  = UnfoldPhase { row: LiteralHomomorphism }
-  | InverseUnfoldPhase { row: LiteralHomomorphism }
-  | InjectionPhase { source: DeclarationRef, target: DeclarationRef, safety: InjectionSafety }
+  = UnfoldPhase { row: std.literal_elaboration.LiteralHomomorphism }
+  | InverseUnfoldPhase { row: std.literal_elaboration.LiteralHomomorphism }
+  | InjectionPhase { source: std.decl_ref.DeclarationRef, target: std.decl_ref.DeclarationRef, safety: InjectionSafety }
 
 type ConversionEndpoint
-  = KernelMintedCarrier { minted_name: NonEmptyStr }
-  | DeclaredCarrier { declaration: DeclarationRef, element: DeclarationRef? }
+  = KernelMintedCarrier { minted_name: std.types.NonEmptyStr }
+  | DeclaredCarrier { declaration: std.decl_ref.DeclarationRef, element: std.decl_ref.DeclarationRef? }
 
 type ConversionPlan {
-  route: DeclarationRef
+  route: std.decl_ref.DeclarationRef
   phase: ConversionPhase
 }
 
-fn conversion_plan_identity(plan: ConversionPlan) -> NonEmptyStr {
+fn conversion_plan_identity(plan: ConversionPlan) -> std.types.NonEmptyStr {
   plan.route.decl_name
 }
 
-fn kernel_carrier_of_literal_source(kind: LiteralSourceKind) -> ConversionEndpoint {
+fn kernel_carrier_of_literal_source(kind: std.literal_elaboration.LiteralSourceKind) -> ConversionEndpoint {
   match kind {
-    std.literal_elaboration.KernelIntLiteral => KernelMintedCarrier { minted_name: "Int" as NonEmptyStr }
-    std.literal_elaboration.KernelStringLiteral => KernelMintedCarrier { minted_name: "String" as NonEmptyStr }
-    std.literal_elaboration.KernelFloatLiteral => KernelMintedCarrier { minted_name: "Float" as NonEmptyStr }
-    std.literal_elaboration.KernelBoolLiteral => KernelMintedCarrier { minted_name: "Bool" as NonEmptyStr }
-    std.literal_elaboration.KernelSymbolLiteral => KernelMintedCarrier { minted_name: "Symbol" as NonEmptyStr }
-    std.literal_elaboration.KernelNullLiteral => KernelMintedCarrier { minted_name: "Null" as NonEmptyStr }
+    std.literal_elaboration.KernelIntLiteral => KernelMintedCarrier { minted_name: "Int" as std.types.NonEmptyStr }
+    std.literal_elaboration.KernelStringLiteral => KernelMintedCarrier { minted_name: "String" as std.types.NonEmptyStr }
+    std.literal_elaboration.KernelFloatLiteral => KernelMintedCarrier { minted_name: "Float" as std.types.NonEmptyStr }
+    std.literal_elaboration.KernelBoolLiteral => KernelMintedCarrier { minted_name: "Bool" as std.types.NonEmptyStr }
+    std.literal_elaboration.KernelSymbolLiteral => KernelMintedCarrier { minted_name: "Symbol" as std.types.NonEmptyStr }
+    std.literal_elaboration.KernelNullLiteral => KernelMintedCarrier { minted_name: "Null" as std.types.NonEmptyStr }
   }
 }
 
-fn literal_homomorphism_destination(row: LiteralHomomorphism) -> ConversionEndpoint {
+fn literal_homomorphism_destination(row: std.literal_elaboration.LiteralHomomorphism) -> ConversionEndpoint {
   DeclaredCarrier { declaration: row.destination, element: row.element }
 }
 
@@ -242,19 +236,19 @@ fn conversion_plan_target(plan: ConversionPlan) -> ConversionEndpoint {
 
 type ConversionPlanJudgment
   = ConversionPlanAdmitted { plan: ConversionPlan }
-  | ConversionPlanAbsent { route: DeclarationRef }
-  | ConversionPlanAmbiguous { route: DeclarationRef, row_count: Int }
+  | ConversionPlanAbsent { route: std.decl_ref.DeclarationRef }
+  | ConversionPlanAmbiguous { route: std.decl_ref.DeclarationRef, row_count: Int }
   | ConversionPlanEndpointMismatch { plan: ConversionPlan }
   | ConversionPlanEndpointNotText { source: TextRepresentation, target: TextRepresentation }
 
-fn conversion_plan_element_eq(a: DeclarationRef?, b: DeclarationRef?) -> Bool {
+fn conversion_plan_element_eq(a: std.decl_ref.DeclarationRef?, b: std.decl_ref.DeclarationRef?) -> Bool {
   match a {
-    Present { value: ae } =>
+    std.optional.Present { value: ae } =>
       match b {
-        Present { value: be } => declaration_ref_eq(a: ae, b: be)
-        Absent => false
+        std.optional.Present { value: be } => std.decl_ref.declaration_ref_eq(a: ae, b: be)
+        std.optional.Absent => false
       }
-    Absent => match b { Present { value: _ } => false  Absent => true }
+    std.optional.Absent => match b { std.optional.Present { value: _ } => false  std.optional.Absent => true }
   }
 }
 
@@ -268,27 +262,27 @@ fn conversion_endpoint_eq(a: ConversionEndpoint, b: ConversionEndpoint) -> Bool 
     DeclaredCarrier { declaration: ad, element: ae } =>
       match b {
         KernelMintedCarrier { minted_name: _ } => false
-        DeclaredCarrier { declaration: bd, element: be } => declaration_ref_eq(a: ad, b: bd) && conversion_plan_element_eq(a: ae, b: be)
+        DeclaredCarrier { declaration: bd, element: be } => std.decl_ref.declaration_ref_eq(a: ad, b: bd) && conversion_plan_element_eq(a: ae, b: be)
       }
   }
 }
 
 fn judge_conversion_plan(
-  rows: List<ConversionPlan>,
-  route: DeclarationRef,
+  rows: std.types.List<ConversionPlan>,
+  route: std.decl_ref.DeclarationRef,
   source: ConversionEndpoint,
   target: ConversionEndpoint
 ) -> ConversionPlanJudgment {
-  let named = rows |> filter(r => declaration_ref_eq(a: r.route, b: route))
+  let named = rows |> filter(r => std.decl_ref.declaration_ref_eq(a: r.route, b: route))
   let n = named |> count
   if n == 0 {
     ConversionPlanAbsent { route: route }
   } else if n > 1 {
     ConversionPlanAmbiguous { route: route, row_count: n }
   } else {
-    match list_head(xs: named) {
-      Absent => ConversionPlanAbsent { route: route }
-      Present { value: plan } =>
+    match std.algebra.list_head(xs: named) {
+      std.optional.Absent => ConversionPlanAbsent { route: route }
+      std.optional.Present { value: plan } =>
         if conversion_endpoint_eq(a: conversion_plan_source(plan: plan), b: source) && conversion_endpoint_eq(a: conversion_plan_target(plan: plan), b: target) {
           ConversionPlanAdmitted { plan: plan }
         } else {
@@ -299,11 +293,11 @@ fn judge_conversion_plan(
 }
 
 fn host_text_endpoint() -> ConversionEndpoint {
-  KernelMintedCarrier { minted_name: "String" as NonEmptyStr }
+  KernelMintedCarrier { minted_name: "String" as std.types.NonEmptyStr }
 }
 
 fn code_point_sequence_endpoint() -> ConversionEndpoint {
-  DeclaredCarrier { declaration: decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"), element: Present { value: decl_ref(module_path: "std.types", decl_name: "Char") } }
+  DeclaredCarrier { declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"), element: std.optional.Present { value: std.decl_ref.decl_ref(module_path: "std.types", decl_name: "Char") } }
 }
 
 type TextPlanEndpoint
@@ -320,8 +314,8 @@ fn text_plan_endpoint(rep: TextRepresentation) -> TextPlanEndpoint {
 }
 
 fn judge_text_conversion_plan(
-  rows: List<ConversionPlan>,
-  route: DeclarationRef,
+  rows: std.types.List<ConversionPlan>,
+  route: std.decl_ref.DeclarationRef,
   source: TextRepresentation,
   target: TextRepresentation
 ) -> ConversionPlanJudgment {
@@ -339,9 +333,9 @@ fn judge_text_conversion_plan(
 type CrossingPlanSelection
   = CrossingPlanJudged { judgment: ConversionPlanJudgment }
   | CrossingPlanNone
-  | CrossingPlanSeveral { routes: List<DeclarationRef> }
+  | CrossingPlanSeveral { routes: std.types.List<std.decl_ref.DeclarationRef> }
 
-fn select_text_crossing_plan(rows: List<ConversionPlan>, source: TextRepresentation, target: TextRepresentation) -> CrossingPlanSelection {
+fn select_text_crossing_plan(rows: std.types.List<ConversionPlan>, source: TextRepresentation, target: TextRepresentation) -> CrossingPlanSelection {
   match text_plan_endpoint(rep: source) {
     TextPlanEndpointUnkeyed => CrossingPlanJudged { judgment: ConversionPlanEndpointNotText { source: source, target: target } }
     TextPlanEndpointKeyed { endpoint: se } =>
@@ -352,9 +346,9 @@ fn select_text_crossing_plan(rows: List<ConversionPlan>, source: TextRepresentat
           if (between |> count) > 1 {
             CrossingPlanSeveral { routes: between |> map(r => r.route) }
           } else {
-            match list_head(xs: between) {
-              Absent => CrossingPlanNone
-              Present { value: plan } =>
+            match std.algebra.list_head(xs: between) {
+              std.optional.Absent => CrossingPlanNone
+              std.optional.Present { value: plan } =>
                 CrossingPlanJudged { judgment: judge_conversion_plan(rows: rows, route: plan.route, source: se, target: te) }
             }
           }
@@ -363,9 +357,9 @@ fn select_text_crossing_plan(rows: List<ConversionPlan>, source: TextRepresentat
 }
 
 fn unicode_scalar_unfold(s: String) -> std.algebra.FreeMonoid<std.types.Char> {
-  chars(s)
+  std.host_text.chars(s)
 }
 
 fn unicode_scalar_fold(xs: std.algebra.FreeMonoid<std.types.Char>) -> String {
-  text_of_chars(scalars: xs)
+  std.host_text.text_of_chars(scalars: xs)
 }

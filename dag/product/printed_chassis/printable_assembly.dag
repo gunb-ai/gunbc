@@ -1,26 +1,9 @@
 module product.printed_chassis.printable_assembly
 
-import std.types { Int, String, List, NonEmptyStr }
-import std.measure { micrometer_count, millimeter_count }
-import std.affine_space { Point3, signed_frame_component_count }
-import std.euclidean_geometry { Axis3X, Axis3Y, Axis3Z }
-import product.printed_chassis.assembly_geometry {
-  Primitive, Block, RoundPrism, ProfilePrism, AssemblyPart, MechanicalInterface, Printed, Purchased, Metal, Clearance, Cassette, FixedFrame,
-  LayOnXZ, LayOnXY, LayOnYZ, InterfaceStatus, Proposed, OriginalPlateFitOnly, Unresolved, FastenerKind, PrintedPuzzleTab,
-  PrintedRetainingPin, M4FanThroughBolt, M4SocketThroughBolt, BoardSupportPending, ScrewIntoPrintedPilotHole, ProtectedDcBranch, BondingHardwarePending,
-  FanSelfTappingScrew, FrictionFitPlug, FrictionFitSleeve, LocatingSleeveNoRetention, ScrewIntoCardInsert, M5FanScrewIntoBlowerLug,
-  PrintPlane, print_pose, print_pose_rows,
-}
-import std.orthogonal_geometry { OrthogonalReady, OrthogonalRefused }
-import product.printed_chassis.assembly_inventory { required_slots_json }
-import product.printed_chassis.export_profile { exercised_stl_knobs }
-import extdeps.printing.bambu_lab_a1_mini { a1_mini_build_envelope }
-import extdeps.printing.fdm { build_envelope_x, build_envelope_y, build_envelope_z }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_int, json_array, json_null }
 
 type CardFaceSide = BackFaceSide | FrontFaceSide
 
-data card_face_sides: List<CardFaceSide> = [BackFaceSide, FrontFaceSide]
+data card_face_sides: std.types.List<CardFaceSide> = [BackFaceSide, FrontFaceSide]
 
 fn card_face_side_wire(side: CardFaceSide) -> String {
   match side {
@@ -31,7 +14,7 @@ fn card_face_side_wire(side: CardFaceSide) -> String {
 
 type DuctRootKind = PlugDuct | SleeveDuct | PlugFitRing | SleeveFitRing | BlowerDuct | BlowerFlatOnEndDuct | BlowerSideMountDuct { side: CardFaceSide }
 
-data duct_root_kinds: List<DuctRootKind> = concat([PlugDuct, SleeveDuct, PlugFitRing, SleeveFitRing, BlowerDuct, BlowerFlatOnEndDuct], map(card_face_sides, s => BlowerSideMountDuct { side: s }))
+data duct_root_kinds: std.types.List<DuctRootKind> = concat([PlugDuct, SleeveDuct, PlugFitRing, SleeveFitRing, BlowerDuct, BlowerFlatOnEndDuct], map(card_face_sides, s => BlowerSideMountDuct { side: s }))
 
 fn duct_root_kind_suffix(kind: DuctRootKind) -> String {
   match kind {
@@ -47,13 +30,13 @@ fn duct_root_kind_suffix(kind: DuctRootKind) -> String {
 
 type GroupRootKind = GroupFitPlate | GroupDuct
 
-data group_root_kinds: List<GroupRootKind> = [GroupFitPlate, GroupDuct]
+data group_root_kinds: std.types.List<GroupRootKind> = [GroupFitPlate, GroupDuct]
 
 fn group_root_kind_suffix(kind: GroupRootKind) -> String {
   match kind { GroupFitPlate => "fit-plate" GroupDuct => "duct" }
 }
 
-type PrintedAssemblyRoot = ResidentialCassette | CassetteRackReview | DuctCardRoot { card: NonEmptyStr, kind: DuctRootKind } | CardGroupRoot { plan: NonEmptyStr, kind: GroupRootKind }
+type PrintedAssemblyRoot = ResidentialCassette | CassetteRackReview | DuctCardRoot { card: std.types.NonEmptyStr, kind: DuctRootKind } | CardGroupRoot { plan: std.types.NonEmptyStr, kind: GroupRootKind }
 
 fn printed_assembly_root_wire(root: PrintedAssemblyRoot) -> String {
   match root {
@@ -66,14 +49,14 @@ fn printed_assembly_root_wire(root: PrintedAssemblyRoot) -> String {
 
 type PrintableAssembly {
   root: PrintedAssemblyRoot
-  parts: List<AssemblyPart>
-  interfaces: List<MechanicalInterface>
-  required_keepouts: List<String>
-  assembly_members: List<String>
+  parts: std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>
+  interfaces: std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>
+  required_keepouts: std.types.List<String>
+  assembly_members: std.types.List<String>
   package: String
   schema: String
   readme: String
-  presentation: List<JsonKeyValue>
+  presentation: std.types.List<extdeps.languages.json.emit.JsonKeyValue>
 }
 
 type PrintableAssemblySelection
@@ -82,47 +65,47 @@ type PrintableAssemblySelection
 
 data review_release: String = "review-only; no print or powered-operation admission"
 
-fn xyz(p: Point3) -> JsonValue { json_array(elements: [json_int(n: signed_frame_component_count(c: p.x)), json_int(n: signed_frame_component_count(c: p.y)), json_int(n: signed_frame_component_count(c: p.z))]) }
-fn text(s: String) -> JsonValue { json_string(s: s) }
-fn primitive_json(p: Primitive) -> JsonValue {
+fn xyz(p: std.affine_space.Point3) -> extdeps.languages.json.emit.JsonValue { extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_int(n: std.affine_space.signed_frame_component_count(c: p.x)), extdeps.languages.json.emit.json_int(n: std.affine_space.signed_frame_component_count(c: p.y)), extdeps.languages.json.emit.json_int(n: std.affine_space.signed_frame_component_count(c: p.z))]) }
+fn text(s: String) -> extdeps.languages.json.emit.JsonValue { extdeps.languages.json.emit.json_string(s: s) }
+fn primitive_json(p: product.printed_chassis.assembly_geometry.Primitive) -> extdeps.languages.json.emit.JsonValue {
  match p {
-  Block {size:s,center:c} => json_object(members:[json_kv(key:"op",value:text(s:"box")),json_kv(key:"size_um",value:json_array(elements:[json_int(n:micrometer_count(m:s.size_x)),json_int(n:micrometer_count(m:s.size_y)),json_int(n:micrometer_count(m:s.size_z))])),json_kv(key:"center_um",value:xyz(p:c))]),
-  ProfilePrism {outline:o,axis:a,length:l,center:c} => json_object(members:[json_kv(key:"op",value:text(s:"prism")),json_kv(key:"outline_um",value:json_array(elements:map(o,v=>json_array(elements:[json_int(n:v.u),json_int(n:v.v)])))),json_kv(key:"length_um",value:json_int(n:micrometer_count(m:l))),json_kv(key:"axis",value:text(s:match a {Axis3X=>"x",Axis3Y=>"y",Axis3Z=>"z"})),json_kv(key:"center_um",value:xyz(p:c))]),
-  RoundPrism {diameter:d,length:l,axis:a,center:c} => json_object(members:[json_kv(key:"op",value:text(s:"cylinder")),json_kv(key:"diameter_um",value:json_int(n:micrometer_count(m:d))),json_kv(key:"length_um",value:json_int(n:micrometer_count(m:l))),json_kv(key:"axis",value:text(s:match a {Axis3X=>"x",Axis3Y=>"y",Axis3Z=>"z"})),json_kv(key:"center_um",value:xyz(p:c))]),
+  product.printed_chassis.assembly_geometry.Block {size:s,center:c} => extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"op",value:text(s:"box")),extdeps.languages.json.emit.json_kv(key:"size_um",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:s.size_x)),extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:s.size_y)),extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:s.size_z))])),extdeps.languages.json.emit.json_kv(key:"center_um",value:xyz(p:c))]),
+  product.printed_chassis.assembly_geometry.ProfilePrism {outline:o,axis:a,length:l,center:c} => extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"op",value:text(s:"prism")),extdeps.languages.json.emit.json_kv(key:"outline_um",value:extdeps.languages.json.emit.json_array(elements:map(o,v=>extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:v.u),extdeps.languages.json.emit.json_int(n:v.v)])))),extdeps.languages.json.emit.json_kv(key:"length_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:l))),extdeps.languages.json.emit.json_kv(key:"axis",value:text(s:match a {std.euclidean_geometry.Axis3X=>"x",std.euclidean_geometry.Axis3Y=>"y",std.euclidean_geometry.Axis3Z=>"z"})),extdeps.languages.json.emit.json_kv(key:"center_um",value:xyz(p:c))]),
+  product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:l,axis:a,center:c} => extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"op",value:text(s:"cylinder")),extdeps.languages.json.emit.json_kv(key:"diameter_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:d))),extdeps.languages.json.emit.json_kv(key:"length_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:l))),extdeps.languages.json.emit.json_kv(key:"axis",value:text(s:match a {std.euclidean_geometry.Axis3X=>"x",std.euclidean_geometry.Axis3Y=>"y",std.euclidean_geometry.Axis3Z=>"z"})),extdeps.languages.json.emit.json_kv(key:"center_um",value:xyz(p:c))]),
  }
 }
-fn print_pose_json(plane: PrintPlane) -> JsonValue {
- match print_pose(plane: plane) {
-  OrthogonalReady { value: r } => json_array(elements: map(print_pose_rows(r: r), row => json_array(elements: map(row, v => json_int(n: v)))))
-  OrthogonalRefused { cause: _ } => json_null()
+fn print_pose_json(plane: product.printed_chassis.assembly_geometry.PrintPlane) -> extdeps.languages.json.emit.JsonValue {
+ match product.printed_chassis.assembly_geometry.print_pose(plane: plane) {
+  std.orthogonal_geometry.OrthogonalReady { value: r } => extdeps.languages.json.emit.json_array(elements: map(product.printed_chassis.assembly_geometry.print_pose_rows(r: r), row => extdeps.languages.json.emit.json_array(elements: map(row, v => extdeps.languages.json.emit.json_int(n: v)))))
+  std.orthogonal_geometry.OrthogonalRefused { cause: _ } => extdeps.languages.json.emit.json_null()
  }
 }
-fn part_json(p: AssemblyPart) -> JsonValue {
- json_object(members:[json_kv(key:"id",value:text(s:p.id)),json_kv(key:"name",value:text(s:p.name)),json_kv(key:"kind",value:text(s:match p.kind {Printed=>"printed",Purchased=>"purchased",Metal=>"metal",Clearance=>"clearance"})),json_kv(key:"scope",value:text(s:match p.scope {Cassette=>"cassette",FixedFrame=>"fixed"})),json_kv(key:"adds",value:json_array(elements:p.adds |> map(a=>primitive_json(p:a)))),json_kv(key:"cuts",value:json_array(elements:p.cuts |> map(a=>primitive_json(p:a)))),json_kv(key:"at_um",value:xyz(p:p.at)),json_kv(key:"explode_um",value:xyz(p:p.explode)),json_kv(key:"print_plane",value:text(s:match p.print_plane {LayOnXZ=>"XZ",LayOnXY=>"XY",LayOnYZ=>"YZ"})),json_kv(key:"print_pose",value:print_pose_json(plane:p.print_plane)),json_kv(key:"notes",value:text(s:p.notes))])
+fn part_json(p: product.printed_chassis.assembly_geometry.AssemblyPart) -> extdeps.languages.json.emit.JsonValue {
+ extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"id",value:text(s:p.id)),extdeps.languages.json.emit.json_kv(key:"name",value:text(s:p.name)),extdeps.languages.json.emit.json_kv(key:"kind",value:text(s:match p.kind {product.printed_chassis.assembly_geometry.Printed=>"printed",product.printed_chassis.assembly_geometry.Purchased=>"purchased",product.printed_chassis.assembly_geometry.Metal=>"metal",product.printed_chassis.assembly_geometry.Clearance=>"clearance"})),extdeps.languages.json.emit.json_kv(key:"scope",value:text(s:match p.scope {product.printed_chassis.assembly_geometry.Cassette=>"cassette",product.printed_chassis.assembly_geometry.FixedFrame=>"fixed"})),extdeps.languages.json.emit.json_kv(key:"adds",value:extdeps.languages.json.emit.json_array(elements:p.adds |> map(a=>primitive_json(p:a)))),extdeps.languages.json.emit.json_kv(key:"cuts",value:extdeps.languages.json.emit.json_array(elements:p.cuts |> map(a=>primitive_json(p:a)))),extdeps.languages.json.emit.json_kv(key:"at_um",value:xyz(p:p.at)),extdeps.languages.json.emit.json_kv(key:"explode_um",value:xyz(p:p.explode)),extdeps.languages.json.emit.json_kv(key:"print_plane",value:text(s:match p.print_plane {product.printed_chassis.assembly_geometry.LayOnXZ=>"XZ",product.printed_chassis.assembly_geometry.LayOnXY=>"XY",product.printed_chassis.assembly_geometry.LayOnYZ=>"YZ"})),extdeps.languages.json.emit.json_kv(key:"print_pose",value:print_pose_json(plane:p.print_plane)),extdeps.languages.json.emit.json_kv(key:"notes",value:text(s:p.notes))])
 }
-fn fastener_display(f: FastenerKind) -> String {
- match f {PrintedPuzzleTab=>"Printed puzzle tabs pressed into matching sockets, no hardware" M4SocketThroughBolt=>"M4 socket through-bolt + washers + nut" M4FanThroughBolt=>"M4 diagonal through-bolt + nut" PrintedRetainingPin=>"Broad-grip printed retaining pin" BoardSupportPending=>"Standoff hardware unresolved" ScrewIntoPrintedPilotHole=>"M3 pan-head screw cutting its own thread into a printed pilot hole" ProtectedDcBranch=>"Rated protected/isolatable DC branch" BondingHardwarePending=>"Permanent metal bonding hardware unresolved" FanSelfTappingScrew=>"Fan self-tapping screw into the printed plate" FrictionFitPlug=>"Friction-fit plug, no hardware" FrictionFitSleeve=>"Friction-fit sleeve, no hardware" LocatingSleeveNoRetention=>"Locating sleeve, not retained: hold or tape the blower in place" ScrewIntoCardInsert=>"Machine screw into a threaded insert on the card (thread, length and clearance hole in the requirement)" M5FanScrewIntoBlowerLug=>"M5 x 10 fan screw through the printed arm into the blower's lug, self-tapping"}
+fn fastener_display(f: product.printed_chassis.assembly_geometry.FastenerKind) -> String {
+ match f {product.printed_chassis.assembly_geometry.PrintedPuzzleTab=>"Printed puzzle tabs pressed into matching sockets, no hardware" product.printed_chassis.assembly_geometry.M4SocketThroughBolt=>"M4 socket through-bolt + washers + nut" product.printed_chassis.assembly_geometry.M4FanThroughBolt=>"M4 diagonal through-bolt + nut" product.printed_chassis.assembly_geometry.PrintedRetainingPin=>"Broad-grip printed retaining pin" product.printed_chassis.assembly_geometry.BoardSupportPending=>"Standoff hardware unresolved" product.printed_chassis.assembly_geometry.ScrewIntoPrintedPilotHole=>"M3 pan-head screw cutting its own thread into a printed pilot hole" product.printed_chassis.assembly_geometry.ProtectedDcBranch=>"Rated protected/isolatable DC branch" product.printed_chassis.assembly_geometry.BondingHardwarePending=>"Permanent metal bonding hardware unresolved" product.printed_chassis.assembly_geometry.FanSelfTappingScrew=>"Fan self-tapping screw into the printed plate" product.printed_chassis.assembly_geometry.FrictionFitPlug=>"Friction-fit plug, no hardware" product.printed_chassis.assembly_geometry.FrictionFitSleeve=>"Friction-fit sleeve, no hardware" product.printed_chassis.assembly_geometry.LocatingSleeveNoRetention=>"Locating sleeve, not retained: hold or tape the blower in place" product.printed_chassis.assembly_geometry.ScrewIntoCardInsert=>"Machine screw into a threaded insert on the card (thread, length and clearance hole in the requirement)" product.printed_chassis.assembly_geometry.M5FanScrewIntoBlowerLug=>"M5 x 10 fan screw through the printed arm into the blower's lug, self-tapping"}
 }
-fn status_display(s: InterfaceStatus) -> String {match s {Proposed=>"proposed" OriginalPlateFitOnly=>"original plate fit passed; new stack proposed" Unresolved=>"unresolved"}}
-fn interface_json(i: MechanicalInterface) -> JsonValue {
- json_object(members:[json_kv(key:"id",value:text(s:i.id)),json_kv(key:"members",value:json_array(elements:i.members |> map(x=>text(s:x)))),json_kv(key:"fastener",value:text(s:fastener_display(f:i.fastener))),json_kv(key:"quantity",value:json_int(n:i.quantity)),json_kv(key:"status",value:text(s:status_display(s:i.status))),json_kv(key:"requirement",value:text(s:i.requirement)),json_kv(key:"intended_overlap",value:json_array(elements:i.intended_overlap |> map(x=>text(s:x))))])
+fn status_display(s: product.printed_chassis.assembly_geometry.InterfaceStatus) -> String {match s {product.printed_chassis.assembly_geometry.Proposed=>"proposed" product.printed_chassis.assembly_geometry.OriginalPlateFitOnly=>"original plate fit passed; new stack proposed" product.printed_chassis.assembly_geometry.Unresolved=>"unresolved"}}
+fn interface_json(i: product.printed_chassis.assembly_geometry.MechanicalInterface) -> extdeps.languages.json.emit.JsonValue {
+ extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"id",value:text(s:i.id)),extdeps.languages.json.emit.json_kv(key:"members",value:extdeps.languages.json.emit.json_array(elements:i.members |> map(x=>text(s:x)))),extdeps.languages.json.emit.json_kv(key:"fastener",value:text(s:fastener_display(f:i.fastener))),extdeps.languages.json.emit.json_kv(key:"quantity",value:extdeps.languages.json.emit.json_int(n:i.quantity)),extdeps.languages.json.emit.json_kv(key:"status",value:text(s:status_display(s:i.status))),extdeps.languages.json.emit.json_kv(key:"requirement",value:text(s:i.requirement)),extdeps.languages.json.emit.json_kv(key:"intended_overlap",value:extdeps.languages.json.emit.json_array(elements:i.intended_overlap |> map(x=>text(s:x))))])
 }
 
-fn printable_manifest(a: PrintableAssembly) -> JsonValue {
- json_object(members: [
-  json_kv(key:"schema",value:text(s:a.schema)),
-  json_kv(key:"root",value:text(s:printed_assembly_root_wire(root:a.root))),
-  json_kv(key:"quantum",value:text(s:"micrometre")),
-  json_kv(key:"release",value:text(s:review_release)),
-  json_kv(key:"package",value:text(s:a.package)),
-  json_kv(key:"readme",value:text(s:a.readme)),
-  json_kv(key:"presentation",value:json_object(members:a.presentation)),
-  json_kv(key:"export",value:json_object(members:[json_kv(key:"linear_tolerance_um",value:json_int(n:micrometer_count(m:exercised_stl_knobs.linear_tolerance))),json_kv(key:"angular_tolerance_radians",value:text(s:exercised_stl_knobs.angular_tolerance_text as String))])),
-  json_kv(key:"print_envelope_mm",value:json_array(elements:[json_int(n:millimeter_count(m:build_envelope_x(e:a1_mini_build_envelope))),json_int(n:millimeter_count(m:build_envelope_y(e:a1_mini_build_envelope))),json_int(n:millimeter_count(m:build_envelope_z(e:a1_mini_build_envelope)))])),
-  json_kv(key:"desired_inventory",value:required_slots_json(parts:a.parts)),
-  json_kv(key:"parts",value:json_array(elements:map(a.parts,p=>part_json(p:p)))),
-  json_kv(key:"interfaces",value:json_array(elements:map(a.interfaces,i=>interface_json(i:i)))),
-  json_kv(key:"required_keepouts",value:json_array(elements:map(a.required_keepouts,s=>text(s:s)))),
-  json_kv(key:"assembly_members",value:json_array(elements:map(a.assembly_members,s=>text(s:s)))),
+fn printable_manifest(a: PrintableAssembly) -> extdeps.languages.json.emit.JsonValue {
+ extdeps.languages.json.emit.json_object(members: [
+  extdeps.languages.json.emit.json_kv(key:"schema",value:text(s:a.schema)),
+  extdeps.languages.json.emit.json_kv(key:"root",value:text(s:printed_assembly_root_wire(root:a.root))),
+  extdeps.languages.json.emit.json_kv(key:"quantum",value:text(s:"micrometre")),
+  extdeps.languages.json.emit.json_kv(key:"release",value:text(s:review_release)),
+  extdeps.languages.json.emit.json_kv(key:"package",value:text(s:a.package)),
+  extdeps.languages.json.emit.json_kv(key:"readme",value:text(s:a.readme)),
+  extdeps.languages.json.emit.json_kv(key:"presentation",value:extdeps.languages.json.emit.json_object(members:a.presentation)),
+  extdeps.languages.json.emit.json_kv(key:"export",value:extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"linear_tolerance_um",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometer_count(m:product.printed_chassis.export_profile.exercised_stl_knobs.linear_tolerance))),extdeps.languages.json.emit.json_kv(key:"angular_tolerance_radians",value:text(s:product.printed_chassis.export_profile.exercised_stl_knobs.angular_tolerance_text as String))])),
+  extdeps.languages.json.emit.json_kv(key:"print_envelope_mm",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_int(n:std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_x(e:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope))),extdeps.languages.json.emit.json_int(n:std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_y(e:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope))),extdeps.languages.json.emit.json_int(n:std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_z(e:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope)))])),
+  extdeps.languages.json.emit.json_kv(key:"desired_inventory",value:product.printed_chassis.assembly_inventory.required_slots_json(parts:a.parts)),
+  extdeps.languages.json.emit.json_kv(key:"parts",value:extdeps.languages.json.emit.json_array(elements:map(a.parts,p=>part_json(p:p)))),
+  extdeps.languages.json.emit.json_kv(key:"interfaces",value:extdeps.languages.json.emit.json_array(elements:map(a.interfaces,i=>interface_json(i:i)))),
+  extdeps.languages.json.emit.json_kv(key:"required_keepouts",value:extdeps.languages.json.emit.json_array(elements:map(a.required_keepouts,s=>text(s:s)))),
+  extdeps.languages.json.emit.json_kv(key:"assembly_members",value:extdeps.languages.json.emit.json_array(elements:map(a.assembly_members,s=>text(s:s)))),
  ])
 }

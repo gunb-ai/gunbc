@@ -1,74 +1,42 @@
 module v1.compiler.coercion
 
-import v1.compiler.artifact { RenderTarget, Rust, Python, Go, Dag }
-
-import v1.std.core { qualified_last_segment, Node, Resolved, declaration_provenance_of, type_reference_provenance }
-
-import std.coercion {
-  TypeCheckpoint, InhabitantDecl, CallableRepr, CastSyntax, TypeRealizationDecision,
-  Realized, Unrealized, RealizationRefused, RealizationRefusalCause, DeclarationIdentityUnavailable,
-  ExactSourceIdentityAbsent, BareRowMigratedToExactBinding, BoundRepresentationHasNoRealizationRow,
-  ExactBindingAmbiguousForOneDeclaration, RealizationGround, GroundedByCheckpointRow,
-  GroundedByHostNumericAlias, GroundedByUnidentifiedBareRow, TypeDeclarationProvenance,
-  CorpusDeclared, KernelMinted, DeclarationIdentityAbsent
-}
-
-import std.decl_ref { DeclarationRef }
-
-import std.target_representation {
-  ExactBindingResolution, ResolvedExactBinding, ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable,
-  resolve_exact_binding, checkpoint_row_migration_for, checkpoint_row_disposition_keeps_bare_row,
-  VariantParentIdentity, VariantValueRealization, variant_value_realization
-}
-
-import extdeps.languages.rust.representation { RustRepresentation, rust_exact_type_checkpoint, rust_representation_eq }
-
-import gunbc.rust_source_type_bindings { rust_source_type_binding_rows, checkpoint_row_migration_rows, rust_source_variant_value_rows }
-
-import std.types { container_template_algebra, canonical_container_names, NonEmptyStr }
-
-import extdeps.languages.rust.types {
-  rust_type_checkpoints, rust_algebra_inhabitants, rust_callable,
-  rust_optional_template, rust_cast_syntax
-}
-
-import extdeps.languages.python.types {
-  python_type_checkpoints, python_algebra_inhabitants, python_callable,
-  python_optional_template, python_cast_syntax
-}
-
-import extdeps.languages.go.types {
-  go_type_checkpoints, go_algebra_inhabitants, go_callable,
-  go_optional_template, go_cast_syntax
-}
-
-import extdeps.languages.dag.types { dag_type_checkpoints }
 
 
-fn target_checkpoints(target: RenderTarget) -> List<TypeCheckpoint> {
+
+
+
+
+
+
+
+
+
+
+
+fn target_checkpoints(target: v1.compiler.artifact.RenderTarget) -> List<std.coercion.TypeCheckpoint> {
   match target {
-    Rust => rust_type_checkpoints
-    Python => python_type_checkpoints
-    Go => go_type_checkpoints
-    Dag => dag_type_checkpoints
+    v1.compiler.artifact.Rust => extdeps.languages.rust.types.rust_type_checkpoints
+    v1.compiler.artifact.Python => extdeps.languages.python.types.python_type_checkpoints
+    v1.compiler.artifact.Go => extdeps.languages.go.types.go_type_checkpoints
+    v1.compiler.artifact.Dag => extdeps.languages.dag.types.dag_type_checkpoints
   }
 }
 
-fn target_inhabitants(target: RenderTarget) -> List<InhabitantDecl> {
+fn target_inhabitants(target: v1.compiler.artifact.RenderTarget) -> List<std.coercion.InhabitantDecl> {
   match target {
-    Rust => rust_algebra_inhabitants
-    Python => python_algebra_inhabitants
-    Go => go_algebra_inhabitants
-    Dag => []
+    v1.compiler.artifact.Rust => extdeps.languages.rust.types.rust_algebra_inhabitants
+    v1.compiler.artifact.Python => extdeps.languages.python.types.python_algebra_inhabitants
+    v1.compiler.artifact.Go => extdeps.languages.go.types.go_algebra_inhabitants
+    v1.compiler.artifact.Dag => []
   }
 }
 
-fn target_callable(target: RenderTarget) -> CallableRepr {
+fn target_callable(target: v1.compiler.artifact.RenderTarget) -> std.coercion.CallableRepr {
   match target {
-    Rust => rust_callable
-    Python => python_callable
-    Go => go_callable
-    Dag => CallableRepr {
+    v1.compiler.artifact.Rust => extdeps.languages.rust.types.rust_callable
+    v1.compiler.artifact.Python => extdeps.languages.python.types.python_callable
+    v1.compiler.artifact.Go => extdeps.languages.go.types.go_callable
+    v1.compiler.artifact.Dag => std.coercion.CallableRepr {
       template: "fn(\{params\}) -> \{return\}",
       param_separator: ", ",
       return_separator: " -> ",
@@ -77,35 +45,35 @@ fn target_callable(target: RenderTarget) -> CallableRepr {
   }
 }
 
-fn target_optional_template(target: RenderTarget) -> String {
+fn target_optional_template(target: v1.compiler.artifact.RenderTarget) -> String {
   match target {
-    Rust => rust_optional_template
-    Python => python_optional_template
-    Go => go_optional_template
-    Dag => "\{0\}?"
+    v1.compiler.artifact.Rust => extdeps.languages.rust.types.rust_optional_template
+    v1.compiler.artifact.Python => extdeps.languages.python.types.python_optional_template
+    v1.compiler.artifact.Go => extdeps.languages.go.types.go_optional_template
+    v1.compiler.artifact.Dag => "\{0\}?"
   }
 }
 
-fn target_cast_syntax(target: RenderTarget) -> CastSyntax? {
+fn target_cast_syntax(target: v1.compiler.artifact.RenderTarget) -> std.coercion.CastSyntax? {
   match target {
-    Rust => Present { value: rust_cast_syntax }
-    Python => Present { value: python_cast_syntax }
-    Go => Present { value: go_cast_syntax }
-    Dag => none
+    v1.compiler.artifact.Rust => Present { value: extdeps.languages.rust.types.rust_cast_syntax }
+    v1.compiler.artifact.Python => Present { value: extdeps.languages.python.types.python_cast_syntax }
+    v1.compiler.artifact.Go => Present { value: extdeps.languages.go.types.go_cast_syntax }
+    v1.compiler.artifact.Dag => none
   }
 }
 
-fn can_cast(target: RenderTarget, source_type: String, target_type: String) -> Bool {
+fn can_cast(target: v1.compiler.artifact.RenderTarget, source_type: String, target_type: String) -> Bool {
   match target_cast_syntax(target: target) {
     Present { value: syntax } => syntax.cast_rules |> any(r => r.from_type == source_type && r.to_type == target_type)
     Absent => false
   }
 }
 
-fn render_cast(expr_str: String, type_str: String, target: RenderTarget) -> String {
+fn render_cast(expr_str: String, type_str: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let syntax = match target_cast_syntax(target: target) {
     Present { value: s } => s
-    Absent => CastSyntax { template: "\{expr\}", cast_rules: [] }
+    Absent => std.coercion.CastSyntax { template: "\{expr\}", cast_rules: [] }
   }
   replace(replace(syntax.template, "\{expr\}", expr_str), "\{type\}", type_str)
 }
@@ -119,15 +87,15 @@ fn numeric_realization_declaring_modules() -> List<String> {
   ["dag/std/nat.dag", "dag/std/integer.dag"]
 }
 
-fn provenance_realizes_natively(p: TypeDeclarationProvenance) -> Bool {
+fn provenance_realizes_natively(p: std.coercion.TypeDeclarationProvenance) -> Bool {
   match p {
-    CorpusDeclared { decl_file: f } => numeric_realization_declaring_modules() |> any(m => contains(f, m))
-    KernelMinted { minted_name: _ } => true
-    DeclarationIdentityAbsent => false
+    std.coercion.CorpusDeclared { decl_file: f } => numeric_realization_declaring_modules() |> any(m => contains(f, m))
+    std.coercion.KernelMinted { minted_name: _ } => true
+    std.coercion.DeclarationIdentityAbsent => false
   }
 }
 
-fn provenance_host_numeric_alias(name: String, p: TypeDeclarationProvenance) -> String? {
+fn provenance_host_numeric_alias(name: String, p: std.coercion.TypeDeclarationProvenance) -> String? {
   if (name == "Nat" || name == "Int" || name == "std.nat.Nat") && provenance_realizes_natively(p: p) {
     Present { value: "i64" }
   } else {
@@ -136,52 +104,52 @@ fn provenance_host_numeric_alias(name: String, p: TypeDeclarationProvenance) -> 
 }
 
 fn type_realization_decision(
-  target: RenderTarget, dag_name: String, provenance: TypeDeclarationProvenance
-) -> TypeRealizationDecision {
+  target: v1.compiler.artifact.RenderTarget, dag_name: String, provenance: std.coercion.TypeDeclarationProvenance
+) -> std.coercion.TypeRealizationDecision {
   match provenance {
-    DeclarationIdentityAbsent =>
+    std.coercion.DeclarationIdentityAbsent =>
       match target_checkpoints(target: target) |> filter(cp => cp.dag_name == dag_name) |> first {
-        Present { value: cp } => Realized { checkpoint: cp, ground: GroundedByUnidentifiedBareRow }
-        Absent => RealizationRefused { cause: DeclarationIdentityUnavailable }
+        Present { value: cp } => std.coercion.Realized { checkpoint: cp, ground: std.coercion.GroundedByUnidentifiedBareRow }
+        Absent => std.coercion.RealizationRefused { cause: std.coercion.DeclarationIdentityUnavailable }
       }
     _ =>
-  if target == Rust && !rust_checkpoint_row_keeps_bare_row(dag_name: dag_name) {
-    RealizationRefused { cause: BareRowMigratedToExactBinding { dag_name: dag_name } }
+  if target == v1.compiler.artifact.Rust && !rust_checkpoint_row_keeps_bare_row(dag_name: dag_name) {
+    std.coercion.RealizationRefused { cause: std.coercion.BareRowMigratedToExactBinding { dag_name: dag_name } }
   } else {
     match target_checkpoints(target: target) |> filter(cp => cp.dag_name == dag_name) |> first {
-      Present { value: cp } => Realized { checkpoint: cp, ground: GroundedByCheckpointRow }
+      Present { value: cp } => std.coercion.Realized { checkpoint: cp, ground: std.coercion.GroundedByCheckpointRow }
       Absent =>
-        let native = if (target == Rust) { provenance_host_numeric_alias(name: dag_name, p: provenance) } else { none }
+        let native = if (target == v1.compiler.artifact.Rust) { provenance_host_numeric_alias(name: dag_name, p: provenance) } else { none }
         match native {
-          Present { value: host } => Realized { checkpoint: TypeCheckpoint { dag_name: dag_name, target_type: host, grounding_type: host, default_expr: none, is_copy: none, literal_suffix: none }, ground: GroundedByHostNumericAlias }
-          Absent => Unrealized
+          Present { value: host } => std.coercion.Realized { checkpoint: std.coercion.TypeCheckpoint { dag_name: dag_name, target_type: host, grounding_type: host, default_expr: none, is_copy: none, literal_suffix: none }, ground: std.coercion.GroundedByHostNumericAlias }
+          Absent => std.coercion.Unrealized
         }
     }
   }
   }
 }
 
-fn home_gate_refused_decision() -> TypeRealizationDecision {
-  Unrealized
+fn home_gate_refused_decision() -> std.coercion.TypeRealizationDecision {
+  std.coercion.Unrealized
 }
 
-fn type_reference_realization(n: Node, dag_name: String, target: RenderTarget) -> TypeRealizationDecision {
+fn type_reference_realization(n: v1.std.core.Node, dag_name: String, target: v1.compiler.artifact.RenderTarget) -> std.coercion.TypeRealizationDecision {
   match n.declaration {
     Present { value: d } =>
       if target_has_checkpoint_row(target: target, name: dag_name) && !std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String)) {
-        Unrealized
+        std.coercion.Unrealized
       } else {
-        type_realization_decision(target: target, dag_name: dag_name, provenance: type_reference_provenance(n: n))
+        type_realization_decision(target: target, dag_name: dag_name, provenance: v1.std.core.type_reference_provenance(n: n))
       }
-    Absent => type_realization_decision(target: target, dag_name: dag_name, provenance: type_reference_provenance(n: n))
+    Absent => type_realization_decision(target: target, dag_name: dag_name, provenance: v1.std.core.type_reference_provenance(n: n))
   }
 }
 
-fn target_has_checkpoint_row(target: RenderTarget, name: String) -> Bool {
+fn target_has_checkpoint_row(target: v1.compiler.artifact.RenderTarget, name: String) -> Bool {
   target_checkpoints(target: target) |> filter(cp => cp.dag_name == name) |> count > 0
 }
 
-fn declaration_realization(item: Node, dag_name: String, target: RenderTarget, declaring_module: String) -> TypeRealizationDecision {
+fn declaration_realization(item: v1.std.core.Node, dag_name: String, target: v1.compiler.artifact.RenderTarget, declaring_module: String) -> std.coercion.TypeRealizationDecision {
   let identity_module =
     if declaring_module != "" {
       declaring_module
@@ -189,54 +157,54 @@ fn declaration_realization(item: Node, dag_name: String, target: RenderTarget, d
       match item.declaration { Present { value: d } => (d.module_path as String)  Absent => "" }
     }
   if identity_module != "" && target_has_checkpoint_row(target: target, name: dag_name) && !std.kernel_spelling.kernel_spelling_holds_home(module_path: identity_module, decl_name: dag_name) {
-    Unrealized
+    std.coercion.Unrealized
   } else {
-    type_realization_decision(target: target, dag_name: dag_name, provenance: declaration_provenance_of(item: item))
+    type_realization_decision(target: target, dag_name: dag_name, provenance: v1.std.core.declaration_provenance_of(item: item))
   }
 }
 
-fn realized_checkpoint(decision: TypeRealizationDecision) -> TypeCheckpoint? {
+fn realized_checkpoint(decision: std.coercion.TypeRealizationDecision) -> std.coercion.TypeCheckpoint? {
   match decision {
-    Realized { checkpoint: cp, ground: _ } => Present { value: cp }
-    Unrealized => none
-    RealizationRefused { cause: _ } => none
+    std.coercion.Realized { checkpoint: cp, ground: _ } => Present { value: cp }
+    std.coercion.Unrealized => none
+    std.coercion.RealizationRefused { cause: _ } => none
   }
 }
 
-fn realization_is_host_numeric(decision: TypeRealizationDecision) -> Bool {
+fn realization_is_host_numeric(decision: std.coercion.TypeRealizationDecision) -> Bool {
   match decision {
-    Realized { checkpoint: _, ground: GroundedByHostNumericAlias } => true
+    std.coercion.Realized { checkpoint: _, ground: std.coercion.GroundedByHostNumericAlias } => true
     _ => false
   }
 }
 
-fn realization_host_numeric_spelling(decision: TypeRealizationDecision) -> String? {
+fn realization_host_numeric_spelling(decision: std.coercion.TypeRealizationDecision) -> String? {
   match decision {
-    Realized { checkpoint: cp, ground: GroundedByHostNumericAlias } => Present { value: cp.target_type }
+    std.coercion.Realized { checkpoint: cp, ground: std.coercion.GroundedByHostNumericAlias } => Present { value: cp.target_type }
     _ => none
   }
 }
 
-fn rust_lookup_exact_binding(source: DeclarationRef?) -> ExactBindingResolution<RustRepresentation> {
-  resolve_exact_binding(source: source, rows: rust_source_type_binding_rows)
+fn rust_lookup_exact_binding(source: std.decl_ref.DeclarationRef?) -> std.target_representation.ExactBindingResolution<extdeps.languages.rust.representation.RustRepresentation> {
+  std.target_representation.resolve_exact_binding(source: source, rows: gunbc.rust_source_type_bindings.rust_source_type_binding_rows)
 }
 
-fn rust_exact_realization_decision(source: DeclarationRef?) -> TypeRealizationDecision {
+fn rust_exact_realization_decision(source: std.decl_ref.DeclarationRef?) -> std.coercion.TypeRealizationDecision {
   match rust_lookup_exact_binding(source: source) {
-    ResolvedExactBinding { binding: b } =>
-      match rust_exact_type_checkpoint(binding: b) {
-        Present { value: cp } => Realized { checkpoint: cp, ground: GroundedByCheckpointRow }
-        Absent => RealizationRefused { cause: BoundRepresentationHasNoRealizationRow { decl_name: b.source.decl_name as String } }
+    std.target_representation.ResolvedExactBinding { binding: b } =>
+      match extdeps.languages.rust.representation.rust_exact_type_checkpoint(binding: b) {
+        Present { value: cp } => std.coercion.Realized { checkpoint: cp, ground: std.coercion.GroundedByCheckpointRow }
+        Absent => std.coercion.RealizationRefused { cause: std.coercion.BoundRepresentationHasNoRealizationRow { decl_name: b.source.decl_name as String } }
       }
-    ExactBindingAbsent => Unrealized
-    ExactBindingAmbiguous { candidate_count: _ } => RealizationRefused { cause: ExactBindingAmbiguousForOneDeclaration }
-    ExactSourceIdentityUnavailable { cause: c } => RealizationRefused { cause: ExactSourceIdentityAbsent { detail: c } }
+    std.target_representation.ExactBindingAbsent => std.coercion.Unrealized
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => std.coercion.RealizationRefused { cause: std.coercion.ExactBindingAmbiguousForOneDeclaration }
+    std.target_representation.ExactSourceIdentityUnavailable { cause: c } => std.coercion.RealizationRefused { cause: std.coercion.ExactSourceIdentityAbsent { detail: c } }
   }
 }
 
-fn declaration_realizes_natively_on_rust(declaration: DeclarationRef, spelling_decision: TypeRealizationDecision) -> Bool {
+fn declaration_realizes_natively_on_rust(declaration: std.decl_ref.DeclarationRef, spelling_decision: std.coercion.TypeRealizationDecision) -> Bool {
   match rust_exact_realization_decision(source: Present { value: declaration }) {
-    Realized { checkpoint: _, ground: _ } => true
+    std.coercion.Realized { checkpoint: _, ground: _ } => true
     _ => realized_checkpoint(decision: spelling_decision) != none
   }
 }
@@ -244,28 +212,28 @@ fn declaration_realizes_natively_on_rust(declaration: DeclarationRef, spelling_d
 fn rust_checkpoint_row_keeps_bare_row(dag_name: String) -> Bool {
   if dag_name == "" { false }
   else {
-    match checkpoint_row_migration_for(dag_name: dag_name as NonEmptyStr, migrations: checkpoint_row_migration_rows()) {
-      Present { value: m } => checkpoint_row_disposition_keeps_bare_row(disposition: m.disposition)
+    match std.target_representation.checkpoint_row_migration_for(dag_name: dag_name as std.types.NonEmptyStr, migrations: gunbc.rust_source_type_bindings.checkpoint_row_migration_rows()) {
+      Present { value: m } => std.target_representation.checkpoint_row_disposition_keeps_bare_row(disposition: m.disposition)
       Absent => true
     }
   }
 }
 
-fn coerce_primitive_type(decision: TypeRealizationDecision, dag_name: String) -> String {
+fn coerce_primitive_type(decision: std.coercion.TypeRealizationDecision, dag_name: String) -> String {
   match realized_checkpoint(decision: decision) {
     Present { value: cp } => cp.target_type
-    Absent => qualified_last_segment(name: dag_name)
+    Absent => v1.std.core.qualified_last_segment(name: dag_name)
   }
 }
 
-fn is_copy(decision: TypeRealizationDecision) -> Bool? {
+fn is_copy(decision: std.coercion.TypeRealizationDecision) -> Bool? {
   match realized_checkpoint(decision: decision) {
     Present { value: cp } => cp.is_copy
     Absent => none
   }
 }
 
-fn literal_suffix(decision: TypeRealizationDecision) -> String? {
+fn literal_suffix(decision: std.coercion.TypeRealizationDecision) -> String? {
   match realized_checkpoint(decision: decision) {
     Present { value: cp } => match cp.literal_suffix {
       Present { value: s } => Present { value: s }
@@ -275,12 +243,12 @@ fn literal_suffix(decision: TypeRealizationDecision) -> String? {
   }
 }
 
-fn lookup_inhabitant(target: RenderTarget, algebra: String) -> InhabitantDecl? {
+fn lookup_inhabitant(target: v1.compiler.artifact.RenderTarget, algebra: String) -> std.coercion.InhabitantDecl? {
   target_inhabitants(target: target) |> filter(inh => inh.algebra == algebra) |> first
 }
 
-fn coerce_container_template(target: RenderTarget, container_name: String) -> String? {
-  match container_template_algebra(name: container_name) {
+fn coerce_container_template(target: v1.compiler.artifact.RenderTarget, container_name: String) -> String? {
+  match std.types.container_template_algebra(name: container_name) {
     Present { value: algebra } => match lookup_inhabitant(target: target, algebra: algebra) {
       Present { value: inh } => Present { value: inh.template }
       Absent => none
@@ -298,9 +266,9 @@ fn apply_inhabitant_template2(template: String, first: String, second: String) -
 }
 
 type CoercionAssertion
-  = CheckpointAssertion { target: RenderTarget, dag_name: String, expected_type: String }
-  | ContainerAssertion { target: RenderTarget, container_name: String, expected_template: String }
-  | CopyAssertion { target: RenderTarget, dag_name: String, expected_copy: Bool }
+  = CheckpointAssertion { target: v1.compiler.artifact.RenderTarget, dag_name: String, expected_type: String }
+  | ContainerAssertion { target: v1.compiler.artifact.RenderTarget, container_name: String, expected_template: String }
+  | CopyAssertion { target: v1.compiler.artifact.RenderTarget, dag_name: String, expected_copy: Bool }
   | TemplateAssertion { template: String, args: List<String>, expected: String }
 
 type CoercionTestEntry {
@@ -308,16 +276,16 @@ type CoercionTestEntry {
   assertions: List<CoercionAssertion>
 }
 
-fn target_label(target: RenderTarget) -> String {
+fn target_label(target: v1.compiler.artifact.RenderTarget) -> String {
   match target {
-    Rust => "rust"
-    Python => "python"
-    Go => "go"
-    Dag => "dag"
+    v1.compiler.artifact.Rust => "rust"
+    v1.compiler.artifact.Python => "python"
+    v1.compiler.artifact.Go => "go"
+    v1.compiler.artifact.Dag => "dag"
   }
 }
 
-fn checkpoint_tests(target: RenderTarget) -> List<CoercionTestEntry> {
+fn checkpoint_tests(target: v1.compiler.artifact.RenderTarget) -> List<CoercionTestEntry> {
   let label = target_label(target: target)
   let cps = target_checkpoints(target: target)
   if cps |> count == 0 { [] }
@@ -331,10 +299,10 @@ fn checkpoint_tests(target: RenderTarget) -> List<CoercionTestEntry> {
 }
 
 fn inhabitant_test_names() -> List<String> {
-  canonical_container_names()
+  std.types.canonical_container_names()
 }
 
-fn inhabitant_tests(target: RenderTarget) -> List<CoercionTestEntry> {
+fn inhabitant_tests(target: v1.compiler.artifact.RenderTarget) -> List<CoercionTestEntry> {
   let label = target_label(target: target)
   let assertions = inhabitant_test_names() |> flat_map(name =>
     match coerce_container_template(target: target, container_name: name) {
@@ -351,10 +319,10 @@ fn inhabitant_tests(target: RenderTarget) -> List<CoercionTestEntry> {
 }
 
 fn copy_tests() -> List<CoercionTestEntry> {
-  let cps = target_checkpoints(target: Rust)
+  let cps = target_checkpoints(target: v1.compiler.artifact.Rust)
   let copy_assertions = cps |> flat_map(cp =>
     match cp.is_copy {
-      Present { value: v } => [CopyAssertion { target: Rust, dag_name: cp.dag_name, expected_copy: v }]
+      Present { value: v } => [CopyAssertion { target: v1.compiler.artifact.Rust, dag_name: cp.dag_name, expected_copy: v }]
       Absent => []
     })
   if copy_assertions |> count == 0 { [] }
@@ -366,7 +334,7 @@ fn copy_tests() -> List<CoercionTestEntry> {
   }
 }
 
-fn unique_inhabitants_for_template_tests(inhs: List<InhabitantDecl>) -> List<InhabitantDecl> {
+fn unique_inhabitants_for_template_tests(inhs: List<std.coercion.InhabitantDecl>) -> List<std.coercion.InhabitantDecl> {
   inhs |> fold(init: [], f: fn(acc, inh) {
     if acc |> any(prev => prev.template == inh.template && prev.arity == inh.arity) { acc }
     else { concat(acc, [inh]) }
@@ -374,11 +342,11 @@ fn unique_inhabitants_for_template_tests(inhs: List<InhabitantDecl>) -> List<Inh
 }
 
 fn template_application_tests() -> List<CoercionTestEntry> {
-  let targets = [Rust, Python, Go]
+  let targets = [v1.compiler.artifact.Rust, v1.compiler.artifact.Python, v1.compiler.artifact.Go]
   let assertions = targets |> flat_map(t =>
     let inhs = unique_inhabitants_for_template_tests(inhs: target_inhabitants(target: t))
-    let int_target = coerce_primitive_type(decision: type_realization_decision(target: t, dag_name: "Int", provenance: DeclarationIdentityAbsent), dag_name: "Int")
-    let str_target = coerce_primitive_type(decision: type_realization_decision(target: t, dag_name: "String", provenance: DeclarationIdentityAbsent), dag_name: "String")
+    let int_target = coerce_primitive_type(decision: type_realization_decision(target: t, dag_name: "Int", provenance: std.coercion.DeclarationIdentityAbsent), dag_name: "Int")
+    let str_target = coerce_primitive_type(decision: type_realization_decision(target: t, dag_name: "String", provenance: std.coercion.DeclarationIdentityAbsent), dag_name: "String")
     inhs |> flat_map(inh =>
       if inh.arity == 1 {
         let expected = apply_inhabitant_template1(template: inh.template, inner: int_target)
@@ -398,26 +366,26 @@ fn template_application_tests() -> List<CoercionTestEntry> {
 
 fn extract_coercion_tests() -> List<CoercionTestEntry> {
   concat(
-    checkpoint_tests(target: Rust),
-    checkpoint_tests(target: Python),
-    checkpoint_tests(target: Go),
-    inhabitant_tests(target: Rust),
-    inhabitant_tests(target: Python),
-    inhabitant_tests(target: Go),
+    checkpoint_tests(target: v1.compiler.artifact.Rust),
+    checkpoint_tests(target: v1.compiler.artifact.Python),
+    checkpoint_tests(target: v1.compiler.artifact.Go),
+    inhabitant_tests(target: v1.compiler.artifact.Rust),
+    inhabitant_tests(target: v1.compiler.artifact.Python),
+    inhabitant_tests(target: v1.compiler.artifact.Go),
     copy_tests(),
     template_application_tests())
 }
 
-fn rust_variant_value_realization(parent: VariantParentIdentity, variant: String) -> VariantValueRealization {
-  variant_value_realization(
+fn rust_variant_value_realization(parent: std.target_representation.VariantParentIdentity, variant: String) -> std.target_representation.VariantValueRealization {
+  std.target_representation.variant_value_realization(
     parent: parent,
-    variant: variant as NonEmptyStr,
-    bindings: rust_source_type_binding_rows,
-    values: rust_source_variant_value_rows,
-    same_representation: fn(a, b) { rust_representation_eq(a: a, b: b) }
+    variant: variant as std.types.NonEmptyStr,
+    bindings: gunbc.rust_source_type_bindings.rust_source_type_binding_rows,
+    values: gunbc.rust_source_type_bindings.rust_source_variant_value_rows,
+    same_representation: fn(a, b) { extdeps.languages.rust.representation.rust_representation_eq(a: a, b: b) }
   )
 }
 
 fn rust_variant_arm_is_bound_somewhere(variant: String) -> Bool {
-  rust_source_variant_value_rows |> any(v => (v.variant as String) == variant)
+  gunbc.rust_source_type_bindings.rust_source_variant_value_rows |> any(v => (v.variant as String) == variant)
 }

@@ -1,7 +1,5 @@
 module test.fixture.rest_emitted_leak_probe
 
-import std.types { Bool, String }
-import extdeps.transports.rest { RestAnswered, RestRefused }
 
 service test.RestEmittedLeak {
   config { endpoint: "https://192.0.2.1" }
@@ -17,7 +15,7 @@ service test.RestEmittedLeak {
 
 fn probe() -> Bool {
   match test.RestEmittedLeak.ReadKey() {
-    RestAnswered { answer: _ } => true
-    RestRefused { refusal: _ } => false
+    extdeps.transports.rest.RestAnswered { answer: _ } => true
+    extdeps.transports.rest.RestRefused { refusal: _ } => false
   }
 }

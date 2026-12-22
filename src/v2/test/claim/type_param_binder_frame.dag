@@ -1,186 +1,119 @@
 module v2.test.claim.type_param_binder_frame
 
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, ConformancesTargetDefault }
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.std.arrow_signature { declared_signature }
-import v2.std.node { Symbol }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { PreparedLanguage, assemble_program_from_prepared_ingest, prepare_language }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, Some, diagnostics_fatal_reason, diagnostics_has_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.emit_produced { emit_produced_decl }
-import v2.compiler.infer { infer }
-import v2.test.claim.complexity_gate.table_fixture_add_subject_producer { table_fixture_add_decl_node }
-import v2.extdeps.languages.rust { rust_target_model, rust_type_expression_projection }
-import v2.extdeps.languages.typescript { ts_target_model }
-import v2.std.compilers.target_model { TargetModel }
-import v2.compiler.translate { translate_type_expression_project }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl }
-import v2.extdeps.languages.rust_fixtures { rust_semantic_decl_target_model_staging }
-import extdeps.communication.medium { Medium }
-import v2.std.node_query { coproduct_arm_list_from_node, declared_field_list, binder_edge }
-import v2.std.compilers.coproduct_variant_shape { coproduct_all_variants_nullary }
-import v2.compiler.trait_derive_completeness { repr_grounding_derive_elem_shape }
-import std.trait_derive_shape { ReprDeriveElemNullaryEnumCopy }
-import v2.extdeps.languages.dag { dag_int_literal_fixture_one, dag_type_atom_node }
-import v2.std.node { node_same_occurrence,
-  Arrow,
-  ComputationNode,
-  Conj,
-  Disj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  node_subtree_nodes,
-  node_synthetic,
-  well_formed,
-  ArrowBodyEdge,
-  TypeParamsEdge,
-  BinderTypeEdge,
-  core_edge_label,
-  NotADeclaration
-}
-import v2.std.text { String }
-import std.optional { Absent, Present }
-import v2.std.type_binder {
-  type_binder_set_children,
-  OpaqueTypeDecl,
-  TypeAlias,
-  GenericTypeDecl,
-  NotATypeDecl,
-  PlainTypeDecl,
-  type_alias_wrapper,
-  type_binder_labels_conform,
-  type_decl_view,
-  type_decl_wrapper,
-  type_opaque_wrapper,
-  type_param_names,
-}
-import v2.compiler.symbol_index_fill { symbol_index_declared }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data tpb_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data tpb_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^type_param_binder_frame_artifact,
   file_path: "src/v2/pilot/type_param_binder_frame_pilot.dag"
 }
 
-data tpb_std_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data tpb_std_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^type_param_binder_frame_std_artifact,
   file_path: "src/v2/pilot/type_param_binder_frame_std_pilot.dag"
 }
 
-fn tpb_std_optional_witness() -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n", fidelity: Lossless },
+fn tpb_std_optional_witness() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n", fidelity: extdeps.communication.medium.Lossless },
     artifact: tpb_std_artifact,
     compilation_unit: ^type_param_binder_frame_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn tpb_src_ingest(src: String) -> List<DagSourceReadWitness> {
-  Cons {
-    head: DagSourceReadWitness {
-      source: Medium { carried: src, fidelity: Lossless },
+fn tpb_src_ingest(src: String) -> List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
       artifact: tpb_artifact,
       compilation_unit: ^type_param_binder_frame_cu,
-      source_root: V2Tree
+      source_root: v2.std.cross_tree.import_model.V2Tree
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-data tpb_language: Outcome<PreparedLanguage> = prepare_language(lm: dag_language_model())
+data tpb_language: v2.std.diagnostic.Outcome<v2.compiler.program_assembly.PreparedLanguage> = v2.compiler.program_assembly.prepare_language(lm: v2.extdeps.languages.dag.dag_language_model())
 
-fn tpb_assemble_ingest(ingest: List<DagSourceReadWitness>) -> Outcome<ResolvedTree> {
+fn tpb_assemble_ingest(ingest: List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match tpb_language {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prep, diagnostics: _ } => tpb_assemble_over(ingest: ingest, prep: prep)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prep, diagnostics: _ } => tpb_assemble_over(ingest: ingest, prep: prep)
   }
 }
 
-fn tpb_assemble_over(ingest: List<DagSourceReadWitness>, prep: PreparedLanguage) -> Outcome<ResolvedTree> {
-  assemble_program_from_prepared_ingest(
+fn tpb_assemble_over(ingest: List<v2.compiler.source_authority.DagSourceReadWitness>, prep: v2.compiler.program_assembly.PreparedLanguage) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_prepared_ingest(
     ingest: ingest,
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
     prep: prep
   )
 }
 
-fn tpb_assemble(src: String) -> Outcome<ResolvedTree> {
+fn tpb_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble_ingest(ingest: tpb_src_ingest(src: src))
 }
 
-fn tpb_accepts<T>(o: Outcome<T>) -> Bool {
+fn tpb_accepts<T>(o: v2.std.diagnostic.Outcome<T>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn tpb_refuses_with<T>(o: Outcome<T>, reason: Symbol) -> Bool {
+fn tpb_refuses_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
-fn tpb_type_param_rosters(o: Outcome<ResolvedTree>) -> List<List<Symbol>> {
+fn tpb_type_param_rosters(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> List<List<v2.std.node.Symbol>> {
   match o {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
         match m.kind {
-          TypeNode { connective: Arrow } =>
-            if count(type_param_names(n: m)) == 0 { acc } else { concat(acc, [type_param_names(n: m)]) }
+          v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+            if count(v2.std.type_binder.type_param_names(n: m)) == 0 { acc } else { concat(acc, [v2.std.type_binder.type_param_names(n: m)]) }
           _ => acc
         }
       })
   }
 }
 
-fn tpb_identity() -> Outcome<ResolvedTree> {
+fn tpb_identity() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T { x }\n")
 }
 
-fn tpb_colliding() -> Outcome<ResolvedTree> {
+fn tpb_colliding() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype T = Int\n\nfn f<T>(x: T) -> T { x }\n")
 }
 
-fn tpb_used_outside() -> Outcome<ResolvedTree> {
+fn tpb_used_outside() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T { x }\n\nfn h(y: T) -> Int { 1 }\n")
 }
 
-fn tpb_same_name_twice() -> Outcome<ResolvedTree> {
+fn tpb_same_name_twice() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T { x }\n\nfn g<T>(y: T) -> T { y }\n")
 }
 
-fn tpb_sibling_binder_leak() -> Outcome<ResolvedTree> {
+fn tpb_sibling_binder_leak() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T { x }\n\nfn g<U>(y: T) -> U { y }\n")
 }
 
-fn tpb_two_params() -> Outcome<ResolvedTree> {
+fn tpb_two_params() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn first<A, B>(a: A, b: B) -> A { a }\n")
 }
 
-fn tpb_undeclared_type_name() -> Outcome<ResolvedTree> {
+fn tpb_undeclared_type_name() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f<T>(x: V) -> T { x }\n")
 }
 
-fn tpb_non_generic() -> Outcome<ResolvedTree> {
+fn tpb_non_generic() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int { x }\n")
 }
 
@@ -216,7 +149,7 @@ test fn tpb_non_generic_fn_carries_no_type_params() -> Bool {
   tpb_accepts(o: tpb_non_generic()) && tpb_type_param_rosters(o: tpb_non_generic()) == []
 }
 
-fn tpb_type_param_as_value() -> Outcome<ResolvedTree> {
+fn tpb_type_param_as_value() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T { T }\n")
 }
 
@@ -226,185 +159,185 @@ test fn tpb_type_param_in_value_position_refuses() -> Bool {
 
 test fn tpb_infer_admits_the_resolved_generic_fn() -> Bool {
   match tpb_identity() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn tpb_binder_edge(name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: dag_type_atom_node(identity: name), declaration: NotADeclaration }
+fn tpb_binder_edge(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: name), declaration: v2.std.node.NotADeclaration }
 }
 
-fn tpb_generic_arrow(type_params: List<Symbol>, formals: List<Edge>) -> Node {
-  let signature = declared_signature(params: formals, source: dag_type_atom_node(identity: ^dag_binding_type_int))
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+fn tpb_generic_arrow(type_params: List<v2.std.node.Symbol>, formals: List<v2.std.node.Edge>) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(params: formals, source: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int))
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
       signature.order,
-      Edge { label: Positional, target: dag_type_atom_node(identity: ^dag_binding_type_int), declaration: NotADeclaration },
-      Edge { label: Positional, target: dag_type_atom_node(identity: ^dag_binding_type_int), declaration: NotADeclaration },
-      Edge {
-        label: core_edge_label(marker: TypeParamsEdge),
-        target: node_synthetic(
-          kind: TypeNode { connective: Conj },
-          children: type_binder_set_children(binders: fold(type_params, init: [], f: fn(acc, p) { concat(acc, [tpb_binder_edge(name: p)]) }), source: node_synthetic(kind: TypeNode { connective: Conj }, children: []))
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge),
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+          children: v2.std.type_binder.type_binder_set_children(binders: fold(type_params, init: [], f: fn(acc, p) { concat(acc, [tpb_binder_edge(name: p)]) }), source: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: []))
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: core_edge_label(marker: ArrowBodyEdge), target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge), target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn tpb_formal(name: Symbol, declared: Symbol) -> Edge {
-  binder_edge(name: name, type_node: dag_type_atom_node(identity: declared))
+fn tpb_formal(name: v2.std.node.Symbol, declared: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node_query.binder_edge(name: name, type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: declared))
 }
 
-fn tpb_apply(arrow: Node, args: List<Node>) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn tpb_apply(arrow: v2.std.node.Node, args: List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: concat(
-      [Edge { label: Positional, target: arrow, declaration: NotADeclaration }],
-      fold(args, init: [], f: fn(acc, a) { concat(acc, [Edge { label: Positional, target: a, declaration: NotADeclaration }]) })
+      [v2.std.node.Edge { label: v2.std.node.Positional, target: arrow, declaration: v2.std.node.NotADeclaration }],
+      fold(args, init: [], f: fn(acc, a) { concat(acc, [v2.std.node.Edge { label: v2.std.node.Positional, target: a, declaration: v2.std.node.NotADeclaration }]) })
     )
   )
 }
 
-fn tpb_true() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_true)
+fn tpb_true() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true)
 }
 
 test fn tpb_generic_arrow_is_well_formed() -> Bool {
-  well_formed(n: tpb_generic_arrow(type_params: [^T], formals: [tpb_formal(name: ^x, declared: ^T)]))
+  v2.std.node.well_formed(n: tpb_generic_arrow(type_params: [^T], formals: [tpb_formal(name: ^x, declared: ^T)]))
 }
 
 test fn tpb_argument_at_a_type_variable_instantiates_it() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tpb_apply(
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tpb_apply(
     arrow: tpb_generic_arrow(type_params: [^T], formals: [tpb_formal(name: ^x, declared: ^T)]),
-    args: [dag_int_literal_fixture_one()]
+    args: [v2.extdeps.languages.dag.dag_int_literal_fixture_one()]
   ))) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn tpb_second_occurrence_must_inhabit_the_instance() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tpb_apply(
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tpb_apply(
     arrow: tpb_generic_arrow(type_params: [^T], formals: [tpb_formal(name: ^x, declared: ^T), tpb_formal(name: ^y, declared: ^T)]),
-    args: [dag_int_literal_fixture_one(), tpb_true()]
+    args: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), tpb_true()]
   ))) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^application_argument_does_not_inhabit)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^application_argument_does_not_inhabit)
   }
 }
 
 test fn tpb_distinct_type_variables_do_not_alias() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tpb_apply(
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tpb_apply(
     arrow: tpb_generic_arrow(type_params: [^T, ^U], formals: [tpb_formal(name: ^x, declared: ^T), tpb_formal(name: ^y, declared: ^U)]),
-    args: [dag_int_literal_fixture_one(), tpb_true()]
+    args: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), tpb_true()]
   ))) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn tpb_undeclared_t_is_not_a_type_variable() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tpb_apply(
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tpb_apply(
     arrow: tpb_generic_arrow(type_params: [^U], formals: [tpb_formal(name: ^x, declared: ^T)]),
-    args: [dag_int_literal_fixture_one()]
+    args: [v2.extdeps.languages.dag.dag_int_literal_fixture_one()]
   ))) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: d } =>
-      diagnostics_has_reason(d: d, reason: ^inhabitance_undecidable_formal_unresolved)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^inhabitance_undecidable_formal_unresolved)
   }
 }
 
 test fn tpb_declared_t_is_instantiated_not_judged_unresolved() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tpb_apply(
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tpb_apply(
     arrow: tpb_generic_arrow(type_params: [^T], formals: [tpb_formal(name: ^x, declared: ^T)]),
-    args: [dag_int_literal_fixture_one()]
+    args: [v2.extdeps.languages.dag.dag_int_literal_fixture_one()]
   ))) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: d } =>
-      diagnostics_has_reason(d: d, reason: ^inhabitance_undecidable_formal_unresolved) == false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^inhabitance_undecidable_formal_unresolved) == false
   }
 }
 
-fn tpb_with_type_param(decl: Node) -> Node {
+fn tpb_with_type_param(decl: v2.std.node.Node) -> v2.std.node.Node {
   tpb_with_binders(decl: decl, binders: tpb_t_binders())
 }
 
-fn tpb_with_binders(decl: Node, binders: Node) -> Node {
-  node_synthetic(
+fn tpb_with_binders(decl: v2.std.node.Node, binders: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
     kind: decl.kind,
     children: fold(decl.children, init: [], f: fn(acc, e) {
-      concat(acc, [Edge {
+      concat(acc, [v2.std.node.Edge {
         label: e.label,
-        target: node_synthetic(
+        target: v2.std.node.node_synthetic(
           kind: e.target.kind,
-          children: concat(e.target.children, [Edge {
-            label: core_edge_label(marker: TypeParamsEdge),
+          children: concat(e.target.children, [v2.std.node.Edge {
+            label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge),
             target: binders,
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }])
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }])
     })
   )
 }
 
-fn tpb_kinded_t_binders() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: type_binder_set_children(
-      binders: [Edge {
-        label: Authored { name: ^T },
-        target: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ^T } },
-          children: [Edge { label: core_edge_label(marker: BinderTypeEdge), target: dag_type_atom_node(identity: ^dag_binding_type_int), declaration: NotADeclaration }]
+fn tpb_kinded_t_binders() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: v2.std.type_binder.type_binder_set_children(
+      binders: [v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^T },
+        target: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: Atom { identity: ^T } },
+          children: [v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.BinderTypeEdge), target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration }]
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }],
-      source: node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+      source: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
     )
   )
 }
 
 test fn tpb_kinded_type_param_refuses_rather_than_rendering_unkinded() -> Bool {
-  match table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: decl, diagnostics: _ } =>
-      match emit_produced_decl(decl: tpb_with_binders(decl: decl, binders: tpb_kinded_t_binders()), target: rust_target_model()) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
-          diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^produced_decl_render_type_param_kind_unrealized)
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } =>
+      match v2.compiler.emit_produced.emit_produced_decl(decl: tpb_with_binders(decl: decl, binders: tpb_kinded_t_binders()), target: v2.extdeps.languages.rust.rust_target_model()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^produced_decl_render_type_param_kind_unrealized)
       }
   }
 }
 
-fn tpb_emitted_add_twin() -> Outcome<Medium<String>> {
-  match table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: decl, diagnostics: _ } => emit_produced_decl(decl: decl, target: rust_target_model())
+fn tpb_emitted_add_twin() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } => v2.compiler.emit_produced.emit_produced_decl(decl: decl, target: v2.extdeps.languages.rust.rust_target_model())
   }
 }
 
-fn tpb_emitted_add_generic() -> Outcome<Medium<String>> {
-  tpb_emitted_add_generic_for(target: rust_target_model())
+fn tpb_emitted_add_generic() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  tpb_emitted_add_generic_for(target: v2.extdeps.languages.rust.rust_target_model())
 }
 
-fn tpb_emitted_add_generic_for(target: TargetModel) -> Outcome<Medium<String>> {
-  match table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: decl, diagnostics: _ } =>
-      emit_produced_decl(decl: tpb_with_type_param(decl: decl), target: target)
+fn tpb_emitted_add_generic_for(target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  match v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } =>
+      v2.compiler.emit_produced.emit_produced_decl(decl: tpb_with_type_param(decl: decl), target: target)
   }
 }
 
@@ -412,58 +345,58 @@ data tpb_rust_generic_add_golden: String = "fn add<T>(x: i32, y: i32) -> i32 { x
 
 test fn tpb_emitter_renders_a_generic_arrow_header_where_rows_declare_one() -> Bool {
   let twin_emits = match tpb_emitted_add_twin() {
-    Accepted { value: m, diagnostics: _ } => m.carried == "fn add(x: i32, y: i32) -> i32 { x + y }"
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: m, diagnostics: _ } => m.carried == "fn add(x: i32, y: i32) -> i32 { x + y }"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   let generic_renders = match tpb_emitted_add_generic() {
-    Accepted { value: m, diagnostics: _ } => m.carried == tpb_rust_generic_add_golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: m, diagnostics: _ } => m.carried == tpb_rust_generic_add_golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   twin_emits && generic_renders
 }
 
 test fn tpb_emitter_refuses_a_generic_arrow_where_rows_declare_no_type_params() -> Bool {
-  match tpb_emitted_add_generic_for(target: ts_target_model()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^translate_reason_generic_arrow_not_rendered)
+  match tpb_emitted_add_generic_for(target: v2.extdeps.languages.typescript.ts_target_model()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^translate_reason_generic_arrow_not_rendered)
   }
 }
 
-fn tpb_member_type_param_rosters(o: Outcome<ResolvedTree>) -> List<List<Symbol>> {
+fn tpb_member_type_param_rosters(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> List<List<v2.std.node.Symbol>> {
   match o {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
         match m.kind {
-          TypeNode { connective: Arrow } => acc
-          _ => if count(type_param_names(n: m)) == 0 { acc } else { concat(acc, [type_param_names(n: m)]) }
+          v2.std.node.TypeNode { connective: v2.std.node.Arrow } => acc
+          _ => if count(v2.std.type_binder.type_param_names(n: m)) == 0 { acc } else { concat(acc, [v2.std.type_binder.type_param_names(n: m)]) }
         }
       })
   }
 }
 
-fn tpb_type_decl_coproduct() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_coproduct() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Box<T> = Full { value: T } | Empty\n")
 }
 
-fn tpb_type_decl_coproduct_colliding() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_coproduct_colliding() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype T = Int\n\ntype Box<T> = Full { value: T } | Empty\n")
 }
 
-fn tpb_type_decl_record() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_record() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype R<T> { f: T }\n")
 }
 
-fn tpb_type_decl_record_two() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_record_two() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Pair<A, B> { left: A, right: B }\n")
 }
 
-fn tpb_type_decl_leak() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_leak() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Box<T> = Full { value: T } | Empty\n\ntype S { g: T }\n")
 }
 
-fn tpb_type_decl_non_generic() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_non_generic() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype B = Full { value: Int } | Empty\n")
 }
 
@@ -495,66 +428,66 @@ test fn tpb_non_generic_type_decl_carries_no_type_params() -> Bool {
     && tpb_member_type_param_rosters(o: tpb_type_decl_non_generic()) == []
 }
 
-fn tpb_box_disj() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Disj },
+fn tpb_box_disj() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [
-      Edge { label: Authored { name: ^Full }, target: node_synthetic(kind: TypeNode { connective: Conj }, children: []), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^Empty }, target: node_synthetic(kind: TypeNode { connective: Conj }, children: []), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Full }, target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: []), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Empty }, target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: []), declaration: v2.std.node.NotADeclaration },
     ]
   )
 }
 
-fn tpb_t_binders() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: type_binder_set_children(binders: [tpb_binder_edge(name: ^T)], source: node_synthetic(kind: TypeNode { connective: Conj }, children: [])))
+fn tpb_t_binders() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: v2.std.type_binder.type_binder_set_children(binders: [tpb_binder_edge(name: ^T)], source: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])))
 }
 
-fn tpb_box_member(with_params: Bool) -> Node {
-  if with_params { type_decl_wrapper(binders: tpb_t_binders(), member: tpb_box_disj()) } else { tpb_box_disj() }
+fn tpb_box_member(with_params: Bool) -> v2.std.node.Node {
+  if with_params { v2.std.type_binder.type_decl_wrapper(binders: tpb_t_binders(), member: tpb_box_disj()) } else { tpb_box_disj() }
 }
 
-fn tpb_box_member_mixed() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Disj },
-    children: concat(tpb_box_disj().children, [Edge { label: core_edge_label(marker: TypeParamsEdge), target: tpb_t_binders(), declaration: NotADeclaration }])
+fn tpb_box_member_mixed() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: concat(tpb_box_disj().children, [v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge), target: tpb_t_binders(), declaration: v2.std.node.NotADeclaration }])
   )
 }
 
-fn tpb_type_decl_emit_twin() -> Outcome<Node> {
-  translate_type_expression_project(node: tpb_box_member(with_params: false), target: rust_target_model(), projection: rust_type_expression_projection())
+fn tpb_type_decl_emit_twin() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.compiler.translate.translate_type_expression_project(node: tpb_box_member(with_params: false), target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }
 
-fn tpb_type_decl_emit_generic() -> Outcome<Node> {
-  translate_type_expression_project(node: tpb_box_member(with_params: true), target: rust_target_model(), projection: rust_type_expression_projection())
+fn tpb_type_decl_emit_generic() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.compiler.translate.translate_type_expression_project(node: tpb_box_member(with_params: true), target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }
 
 test fn tpb_translator_refuses_a_generic_type_decl_member() -> Bool {
   let accepted = match tpb_type_decl_emit_twin() {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   let refused = match tpb_type_decl_emit_generic() {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^translate_reason_generic_type_decl_not_rendered
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^translate_reason_generic_type_decl_not_rendered
   }
   accepted && refused
 }
 
-fn tpb_generic_member(o: Outcome<ResolvedTree>) -> List<Node> {
+fn tpb_generic_member(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> List<v2.std.node.Node> {
   match o {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
         match m.kind {
-          TypeNode { connective: Arrow } => acc
+          v2.std.node.TypeNode { connective: v2.std.node.Arrow } => acc
           _ =>
-            if (count(acc) == 0) && (count(type_param_names(n: m)) > 0) {
-              match type_decl_view(target: m) {
-                GenericTypeDecl { binders: _, member: member } => [member]
-                TypeAlias { binders: _, aliased: _ } => acc
-                OpaqueTypeDecl { binders: _ } => acc
-                NotATypeDecl => acc
-                PlainTypeDecl { member: _ } => acc
+            if (count(acc) == 0) && (count(v2.std.type_binder.type_param_names(n: m)) > 0) {
+              match v2.std.type_binder.type_decl_view(target: m) {
+                v2.std.type_binder.GenericTypeDecl { binders: _, member: member } => [member]
+                v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => acc
+                v2.std.type_binder.OpaqueTypeDecl { binders: _ } => acc
+                v2.std.type_binder.NotATypeDecl => acc
+                v2.std.type_binder.PlainTypeDecl { member: _ } => acc
               }
             } else {
               acc
@@ -564,15 +497,15 @@ fn tpb_generic_member(o: Outcome<ResolvedTree>) -> List<Node> {
   }
 }
 
-fn tpb_field_names(members: List<Node>) -> List<Symbol> {
+fn tpb_field_names(members: List<v2.std.node.Node>) -> List<v2.std.node.Symbol> {
   fold(members, init: [], f: fn(acc, m) {
-    fold(declared_field_list(payload: m), init: acc, f: fn(a, fld) { concat(a, [fld.name]) })
+    fold(v2.std.node_query.declared_field_list(payload: m), init: acc, f: fn(a, fld) { concat(a, [fld.name]) })
   })
 }
 
-fn tpb_arm_labels(members: List<Node>) -> List<Symbol> {
+fn tpb_arm_labels(members: List<v2.std.node.Node>) -> List<v2.std.node.Symbol> {
   fold(members, init: [], f: fn(acc, m) {
-    fold(coproduct_arm_list_from_node(node: m), init: acc, f: fn(a, arm) { concat(a, [arm.label]) })
+    fold(v2.std.node_query.coproduct_arm_list_from_node(node: m), init: acc, f: fn(a, arm) { concat(a, [arm.label]) })
   })
 }
 
@@ -586,32 +519,32 @@ test fn tpb_generic_coproduct_arms_are_authored_variants_only() -> Bool {
 }
 
 test fn tpb_binder_mixed_into_a_member_is_refused() -> Bool {
-  !type_binder_labels_conform(root: tpb_box_member_mixed())
-    && type_binder_labels_conform(root: tpb_box_member(with_params: true))
-    && type_binder_labels_conform(root: tpb_box_member(with_params: false))
+  !v2.std.type_binder.type_binder_labels_conform(root: tpb_box_member_mixed())
+    && v2.std.type_binder.type_binder_labels_conform(root: tpb_box_member(with_params: true))
+    && v2.std.type_binder.type_binder_labels_conform(root: tpb_box_member(with_params: false))
 }
 
-fn tpb_semantic_emit(with_params: Bool) -> Outcome<Medium<String>> {
-  emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], 
+fn tpb_semantic_emit(with_params: Bool) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [],
     name: ^Box,
-    params: Empty,
+    params: std.algebra.Empty,
     node: tpb_box_member(with_params: with_params),
-    target: rust_semantic_decl_target_model_staging(),
-    realization_host: rust_semantic_decl_target_model_staging()
+    target: v2.extdeps.languages.rust_fixtures.rust_semantic_decl_target_model_staging(),
+    realization_host: v2.extdeps.languages.rust_fixtures.rust_semantic_decl_target_model_staging()
   )
 }
 
 fn tpb_semantic_emit_twin() -> Bool {
   match tpb_semantic_emit(with_params: false) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn tpb_semantic_emit_generic_reason() -> Symbol {
+fn tpb_semantic_emit_generic_reason() -> v2.std.node.Symbol {
   match tpb_semantic_emit(with_params: true) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
@@ -620,45 +553,45 @@ test fn tpb_semantic_decl_emitter_refuses_a_generic_member() -> Bool {
     && tpb_semantic_emit_generic_reason() == ^translate_reason_generic_type_decl_not_rendered
 }
 
-fn tpb_type_decl_generic_alias() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_generic_alias() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Id<T> = T\n")
 }
 
-fn tpb_type_decl_generic_alias_instantiation() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_generic_alias_instantiation() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Maybe<A> = Some { v: A } | None\n\ntype Box<T> = Maybe<T>\n")
 }
 
-fn tpb_type_decl_generic_alias_colliding() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_generic_alias_colliding() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype T = Int\n\ntype Id<T> = T\n")
 }
 
-fn tpb_type_decl_generic_alias_undeclared() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_generic_alias_undeclared() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Id<T> = Q\n")
 }
 
-fn tpb_type_decl_generic_opaque() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_generic_opaque() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype W<bits>\n")
 }
 
-fn tpb_type_decl_generic_single_variant_after_separator() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_generic_single_variant_after_separator() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype X<T> =\n  | Only\n")
 }
 
-fn tpb_type_decl_plain_single_variant_after_separator() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_plain_single_variant_after_separator() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype S =\n  | Only\n")
 }
 
-fn tpb_type_decl_plain_single_alias() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_plain_single_alias() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype S = Int\n")
 }
 
-fn tpb_has_one_arm_disj(o: Outcome<ResolvedTree>, label: Symbol) -> Bool {
+fn tpb_has_one_arm_disj(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, label: v2.std.node.Symbol) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: false, f: fn(acc, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(acc, m) {
         acc || match m.kind {
-          TypeNode { connective: Disj } =>
+          v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
             (count(m.children) == 1) && (tpb_arm_labels(members: [m]) == [label])
           _ => false
         }
@@ -666,21 +599,21 @@ fn tpb_has_one_arm_disj(o: Outcome<ResolvedTree>, label: Symbol) -> Bool {
   }
 }
 
-fn tpb_generic_view_tags(o: Outcome<ResolvedTree>) -> List<Symbol> {
+fn tpb_generic_view_tags(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> List<v2.std.node.Symbol> {
   match o {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: [], f: fn(acc, m) {
         match m.kind {
-          TypeNode { connective: Arrow } => acc
+          v2.std.node.TypeNode { connective: v2.std.node.Arrow } => acc
           _ =>
-            if count(type_param_names(n: m)) > 0 {
-              match type_decl_view(target: m) {
-                GenericTypeDecl { binders: _, member: _ } => concat(acc, [^view_generic_member])
-                TypeAlias { binders: _, aliased: _ } => concat(acc, [^view_generic_alias])
-                OpaqueTypeDecl { binders: _ } => concat(acc, [^view_generic_opaque])
-                NotATypeDecl => acc
-                PlainTypeDecl { member: _ } => acc
+            if count(v2.std.type_binder.type_param_names(n: m)) > 0 {
+              match v2.std.type_binder.type_decl_view(target: m) {
+                v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => concat(acc, [^view_generic_member])
+                v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => concat(acc, [^view_generic_alias])
+                v2.std.type_binder.OpaqueTypeDecl { binders: _ } => concat(acc, [^view_generic_opaque])
+                v2.std.type_binder.NotATypeDecl => acc
+                v2.std.type_binder.PlainTypeDecl { member: _ } => acc
               }
             } else {
               acc
@@ -730,41 +663,41 @@ test fn tpb_plain_single_alias_is_not_a_coproduct() -> Bool {
     && !tpb_has_one_arm_disj(o: tpb_type_decl_plain_single_alias(), label: ^Int)
 }
 
-fn tpb_index_descends(target: Node) -> Bool {
-  match symbol_index_declared(target: target).members {
-    Present { value: _ } => true
-    Absent => false
+fn tpb_index_descends(target: v2.std.node.Node) -> Bool {
+  match v2.compiler.symbol_index_fill.symbol_index_declared(target: target).members {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn tpb_index_declares_no_member_under_an_alias() -> Bool {
-  let alias_value = type_alias_wrapper(binders: tpb_t_binders(), aliased: dag_type_atom_node(identity: ^T))
+  let alias_value = v2.std.type_binder.type_alias_wrapper(binders: tpb_t_binders(), aliased: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^T))
   !tpb_index_descends(target: alias_value)
-    && (node_same_occurrence(a: symbol_index_declared(target: alias_value).bound, b: alias_value))
-    && !tpb_index_descends(target: type_opaque_wrapper(binders: tpb_t_binders()))
+    && (v2.std.node.node_same_occurrence(a: v2.compiler.symbol_index_fill.symbol_index_declared(target: alias_value).bound, b: alias_value))
+    && !tpb_index_descends(target: v2.std.type_binder.type_opaque_wrapper(binders: tpb_t_binders()))
     && tpb_index_descends(target: tpb_box_member(with_params: true))
 }
 
 test fn tpb_wrapper_with_no_view_arm_is_refused() -> Bool {
-  let stray = node_synthetic(
-    kind: TypeNode { connective: Conj },
+  let stray = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: core_edge_label(marker: TypeParamsEdge), target: tpb_t_binders(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^stray }, target: dag_type_atom_node(identity: ^Int), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge), target: tpb_t_binders(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^stray }, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^Int), declaration: v2.std.node.NotADeclaration }
     ]
   )
-  !type_binder_labels_conform(root: stray)
-    && type_binder_labels_conform(root: type_alias_wrapper(binders: tpb_t_binders(), aliased: dag_type_atom_node(identity: ^T)))
+  !v2.std.type_binder.type_binder_labels_conform(root: stray)
+    && v2.std.type_binder.type_binder_labels_conform(root: v2.std.type_binder.type_alias_wrapper(binders: tpb_t_binders(), aliased: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^T)))
 }
 
-fn tpb_type_decl_nullary_tag() -> Outcome<ResolvedTree> {
+fn tpb_type_decl_nullary_tag() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   tpb_assemble(src: "module p\n\ntype Tag<T> = A | B\n")
 }
 
-fn tpb_member_is_nullary_enum(m: Node) -> Bool {
-  coproduct_all_variants_nullary(edges: m.children)
-    && match repr_grounding_derive_elem_shape(elem: m) {
-      ReprDeriveElemNullaryEnumCopy => true
+fn tpb_member_is_nullary_enum(m: v2.std.node.Node) -> Bool {
+  v2.std.compilers.coproduct_variant_shape.coproduct_all_variants_nullary(edges: m.children)
+    && match v2.compiler.trait_derive_completeness.repr_grounding_derive_elem_shape(elem: m) {
+      std.trait_derive_shape.ReprDeriveElemNullaryEnumCopy => true
       _ => false
     }
 }
@@ -772,4 +705,39 @@ fn tpb_member_is_nullary_enum(m: Node) -> Bool {
 test fn tpb_generic_nullary_coproduct_classifies_as_nullary() -> Bool {
   count(tpb_generic_member(o: tpb_type_decl_nullary_tag())) == 1
     && fold(tpb_generic_member(o: tpb_type_decl_nullary_tag()), init: true, f: fn(acc, m) { acc && tpb_member_is_nullary_enum(m: m) })
+}
+
+fn tpb_kinded_self_reference() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  tpb_assemble(src: "module p\n\ntype Quantity\n  = Time\n  | Length\n\ntype Measure<Q: Quantity, S, M> {\n  count: M\n}\n\nfn measure_count<Q: Quantity, S, M>(m: Measure<Q, S, M>) -> Int {\n  1\n}\n")
+}
+
+test fn tpb_kinded_param_in_its_own_parameter_type_resolves_to_its_binder() -> Bool {
+  tpb_accepts(o: tpb_kinded_self_reference())
+    && tpb_type_param_rosters(o: tpb_kinded_self_reference()) == [[^Q, ^S, ^M]]
+}
+
+fn tpb_kinded_param_shadowing_module_type() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  tpb_assemble(src: "module p\n\ntype Quantity\n  = Time\n  | Length\n\ntype Resolution\n  = Static\n  | Pointer\n\nfn width_of<Resolution: Quantity>(x: Int) -> Int {\n  1\n}\n")
+}
+
+test fn tpb_kinded_param_shadowing_a_module_level_type_refuses() -> Bool {
+  tpb_refuses_with(o: tpb_kinded_param_shadowing_module_type(), reason: ^resolve_reason_type_parameter_shadows_visible_name)
+}
+
+fn tpb_kind_names_a_value_declaration() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  tpb_assemble(src: "module p\n\ndata limit: Int = 7\n\nfn f<T: limit>(x: T) -> T {\n  x\n}\n")
+}
+
+test fn tpb_kind_naming_a_value_declaration_refuses() -> Bool {
+  let o = tpb_kind_names_a_value_declaration()
+  !tpb_accepts(o: o)
+}
+
+fn tpb_param_collides_with_a_value_declaration() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  tpb_assemble(src: "module p\n\ndata limit: Int = 7\n\nfn f<limit>(x: Int) -> Int {\n  1\n}\n")
+}
+
+test fn tpb_non_unbound_inner_refusal_keeps_its_own_reason() -> Bool {
+  let o = tpb_param_collides_with_a_value_declaration()
+  !tpb_accepts(o: o) && !tpb_refuses_with(o: o, reason: ^resolve_reason_type_parameter_shadows_visible_name)
 }

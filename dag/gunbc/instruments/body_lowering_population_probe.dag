@@ -1,40 +1,18 @@
 module gunbc.instruments.body_lowering_population_probe
 
-import std.types { List }
-import gunbc.instruments.frontier_ingestion_probe {
-  CensusRefusedAtReconciliation,
-  CensusRefusedAtWorld,
-  CensusTaken,
-  FrontendCensusReceipt,
-  FrontierMember,
-  FrontendStage,
-  frontend_stage_label,
-  LexRefused,
-  MemberObservation,
-  NormalizeAccepted,
-  NormalizeGraftRefused,
-  NormalizeOther,
-  NormalizeRetained,
-  ParseRefused,
-  take_census_over
-}
-import std.algebra { fold_list }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node { Symbol, symbol_lexeme }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type BodyLoweringSubjectRealization
   = LiveFileSubject { path: String }
   | UnauthoredSpecimenClass
 
 type BodyLoweringSubject {
-  label: Symbol,
+  label: v2.std.node.Symbol,
   realization: BodyLoweringSubjectRealization,
 }
 
-data body_lowering_subject_roster: List<BodyLoweringSubject> = [
+data body_lowering_subject_roster: std.types.List<BodyLoweringSubject> = [
   BodyLoweringSubject { label: ^use_site_verdict, realization: LiveFileSubject { path: "src/v2/compiler/use_site_verdict.dag" } },
   BodyLoweringSubject { label: ^materialization_carriers, realization: LiveFileSubject { path: "src/v2/compiler/materialization_carriers.dag" } },
   BodyLoweringSubject { label: ^logic, realization: LiveFileSubject { path: "src/v2/std/logic.dag" } },
@@ -46,48 +24,48 @@ data body_lowering_subject_roster: List<BodyLoweringSubject> = [
 ]
 
 type BodyLoweringObservationStanding
-  = SubjectObserved { stage: FrontendStage }
-  | SubjectUnmeasured { cause: Symbol }
+  = SubjectObserved { stage: gunbc.instruments.frontier_ingestion_probe.FrontendStage }
+  | SubjectUnmeasured { cause: v2.std.node.Symbol }
   | SubjectInterrupted { receipt: String }
 
 type BodyLoweringSubjectStanding {
-  label: Symbol,
+  label: v2.std.node.Symbol,
   standing: BodyLoweringObservationStanding,
 }
 
-data body_lowering_batch_selection: List<Symbol> = [
+data body_lowering_batch_selection: std.types.List<v2.std.node.Symbol> = [
   ^use_site_verdict,
   ^materialization_carriers,
   ^optional,
 ]
 
-fn is_selected(label: Symbol) -> Bool {
-  fold_list(xs: body_lowering_batch_selection, empty: false, cons: fn(acc, sel) { acc || (sel == label) })
+fn is_selected(label: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: body_lowering_batch_selection, empty: false, cons: fn(acc, sel) { acc || (sel == label) })
 }
 
-fn body_lowering_execution_batch() -> List<FrontierMember> {
-  fold_list(
+fn body_lowering_execution_batch() -> std.types.List<gunbc.instruments.frontier_ingestion_probe.FrontierMember> {
+  std.algebra.fold_list(
     xs: body_lowering_subject_roster,
-    empty: [] as List<FrontierMember>,
+    empty: [] as std.types.List<gunbc.instruments.frontier_ingestion_probe.FrontierMember>,
     cons: fn(acc, s) {
       match s.realization {
         UnauthoredSpecimenClass => acc
         LiveFileSubject { path: p } =>
-          if is_selected(label: s.label) { concat(acc, [FrontierMember { label: s.label, path: p }]) } else { acc }
+          if is_selected(label: s.label) { concat(acc, [gunbc.instruments.frontier_ingestion_probe.FrontierMember { label: s.label, path: p }]) } else { acc }
       }
     }
   )
 }
 
-fn take_body_lowering_population_census() -> FrontendCensusReceipt {
-  take_census_over(rows: body_lowering_execution_batch())
+fn take_body_lowering_population_census() -> gunbc.instruments.frontier_ingestion_probe.FrontendCensusReceipt {
+  gunbc.instruments.frontier_ingestion_probe.take_census_over(rows: body_lowering_execution_batch())
 }
 
-fn standing_of(s: BodyLoweringSubject, obs: List<MemberObservation>) -> BodyLoweringObservationStanding {
+fn standing_of(s: BodyLoweringSubject, obs: std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation>) -> BodyLoweringObservationStanding {
   match s.realization {
     UnauthoredSpecimenClass => SubjectUnmeasured { cause: ^no_committed_specimen_identity }
     LiveFileSubject { path: _ } =>
-      fold_list(
+      std.algebra.fold_list(
         xs: obs,
         empty: SubjectUnmeasured { cause: ^not_selected_into_execution_batch },
         cons: fn(acc, o) { if o.label == s.label { SubjectObserved { stage: o.stage } } else { acc } }
@@ -95,10 +73,10 @@ fn standing_of(s: BodyLoweringSubject, obs: List<MemberObservation>) -> BodyLowe
   }
 }
 
-fn standings_from(obs: List<MemberObservation>) -> List<BodyLoweringSubjectStanding> {
-  fold_list(
+fn standings_from(obs: std.types.List<gunbc.instruments.frontier_ingestion_probe.MemberObservation>) -> std.types.List<BodyLoweringSubjectStanding> {
+  std.algebra.fold_list(
     xs: body_lowering_subject_roster,
-    empty: [] as List<BodyLoweringSubjectStanding>,
+    empty: [] as std.types.List<BodyLoweringSubjectStanding>,
     cons: fn(acc, s) {
       concat(acc, [BodyLoweringSubjectStanding { label: s.label, standing: standing_of(s: s, obs: obs) }])
     }
@@ -110,14 +88,14 @@ type ObservedReading
   | ObservedRefusedCauseNamed
   | ObservedRefusedCauseUnclassified
 
-fn reading_of_stage(s: FrontendStage) -> ObservedReading {
+fn reading_of_stage(s: gunbc.instruments.frontier_ingestion_probe.FrontendStage) -> ObservedReading {
   match s {
-    NormalizeAccepted => ObservedClean
-    NormalizeOther => ObservedRefusedCauseUnclassified
-    NormalizeRetained => ObservedRefusedCauseNamed
-    NormalizeGraftRefused => ObservedRefusedCauseNamed
-    LexRefused => ObservedRefusedCauseNamed
-    ParseRefused => ObservedRefusedCauseNamed
+    gunbc.instruments.frontier_ingestion_probe.NormalizeAccepted => ObservedClean
+    gunbc.instruments.frontier_ingestion_probe.NormalizeOther => ObservedRefusedCauseUnclassified
+    gunbc.instruments.frontier_ingestion_probe.NormalizeRetained => ObservedRefusedCauseNamed
+    gunbc.instruments.frontier_ingestion_probe.NormalizeGraftRefused => ObservedRefusedCauseNamed
+    gunbc.instruments.frontier_ingestion_probe.LexRefused => ObservedRefusedCauseNamed
+    gunbc.instruments.frontier_ingestion_probe.ParseRefused => ObservedRefusedCauseNamed
   }
 }
 
@@ -133,7 +111,7 @@ fn reading_of_standing(st: BodyLoweringObservationStanding) -> StandingReading {
   }
 }
 
-fn refusal_standing_of(s: BodyLoweringSubject, cause: Symbol) -> BodyLoweringObservationStanding {
+fn refusal_standing_of(s: BodyLoweringSubject, cause: v2.std.node.Symbol) -> BodyLoweringObservationStanding {
   match s.realization {
     UnauthoredSpecimenClass => SubjectUnmeasured { cause: ^no_committed_specimen_identity }
     LiveFileSubject { path: _ } =>
@@ -145,42 +123,42 @@ fn refusal_standing_of(s: BodyLoweringSubject, cause: Symbol) -> BodyLoweringObs
   }
 }
 
-fn all_subjects_unmeasured(cause: Symbol) -> List<BodyLoweringSubjectStanding> {
-  fold_list(
+fn all_subjects_unmeasured(cause: v2.std.node.Symbol) -> std.types.List<BodyLoweringSubjectStanding> {
+  std.algebra.fold_list(
     xs: body_lowering_subject_roster,
-    empty: [] as List<BodyLoweringSubjectStanding>,
+    empty: [] as std.types.List<BodyLoweringSubjectStanding>,
     cons: fn(acc, s) {
       concat(acc, [BodyLoweringSubjectStanding { label: s.label, standing: refusal_standing_of(s: s, cause: cause) }])
     }
   )
 }
 
-fn body_lowering_program_receipt() -> List<BodyLoweringSubjectStanding> {
+fn body_lowering_program_receipt() -> std.types.List<BodyLoweringSubjectStanding> {
   match take_body_lowering_population_census() {
-    CensusRefusedAtWorld => all_subjects_unmeasured(cause: ^census_refused_at_world)
-    CensusRefusedAtReconciliation { cause: _ } => all_subjects_unmeasured(cause: ^census_refused_at_reconciliation)
-    CensusTaken { roster_identity: _, observations: obs } => standings_from(obs: obs)
+    gunbc.instruments.frontier_ingestion_probe.CensusRefusedAtWorld => all_subjects_unmeasured(cause: ^census_refused_at_world)
+    gunbc.instruments.frontier_ingestion_probe.CensusRefusedAtReconciliation { cause: _ } => all_subjects_unmeasured(cause: ^census_refused_at_reconciliation)
+    gunbc.instruments.frontier_ingestion_probe.CensusTaken { roster_identity: _, observations: obs } => standings_from(obs: obs)
   }
 }
 
-data body_lowering_prior_standing: List<BodyLoweringSubjectStanding> = [
-  BodyLoweringSubjectStanding { label: ^logic, standing: SubjectObserved { stage: NormalizeRetained } },
-  BodyLoweringSubjectStanding { label: ^optional, standing: SubjectObserved { stage: NormalizeRetained } },
-  BodyLoweringSubjectStanding { label: ^diagnostic, standing: SubjectObserved { stage: NormalizeRetained } },
-  BodyLoweringSubjectStanding { label: ^occurrence_identity, standing: SubjectObserved { stage: NormalizeRetained } },
+data body_lowering_prior_standing: std.types.List<BodyLoweringSubjectStanding> = [
+  BodyLoweringSubjectStanding { label: ^logic, standing: SubjectObserved { stage: gunbc.instruments.frontier_ingestion_probe.NormalizeRetained } },
+  BodyLoweringSubjectStanding { label: ^optional, standing: SubjectObserved { stage: gunbc.instruments.frontier_ingestion_probe.NormalizeRetained } },
+  BodyLoweringSubjectStanding { label: ^diagnostic, standing: SubjectObserved { stage: gunbc.instruments.frontier_ingestion_probe.NormalizeRetained } },
+  BodyLoweringSubjectStanding { label: ^occurrence_identity, standing: SubjectObserved { stage: gunbc.instruments.frontier_ingestion_probe.NormalizeRetained } },
   BodyLoweringSubjectStanding { label: ^node, standing: SubjectInterrupted { receipt: "probe exceeded its 900s budget at head c03be069687; interruption plus a lower bound on cost, never a stage verdict" } },
 ]
 
-fn observation_line(o: MemberObservation) -> String {
-  concat(symbol_lexeme(sym: o.label), concat(" ", frontend_stage_label(s: o.stage)))
+fn observation_line(o: gunbc.instruments.frontier_ingestion_probe.MemberObservation) -> String {
+  concat(v2.std.node.symbol_lexeme(sym: o.label), concat(" ", gunbc.instruments.frontier_ingestion_probe.frontend_stage_label(s: o.stage)))
 }
 
 fn census_report() -> String {
   match take_body_lowering_population_census() {
-    CensusRefusedAtWorld => "REFUSED_AT_WORLD"
-    CensusRefusedAtReconciliation { cause: _ } => "REFUSED_AT_RECONCILIATION"
-    CensusTaken { roster_identity: _, observations: obs } =>
-      fold_list(
+    gunbc.instruments.frontier_ingestion_probe.CensusRefusedAtWorld => "REFUSED_AT_WORLD"
+    gunbc.instruments.frontier_ingestion_probe.CensusRefusedAtReconciliation { cause: _ } => "REFUSED_AT_RECONCILIATION"
+    gunbc.instruments.frontier_ingestion_probe.CensusTaken { roster_identity: _, observations: obs } =>
+      std.algebra.fold_list(
         xs: obs,
         empty: "",
         cons: fn(acc, o) {

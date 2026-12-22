@@ -1,142 +1,121 @@
 module gunbc.runner.runner_jit_mint_binding
 
-import std.types { String, NonEmptyStr }
-import std.decl_ref { decl_ref }
-import std.optional { Absent, Present }
-import extdeps.auth.jws { JwsSigningKeyRef }
-import gunbc.auth.github_apps { GitHubAppControlPlaneState, gunbai_ci_declared, gunbai_ci_declared_installation_id }
-import gunbc.auth.github_app_control_plane_observe { observe_github_app_control_plane }
-import gunbc.fleet.app_control_plane_inspection { gunbai_ci_registration_goal }
-import gunbc.auth.github_credential { GitHubCredentialAuthority, ManagedAppInstallationCredential, GitHubCredentialProfileRef }
-import gunbc.fleet.fleet_runner_connectivity { github_organization_ref }
-import gunbc.runner.runner_jit_admission { jit_admission_axis_standing, AttemptBindingAxis }
-import gunbc.runner.jit_registration_subject { JitRegistrationSubjectStanding, JitRegistrationSubjectProven, JitRegistrationSubjectRefused }
-import gunbc.runner.runner_jit_deregistration { JitRegistration, jit_registration_of, JitSlotExit, JitDeregistration, ensure_jit_runner_deregistered, JitDeregistrationSubject, AuthorizedDispatchRegistration, StoppingServiceUnitRegistration, stopping_service_registration_of }
-import gunbc.runner.runner_jit_perform { JitMintDispatch, dispatch_jit_mint, JitMintDispatchRefused, JitMintDispatchAuthorized, DispatchRefusedRunnerGroupUnrestricted }
-import gunbc.runner.runner_group_restriction_observation {
-  MicrovmRunnerGroupStanding, RunnerGroupRestrictionNotYetObserved,
-  runner_group_restriction_not_yet_observed, observe_runner_group_restriction,
-}
-import gunbc.github_effect_perform {
-  JitMintPerformance, perform_organization_jit_mint, JitMintReceived, JitCredentialNotDispatched,
-  lifecycle_controller_app, mint_controller_installation_token, ControllerTokenMinted, ControllerTokenNotMinted, read_runner_groups_with,
-}
 
 type JitMintBinding sole_constructor {
-  subject: JitRegistrationSubjectStanding
-  runner_group_name: NonEmptyStr
-  selected_workflow: NonEmptyStr
-  signer: JwsSigningKeyRef
+  subject: gunbc.runner.jit_registration_subject.JitRegistrationSubjectStanding
+  runner_group_name: std.types.NonEmptyStr
+  selected_workflow: std.types.NonEmptyStr
+  signer: extdeps.auth.jws.JwsSigningKeyRef
 }
 
-fn jit_mint_binding(subject: JitRegistrationSubjectStanding, runner_group_name: NonEmptyStr, selected_workflow: NonEmptyStr, signer: JwsSigningKeyRef) -> JitMintBinding admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "attempt_mint_binding"),
-  decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_mint_binding"),
-  decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_pass", decl_name: "qualification_attempt_mint_binding"),
+fn jit_mint_binding(subject: gunbc.runner.jit_registration_subject.JitRegistrationSubjectStanding, runner_group_name: std.types.NonEmptyStr, selected_workflow: std.types.NonEmptyStr, signer: extdeps.auth.jws.JwsSigningKeyRef) -> JitMintBinding admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "attempt_mint_binding"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_mint_binding"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_pass", decl_name: "qualification_attempt_mint_binding"),
 ] {
   JitMintBinding { subject: subject, runner_group_name: runner_group_name, selected_workflow: selected_workflow, signer: signer }
 }
 
-fn jit_mint_credential_authority() -> GitHubCredentialAuthority {
-  ManagedAppInstallationCredential {
-    app: gunbai_ci_declared,
-    installation: gunbai_ci_declared_installation_id,
-    profile: GitHubCredentialProfileRef { name: "microvm-slot-controller" },
+fn jit_mint_credential_authority() -> gunbc.auth.github_credential.GitHubCredentialAuthority {
+  gunbc.auth.github_credential.ManagedAppInstallationCredential {
+    app: gunbc.auth.github_apps.gunbai_ci_declared,
+    installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id,
+    profile: gunbc.auth.github_credential.GitHubCredentialProfileRef { name: "microvm-slot-controller" },
   }
 }
 
-fn observe_jit_mint_control_plane(signer: JwsSigningKeyRef, reason: NonEmptyStr) -> GitHubAppControlPlaneState
+fn observe_jit_mint_control_plane(signer: extdeps.auth.jws.JwsSigningKeyRef, reason: std.types.NonEmptyStr) -> gunbc.auth.github_apps.GitHubAppControlPlaneState
   uses net: Network
 {
-  observe_github_app_control_plane(
-    app: lifecycle_controller_app,
+  gunbc.auth.github_app_control_plane_observe.observe_github_app_control_plane(
+    app: gunbc.github_effect_perform.lifecycle_controller_app,
     key: signer,
-    installation: gunbai_ci_declared_installation_id,
-    required: gunbai_ci_registration_goal.required_permissions,
+    installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id,
+    required: gunbc.fleet.app_control_plane_inspection.gunbai_ci_registration_goal.required_permissions,
     reason: reason,
   )
 }
 
-fn binding_dispatch(binding: JitMintBinding, state: GitHubAppControlPlaneState, runner_group: MicrovmRunnerGroupStanding) -> JitMintDispatch admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "mint_under_observed_group"),
-  decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "mint_for_binding"),
+fn binding_dispatch(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, runner_group: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding) -> gunbc.runner.runner_jit_perform.JitMintDispatch admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "mint_under_observed_group"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "mint_for_binding"),
 ] {
-  dispatch_jit_mint(
+  gunbc.runner.runner_jit_perform.dispatch_jit_mint(
     subject: binding.subject,
     authority: jit_mint_credential_authority(),
     control_plane: state,
-    organization: github_organization_ref(),
+    organization: gunbc.fleet.fleet_runner_connectivity.github_organization_ref(),
     runner_group: runner_group,
-    attempt_binding: jit_admission_axis_standing(axis: AttemptBindingAxis),
+    attempt_binding: gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.AttemptBindingAxis),
   )
 }
 
 type JitBoundMint {
-  performance: JitMintPerformance
-  registration: JitRegistration?
+  performance: gunbc.github_effect_perform.JitMintPerformance
+  registration: gunbc.runner.runner_jit_deregistration.JitRegistration?
 }
 
-fn unregistered_mint(performance: JitMintPerformance) -> JitBoundMint {
+fn unregistered_mint(performance: gunbc.github_effect_perform.JitMintPerformance) -> JitBoundMint {
   JitBoundMint { performance: performance, registration: none }
 }
 
-fn mint_under_observed_group(binding: JitMintBinding, state: GitHubAppControlPlaneState) -> JitBoundMint
+fn mint_under_observed_group(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> JitBoundMint
   uses net: Network
 {
-  match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: binding.signer) {
-    ControllerTokenNotMinted { performance: p } => unregistered_mint(performance: p)
-    ControllerTokenMinted { token: t } => {
-      let standing = observe_runner_group_restriction(
+  match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: binding.signer) {
+    gunbc.github_effect_perform.ControllerTokenNotMinted { performance: p } => unregistered_mint(performance: p)
+    gunbc.github_effect_perform.ControllerTokenMinted { token: t } => {
+      let standing = gunbc.runner.runner_group_restriction_observation.observe_runner_group_restriction(
         name: binding.runner_group_name,
         selected_workflow: binding.selected_workflow,
-        listed: read_runner_groups_with(token: t, organization: github_organization_ref().login),
+        listed: gunbc.github_effect_perform.read_runner_groups_with(token: t, organization: gunbc.fleet.fleet_runner_connectivity.github_organization_ref().login),
       )
       let dispatch = binding_dispatch(binding: binding, state: state, runner_group: standing)
-      JitBoundMint { performance: perform_organization_jit_mint(dispatch: dispatch, token: t), registration: jit_registration_of(dispatch: dispatch) }
+      JitBoundMint { performance: gunbc.github_effect_perform.perform_organization_jit_mint(dispatch: dispatch, token: t), registration: gunbc.runner.runner_jit_deregistration.jit_registration_of(dispatch: dispatch) }
     }
   }
 }
 
-fn mint_for_binding(binding: JitMintBinding, state: GitHubAppControlPlaneState) -> JitBoundMint
+fn mint_for_binding(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> JitBoundMint
   uses net: Network
 {
   match binding_dispatch(
     binding: binding,
     state: state,
-    runner_group: runner_group_restriction_not_yet_observed(name: binding.runner_group_name),
+    runner_group: gunbc.runner.runner_group_restriction_observation.runner_group_restriction_not_yet_observed(name: binding.runner_group_name),
   ) {
-    JitMintDispatchRefused { refusal: r } => match r {
-      DispatchRefusedRunnerGroupUnrestricted { group: _, cause: RunnerGroupRestrictionNotYetObserved } =>
+    gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: r } => match r {
+      gunbc.runner.runner_jit_perform.DispatchRefusedRunnerGroupUnrestricted { group: _, cause: gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionNotYetObserved } =>
         mint_under_observed_group(binding: binding, state: state)
-      other => unregistered_mint(performance: JitMintReceived { delivery: JitCredentialNotDispatched { refusal: other } })
+      other => unregistered_mint(performance: gunbc.github_effect_perform.JitMintReceived { delivery: gunbc.runner.runner_jit_perform.JitCredentialNotDispatched { refusal: other } })
     }
-    JitMintDispatchAuthorized { dispatch: _ } =>
+    gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: _ } =>
       mint_under_observed_group(binding: binding, state: state)
   }
 }
 
 type JitBindingDeregistration
-  = JitBindingDeregistrationRan { deregistration: JitDeregistration }
-  | JitBindingDeregistrationTokenRefused { performance: JitMintPerformance }
+  = JitBindingDeregistrationRan { deregistration: gunbc.runner.runner_jit_deregistration.JitDeregistration }
+  | JitBindingDeregistrationTokenRefused { performance: gunbc.github_effect_perform.JitMintPerformance }
 
-fn deregister_binding_registration(binding: JitMintBinding, state: GitHubAppControlPlaneState, registration: JitRegistration, exit: JitSlotExit) -> JitBindingDeregistration
+fn deregister_binding_registration(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, registration: gunbc.runner.runner_jit_deregistration.JitRegistration, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit) -> JitBindingDeregistration
   uses net: Network
 {
-  deregister_binding_subject(binding: binding, state: state, subject: AuthorizedDispatchRegistration { registration: registration }, exit: exit)
+  deregister_binding_subject(binding: binding, state: state, subject: gunbc.runner.runner_jit_deregistration.AuthorizedDispatchRegistration { registration: registration }, exit: exit)
 }
 
-fn deregister_binding_subject(binding: JitMintBinding, state: GitHubAppControlPlaneState, subject: JitDeregistrationSubject, exit: JitSlotExit) -> JitBindingDeregistration
+fn deregister_binding_subject(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, subject: gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit) -> JitBindingDeregistration
   uses net: Network
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "deregister_binding_registration"),
-    decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "deregister_binding_stopping_unit"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "deregister_binding_registration"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "deregister_binding_stopping_unit"),
   ]
 {
-  match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: binding.signer) {
-    ControllerTokenNotMinted { performance: p } => JitBindingDeregistrationTokenRefused { performance: p }
-    ControllerTokenMinted { token: t } =>
+  match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: binding.signer) {
+    gunbc.github_effect_perform.ControllerTokenNotMinted { performance: p } => JitBindingDeregistrationTokenRefused { performance: p }
+    gunbc.github_effect_perform.ControllerTokenMinted { token: t } =>
       JitBindingDeregistrationRan {
-        deregistration: ensure_jit_runner_deregistered(
+        deregistration: gunbc.runner.runner_jit_deregistration.ensure_jit_runner_deregistered(
           token: t,
           authority: jit_mint_credential_authority(),
           control_plane: state,
@@ -148,27 +127,27 @@ fn deregister_binding_subject(binding: JitMintBinding, state: GitHubAppControlPl
 }
 
 type JitBindingStoppingSubject
-  = BindingStoppingSubject { subject: JitDeregistrationSubject }
-  | BindingStoppingSubjectUnproven { cause: NonEmptyStr }
+  = BindingStoppingSubject { subject: gunbc.runner.runner_jit_deregistration.JitDeregistrationSubject }
+  | BindingStoppingSubjectUnproven { cause: std.types.NonEmptyStr }
 
 fn binding_stopping_subject(binding: JitMintBinding) -> JitBindingStoppingSubject {
   match binding.subject {
-    JitRegistrationSubjectRefused { refusal: _ } => BindingStoppingSubjectUnproven { cause: "the binding's registration subject did not prove" as NonEmptyStr }
-    JitRegistrationSubjectProven { subject: s } =>
-      match stopping_service_registration_of(organization: github_organization_ref(), subject: s, authority: jit_mint_credential_authority()) {
-        Absent => BindingStoppingSubjectUnproven { cause: "the credential authority names no App installation" as NonEmptyStr }
-        Present { value: r } => BindingStoppingSubject { subject: StoppingServiceUnitRegistration { stopping: r } }
+    gunbc.runner.jit_registration_subject.JitRegistrationSubjectRefused { refusal: _ } => BindingStoppingSubjectUnproven { cause: "the binding's registration subject did not prove" as std.types.NonEmptyStr }
+    gunbc.runner.jit_registration_subject.JitRegistrationSubjectProven { subject: s } =>
+      match gunbc.runner.runner_jit_deregistration.stopping_service_registration_of(organization: gunbc.fleet.fleet_runner_connectivity.github_organization_ref(), subject: s, authority: jit_mint_credential_authority()) {
+        std.optional.Absent => BindingStoppingSubjectUnproven { cause: "the credential authority names no App installation" as std.types.NonEmptyStr }
+        std.optional.Present { value: r } => BindingStoppingSubject { subject: gunbc.runner.runner_jit_deregistration.StoppingServiceUnitRegistration { stopping: r } }
       }
   }
 }
 
 type JitBindingStopDeregistration
   = JitBindingStopRan { deregistration: JitBindingDeregistration }
-  | JitBindingStopSubjectUnproven { cause: NonEmptyStr }
+  | JitBindingStopSubjectUnproven { cause: std.types.NonEmptyStr }
 
-fn deregister_binding_stopping_unit(binding: JitMintBinding, state: GitHubAppControlPlaneState, exit: JitSlotExit) -> JitBindingStopDeregistration
+fn deregister_binding_stopping_unit(binding: JitMintBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState, exit: gunbc.runner.runner_jit_deregistration.JitSlotExit) -> JitBindingStopDeregistration
   uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_with")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_controller", decl_name: "service_slot_stop_with")]
 {
   match binding_stopping_subject(binding: binding) {
     BindingStoppingSubjectUnproven { cause: c } => JitBindingStopSubjectUnproven { cause: c }

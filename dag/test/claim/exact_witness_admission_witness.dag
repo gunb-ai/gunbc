@@ -1,115 +1,54 @@
 module test.claim.exact_witness_admission_witness
 
-import std.types { List }
-import gunbc.explicit_witness_admission {
-  explicit_witness_admission_is_executing_witness,
-  ExplicitWitnessAdmission,
-  explicit_witness_admission_is_known_red,
-  explicit_witness_admission_requires_long_eval_budget,
-  explicit_witness_admission_executing_witness_roster,
-  witness_long_eval_budget_roster,
-  explicit_witness_admissions,
-  explicit_witness_admission_covers,
-  explicit_witness_admission_covers_in,
-  explicit_witness_admission_duplicate_count,
-  explicit_witness_admission_duplicate_count_in,
-  explicit_witness_admissions_well_formed_in,
-  explicit_witness_admission_cadence_executes,
-  is_transitional_admission_row,
-  known_red_probe,
-  known_red_probe_corpus_roster,
-  known_red_probe_v1_envelope_roster,
-  known_red_probe_execution_roster,
-  known_red_probe_corpus_fast_budget_roster,
-  known_red_probe_corpus_long_budget_roster,
-  known_red_probe_corpus_pre_verdict_fast_budget_roster,
-  known_red_probe_corpus_pre_verdict_long_budget_roster,
-  known_red_pre_verdict_refusal_roster,
-  known_red_probe_expecting
-}
-import gunbc.ci.ci_layer_roots { known_red_probe_roster, witness_long_eval_budget_entries, witness_long_eval_budget_union_in, falsifier_substrate_long_lane_entries }
-import v2.workflow.witness_admission {
-  explicit_witness_admission_uniqueness_holds,
-  explicit_witness_admission_rows_well_formed_holds,
-  explicit_witness_admissions_are_scheduled_holds,
-  explicit_witness_admissions_are_excluded_holds,
-  explicit_witness_admissions_each_cover_themselves,
-  witness_exclusion_frontier_carries_no_admission_holds
-}
-import std.realization_schedule {
-  ScheduleWitnessEntry,
-  CorpusWitnessKind,
-  ExecutionWitnessKind,
-  schedule_witness_entry_eq,
-  schedule_witness_entry_roster_contains
-}
-import std.witness_admission {
-  OfflineLocalRecipe,
-  FalsifierSubstrateLongLane,
-  QuarantineProbeExpectRed,
-  LocalRepoWetLane,
-  SubstrateLongLaneEvalBudget,
-  FastLaneEvalBudget,
-  ExpectAssertionFalse,
-  ExpectTypedPreVerdictRefusal,
-  PreVerdictResolve,
-  UnboundImportedVariantConstructor,
-  ExpectWitnessHolds
-}
-import std.algebra { length }
-import v2.std.integer { Int }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.dissolution { unbound_dissolution }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn exact_witness_admission_walls_hold() -> Bool {
-  explicit_witness_admission_uniqueness_holds()
-    && explicit_witness_admission_rows_well_formed_holds()
-    && explicit_witness_admissions_are_scheduled_holds()
-    && explicit_witness_admissions_are_excluded_holds()
-    && witness_exclusion_frontier_carries_no_admission_holds()
+  v2.workflow.witness_admission.explicit_witness_admission_uniqueness_holds()
+    && v2.workflow.witness_admission.explicit_witness_admission_rows_well_formed_holds()
+    && v2.workflow.witness_admission.explicit_witness_admissions_are_scheduled_holds()
+    && v2.workflow.witness_admission.explicit_witness_admissions_are_excluded_holds()
+    && v2.workflow.witness_admission.witness_exclusion_frontier_carries_no_admission_holds()
 }
 
 data fixture_entry: String = "dag/test/claim/synthetic_admission_witness_test.dag"
 data fixture_expected_red_function: String = "fixture_expected_red_holds"
 data fixture_green_sibling_function: String = "fixture_ordinary_green_holds"
 
-fn fixture_exact_admission_rows() -> List<ExplicitWitnessAdmission> {
+fn fixture_exact_admission_rows() -> std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission> {
   [
-    known_red_probe(
+    gunbc.explicit_witness_admission.known_red_probe(
       entry: fixture_entry,
       f: fixture_expected_red_function,
-      kind: CorpusWitnessKind,
-      budget: FastLaneEvalBudget,
+      kind: std.realization_schedule.CorpusWitnessKind,
+      budget: std.witness_admission.FastLaneEvalBudget,
       reason: "fixture: an expected-red witness sharing a file with an ordinary green one",
-      dissolution: unbound_dissolution(description: "fixture: never - this row is authored by the witness, not by the roster")
+      dissolution: std.dissolution.unbound_dissolution(description: "fixture: never - this row is authored by the witness, not by the roster")
     )
   ]
 }
 
-fn fixture_file_grain_admission_rows() -> List<ExplicitWitnessAdmission> {
+fn fixture_file_grain_admission_rows() -> std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission> {
   [
-    known_red_probe(
+    gunbc.explicit_witness_admission.known_red_probe(
       entry: fixture_entry,
       f: "",
-      kind: CorpusWitnessKind,
-      budget: FastLaneEvalBudget,
+      kind: std.realization_schedule.CorpusWitnessKind,
+      budget: std.witness_admission.FastLaneEvalBudget,
       reason: "fixture: the file-grain shape this authority replaced",
-      dissolution: unbound_dissolution(description: "fixture: never - control only")
+      dissolution: std.dissolution.unbound_dissolution(description: "fixture: never - control only")
     )
   ]
 }
 
 test fn admission_reaches_the_admitted_function_and_not_its_sibling() -> Bool {
   let rows = fixture_exact_admission_rows()
-  explicit_witness_admission_covers_in(
+  gunbc.explicit_witness_admission.explicit_witness_admission_covers_in(
     rows: rows,
     entry: fixture_entry,
     function: fixture_expected_red_function
   )
-    && !explicit_witness_admission_covers_in(
+    && !gunbc.explicit_witness_admission.explicit_witness_admission_covers_in(
       rows: rows,
       entry: fixture_entry,
       function: fixture_green_sibling_function
@@ -117,7 +56,7 @@ test fn admission_reaches_the_admitted_function_and_not_its_sibling() -> Bool {
 }
 
 test fn admission_does_not_reach_the_same_function_name_in_another_file() -> Bool {
-  !explicit_witness_admission_covers_in(
+  !gunbc.explicit_witness_admission.explicit_witness_admission_covers_in(
     rows: fixture_exact_admission_rows(),
     entry: "dag/test/claim/synthetic_other_witness_test.dag",
     function: fixture_expected_red_function
@@ -125,228 +64,228 @@ test fn admission_does_not_reach_the_same_function_name_in_another_file() -> Boo
 }
 
 test fn every_live_admission_is_reached_by_its_own_row() -> Bool {
-  explicit_witness_admissions_each_cover_themselves()
+  v2.workflow.witness_admission.explicit_witness_admissions_each_cover_themselves()
 }
 
 test fn every_admission_is_projected_into_exactly_one_cadence_roster() -> Bool {
-  let corpus_rows = length(xs: known_red_probe_corpus_roster())
-  let v1_envelope_rows = length(xs: known_red_probe_v1_envelope_roster())
-  let execution_rows = length(xs: known_red_probe_execution_roster())
+  let corpus_rows = std.algebra.length(xs: gunbc.explicit_witness_admission.known_red_probe_corpus_roster())
+  let v1_envelope_rows = std.algebra.length(xs: gunbc.explicit_witness_admission.known_red_probe_v1_envelope_roster())
+  let execution_rows = std.algebra.length(xs: gunbc.explicit_witness_admission.known_red_probe_execution_roster())
   let known_red_projected = corpus_rows + v1_envelope_rows + execution_rows
-  let executing_projected = length(xs: explicit_witness_admission_executing_witness_roster())
-  (known_red_projected + executing_projected) == length(xs: explicit_witness_admissions)
+  let executing_projected = std.algebra.length(xs: gunbc.explicit_witness_admission.explicit_witness_admission_executing_witness_roster())
+  (known_red_projected + executing_projected) == std.algebra.length(xs: gunbc.explicit_witness_admission.explicit_witness_admissions)
 }
 
 test fn ci_layer_roots_probe_roster_is_the_union_of_corpus_and_v1_envelope() -> Bool {
-  length(xs: known_red_probe_roster()) == (length(xs: known_red_probe_corpus_roster()) + length(xs: known_red_probe_v1_envelope_roster()))
+  std.algebra.length(xs: gunbc.ci.ci_layer_roots.known_red_probe_roster()) == (std.algebra.length(xs: gunbc.explicit_witness_admission.known_red_probe_corpus_roster()) + std.algebra.length(xs: gunbc.explicit_witness_admission.known_red_probe_v1_envelope_roster()))
 }
 
-fn synthetic_admission(f: String) -> ExplicitWitnessAdmission {
-  known_red_probe(
+fn synthetic_admission(f: String) -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+  gunbc.explicit_witness_admission.known_red_probe(
     entry: "dag/test/claim/synthetic_admission_witness_test.dag",
     f: f,
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
     reason: "synthetic",
-    dissolution: unbound_dissolution(description: "synthetic")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   )
 }
 
 test fn red_control_duplicate_admission_rows_red() -> Bool {
-  (explicit_witness_admission_duplicate_count_in(
+  (gunbc.explicit_witness_admission.explicit_witness_admission_duplicate_count_in(
     rows: [synthetic_admission(f: "a_holds"), synthetic_admission(f: "a_holds")]
   ) > 0)
-    && (explicit_witness_admission_duplicate_count_in(
+    && (gunbc.explicit_witness_admission.explicit_witness_admission_duplicate_count_in(
       rows: [synthetic_admission(f: "a_holds"), synthetic_admission(f: "b_holds")]
     ) == 0)
-    && (explicit_witness_admission_duplicate_count() == 0)
+    && (gunbc.explicit_witness_admission.explicit_witness_admission_duplicate_count() == 0)
 }
 
 test fn red_control_admission_with_non_executing_cadence_reds() -> Bool {
-  explicit_witness_admissions_well_formed_in(
+  gunbc.explicit_witness_admission.explicit_witness_admissions_well_formed_in(
     rows: [
-      ExplicitWitnessAdmission {
-        witness: ScheduleWitnessEntry {
+      gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+        witness: std.realization_schedule.ScheduleWitnessEntry {
           entry: "dag/test/claim/synthetic_admission_witness_test.dag",
           function: "a_holds",
-          kind: CorpusWitnessKind
+          kind: std.realization_schedule.CorpusWitnessKind
         },
-        cadence: OfflineLocalRecipe,
-        budget: FastLaneEvalBudget,
-        expected: ExpectAssertionFalse,
+        cadence: std.witness_admission.OfflineLocalRecipe,
+        budget: std.witness_admission.FastLaneEvalBudget,
+        expected: std.witness_admission.ExpectAssertionFalse,
         reason: "synthetic",
-        dissolution: unbound_dissolution(description: "synthetic")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
       }
     ]
   ) == false
 }
 
 test fn red_control_synthetic_violation_on_exempted_cadence_reds() -> Bool {
-  explicit_witness_admissions_well_formed_in(
+  gunbc.explicit_witness_admission.explicit_witness_admissions_well_formed_in(
     rows: [
-      ExplicitWitnessAdmission {
-        witness: ScheduleWitnessEntry {
+      gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+        witness: std.realization_schedule.ScheduleWitnessEntry {
           entry: "dag/test/claim/synthetic_non_exempted_witness_test.dag",
           function: "non_exempted_probe_holds",
-          kind: CorpusWitnessKind
+          kind: std.realization_schedule.CorpusWitnessKind
         },
-        cadence: QuarantineProbeExpectRed,
-        budget: FastLaneEvalBudget,
-        expected: ExpectAssertionFalse,
+        cadence: std.witness_admission.QuarantineProbeExpectRed,
+        budget: std.witness_admission.FastLaneEvalBudget,
+        expected: std.witness_admission.ExpectAssertionFalse,
         reason: "synthetic: a violating admission row outside the bounded exception list",
-        dissolution: unbound_dissolution(description: "synthetic: control only — this entry does not exist")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic: control only — this entry does not exist")
       }
     ]
   ) == false
 }
 
 test fn legacy_exempted_row_admitted_through_bounded_debt() -> Bool {
-  let legacy_row = ExplicitWitnessAdmission {
-    witness: ScheduleWitnessEntry {
+  let legacy_row = gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+    witness: std.realization_schedule.ScheduleWitnessEntry {
       entry: "dag/test/claim/method_arg_declared_contract_witness.dag",
       function: "w_method_arg_infers_against_declared_contract_not_element_type_test",
-      kind: CorpusWitnessKind
+      kind: std.realization_schedule.CorpusWitnessKind
     },
-    cadence: QuarantineProbeExpectRed,
-    budget: FastLaneEvalBudget,
-    expected: ExpectAssertionFalse,
+    cadence: std.witness_admission.QuarantineProbeExpectRed,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    expected: std.witness_admission.ExpectAssertionFalse,
     reason: "first exempted identity from transitional_admission_exception_identities — cell 2 of the 3-cell probe",
-    dissolution: unbound_dissolution(description: "synthetic: this exact identity is in the bounded exception list; do not delete the probe when the identity dissolves — update it to the next identity still in the list")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic: this exact identity is in the bounded exception list; do not delete the probe when the identity dissolves — update it to the next identity still in the list")
   }
-  !explicit_witness_admission_cadence_executes(cadence: QuarantineProbeExpectRed)
-    && explicit_witness_admissions_well_formed_in(rows: [legacy_row])
+  !gunbc.explicit_witness_admission.explicit_witness_admission_cadence_executes(cadence: std.witness_admission.QuarantineProbeExpectRed)
+    && gunbc.explicit_witness_admission.explicit_witness_admissions_well_formed_in(rows: [legacy_row])
 }
 
 test fn retired_direct_rust_door_identity_grants_no_exemption() -> Bool {
-  !is_transitional_admission_row(
+  !gunbc.explicit_witness_admission.is_transitional_admission_row(
     entry: "dag/test/claim/long/direct_rust_door_production_group.dag",
     function: "direct_rust_door_production_group_closing_expectation_holds"
   )
 }
 
 test fn listed_identity_grants_exemption_and_unlisted_does_not() -> Bool {
-  is_transitional_admission_row(
+  gunbc.explicit_witness_admission.is_transitional_admission_row(
     entry: "dag/test/claim/method_arg_declared_contract_witness.dag",
     function: "w_method_arg_infers_against_declared_contract_not_element_type_test"
-  ) && !is_transitional_admission_row(
+  ) && !gunbc.explicit_witness_admission.is_transitional_admission_row(
     entry: "dag/test/claim/method_arg_declared_contract_witness.dag",
     function: "a_function_never_enrolled_in_the_exception_list"
   )
 }
 
 test fn synthetic_live_cadence_is_admitted() -> Bool {
-  explicit_witness_admissions_well_formed_in(
+  gunbc.explicit_witness_admission.explicit_witness_admissions_well_formed_in(
     rows: [
-      ExplicitWitnessAdmission {
-        witness: ScheduleWitnessEntry {
+      gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+        witness: std.realization_schedule.ScheduleWitnessEntry {
           entry: "dag/test/claim/synthetic_live_cadence_witness_test.dag",
           function: "synthetic_live_cadence_probe_holds",
-          kind: CorpusWitnessKind
+          kind: std.realization_schedule.CorpusWitnessKind
         },
-        cadence: LocalRepoWetLane,
-        budget: FastLaneEvalBudget,
-        expected: ExpectWitnessHolds,
+        cadence: std.witness_admission.LocalRepoWetLane,
+        budget: std.witness_admission.FastLaneEvalBudget,
+        expected: std.witness_admission.ExpectWitnessHolds,
         reason: "synthetic: positive control for the well-formed check",
-        dissolution: unbound_dissolution(description: "synthetic: control only — this entry does not exist")
+        dissolution: std.dissolution.unbound_dissolution(description: "synthetic: control only — this entry does not exist")
       }
     ]
   ) == true
 }
 
 test fn red_control_file_grain_admission_would_reach_the_sibling() -> Bool {
-  explicit_witness_admission_covers_in(
+  gunbc.explicit_witness_admission.explicit_witness_admission_covers_in(
     rows: fixture_file_grain_admission_rows(),
     entry: fixture_entry,
     function: fixture_green_sibling_function
   )
-    && !explicit_witness_admission_covers_in(
+    && !gunbc.explicit_witness_admission.explicit_witness_admission_covers_in(
       rows: fixture_exact_admission_rows(),
       entry: fixture_entry,
       function: fixture_green_sibling_function
     )
 }
 
-fn synthetic_long_lane_cadence_but_expected_red() -> ExplicitWitnessAdmission {
-  ExplicitWitnessAdmission {
-    witness: ScheduleWitnessEntry {
+fn synthetic_long_lane_cadence_but_expected_red() -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+  gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+    witness: std.realization_schedule.ScheduleWitnessEntry {
       entry: "dag/test/claim/synthetic_admission_witness_test.dag",
       function: "a_holds",
-      kind: CorpusWitnessKind
+      kind: std.realization_schedule.CorpusWitnessKind
     },
-    cadence: FalsifierSubstrateLongLane,
-    budget: SubstrateLongLaneEvalBudget,
-    expected: ExpectAssertionFalse,
+    cadence: std.witness_admission.FalsifierSubstrateLongLane,
+    budget: std.witness_admission.SubstrateLongLaneEvalBudget,
+    expected: std.witness_admission.ExpectAssertionFalse,
     reason: "synthetic",
-    dissolution: unbound_dissolution(description: "synthetic")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   }
 }
 
-fn synthetic_quarantine_cadence_but_expected_holds() -> ExplicitWitnessAdmission {
-  ExplicitWitnessAdmission {
-    witness: ScheduleWitnessEntry {
+fn synthetic_quarantine_cadence_but_expected_holds() -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+  gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+    witness: std.realization_schedule.ScheduleWitnessEntry {
       entry: "dag/test/claim/synthetic_admission_witness_test.dag",
       function: "b_holds",
-      kind: CorpusWitnessKind
+      kind: std.realization_schedule.CorpusWitnessKind
     },
-    cadence: QuarantineProbeExpectRed,
-    budget: FastLaneEvalBudget,
-    expected: ExpectWitnessHolds,
+    cadence: std.witness_admission.QuarantineProbeExpectRed,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    expected: std.witness_admission.ExpectWitnessHolds,
     reason: "synthetic",
-    dissolution: unbound_dissolution(description: "synthetic")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   }
 }
 
 test fn expected_verdict_is_independent_of_cadence() -> Bool {
-  explicit_witness_admission_is_known_red(row: synthetic_long_lane_cadence_but_expected_red())
-    && !explicit_witness_admission_is_known_red(
+  gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: synthetic_long_lane_cadence_but_expected_red())
+    && !gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(
       row: synthetic_quarantine_cadence_but_expected_holds()
     )
 }
 
 test fn eval_budget_is_independent_of_cadence_and_of_expected_verdict() -> Bool {
-  explicit_witness_admission_requires_long_eval_budget(
+  gunbc.explicit_witness_admission.explicit_witness_admission_requires_long_eval_budget(
     row: synthetic_long_lane_cadence_but_expected_red()
   )
-    && !explicit_witness_admission_requires_long_eval_budget(
+    && !gunbc.explicit_witness_admission.explicit_witness_admission_requires_long_eval_budget(
       row: synthetic_quarantine_cadence_but_expected_holds()
     )
 }
 
-fn long_budget_union_occurrences(w: ScheduleWitnessEntry) -> Int {
-  fold(witness_long_eval_budget_entries(), init: 0, f: fn(n, x) {
-    if schedule_witness_entry_eq(a: x, b: w) { n + 1 } else { n }
+fn long_budget_union_occurrences(w: std.realization_schedule.ScheduleWitnessEntry) -> Int {
+  fold(gunbc.ci.ci_layer_roots.witness_long_eval_budget_entries(), init: 0, f: fn(n, x) {
+    if std.realization_schedule.schedule_witness_entry_eq(a: x, b: w) { n + 1 } else { n }
   })
 }
 
 test fn declared_long_budget_reaches_the_ceiling_roster_without_the_batch_roster() -> Bool {
-  let declared = witness_long_eval_budget_roster()
-  let batch = falsifier_substrate_long_lane_entries()
-  (length(xs: declared) > 0)
+  let declared = gunbc.explicit_witness_admission.witness_long_eval_budget_roster()
+  let batch = gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_entries()
+  (std.algebra.length(xs: declared) > 0)
     && fold(declared, init: true, f: fn(ok, w) {
       ok
         && (long_budget_union_occurrences(w: w) == 1)
-        && !any(xs: batch, predicate: fn(b) { schedule_witness_entry_eq(a: b, b: w) })
+        && !any(xs: batch, predicate: fn(b) { std.realization_schedule.schedule_witness_entry_eq(a: b, b: w) })
     })
     && fold(batch, init: true, f: fn(ok, b) { ok && (long_budget_union_occurrences(w: b) == 1) })
 }
 
-fn synthetic_union_row(f: String) -> ScheduleWitnessEntry {
-  ScheduleWitnessEntry {
+fn synthetic_union_row(f: String) -> std.realization_schedule.ScheduleWitnessEntry {
+  std.realization_schedule.ScheduleWitnessEntry {
     entry: "dag/test/claim/synthetic_admission_witness_test.dag",
     function: f,
-    kind: CorpusWitnessKind
+    kind: std.realization_schedule.CorpusWitnessKind
   }
 }
 
 fn planted_union_occurrences(
-  batch: List<ScheduleWitnessEntry>,
-  declared: List<ScheduleWitnessEntry>,
-  w: ScheduleWitnessEntry
+  batch: std.types.List<std.realization_schedule.ScheduleWitnessEntry>,
+  declared: std.types.List<std.realization_schedule.ScheduleWitnessEntry>,
+  w: std.realization_schedule.ScheduleWitnessEntry
 ) -> Int {
   fold(
-    witness_long_eval_budget_union_in(batch: batch, declared: declared),
+    gunbc.ci.ci_layer_roots.witness_long_eval_budget_union_in(batch: batch, declared: declared),
     init: 0,
-    f: fn(n, x) { if schedule_witness_entry_eq(a: x, b: w) { n + 1 } else { n } }
+    f: fn(n, x) { if std.realization_schedule.schedule_witness_entry_eq(a: x, b: w) { n + 1 } else { n } }
   )
 }
 
@@ -358,20 +297,20 @@ test fn red_control_long_budget_union_collapses_a_row_present_in_both_inputs() -
   let batch = [batch_only, overlapping]
   let declared = [overlapping, declared_only]
   (planted_union_occurrences(batch: batch, declared: declared, w: overlapping) == 1)
-    && (length(xs: witness_long_eval_budget_union_in(batch: batch, declared: declared)) == 3)
+    && (std.algebra.length(xs: gunbc.ci.ci_layer_roots.witness_long_eval_budget_union_in(batch: batch, declared: declared)) == 3)
     && (planted_union_occurrences(batch: batch, declared: declared, w: absent) == 0)
     && (planted_union_occurrences(batch: batch, declared: declared, w: declared_only) == 1)
-    && schedule_witness_entry_roster_contains(xs: batch, w: overlapping)
-    && !schedule_witness_entry_roster_contains(xs: batch, w: declared_only)
+    && std.realization_schedule.schedule_witness_entry_roster_contains(xs: batch, w: overlapping)
+    && !std.realization_schedule.schedule_witness_entry_roster_contains(xs: batch, w: declared_only)
 }
 
 test fn declared_long_budget_row_is_known_red_or_executing_green() -> Bool {
-  fold(explicit_witness_admissions, init: true, f: fn(ok, row) {
-    if explicit_witness_admission_requires_long_eval_budget(row: row) {
+  fold(gunbc.explicit_witness_admission.explicit_witness_admissions, init: true, f: fn(ok, row) {
+    if gunbc.explicit_witness_admission.explicit_witness_admission_requires_long_eval_budget(row: row) {
       ok
         && (
-          explicit_witness_admission_is_known_red(row: row)
-            || explicit_witness_admission_is_executing_witness(row: row)
+          gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: row)
+            || gunbc.explicit_witness_admission.explicit_witness_admission_is_executing_witness(row: row)
         )
     } else {
       ok
@@ -379,97 +318,97 @@ test fn declared_long_budget_row_is_known_red_or_executing_green() -> Bool {
   })
 }
 
-fn budget_partition_side_count(xs: List<ScheduleWitnessEntry>) -> Int {
-  length(xs: xs)
+fn budget_partition_side_count(xs: std.types.List<std.realization_schedule.ScheduleWitnessEntry>) -> Int {
+  std.algebra.length(xs: xs)
 }
 
 test fn budget_rosters_partition_the_known_red_corpus_lane() -> Bool {
-  let fast = known_red_probe_corpus_fast_budget_roster()
-  let long = known_red_probe_corpus_long_budget_roster()
-  let pv_fast = known_red_probe_corpus_pre_verdict_fast_budget_roster()
-  let pv_long = known_red_probe_corpus_pre_verdict_long_budget_roster()
-  let whole = known_red_probe_corpus_roster()
+  let fast = gunbc.explicit_witness_admission.known_red_probe_corpus_fast_budget_roster()
+  let long = gunbc.explicit_witness_admission.known_red_probe_corpus_long_budget_roster()
+  let pv_fast = gunbc.explicit_witness_admission.known_red_probe_corpus_pre_verdict_fast_budget_roster()
+  let pv_long = gunbc.explicit_witness_admission.known_red_probe_corpus_pre_verdict_long_budget_roster()
+  let whole = gunbc.explicit_witness_admission.known_red_probe_corpus_roster()
   let split = budget_partition_side_count(xs: fast) +
     budget_partition_side_count(xs: long) +
     budget_partition_side_count(xs: pv_fast) +
     budget_partition_side_count(xs: pv_long)
   (split == budget_partition_side_count(xs: whole))
     && fold(whole, init: true, f: fn(ok, w) {
-      let sides = (if schedule_witness_entry_roster_contains(xs: fast, w: w) { 1 } else { 0 }) +
-        (if schedule_witness_entry_roster_contains(xs: long, w: w) { 1 } else { 0 }) +
-        (if schedule_witness_entry_roster_contains(xs: pv_fast, w: w) { 1 } else { 0 }) +
-        (if schedule_witness_entry_roster_contains(xs: pv_long, w: w) { 1 } else { 0 })
+      let sides = (if std.realization_schedule.schedule_witness_entry_roster_contains(xs: fast, w: w) { 1 } else { 0 }) +
+        (if std.realization_schedule.schedule_witness_entry_roster_contains(xs: long, w: w) { 1 } else { 0 }) +
+        (if std.realization_schedule.schedule_witness_entry_roster_contains(xs: pv_fast, w: w) { 1 } else { 0 }) +
+        (if std.realization_schedule.schedule_witness_entry_roster_contains(xs: pv_long, w: w) { 1 } else { 0 })
       ok && (sides == 1)
     })
 }
 
 test fn no_batch_mixes_a_pre_verdict_row_with_an_assertion_false_row() -> Bool {
-  let pv = known_red_pre_verdict_refusal_roster()
+  let pv = gunbc.explicit_witness_admission.known_red_pre_verdict_refusal_roster()
   let assertion_false_sides = concat(
-    known_red_probe_corpus_fast_budget_roster(),
-    known_red_probe_corpus_long_budget_roster()
+    gunbc.explicit_witness_admission.known_red_probe_corpus_fast_budget_roster(),
+    gunbc.explicit_witness_admission.known_red_probe_corpus_long_budget_roster()
   )
   let pre_verdict_sides = concat(
-    known_red_probe_corpus_pre_verdict_fast_budget_roster(),
-    known_red_probe_corpus_pre_verdict_long_budget_roster()
+    gunbc.explicit_witness_admission.known_red_probe_corpus_pre_verdict_fast_budget_roster(),
+    gunbc.explicit_witness_admission.known_red_probe_corpus_pre_verdict_long_budget_roster()
   )
   fold(assertion_false_sides, init: true, f: fn(ok, w) {
-    ok && !schedule_witness_entry_roster_contains(xs: pv, w: w)
+    ok && !std.realization_schedule.schedule_witness_entry_roster_contains(xs: pv, w: w)
   })
     && fold(pre_verdict_sides, init: true, f: fn(ok, w) {
-      ok && schedule_witness_entry_roster_contains(xs: pv, w: w)
+      ok && std.realization_schedule.schedule_witness_entry_roster_contains(xs: pv, w: w)
     })
-    && (length(xs: pre_verdict_sides) > 0)
+    && (std.algebra.length(xs: pre_verdict_sides) > 0)
 }
 
 test fn each_budget_roster_is_homogeneous_in_declared_budget() -> Bool {
-  let declared = witness_long_eval_budget_roster()
+  let declared = gunbc.explicit_witness_admission.witness_long_eval_budget_roster()
   fold(concat(
-    known_red_probe_corpus_long_budget_roster(),
-    known_red_probe_corpus_pre_verdict_long_budget_roster()
+    gunbc.explicit_witness_admission.known_red_probe_corpus_long_budget_roster(),
+    gunbc.explicit_witness_admission.known_red_probe_corpus_pre_verdict_long_budget_roster()
   ), init: true, f: fn(ok, w) {
-    ok && schedule_witness_entry_roster_contains(xs: declared, w: w)
+    ok && std.realization_schedule.schedule_witness_entry_roster_contains(xs: declared, w: w)
   })
     && fold(concat(
-      known_red_probe_corpus_fast_budget_roster(),
-      known_red_probe_corpus_pre_verdict_fast_budget_roster()
+      gunbc.explicit_witness_admission.known_red_probe_corpus_fast_budget_roster(),
+      gunbc.explicit_witness_admission.known_red_probe_corpus_pre_verdict_fast_budget_roster()
     ), init: true, f: fn(ok, w) {
-      ok && !schedule_witness_entry_roster_contains(xs: declared, w: w)
+      ok && !std.realization_schedule.schedule_witness_entry_roster_contains(xs: declared, w: w)
     })
 }
 
-fn synthetic_pre_verdict_row() -> ExplicitWitnessAdmission {
-  known_red_probe_expecting(
+fn synthetic_pre_verdict_row() -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+  gunbc.explicit_witness_admission.known_red_probe_expecting(
     entry: "dag/test/claim/synthetic_admission_witness_test.dag",
     f: "cannot_resolve_at_all",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    expected: ExpectTypedPreVerdictRefusal {
-      phase: PreVerdictResolve,
-      cause: UnboundImportedVariantConstructor
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    expected: std.witness_admission.ExpectTypedPreVerdictRefusal {
+      phase: std.witness_admission.PreVerdictResolve,
+      cause: std.witness_admission.UnboundImportedVariantConstructor
     },
     reason: "synthetic",
-    dissolution: unbound_dissolution(description: "synthetic")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   )
 }
 
-fn synthetic_assertion_false_row() -> ExplicitWitnessAdmission {
-  known_red_probe_expecting(
+fn synthetic_assertion_false_row() -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
+  gunbc.explicit_witness_admission.known_red_probe_expecting(
     entry: "dag/test/claim/synthetic_admission_witness_test.dag",
     f: "runs_and_returns_false",
-    kind: CorpusWitnessKind,
-    budget: FastLaneEvalBudget,
-    expected: ExpectAssertionFalse,
+    kind: std.realization_schedule.CorpusWitnessKind,
+    budget: std.witness_admission.FastLaneEvalBudget,
+    expected: std.witness_admission.ExpectAssertionFalse,
     reason: "synthetic",
-    dissolution: unbound_dissolution(description: "synthetic")
+    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   )
 }
 
 test fn both_red_expectations_are_known_red_but_only_one_expects_a_pre_verdict_refusal() -> Bool {
-  let pre_verdict_count = budget_partition_side_count(xs: known_red_pre_verdict_refusal_roster())
-  let known_red_count = budget_partition_side_count(xs: known_red_probe_roster())
-  explicit_witness_admission_is_known_red(row: synthetic_pre_verdict_row())
-    && explicit_witness_admission_is_known_red(row: synthetic_assertion_false_row())
+  let pre_verdict_count = budget_partition_side_count(xs: gunbc.explicit_witness_admission.known_red_pre_verdict_refusal_roster())
+  let known_red_count = budget_partition_side_count(xs: gunbc.ci.ci_layer_roots.known_red_probe_roster())
+  gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: synthetic_pre_verdict_row())
+    && gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: synthetic_assertion_false_row())
     && (pre_verdict_count < known_red_count)
     && (pre_verdict_count > 0)
 }

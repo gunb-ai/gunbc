@@ -1,55 +1,16 @@
 module gunbc.fleet.org_actions_inspection
 
-import std.optional { Absent, Present }
-import std.types { NonEmptyStr, String, Bool, Int, List, Secret }
-import std.error_primitives { Never }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { non_empty_to_list }
-import std.goal_assessment {
-  ObservationAttempt, ObservationEstablished, ObservationRefused,
-  GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-  GoalInspection, GoalInspected, GoalObservationRefused,
-  inspect_goal,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
-import extdeps.shell.credentials { env_credential }
-import extdeps.github.org_actions { OrgRunnerGroupListWire }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import std.resources { Network }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.host.host_cli_dependency { first_absent_gh_cli_operation_host_cli_dependency, host_dependency_absent_wire }
-import gunbc.fleet.org_actions_standing {
-  ObservedGroupAccess,
-  OrgActionsGoal,
-  OrgActionsAgreement,
-  OrgActionsDeviation,
-  desired_org_actions_goal,
-  assess_org_actions,
-  org_actions_deviation_text
-}
 
-data org_admin_token_env_name: NonEmptyStr = "GUNBC_ORG_ADMIN_TOKEN"
+data org_admin_token_env_name: std.types.NonEmptyStr = "GUNBC_ORG_ADMIN_TOKEN"
 data org_actions_validation_receipt_path: String = "target/org-actions-credential-validation-receipt.txt"
-data org_actions_organization: NonEmptyStr = "gunb-ai"
+data org_actions_organization: std.types.NonEmptyStr = "gunb-ai"
 
-type OrgActionsReadRequest { credential_env: NonEmptyStr }
+type OrgActionsReadRequest { credential_env: std.types.NonEmptyStr }
 
 type OrgActionsReadRefusal
-  = RunnerGroupsUnread { reason: NonEmptyStr }
-  | GroupRepositoriesReadRefused { group: NonEmptyStr, stderr: String }
-  | GroupRepositoriesUndecodable { group: NonEmptyStr, reason: NonEmptyStr }
+  = RunnerGroupsUnread { reason: std.types.NonEmptyStr }
+  | GroupRepositoriesReadRefused { group: std.types.NonEmptyStr, stderr: String }
+  | GroupRepositoriesUndecodable { group: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn render_org_actions_read_refusal(cause: OrgActionsReadRefusal) -> String {
   match cause {
@@ -63,156 +24,156 @@ fn render_org_actions_read_refusal(cause: OrgActionsReadRefusal) -> String {
 
 type RunnerGroupIdentity {
   id: Int
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   allows_public_repositories: Bool
   restricted_to_workflows: Bool
-  selected_workflows: List<NonEmptyStr>
+  selected_workflows: std.types.List<std.types.NonEmptyStr>
 }
 
 type RunnerGroupListDecode
-  = RunnerGroupListDecoded { groups: List<RunnerGroupIdentity> }
-  | RunnerGroupListDecodeRefused { reason: NonEmptyStr }
+  = RunnerGroupListDecoded { groups: std.types.List<RunnerGroupIdentity> }
+  | RunnerGroupListDecodeRefused { reason: std.types.NonEmptyStr }
 
 type RepositoryListDecode
-  = RepositoryListDecoded { repositories: List<NonEmptyStr> }
-  | RepositoryListDecodeRefused { reason: NonEmptyStr }
+  = RepositoryListDecoded { repositories: std.types.List<std.types.NonEmptyStr> }
+  | RepositoryListDecodeRefused { reason: std.types.NonEmptyStr }
 
-fn json_member_string(v: JsonValue, key: String) -> NonEmptyStr? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: value } => if value == "" { none } else { Present { value: value as NonEmptyStr } }
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: value } => if value == "" { none } else { std.optional.Present { value: value as std.types.NonEmptyStr } }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn json_member_int(v: JsonValue, key: String) -> Int? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_int(v: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: lexeme } => parse_int(s: lexeme as String)
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: lexeme } => parse_int(s: lexeme as String)
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn json_member_bool(v: JsonValue, key: String) -> Bool? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_bool(v: extdeps.languages.json.emit.JsonValue, key: String) -> Bool? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNull => none
-        JsonBool { value: value } => Present { value: value }
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: value } => std.optional.Present { value: value }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn runner_groups_of_rest_read(outcome: RestResult<OrgRunnerGroupListWire>) -> RunnerGroupListDecode {
+fn runner_groups_of_rest_read(outcome: extdeps.transports.rest.RestResult<extdeps.github.org_actions.OrgRunnerGroupListWire>) -> RunnerGroupListDecode {
   match outcome {
-    RestAnswered { answer: body } => runner_groups_from_wire(body: body)
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status: s, body: b } =>
-        RunnerGroupListDecodeRefused { reason: join(["GET /orgs/\{org\}/actions/runner-groups answered ", to_string(s), ": ", b], "") as NonEmptyStr }
-      RestTransportRefused { cause: c } =>
-        RunnerGroupListDecodeRefused { reason: concat("runner-groups read unreached: ", c as String) as NonEmptyStr }
-      RestCredentialRefused { refusal: credential_refusal } => {
-        let c = rest_credential_refusal_cause(refusal: credential_refusal)
-        RunnerGroupListDecodeRefused { reason: concat("runner-groups read unreached: ", c as String) as NonEmptyStr }
+    extdeps.transports.rest.RestAnswered { answer: body } => runner_groups_from_wire(body: body)
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status: s, body: b } =>
+        RunnerGroupListDecodeRefused { reason: join(["GET /orgs/\{org\}/actions/runner-groups answered ", to_string(s), ": ", b], "") as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestTransportRefused { cause: c } =>
+        RunnerGroupListDecodeRefused { reason: concat("runner-groups read unreached: ", c as String) as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let c = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        RunnerGroupListDecodeRefused { reason: concat("runner-groups read unreached: ", c as String) as std.types.NonEmptyStr }
       }
-      RestBodyUndecodable { status: s, cause: c } =>
-        RunnerGroupListDecodeRefused { reason: join(["runner-groups body undecodable at ", to_string(s), ": ", c as String], "") as NonEmptyStr }
+      extdeps.transports.rest.RestBodyUndecodable { status: s, cause: c } =>
+        RunnerGroupListDecodeRefused { reason: join(["runner-groups body undecodable at ", to_string(s), ": ", c as String], "") as std.types.NonEmptyStr }
     }
   }
 }
 
-fn read_runner_groups(token: Secret, organization: NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
-  let listed = github.OrgRunnerGroupsRest.ListOrganizationRunnerGroups(installation_token: token, org: organization)
+fn read_runner_groups(token: Secret, organization: std.types.NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
+  let listed = extdeps.github.org_actions.github.OrgRunnerGroupsRest.ListOrganizationRunnerGroups(installation_token: token, org: organization)
   runner_groups_of_rest_read(outcome: match listed {
-    RestAnswered { answer } => RestAnswered { answer: answer.result }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   })
 }
 
-fn read_org_runner_groups(organization: NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
-  match env_credential(env_var: org_admin_token_env_name).token {
-    Absent => RunnerGroupListDecodeRefused { reason: "GUNBC_ORG_ADMIN_TOKEN is absent; no bearer token to read the runner groups with" }
-    Present { value: token } => read_runner_groups(token: token, organization: organization)
+fn read_org_runner_groups(organization: std.types.NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
+  match extdeps.shell.credentials.env_credential(env_var: org_admin_token_env_name).token {
+    std.optional.Absent => RunnerGroupListDecodeRefused { reason: "GUNBC_ORG_ADMIN_TOKEN is absent; no bearer token to read the runner groups with" }
+    std.optional.Present { value: token } => read_runner_groups(token: token, organization: organization)
   }
 }
 
-fn runner_groups_from_wire(body: OrgRunnerGroupListWire) -> RunnerGroupListDecode {
+fn runner_groups_from_wire(body: extdeps.github.org_actions.OrgRunnerGroupListWire) -> RunnerGroupListDecode {
   if count(body.runner_groups) != body.total_count {
     RunnerGroupListDecodeRefused { reason: join([
       "runner-groups read returned ", to_string(count(body.runner_groups)), " of total_count ", to_string(body.total_count),
       "; a group on an unread page would read as absent",
-    ], "") as NonEmptyStr }
+    ], "") as std.types.NonEmptyStr }
   } else {
     if any(body.runner_groups, g => g.name == "" || any(g.selected_workflows, w => w == "")) {
       RunnerGroupListDecodeRefused { reason: "runner_groups contains an element with an empty name or an empty selected_workflows entry" }
     } else {
       RunnerGroupListDecoded { groups: map(body.runner_groups, g => RunnerGroupIdentity {
         id: g.id,
-        name: g.name as NonEmptyStr,
+        name: g.name as std.types.NonEmptyStr,
         allows_public_repositories: g.allows_public_repositories,
         restricted_to_workflows: g.restricted_to_workflows,
-        selected_workflows: map(g.selected_workflows, w => w as NonEmptyStr),
+        selected_workflows: map(g.selected_workflows, w => w as std.types.NonEmptyStr),
       }) }
     }
   }
 }
 
 fn decode_repository_names_json(body: String) -> RepositoryListDecode {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap } => RepositoryListDecodeRefused {
-      reason: concat("runner-group repositories response is ", json_document_gap_text(gap: gap)) as NonEmptyStr
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => RepositoryListDecodeRefused {
+      reason: concat("runner-group repositories response is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr
     }
-    JsonDocumentParsed { value: doc } => match json_object_unique_member(v: doc, key: "repositories") {
-      JsonMemberFound { value: JsonArray { elements } } => {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "repositories") {
+      extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } => {
         let names = map(elements, v => json_member_string(v: v, key: "full_name"))
-        if any(names, n => match n { Absent => true, Present { value: _ } => false }) {
+        if any(names, n => match n { std.optional.Absent => true, std.optional.Present { value: _ } => false }) {
           RepositoryListDecodeRefused { reason: "repositories contains an element without exact full_name" }
         } else {
           RepositoryListDecoded { repositories: flat_map(names, n => match n {
-            Present { value } => [value]
-            Absent => []
+            std.optional.Present { value } => [value]
+            std.optional.Absent => []
           }) }
         }
       }
-      JsonMemberFound { value: _ } => RepositoryListDecodeRefused { reason: "repositories is not a JSON array" }
-      JsonMemberAbsent => RepositoryListDecodeRefused { reason: "repositories is absent" }
-      JsonMemberDuplicated { count: _ } => RepositoryListDecodeRefused { reason: "repositories is duplicated" }
-      JsonMemberNotAnObject => RepositoryListDecodeRefused { reason: "runner-group repositories response is not a JSON object" }
+      extdeps.languages.json.parse.JsonMemberFound { value: _ } => RepositoryListDecodeRefused { reason: "repositories is not a JSON array" }
+      extdeps.languages.json.parse.JsonMemberAbsent => RepositoryListDecodeRefused { reason: "repositories is absent" }
+      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => RepositoryListDecodeRefused { reason: "repositories is duplicated" }
+      extdeps.languages.json.parse.JsonMemberNotAnObject => RepositoryListDecodeRefused { reason: "runner-group repositories response is not a JSON object" }
     }
   }
 }
 
 type GroupRead
-  = GroupReadCompleted { group: ObservedGroupAccess }
+  = GroupReadCompleted { group: gunbc.fleet.org_actions_standing.ObservedGroupAccess }
   | GroupReadRefused { cause: OrgActionsReadRefusal }
 
-fn read_observed_group(organization: NonEmptyStr, group: RunnerGroupIdentity) -> GroupRead {
-  let response = github.CliOrgRunnerGroups.ListRunnerGroupRepositoriesJson(
+fn read_observed_group(organization: std.types.NonEmptyStr, group: RunnerGroupIdentity) -> GroupRead {
+  let response = extdeps.github.org_actions.github.CliOrgRunnerGroups.ListRunnerGroupRepositoriesJson(
     org: organization,
     runner_group_id: group.id
   )
@@ -222,7 +183,7 @@ fn read_observed_group(organization: NonEmptyStr, group: RunnerGroupIdentity) ->
     match decode_repository_names_json(body: response.stdout) {
       RepositoryListDecodeRefused { reason } =>
         GroupReadRefused { cause: GroupRepositoriesUndecodable { group: group.name, reason: reason } }
-      RepositoryListDecoded { repositories } => GroupReadCompleted { group: ObservedGroupAccess {
+      RepositoryListDecoded { repositories } => GroupReadCompleted { group: gunbc.fleet.org_actions_standing.ObservedGroupAccess {
         group_name: group.name,
         allows_public_repositories: group.allows_public_repositories,
         repositories: repositories
@@ -231,17 +192,17 @@ fn read_observed_group(organization: NonEmptyStr, group: RunnerGroupIdentity) ->
   }
 }
 
-fn first_group_read_refusal(reads: List<GroupRead>) -> OrgActionsReadRefusal? {
+fn first_group_read_refusal(reads: std.types.List<GroupRead>) -> OrgActionsReadRefusal? {
   fold(reads, init: none, f: fn(found, r) { match found {
-    Present { value } => Present { value: value }
-    Absent => match r {
-      GroupReadRefused { cause } => Present { value: cause }
+    std.optional.Present { value } => std.optional.Present { value: value }
+    std.optional.Absent => match r {
+      GroupReadRefused { cause } => std.optional.Present { value: cause }
       GroupReadCompleted { group: _ } => none
     }
   } })
 }
 
-fn completed_groups(reads: List<GroupRead>) -> List<ObservedGroupAccess> {
+fn completed_groups(reads: std.types.List<GroupRead>) -> std.types.List<gunbc.fleet.org_actions_standing.ObservedGroupAccess> {
   fold(reads, init: [], f: fn(acc, r) { match r {
     GroupReadCompleted { group } => list_push(acc, group)
     GroupReadRefused { cause: _ } => acc
@@ -249,37 +210,37 @@ fn completed_groups(reads: List<GroupRead>) -> List<ObservedGroupAccess> {
 }
 
 fn observe_org_actions(
-  organization: NonEmptyStr,
+  organization: std.types.NonEmptyStr,
   request: OrgActionsReadRequest,
-) -> ObservationAttempt<List<ObservedGroupAccess>, OrgActionsReadRefusal> {
-  match env_credential(env_var: request.credential_env).token {
-    Absent => ObservationRefused { cause: RunnerGroupsUnread { reason: concat(request.credential_env as String, " is absent; no bearer token to read the runner groups with") as NonEmptyStr } }
-    Present { value: token } => match read_runner_groups(token: token, organization: organization) {
-      RunnerGroupListDecodeRefused { reason } => ObservationRefused { cause: RunnerGroupsUnread { reason: reason } }
+) -> std.goal_assessment.ObservationAttempt<std.types.List<gunbc.fleet.org_actions_standing.ObservedGroupAccess>, OrgActionsReadRefusal> {
+  match extdeps.shell.credentials.env_credential(env_var: request.credential_env).token {
+    std.optional.Absent => std.goal_assessment.ObservationRefused { cause: RunnerGroupsUnread { reason: concat(request.credential_env as String, " is absent; no bearer token to read the runner groups with") as std.types.NonEmptyStr } }
+    std.optional.Present { value: token } => match read_runner_groups(token: token, organization: organization) {
+      RunnerGroupListDecodeRefused { reason } => std.goal_assessment.ObservationRefused { cause: RunnerGroupsUnread { reason: reason } }
       RunnerGroupListDecoded { groups } => {
         let reads = map(groups, g => read_observed_group(organization: organization, group: g))
         match first_group_read_refusal(reads: reads) {
-          Present { value: cause } => ObservationRefused { cause: cause }
-          Absent => ObservationEstablished { observed: completed_groups(reads: reads) }
+          std.optional.Present { value: cause } => std.goal_assessment.ObservationRefused { cause: cause }
+          std.optional.Absent => std.goal_assessment.ObservationEstablished { observed: completed_groups(reads: reads) }
         }
       }
     }
   }
 }
 
-type OrgActionsInspection = GoalInspection<NonEmptyStr, OrgActionsGoal, OrgActionsReadRequest, List<ObservedGroupAccess>, OrgActionsAgreement, OrgActionsDeviation, Never, OrgActionsReadRefusal, Never>
+type OrgActionsInspection = std.goal_assessment.GoalInspection<std.types.NonEmptyStr, gunbc.fleet.org_actions_standing.OrgActionsGoal, OrgActionsReadRequest, std.types.List<gunbc.fleet.org_actions_standing.ObservedGroupAccess>, gunbc.fleet.org_actions_standing.OrgActionsAgreement, gunbc.fleet.org_actions_standing.OrgActionsDeviation, std.error_primitives.Never, OrgActionsReadRefusal, std.error_primitives.Never>
 
-fn org_actions_standing_wire(a: GoalAssessment<OrgActionsAgreement, OrgActionsDeviation, Never, Never>) -> String {
+fn org_actions_standing_wire(a: std.goal_assessment.GoalAssessment<gunbc.fleet.org_actions_standing.OrgActionsAgreement, gunbc.fleet.org_actions_standing.OrgActionsDeviation, std.error_primitives.Never, std.error_primitives.Never>) -> String {
   match a {
-    GoalSatisfied { evidence } => join(["satisfied:", to_string(evidence.repositories_checked)], "")
-    GoalDiverged { deviations } =>
-      join(["diverged:", join(map(non_empty_to_list(xs: deviations), d => org_actions_deviation_text(d: d)), ",")], "")
-    GoalIndeterminate { known_deviations: _, unknowns: _ } => "indeterminate"
-    GoalAssessmentRefused { cause: _ } => "assessment_refused"
+    std.goal_assessment.GoalSatisfied { evidence } => join(["satisfied:", to_string(evidence.repositories_checked)], "")
+    std.goal_assessment.GoalDiverged { deviations } =>
+      join(["diverged:", join(map(std.algebra.non_empty_to_list(xs: deviations), d => gunbc.fleet.org_actions_standing.org_actions_deviation_text(d: d)), ",")], "")
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => "indeterminate"
+    std.goal_assessment.GoalAssessmentRefused { cause: _ } => "assessment_refused"
   }
 }
 
-fn org_actions_receipt_text(organization: NonEmptyStr, assessment: GoalAssessment<OrgActionsAgreement, OrgActionsDeviation, Never, Never>, observed_on: NonEmptyStr) -> String {
+fn org_actions_receipt_text(organization: std.types.NonEmptyStr, assessment: std.goal_assessment.GoalAssessment<gunbc.fleet.org_actions_standing.OrgActionsAgreement, gunbc.fleet.org_actions_standing.OrgActionsDeviation, std.error_primitives.Never, std.error_primitives.Never>, observed_on: std.types.NonEmptyStr) -> String {
   join([
     "credential=github-org-admin endpoint=GET-/orgs/\{org\}/actions/runner-groups organization=",
     organization as String,
@@ -288,46 +249,46 @@ fn org_actions_receipt_text(organization: NonEmptyStr, assessment: GoalAssessmen
   ], "")
 }
 
-fn org_actions_inspect_wet() -> ProcessExit {
-  let credential = env_credential(env_var: org_admin_token_env_name)
+fn org_actions_inspect_wet() -> std.process.ProcessExit {
+  let credential = extdeps.shell.credentials.env_credential(env_var: org_admin_token_env_name)
   match credential.token {
-    Absent => exit_failure(reason: "OrgActionsCredentialMissing: GUNBC_ORG_ADMIN_TOKEN is absent -- the org-actions workflow step mints it in-run from the gunbai-ci App key (gunbc.auth.github_app_credential_step gunbc_ci_org_admin_app_token_prelude); outside that step there is no credential to read")
-    Present { value: _ } => match first_absent_gh_cli_operation_host_cli_dependency() {
-      Present { value: a } =>
-        exit_failure(reason: concat("OrgActionsExecutorPrerequisiteAbsent: ", host_dependency_absent_wire(tool: a.tool, hint: a.hint)))
-      Absent => org_actions_inspect_with_credential()
+    std.optional.Absent => std.process.exit_failure(reason: "OrgActionsCredentialMissing: GUNBC_ORG_ADMIN_TOKEN is absent -- the org-actions workflow step mints it in-run from the gunbai-ci App key (gunbc.auth.github_app_credential_step gunbc_ci_org_admin_app_token_prelude); outside that step there is no credential to read")
+    std.optional.Present { value: _ } => match gunbc.host.host_cli_dependency.first_absent_gh_cli_operation_host_cli_dependency() {
+      std.optional.Present { value: a } =>
+        std.process.exit_failure(reason: concat("OrgActionsExecutorPrerequisiteAbsent: ", gunbc.host.host_cli_dependency.host_dependency_absent_wire(tool: a.tool, hint: a.hint)))
+      std.optional.Absent => org_actions_inspect_with_credential()
     }
   }
 }
 
-fn org_actions_inspect_with_credential() -> ProcessExit {
-  let inspection: OrgActionsInspection = inspect_goal(
+fn org_actions_inspect_with_credential() -> std.process.ProcessExit {
+  let inspection: OrgActionsInspection = std.goal_assessment.inspect_goal(
     subject: org_actions_organization,
-    goal: desired_org_actions_goal,
+    goal: gunbc.fleet.org_actions_standing.desired_org_actions_goal,
     request: OrgActionsReadRequest { credential_env: org_admin_token_env_name },
     observe: observe_org_actions,
-    assess: assess_org_actions,
+    assess: gunbc.fleet.org_actions_standing.assess_org_actions,
   )
   match inspection {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause } =>
-      exit_failure(reason: render_org_actions_read_refusal(cause: cause))
-    GoalInspected { subject, goal: _, request: _, observed: _, assessment } => {
-      let observed_on = clock_now_probed_at_or_unknown()
-      let wrote = Filesystem.Write(
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause } =>
+      std.process.exit_failure(reason: render_org_actions_read_refusal(cause: cause))
+    std.goal_assessment.GoalInspected { subject, goal: _, request: _, observed: _, assessment } => {
+      let observed_on = gunbc.clock_read.clock_now_probed_at_or_unknown()
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: org_actions_validation_receipt_path,
         content: org_actions_receipt_text(organization: subject, assessment: assessment, observed_on: observed_on)
       )
       if !wrote.success {
-        exit_failure(reason: concat("OrgActionsValidationReceiptWriteRefused: ", wrote.error))
+        std.process.exit_failure(reason: concat("OrgActionsValidationReceiptWriteRefused: ", wrote.error))
       } else {
         match assessment {
-          GoalSatisfied { evidence: _ } => ExitSuccess
-          GoalDiverged { deviations: _ } =>
-            exit_failure(reason: concat("OrgActionsSettingsDiverged ", org_actions_standing_wire(a: assessment)))
-          GoalIndeterminate { known_deviations: _, unknowns: _ } =>
-            exit_failure(reason: "OrgActionsSettingsIndeterminate: unreachable for this binding, whose UnknownFact is Never")
-          GoalAssessmentRefused { cause: _ } =>
-            exit_failure(reason: "OrgActionsAssessmentRefused: unreachable for this binding, whose AssessRefusal is Never")
+          std.goal_assessment.GoalSatisfied { evidence: _ } => std.process.ExitSuccess
+          std.goal_assessment.GoalDiverged { deviations: _ } =>
+            std.process.exit_failure(reason: concat("OrgActionsSettingsDiverged ", org_actions_standing_wire(a: assessment)))
+          std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } =>
+            std.process.exit_failure(reason: "OrgActionsSettingsIndeterminate: unreachable for this binding, whose UnknownFact is Never")
+          std.goal_assessment.GoalAssessmentRefused { cause: _ } =>
+            std.process.exit_failure(reason: "OrgActionsAssessmentRefused: unreachable for this binding, whose AssessRefusal is Never")
         }
       }
     }

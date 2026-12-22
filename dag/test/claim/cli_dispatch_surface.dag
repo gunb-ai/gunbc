@@ -1,16 +1,7 @@
 module test.claim.cli_dispatch_surface
 
-import std.live_tree { LiveTreeDisposition }
-import gunbc.cli_dispatch_surface {
-  dispatch_local_binding_names,
-  gunbc_cli_dispatch_executor_binding_prefix
-}
-import extdeps.languages.rust.emit {
-  rust_value_binding_candidate,
-  fresh_rust_value_binding_name
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
 fn option_row(long: String, emission: CliSurfaceEmission) -> CliOptionRow {
   CliOptionRow {
@@ -70,9 +61,9 @@ test fn gap_is_empty_when_every_row_is_emitted() -> Bool {
 }
 
 test fn generated_dispatch_executor_name_shifts_when_a_modeled_field_collides() -> Bool {
-  let prefix = gunbc_cli_dispatch_executor_binding_prefix()
-  let collision = rust_value_binding_candidate(prefix: prefix, index: 0)
-  let shifted = rust_value_binding_candidate(prefix: prefix, index: 1)
+  let prefix = gunbc.cli_dispatch_surface.gunbc_cli_dispatch_executor_binding_prefix()
+  let collision = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 0)
+  let shifted = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 1)
   let rows = [
     CliSubcommandRow {
       verb: "fixture",
@@ -84,19 +75,19 @@ test fn generated_dispatch_executor_name_shifts_when_a_modeled_field_collides() 
       emission: CarriedByGeneratedDispatch
     }
   ]
-  fresh_rust_value_binding_name(blocked: dispatch_local_binding_names(rows: rows), prefix: prefix) == Present { value: shifted }
+  extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: gunbc.cli_dispatch_surface.dispatch_local_binding_names(rows: rows), prefix: prefix) == Present { value: shifted }
 }
 
 test fn generated_dispatch_executor_name_is_bounded_deterministic_and_duplicate_stable() -> Bool {
-  let prefix = gunbc_cli_dispatch_executor_binding_prefix()
-  let base = rust_value_binding_candidate(prefix: prefix, index: 0)
-  let next = rust_value_binding_candidate(prefix: prefix, index: 1)
-  let third = rust_value_binding_candidate(prefix: prefix, index: 2)
-  fresh_rust_value_binding_name(blocked: [], prefix: prefix) == Present { value: base }
-    && fresh_rust_value_binding_name(blocked: [base], prefix: prefix) == Present { value: next }
-    && fresh_rust_value_binding_name(blocked: [base, base], prefix: prefix) == Present { value: next }
-    && fresh_rust_value_binding_name(blocked: [base, next], prefix: prefix) == Present { value: third }
-    && fresh_rust_value_binding_name(blocked: [next, base], prefix: prefix) == Present { value: third }
+  let prefix = gunbc.cli_dispatch_surface.gunbc_cli_dispatch_executor_binding_prefix()
+  let base = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 0)
+  let next = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 1)
+  let third = extdeps.languages.rust.emit.rust_value_binding_candidate(prefix: prefix, index: 2)
+  extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: [], prefix: prefix) == Present { value: base }
+    && extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: [base], prefix: prefix) == Present { value: next }
+    && extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: [base, base], prefix: prefix) == Present { value: next }
+    && extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: [base, next], prefix: prefix) == Present { value: third }
+    && extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: [next, base], prefix: prefix) == Present { value: third }
 }
 
 test fn interpreter_first_returns_the_modeled_optional() -> Bool {

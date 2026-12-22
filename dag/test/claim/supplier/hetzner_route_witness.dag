@@ -1,85 +1,55 @@
 module test.claim.supplier.hetzner_route_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom }
-import product.fabric.identity { FabricIdentity, DemandKey, WorkKey, OfferKey }
-import product.fabric.provider_route {
-  ProviderRoute, CompliancePostureRevision, ProviderRouteFacts,
-  ProviderDataPathClosure, ProviderPathStanding, ProviderPathLocated, ProviderPathAbsent,
-  ProviderPathUnread, DownstreamProviderPopulation, DownstreamProvidersUnread,
-  DownstreamProvidersEnumerated, NoDownstreamProviders,
-  PermittedJurisdictionsEnumerated,
-}
-import product.fabric.provider_admission {
-  RouteScopeSanction, ProviderUseScope, ProviderUseAdmission, admit_provider_use,
-  ProviderUseAdmitted, ProviderUseDenied, ProviderUseRefusal,
-  ProviderRouteUnclassified, ProviderRouteFactsIncomplete, DownstreamProviderUnassessed,
-  PostureRevisionStale, CustomerScopeUnsupported, DataHandlingUnsupported,
-  RequiredAgreementAuthorityAbsent, ProhibitedUseNotCleared, SanctionsNotCleared, ExportNotCleared,
-  PostureJurisdictionsUnread, TransferOrLocationUnresolved, ProviderAccessPathUnsupported,
-  DispositionStanding, DispositionCleared,
-}
-import product.supplier.hetzner {
-  hetzner_helsinki_route, hetzner_nuremberg_route,
-  hetzner_helsinki_route_facts, hetzner_nuremberg_route_facts,
-  hetzner_helsinki_downstream, hetzner_route_facts_population,
-  hetzner_nuremberg_support_path,
-}
-import extdeps.cloud.hetzner {
-  hetzner_subcontractors_for_server_location, hetzner_subcontractor_finland,
-  hetzner_subcontractor_us_server_rental,
-}
 
-data hetzner_witness_customer_profile: NonEmptyStr = "hetzner-witness-customer-profile"
-data hetzner_witness_data_handling_profile: NonEmptyStr = "hetzner-witness-data-handling-profile"
-data hetzner_witness_agreement: NonEmptyStr = "hetzner-witness-agreement"
-data hetzner_witness_posture_authority: NonEmptyStr = "hetzner-witness-posture-authority"
-data hetzner_witness_decision_receipt: NonEmptyStr = "hetzner-witness-decision-receipt"
-data hetzner_witness_prohibited_use_cleared: NonEmptyStr = "hetzner-witness-prohibited-use-cleared"
-data hetzner_witness_sanctions_cleared: NonEmptyStr = "hetzner-witness-sanctions-cleared"
-data hetzner_witness_export_cleared: NonEmptyStr = "hetzner-witness-export-cleared"
+data hetzner_witness_customer_profile: std.types.NonEmptyStr = "hetzner-witness-customer-profile"
+data hetzner_witness_data_handling_profile: std.types.NonEmptyStr = "hetzner-witness-data-handling-profile"
+data hetzner_witness_agreement: std.types.NonEmptyStr = "hetzner-witness-agreement"
+data hetzner_witness_posture_authority: std.types.NonEmptyStr = "hetzner-witness-posture-authority"
+data hetzner_witness_decision_receipt: std.types.NonEmptyStr = "hetzner-witness-decision-receipt"
+data hetzner_witness_prohibited_use_cleared: std.types.NonEmptyStr = "hetzner-witness-prohibited-use-cleared"
+data hetzner_witness_sanctions_cleared: std.types.NonEmptyStr = "hetzner-witness-sanctions-cleared"
+data hetzner_witness_export_cleared: std.types.NonEmptyStr = "hetzner-witness-export-cleared"
 
-data hetzner_witness_resolved_operator: NonEmptyStr = "hetzner-witness-resolved-operator"
-data hetzner_witness_resolved_jurisdiction: NonEmptyStr = "hetzner-witness-resolved-jurisdiction"
-data hetzner_witness_resolved_evidence: NonEmptyStr = "hetzner-witness-resolved-evidence"
+data hetzner_witness_resolved_operator: std.types.NonEmptyStr = "hetzner-witness-resolved-operator"
+data hetzner_witness_resolved_jurisdiction: std.types.NonEmptyStr = "hetzner-witness-resolved-jurisdiction"
+data hetzner_witness_resolved_evidence: std.types.NonEmptyStr = "hetzner-witness-resolved-evidence"
 
-data hetzner_witness_no_downstream: NonEmptyStr = "hetzner-witness-no-downstream"
+data hetzner_witness_no_downstream: std.types.NonEmptyStr = "hetzner-witness-no-downstream"
 
-fn t_resolved() -> ProviderPathStanding {
-  ProviderPathLocated {
-    operator: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_operator"),
-    jurisdiction: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_jurisdiction"),
-    evidence: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_evidence"),
+fn t_resolved() -> product.fabric.provider_route.ProviderPathStanding {
+  product.fabric.provider_route.ProviderPathLocated {
+    operator: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_operator"),
+    jurisdiction: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_jurisdiction"),
+    evidence: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_evidence"),
   }
 }
 
-fn t_posture() -> CompliancePostureRevision {
-  CompliancePostureRevision {
-    authority: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_posture_authority"),
-    revision: as_content_hash_structural(structural: content_hash_atom(value: "hetzner-witness-posture-r1" as NonEmptyStr)),
-    permitted_jurisdictions: PermittedJurisdictionsEnumerated {
-      first: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_jurisdiction"),
+fn t_posture() -> product.fabric.provider_route.CompliancePostureRevision {
+  product.fabric.provider_route.CompliancePostureRevision {
+    authority: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_posture_authority"),
+    revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "hetzner-witness-posture-r1" as std.types.NonEmptyStr)),
+    permitted_jurisdictions: product.fabric.provider_route.PermittedJurisdictionsEnumerated {
+      first: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_resolved_jurisdiction"),
       further: [],
     },
     jurisdiction_drop_enrollments: [],
   }
 }
 
-fn t_customer_profile() -> DeclarationRef {
-  decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_customer_profile")
+fn t_customer_profile() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_customer_profile")
 }
 
-fn t_data_handling_profile() -> DeclarationRef {
-  decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_data_handling_profile")
+fn t_data_handling_profile() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_data_handling_profile")
 }
 
-fn t_agreement() -> DeclarationRef {
-  decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_agreement")
+fn t_agreement() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_agreement")
 }
 
-fn t_sanction(route: ProviderRoute) -> RouteScopeSanction {
-  RouteScopeSanction {
+fn t_sanction(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.provider_admission.RouteScopeSanction {
+  product.fabric.provider_admission.RouteScopeSanction {
     route: route,
     posture: t_posture(),
     customer_profile: t_customer_profile(),
@@ -88,107 +58,107 @@ fn t_sanction(route: ProviderRoute) -> RouteScopeSanction {
   }
 }
 
-fn t_roster() -> List<RouteScopeSanction> {
-  [t_sanction(route: hetzner_helsinki_route()), t_sanction(route: hetzner_nuremberg_route())]
+fn t_roster() -> std.types.List<product.fabric.provider_admission.RouteScopeSanction> {
+  [t_sanction(route: product.supplier.hetzner.hetzner_helsinki_route()), t_sanction(route: product.supplier.hetzner.hetzner_nuremberg_route())]
 }
 
-fn t_scope() -> ProviderUseScope<NonEmptyStr> {
-  ProviderUseScope {
-    demand: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "hetzner-witness-demand-1" as DemandKey },
-    work: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "hetzner-witness-work-1" as WorkKey },
+fn t_scope() -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
+  product.fabric.provider_admission.ProviderUseScope {
+    demand: product.fabric.identity.FabricIdentity { principal: "gunbc" as std.types.NonEmptyStr, key: "hetzner-witness-demand-1" as product.fabric.identity.DemandKey },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbc" as std.types.NonEmptyStr, key: "hetzner-witness-work-1" as product.fabric.identity.WorkKey },
     customer_profile: t_customer_profile(),
     data_handling_profile: t_data_handling_profile(),
     agreement: t_agreement(),
-    prohibited_use_disposition: DispositionCleared {
-      evidence: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_prohibited_use_cleared"),
+    prohibited_use_disposition: product.fabric.provider_admission.DispositionCleared {
+      evidence: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_prohibited_use_cleared"),
     },
-    sanctions_disposition: DispositionCleared {
-      evidence: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_sanctions_cleared"),
+    sanctions_disposition: product.fabric.provider_admission.DispositionCleared {
+      evidence: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_sanctions_cleared"),
     },
-    export_disposition: DispositionCleared {
-      evidence: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_export_cleared"),
+    export_disposition: product.fabric.provider_admission.DispositionCleared {
+      evidence: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_export_cleared"),
     },
   }
 }
 
-fn t_offer() -> FabricIdentity<NonEmptyStr, OfferKey> {
-  FabricIdentity { principal: "gunbc" as NonEmptyStr, key: "hetzner-witness-offer-1" as OfferKey }
+fn t_offer() -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbc" as std.types.NonEmptyStr, key: "hetzner-witness-offer-1" as product.fabric.identity.OfferKey }
 }
 
-fn t_decide(facts: ProviderRouteFacts) -> ProviderUseAdmission<NonEmptyStr> {
-  admit_provider_use(
+fn t_decide(facts: product.fabric.provider_route.ProviderRouteFacts) -> product.fabric.provider_admission.ProviderUseAdmission<std.types.NonEmptyStr> {
+  product.fabric.provider_admission.admit_provider_use(
     roster: t_roster(),
     facts: facts,
     active: t_posture(),
     scope: t_scope(),
     offer: t_offer(),
-    decision_receipt: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_decision_receipt"),
+    decision_receipt: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_decision_receipt"),
   )
 }
 
-fn t_refusal_tag(c: ProviderUseRefusal) -> String {
+fn t_refusal_tag(c: product.fabric.provider_admission.ProviderUseRefusal) -> String {
   match c {
-    ProviderRouteUnclassified { route } => "route-unclassified",
-    ProviderRouteFactsIncomplete { route, obligation } => "facts-incomplete",
-    DownstreamProviderUnassessed { obligation } => "downstream-unassessed",
-    PostureRevisionStale { evaluated, active } => "posture-stale",
-    CustomerScopeUnsupported { cause } => "customer-unsupported",
-    DataHandlingUnsupported { cause } => "data-handling-unsupported",
-    RequiredAgreementAuthorityAbsent { accepted } => "agreement-absent",
-    ProhibitedUseNotCleared { obligation } => "prohibited-use-not-cleared",
-    SanctionsNotCleared { obligation } => "sanctions-not-cleared",
-    ExportNotCleared { obligation } => "export-not-cleared",
-    PostureJurisdictionsUnread { obligation } => "posture-jurisdictions-unread",
-    TransferOrLocationUnresolved { route, jurisdiction } => "transfer-or-location-unresolved",
-    ProviderAccessPathUnsupported { route, operator, jurisdiction } => "provider-access-path-unsupported",
+    product.fabric.provider_admission.ProviderRouteUnclassified { route } => "route-unclassified",
+    product.fabric.provider_admission.ProviderRouteFactsIncomplete { route, obligation } => "facts-incomplete",
+    product.fabric.provider_admission.DownstreamProviderUnassessed { obligation } => "downstream-unassessed",
+    product.fabric.provider_admission.PostureRevisionStale { evaluated, active } => "posture-stale",
+    product.fabric.provider_admission.CustomerScopeUnsupported { cause } => "customer-unsupported",
+    product.fabric.provider_admission.DataHandlingUnsupported { cause } => "data-handling-unsupported",
+    product.fabric.provider_admission.RequiredAgreementAuthorityAbsent { accepted } => "agreement-absent",
+    product.fabric.provider_admission.ProhibitedUseNotCleared { obligation } => "prohibited-use-not-cleared",
+    product.fabric.provider_admission.SanctionsNotCleared { obligation } => "sanctions-not-cleared",
+    product.fabric.provider_admission.ExportNotCleared { obligation } => "export-not-cleared",
+    product.fabric.provider_admission.PostureJurisdictionsUnread { obligation } => "posture-jurisdictions-unread",
+    product.fabric.provider_admission.TransferOrLocationUnresolved { route, jurisdiction } => "transfer-or-location-unresolved",
+    product.fabric.provider_admission.ProviderAccessPathUnsupported { route, operator, jurisdiction } => "provider-access-path-unsupported",
   }
 }
 
-fn t_refusal_located(c: ProviderUseRefusal) -> List<DeclarationRef> {
+fn t_refusal_located(c: product.fabric.provider_admission.ProviderUseRefusal) -> std.types.List<std.decl_ref.DeclarationRef> {
   match c {
-    ProviderRouteUnclassified { route } => [],
-    ProviderRouteFactsIncomplete { route, obligation } => [obligation],
-    DownstreamProviderUnassessed { obligation } => [obligation],
-    PostureRevisionStale { evaluated, active } => [],
-    CustomerScopeUnsupported { cause } => [cause],
-    DataHandlingUnsupported { cause } => [cause],
-    RequiredAgreementAuthorityAbsent { accepted } => accepted,
-    ProhibitedUseNotCleared { obligation } => [obligation],
-    SanctionsNotCleared { obligation } => [obligation],
-    ExportNotCleared { obligation } => [obligation],
-    PostureJurisdictionsUnread { obligation } => [obligation],
-    TransferOrLocationUnresolved { route, jurisdiction } => [jurisdiction],
-    ProviderAccessPathUnsupported { route, operator, jurisdiction } => [operator, jurisdiction],
+    product.fabric.provider_admission.ProviderRouteUnclassified { route } => [],
+    product.fabric.provider_admission.ProviderRouteFactsIncomplete { route, obligation } => [obligation],
+    product.fabric.provider_admission.DownstreamProviderUnassessed { obligation } => [obligation],
+    product.fabric.provider_admission.PostureRevisionStale { evaluated, active } => [],
+    product.fabric.provider_admission.CustomerScopeUnsupported { cause } => [cause],
+    product.fabric.provider_admission.DataHandlingUnsupported { cause } => [cause],
+    product.fabric.provider_admission.RequiredAgreementAuthorityAbsent { accepted } => accepted,
+    product.fabric.provider_admission.ProhibitedUseNotCleared { obligation } => [obligation],
+    product.fabric.provider_admission.SanctionsNotCleared { obligation } => [obligation],
+    product.fabric.provider_admission.ExportNotCleared { obligation } => [obligation],
+    product.fabric.provider_admission.PostureJurisdictionsUnread { obligation } => [obligation],
+    product.fabric.provider_admission.TransferOrLocationUnresolved { route, jurisdiction } => [jurisdiction],
+    product.fabric.provider_admission.ProviderAccessPathUnsupported { route, operator, jurisdiction } => [operator, jurisdiction],
   }
 }
 
-fn t_denied_with(a: ProviderUseAdmission<NonEmptyStr>, tag: String, located: DeclarationRef) -> Bool {
+fn t_denied_with(a: product.fabric.provider_admission.ProviderUseAdmission<std.types.NonEmptyStr>, tag: String, located: std.decl_ref.DeclarationRef) -> Bool {
   match a {
-    ProviderUseAdmitted { permit } => false,
-    ProviderUseDenied { decision, cause } =>
+    product.fabric.provider_admission.ProviderUseAdmitted { permit } => false,
+    product.fabric.provider_admission.ProviderUseDenied { decision, cause } =>
       t_refusal_tag(c: cause) == tag
-        && count(filter(t_refusal_located(c: cause), r => declaration_ref_eq(a: r, b: located))) == 1,
+        && count(filter(t_refusal_located(c: cause), r => std.decl_ref.declaration_ref_eq(a: r, b: located))) == 1,
   }
 }
 
 test fn the_helsinki_route_refuses_on_durable_storage() -> Bool {
   t_denied_with(
-    a: t_decide(facts: hetzner_helsinki_route_facts()),
+    a: t_decide(facts: product.supplier.hetzner.hetzner_helsinki_route_facts()),
     tag: "facts-incomplete",
-    located: decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_helsinki_durable_storage_obligation"),
+    located: std.decl_ref.decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_helsinki_durable_storage_obligation"),
   )
 }
 
 test fn the_nuremberg_route_refuses_as_downstream_unassessed() -> Bool {
   t_denied_with(
-    a: t_decide(facts: hetzner_nuremberg_route_facts()),
+    a: t_decide(facts: product.supplier.hetzner.hetzner_nuremberg_route_facts()),
     tag: "downstream-unassessed",
-    located: decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_nuremberg_downstream_obligation"),
+    located: std.decl_ref.decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_nuremberg_downstream_obligation"),
   )
 }
 
-fn t_helsinki_paths_with_support(support: ProviderPathStanding) -> ProviderDataPathClosure {
-  ProviderDataPathClosure {
+fn t_helsinki_paths_with_support(support: product.fabric.provider_route.ProviderPathStanding) -> product.fabric.provider_route.ProviderDataPathClosure {
+  product.fabric.provider_route.ProviderDataPathClosure {
     execution: t_resolved(),
     durable_storage: t_resolved(),
     backups: t_resolved(),
@@ -201,105 +171,105 @@ fn t_helsinki_paths_with_support(support: ProviderPathStanding) -> ProviderDataP
   }
 }
 
-fn t_helsinki_facts_with_support(support: ProviderPathStanding) -> ProviderRouteFacts {
-  ProviderRouteFacts {
-    route: hetzner_helsinki_route(),
-    contract_terms: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_terms_and_conditions_reading"),
+fn t_helsinki_facts_with_support(support: product.fabric.provider_route.ProviderPathStanding) -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
+    route: product.supplier.hetzner.hetzner_helsinki_route(),
+    contract_terms: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_terms_and_conditions_reading"),
     data_paths: t_helsinki_paths_with_support(support: support),
-    downstream: hetzner_helsinki_downstream(),
+    downstream: product.supplier.hetzner.hetzner_helsinki_downstream(),
     observed_at: "2026-09-12T00:00:00Z",
-    facts_revision: as_content_hash_structural(structural: content_hash_atom(value: "hetzner-witness-discriminator" as NonEmptyStr)),
+    facts_revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "hetzner-witness-discriminator" as std.types.NonEmptyStr)),
   }
 }
 
 test fn one_unread_support_path_refuses_with_that_paths_obligation() -> Bool {
   t_denied_with(
-    a: t_decide(facts: t_helsinki_facts_with_support(support: ProviderPathUnread {
-      obligation: decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_helsinki_support_access_obligation"),
+    a: t_decide(facts: t_helsinki_facts_with_support(support: product.fabric.provider_route.ProviderPathUnread {
+      obligation: std.decl_ref.decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_helsinki_support_access_obligation"),
       consulted: [
-        decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_locations_reading"),
-        decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_subcontractor_appendix_reading"),
+        std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_locations_reading"),
+        std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_subcontractor_appendix_reading"),
       ],
     })),
     tag: "facts-incomplete",
-    located: decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_helsinki_support_access_obligation"),
+    located: std.decl_ref.decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_helsinki_support_access_obligation"),
   )
 }
 
 test fn a_support_path_located_on_customer_support_alone_is_not_the_nuremberg_census() -> Bool {
-  match hetzner_nuremberg_support_path() {
-    ProviderPathLocated { operator, jurisdiction, evidence } => false,
-    ProviderPathAbsent { evidence } => false,
-    ProviderPathUnread { obligation, consulted } =>
-      declaration_ref_eq(
+  match product.supplier.hetzner.hetzner_nuremberg_support_path() {
+    product.fabric.provider_route.ProviderPathLocated { operator, jurisdiction, evidence } => false,
+    product.fabric.provider_route.ProviderPathAbsent { evidence } => false,
+    product.fabric.provider_route.ProviderPathUnread { obligation, consulted } =>
+      std.decl_ref.declaration_ref_eq(
         a: obligation,
-        b: decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_nuremberg_support_access_obligation"),
+        b: std.decl_ref.decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_nuremberg_support_access_obligation"),
       )
         && count(filter(
           consulted,
-          r => declaration_ref_eq(
+          r => std.decl_ref.declaration_ref_eq(
             a: r,
-            b: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_locations_reading"),
+            b: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_locations_reading"),
           ),
         )) == 1
         && count(filter(
           consulted,
-          r => declaration_ref_eq(
+          r => std.decl_ref.declaration_ref_eq(
             a: r,
-            b: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_subcontractor_appendix_reading"),
+            b: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_subcontractor_appendix_reading"),
           ),
         )) == 1,
   }
 }
 
-fn t_nuremberg_facts_with_support(support: ProviderPathStanding) -> ProviderRouteFacts {
-  ProviderRouteFacts {
-    route: hetzner_nuremberg_route(),
-    contract_terms: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_terms_and_conditions_reading"),
+fn t_nuremberg_facts_with_support(support: product.fabric.provider_route.ProviderPathStanding) -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
+    route: product.supplier.hetzner.hetzner_nuremberg_route(),
+    contract_terms: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_terms_and_conditions_reading"),
     data_paths: t_helsinki_paths_with_support(support: support),
-    downstream: NoDownstreamProviders {
-      evidence: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_no_downstream"),
+    downstream: product.fabric.provider_route.NoDownstreamProviders {
+      evidence: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_no_downstream"),
     },
     observed_at: "2026-09-12T00:00:00Z",
-    facts_revision: as_content_hash_structural(structural: content_hash_atom(value: "hetzner-witness-nuremberg-support" as NonEmptyStr)),
+    facts_revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "hetzner-witness-nuremberg-support" as std.types.NonEmptyStr)),
   }
 }
 
 test fn one_unread_nuremberg_support_path_refuses_with_that_paths_obligation() -> Bool {
   t_denied_with(
-    a: t_decide(facts: t_nuremberg_facts_with_support(support: hetzner_nuremberg_support_path())),
+    a: t_decide(facts: t_nuremberg_facts_with_support(support: product.supplier.hetzner.hetzner_nuremberg_support_path())),
     tag: "facts-incomplete",
-    located: decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_nuremberg_support_access_obligation"),
+    located: std.decl_ref.decl_ref(module_path: "product.supplier.hetzner", decl_name: "hetzner_nuremberg_support_access_obligation"),
   )
 }
 
 test fn the_same_route_admits_once_that_path_is_resolved() -> Bool {
   match t_decide(facts: t_helsinki_facts_with_support(support: t_resolved())) {
-    ProviderUseDenied { decision, cause } => false,
-    ProviderUseAdmitted { permit } =>
-      declaration_ref_eq(
+    product.fabric.provider_admission.ProviderUseDenied { decision, cause } => false,
+    product.fabric.provider_admission.ProviderUseAdmitted { permit } =>
+      std.decl_ref.declaration_ref_eq(
         a: permit.route.region,
-        b: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_location_helsinki"),
+        b: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_location_helsinki"),
       )
-        && declaration_ref_eq(
+        && std.decl_ref.declaration_ref_eq(
           a: permit.evidence.customer_profile,
           b: t_customer_profile(),
         ),
   }
 }
 
-data hetzner_witness_downstream_obligation: NonEmptyStr = "hetzner-witness-downstream-obligation"
+data hetzner_witness_downstream_obligation: std.types.NonEmptyStr = "hetzner-witness-downstream-obligation"
 
-fn t_helsinki_facts_downstream_unread() -> ProviderRouteFacts {
-  ProviderRouteFacts {
-    route: hetzner_helsinki_route(),
-    contract_terms: decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_terms_and_conditions_reading"),
+fn t_helsinki_facts_downstream_unread() -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
+    route: product.supplier.hetzner.hetzner_helsinki_route(),
+    contract_terms: std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_terms_and_conditions_reading"),
     data_paths: t_helsinki_paths_with_support(support: t_resolved()),
-    downstream: DownstreamProvidersUnread {
-      obligation: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_downstream_obligation"),
+    downstream: product.fabric.provider_route.DownstreamProvidersUnread {
+      obligation: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_downstream_obligation"),
     },
     observed_at: "2026-09-12T00:00:00Z",
-    facts_revision: as_content_hash_structural(structural: content_hash_atom(value: "hetzner-witness-downstream-unread" as NonEmptyStr)),
+    facts_revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "hetzner-witness-downstream-unread" as std.types.NonEmptyStr)),
   }
 }
 
@@ -307,47 +277,47 @@ test fn a_resolved_closure_with_an_unread_downstream_still_refuses() -> Bool {
   t_denied_with(
     a: t_decide(facts: t_helsinki_facts_downstream_unread()),
     tag: "downstream-unassessed",
-    located: decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_downstream_obligation"),
+    located: std.decl_ref.decl_ref(module_path: "test.claim.supplier.hetzner_route_witness", decl_name: "hetzner_witness_downstream_obligation"),
   )
 }
 
-fn t_refuses(a: ProviderUseAdmission<NonEmptyStr>) -> Bool {
+fn t_refuses(a: product.fabric.provider_admission.ProviderUseAdmission<std.types.NonEmptyStr>) -> Bool {
   match a {
-    ProviderUseAdmitted { permit } => false,
-    ProviderUseDenied { decision, cause } => true,
+    product.fabric.provider_admission.ProviderUseAdmitted { permit } => false,
+    product.fabric.provider_admission.ProviderUseDenied { decision, cause } => true,
   }
 }
 
 test fn every_hetzner_route_in_the_population_refuses() -> Bool {
-  count(hetzner_route_facts_population()) == 2
-    && count(filter(hetzner_route_facts_population(), f => !t_refuses(a: t_decide(facts: f)))) == 0
+  count(product.supplier.hetzner.hetzner_route_facts_population()) == 2
+    && count(filter(product.supplier.hetzner.hetzner_route_facts_population(), f => !t_refuses(a: t_decide(facts: f)))) == 0
 }
 
-fn t_finland_expected_ref() -> DeclarationRef {
-  decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_subcontractor_finland")
+fn t_finland_expected_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.cloud.hetzner", decl_name: "hetzner_subcontractor_finland")
 }
 
-fn t_downstream_cites_only(population: DownstreamProviderPopulation, expected: DeclarationRef) -> Bool {
+fn t_downstream_cites_only(population: product.fabric.provider_route.DownstreamProviderPopulation, expected: std.decl_ref.DeclarationRef) -> Bool {
   match population {
-    DownstreamProvidersEnumerated { first, further, coverage } =>
-      count(further) == 0 && declaration_ref_eq(a: first, b: expected),
-    NoDownstreamProviders { evidence } => false,
-    DownstreamProvidersUnread { obligation } => false,
+    product.fabric.provider_route.DownstreamProvidersEnumerated { first, further, coverage } =>
+      count(further) == 0 && std.decl_ref.declaration_ref_eq(a: first, b: expected),
+    product.fabric.provider_route.NoDownstreamProviders { evidence } => false,
+    product.fabric.provider_route.DownstreamProvidersUnread { obligation } => false,
   }
 }
 
 fn t_published_finland_matches_cited() -> Bool {
-  let published = hetzner_subcontractors_for_server_location(location: "Finland" as NonEmptyStr)
+  let published = extdeps.cloud.hetzner.hetzner_subcontractors_for_server_location(location: "Finland" as std.types.NonEmptyStr)
   count(published) == 1
     && count(filter(
          published,
-         s => s.entity.legal_name == hetzner_subcontractor_finland.entity.legal_name,
+         s => s.entity.legal_name == extdeps.cloud.hetzner.hetzner_subcontractor_finland.entity.legal_name,
        )) == 1
 }
 
 test fn the_finland_subcontractor_the_route_cites_is_the_one_upstream_publishes() -> Bool {
   t_downstream_cites_only(
-    population: hetzner_helsinki_downstream(),
+    population: product.supplier.hetzner.hetzner_helsinki_downstream(),
     expected: t_finland_expected_ref(),
   )
     && t_published_finland_matches_cited()
@@ -355,13 +325,13 @@ test fn the_finland_subcontractor_the_route_cites_is_the_one_upstream_publishes(
 
 test fn a_resolving_reference_to_the_wrong_subcontractor_refuses() -> Bool {
   !t_downstream_cites_only(
-    population: DownstreamProvidersEnumerated {
-      first: decl_ref(
+    population: product.fabric.provider_route.DownstreamProvidersEnumerated {
+      first: std.decl_ref.decl_ref(
         module_path: "extdeps.cloud.hetzner",
         decl_name: "hetzner_subcontractor_us_server_rental",
       ),
       further: [],
-      coverage: decl_ref(
+      coverage: std.decl_ref.decl_ref(
         module_path: "extdeps.cloud.hetzner",
         decl_name: "hetzner_subcontractor_appendix_reading",
       ),

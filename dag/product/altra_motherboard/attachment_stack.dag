@@ -1,29 +1,5 @@
 module product.altra_motherboard.attachment_stack
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.cpu.types { CpuSocket }
-import extdeps.cpu.ampere_altra_package {
-  ReferenceBoardCollateralStanding,
-  ReferenceBoardCollateralAvailable,
-  ReferenceBoardCollateralUnderNda,
-  altra_declared_contact_count,
-  altra_fclga_socket,
-  altra_reference_board_collateral_standing,
-  extdeps_external_authority_anchor,
-}
-import extdeps.cpu_attachment.ilm4926 {
-  DesignationFactEstablished,
-  DesignationFactUnresolved,
-  DesignationResolutionStanding,
-  ilm4926,
-  attachment_board_land_pattern,
-  ilm4926_attachment_standing,
-}
-import extdeps.vendor.ampere { ampere_customer_reference_boards_authority }
 
 type AttachmentLayer
   = ProcessorPackageLayer
@@ -33,7 +9,7 @@ type AttachmentLayer
   | LoadingMechanismLayer
   | MountingLayer
 
-fn attachment_layer_name(l: AttachmentLayer) -> NonEmptyStr {
+fn attachment_layer_name(l: AttachmentLayer) -> std.types.NonEmptyStr {
   match l {
     ProcessorPackageLayer => "processor package"
     SocketLayer => "socket"
@@ -45,15 +21,15 @@ fn attachment_layer_name(l: AttachmentLayer) -> NonEmptyStr {
 }
 
 type FactAuthorityStanding
-  = FactEstablished { authority: ExternalAuthority, subject: DeclarationRef }
-  | FactUnresolved { what_is_missing: NonEmptyStr }
-  | FactAccessGated { subject: NonEmptyStr, access_route: ExternalAuthority }
-  | FactStatedOnlyInFigure { figure: NonEmptyStr, what_is_drawn: NonEmptyStr }
+  = FactEstablished { authority: extdeps.external_authority.ExternalAuthority, subject: std.decl_ref.DeclarationRef }
+  | FactUnresolved { what_is_missing: std.types.NonEmptyStr }
+  | FactAccessGated { subject: std.types.NonEmptyStr, access_route: extdeps.external_authority.ExternalAuthority }
+  | FactStatedOnlyInFigure { figure: std.types.NonEmptyStr, what_is_drawn: std.types.NonEmptyStr }
 
 type RepositoryCarriageStanding
-  = CarriageNotApplicable { because: NonEmptyStr }
+  = CarriageNotApplicable { because: std.types.NonEmptyStr }
   | NormalizedFactsMayBeCarried
-  | CarriageDecisionRequired { reason: NonEmptyStr }
+  | CarriageDecisionRequired { reason: std.types.NonEmptyStr }
 
 fn fact_is_established(f: FactAuthorityStanding) -> Bool {
   match f {
@@ -74,10 +50,10 @@ data processor_package_standing: AttachmentLayerStanding = AttachmentLayerStandi
   layer: ProcessorPackageLayer,
   fact: FactEstablished {
     authority: extdeps.cpu.ampere_altra_package.extdeps_external_authority_anchor,
-    subject: DeclarationRef {
+    subject: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.ampere_altra_package",
       decl_name: "altra_fclga_socket",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     },
   },
   carriage: NormalizedFactsMayBeCarried,
@@ -88,7 +64,7 @@ data socket_standing: AttachmentLayerStanding = AttachmentLayerStanding {
   fact: FactUnresolved {
     what_is_missing: concat(
       "the socket vendor and part number for the ",
-      ilm4926.designator as String,
+      extdeps.cpu_attachment.ilm4926.ilm4926.designator as String,
       " designation, and which physical part that designation names; see extdeps.cpu_attachment.ilm4926 ilm4926_attachment_standing",
     ),
   },
@@ -106,24 +82,24 @@ data socket_board_termination_standing: AttachmentLayerStanding = AttachmentLaye
   },
 }
 
-fn board_land_pattern_fact_from_obligation(standing: DesignationResolutionStanding) -> FactAuthorityStanding {
+fn board_land_pattern_fact_from_obligation(standing: extdeps.cpu_attachment.ilm4926.DesignationResolutionStanding) -> FactAuthorityStanding {
   match standing {
-    DesignationFactEstablished { value: _, authority: a } =>
+    extdeps.cpu_attachment.ilm4926.DesignationFactEstablished { value: _, authority: a } =>
       FactEstablished {
         authority: a,
-        subject: DeclarationRef {
+        subject: std.decl_ref.DeclarationRef {
           module_path: "extdeps.cpu_attachment.ilm4926",
           decl_name: "ilm4926_attachment_standing",
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         },
       }
-    DesignationFactUnresolved { reason: r, next_authority_to_consult: next } =>
+    extdeps.cpu_attachment.ilm4926.DesignationFactUnresolved { reason: r, next_authority_to_consult: next } =>
       match next {
         Present { value: a } =>
-          if a == ampere_customer_reference_boards_authority {
+          if a == extdeps.vendor.ampere.ampere_customer_reference_boards_authority {
             FactAccessGated {
               subject: "Altra PCB Layout Guidelines — a candidate collateral package whose socket contents are unverified; the public platform specification names it from sections 4.2.2 and 4.3.2, both of which are voltage-regulator reference layouts",
-              access_route: ampere_customer_reference_boards_authority,
+              access_route: extdeps.vendor.ampere.ampere_customer_reference_boards_authority,
             }
           } else {
             FactUnresolved { what_is_missing: r }
@@ -153,7 +129,7 @@ fn carriage_for_board_land_pattern_fact(fact: FactAuthorityStanding) -> Reposito
 }
 
 fn board_land_pattern_standing_row() -> AttachmentLayerStanding {
-  let fact = board_land_pattern_fact_from_obligation(standing: attachment_board_land_pattern(a: ilm4926_attachment_standing))
+  let fact = board_land_pattern_fact_from_obligation(standing: extdeps.cpu_attachment.ilm4926.attachment_board_land_pattern(a: extdeps.cpu_attachment.ilm4926.ilm4926_attachment_standing))
   AttachmentLayerStanding {
     layer: BoardLandPatternLayer,
     fact: fact,
@@ -182,22 +158,22 @@ data mounting_standing: AttachmentLayerStanding = AttachmentLayerStanding {
 }
 
 fn reference_board_collateral_standing() -> FactAuthorityStanding {
-  match altra_reference_board_collateral_standing() {
-    ReferenceBoardCollateralAvailable =>
+  match extdeps.cpu.ampere_altra_package.altra_reference_board_collateral_standing() {
+    extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralAvailable =>
       FactEstablished {
-        authority: ampere_customer_reference_boards_authority,
-        subject: DeclarationRef {
+        authority: extdeps.vendor.ampere.ampere_customer_reference_boards_authority,
+        subject: std.decl_ref.DeclarationRef {
           module_path: "extdeps.cpu.ampere_altra_package",
           decl_name: "altra_reference_board_collateral_standing",
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         },
       }
-    ReferenceBoardCollateralUnderNda { subject: s, access_route: route } =>
+    extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralUnderNda { subject: s, access_route: route } =>
       FactAccessGated { subject: s, access_route: route }
   }
 }
 
-data attachment_stack: List<AttachmentLayerStanding> = [
+data attachment_stack: std.types.List<AttachmentLayerStanding> = [
   processor_package_standing,
   socket_standing,
   socket_board_termination_standing,
@@ -207,10 +183,10 @@ data attachment_stack: List<AttachmentLayerStanding> = [
 ]
 
 type FactAuthorityBlocker
-  = NeedsSomeoneToFindTheDocument { what_is_missing: NonEmptyStr }
-  | NeedsARedistributionDecision { reason: NonEmptyStr }
-  | NeedsCommercialAccess { subject: NonEmptyStr, access_route: ExternalAuthority }
-  | NeedsAHumanToReadTheDrawing { figure: NonEmptyStr, what_is_drawn: NonEmptyStr }
+  = NeedsSomeoneToFindTheDocument { what_is_missing: std.types.NonEmptyStr }
+  | NeedsARedistributionDecision { reason: std.types.NonEmptyStr }
+  | NeedsCommercialAccess { subject: std.types.NonEmptyStr, access_route: extdeps.external_authority.ExternalAuthority }
+  | NeedsAHumanToReadTheDrawing { figure: std.types.NonEmptyStr, what_is_drawn: std.types.NonEmptyStr }
   | NeedsTheStandingItselfRepaired { refusal: AuthorityStandingRefusal }
 
 type AuthorityStandingRefusal
@@ -247,7 +223,7 @@ fn authority_standing_refusal(fact: FactAuthorityStanding, carriage: RepositoryC
   }
 }
 
-fn authority_standing_refusal_text(r: AuthorityStandingRefusal) -> NonEmptyStr {
+fn authority_standing_refusal_text(r: AuthorityStandingRefusal) -> std.types.NonEmptyStr {
   match r {
     EstablishedFactHasInapplicableCarriage =>
       "this layer's fact is established, yet its carriage says the question does not apply; an established fact always has a carriage answer"
@@ -303,7 +279,7 @@ fn layer_blocker(row: AttachmentLayerStanding) -> LayerBlocker? {
 }
 
 
-fn open_blockers() -> List<LayerBlocker> {
+fn open_blockers() -> std.types.List<LayerBlocker> {
   fold(attachment_stack, init: [], f: fn(acc, row) {
     match layer_blocker(row: row) {
       Absent => acc
@@ -313,9 +289,9 @@ fn open_blockers() -> List<LayerBlocker> {
 }
 
 fn board_side_termination_population() -> Int {
-  altra_declared_contact_count()
+  extdeps.cpu.ampere_altra_package.altra_declared_contact_count()
 }
 
-fn processor_socket() -> CpuSocket {
-  altra_fclga_socket
+fn processor_socket() -> extdeps.cpu.types.CpuSocket {
+  extdeps.cpu.ampere_altra_package.altra_fclga_socket
 }

@@ -1,13 +1,5 @@
 module gunbc.capability_binding
 
-import std.types { String, Bool, Int, List, Milliseconds }
-import std.integer { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.host.host_realization {
-  HostRealization, ApplicationContainerKind, RendererKind, HostRole,
-  container_kind_key, renderer_kind_key, host_identity_is_exact,
-}
-import std.nat { Nat }
 
 type ImpulseDirection
   = ImpulseUp
@@ -25,15 +17,15 @@ fn impulse_direction_key(d: ImpulseDirection) -> String {
 }
 
 type PhysicalImpulse {
-  source_provider: DeclarationRef
-  magnitude_milli_m_per_s2: Nat
+  source_provider: std.decl_ref.DeclarationRef
+  magnitude_milli_m_per_s2: std.nat.Nat
   direction: ImpulseDirection
-  observed_at_ms: Milliseconds
+  observed_at_ms: std.types.Milliseconds
 }
 
 type RequirementStanding
   = AuditionProvisional { pending: String }
-  | RequirementSigned { audition_receipt: DeclarationRef }
+  | RequirementSigned { audition_receipt: std.decl_ref.DeclarationRef }
 
 fn requirement_is_signed(s: RequirementStanding) -> Bool {
   match s {
@@ -56,11 +48,11 @@ fn gravity_handling_key(g: GravityHandling) -> String {
 }
 
 type PhysicalImpulseRequirement {
-  axis_count: Nat
-  minimum_sample_rate_hz: Nat
-  maximum_detection_latency_ms: Milliseconds
+  axis_count: std.nat.Nat
+  minimum_sample_rate_hz: std.nat.Nat
+  maximum_detection_latency_ms: std.types.Milliseconds
   gravity_handling: GravityHandling
-  minimum_discriminating_magnitude_milli_m_per_s2: Nat
+  minimum_discriminating_magnitude_milli_m_per_s2: std.nat.Nat
   standing: RequirementStanding
 }
 
@@ -76,19 +68,19 @@ data bob_impulse_requirement_candidate: PhysicalImpulseRequirement = PhysicalImp
 }
 
 type FrequencyObservation
-  = FrequencyObserved { hz: Nat }
+  = FrequencyObserved { hz: std.nat.Nat }
   | FrequencyUnobserved
 
 type NoiseFloorObservation
-  = NoiseFloorObserved { magnitude_milli: Nat }
+  = NoiseFloorObserved { magnitude_milli: std.nat.Nat }
   | NoiseFloorUnobserved
 
 type AxisCountObservation
-  = AxisCountObserved { n: Nat }
+  = AxisCountObserved { n: std.nat.Nat }
   | AxisCountUnobserved
 
 type LatencyObservation
-  = LatencyObserved { ms: Milliseconds }
+  = LatencyObserved { ms: std.types.Milliseconds }
   | LatencyUnobserved
 
 type GravityNormalization
@@ -97,16 +89,16 @@ type GravityNormalization
   | GravityNormalizationUnobserved
 
 type NegativeControl
-  = NegativeControlObserved { idle_peak_milli: Nat }
+  = NegativeControlObserved { idle_peak_milli: std.nat.Nat }
   | NegativeControlNotRun
 
 type SampleReceipt {
-  count: Nat
+  count: std.nat.Nat
   frequency: FrequencyObservation
   noise_floor: NoiseFloorObservation
   observed_axes: AxisCountObservation
   gravity: GravityNormalization
-  peak_magnitude_milli: Nat
+  peak_magnitude_milli: std.nat.Nat
   detection_latency_ms: LatencyObservation
   negative_control: NegativeControl
 }
@@ -134,9 +126,9 @@ fn tap_cause_key(c: TapQualificationCause) -> String {
 
 type TapQualification
   = TapQualified { receipt: SampleReceipt }
-  | TapRejected { receipt: SampleReceipt, causes: List<TapQualificationCause> }
+  | TapRejected { receipt: SampleReceipt, causes: std.types.List<TapQualificationCause> }
 
-fn cause_when(holds: Bool, c: TapQualificationCause) -> List<TapQualificationCause> {
+fn cause_when(holds: Bool, c: TapQualificationCause) -> std.types.List<TapQualificationCause> {
   if holds {
     [c]
   } else {
@@ -144,21 +136,21 @@ fn cause_when(holds: Bool, c: TapQualificationCause) -> List<TapQualificationCau
   }
 }
 
-fn axes_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQualificationCause> {
+fn axes_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> std.types.List<TapQualificationCause> {
   match s.observed_axes {
     AxisCountUnobserved => [RequirementDimensionUnobserved]
     AxisCountObserved { n } => cause_when(holds: n < r.axis_count, c: InsufficientAxes)
   }
 }
 
-fn rate_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQualificationCause> {
+fn rate_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> std.types.List<TapQualificationCause> {
   match s.frequency {
     FrequencyUnobserved => [RequirementDimensionUnobserved]
     FrequencyObserved { hz } => cause_when(holds: hz < r.minimum_sample_rate_hz, c: SampleRateBelowMinimum)
   }
 }
 
-fn gravity_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQualificationCause> {
+fn gravity_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> std.types.List<TapQualificationCause> {
   match r.gravity_handling {
     GravityHandlingUnspecified => []
     GravityIncluded => match s.gravity {
@@ -174,7 +166,7 @@ fn gravity_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQua
   }
 }
 
-fn negative_control_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQualificationCause> {
+fn negative_control_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> std.types.List<TapQualificationCause> {
   match s.negative_control {
     NegativeControlObserved { idle_peak_milli } =>
       cause_when(
@@ -184,14 +176,14 @@ fn negative_control_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> Li
   }
 }
 
-fn latency_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQualificationCause> {
+fn latency_cause(r: PhysicalImpulseRequirement, s: SampleReceipt) -> std.types.List<TapQualificationCause> {
   match s.detection_latency_ms {
     LatencyObserved { ms } => cause_when(holds: ms > r.maximum_detection_latency_ms, c: LatencyAboveBudget)
     LatencyUnobserved => [RequirementDimensionUnobserved]
   }
 }
 
-fn tap_rejection_causes(r: PhysicalImpulseRequirement, s: SampleReceipt) -> List<TapQualificationCause> {
+fn tap_rejection_causes(r: PhysicalImpulseRequirement, s: SampleReceipt) -> std.types.List<TapQualificationCause> {
   concat(
     concat(
       concat(
@@ -215,14 +207,14 @@ fn qualify_tap(r: PhysicalImpulseRequirement, s: SampleReceipt) -> TapQualificat
 }
 
 type BoundCapabilityRequirement {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
   snapshot: PhysicalImpulseRequirement
 }
 
 type CapabilityBinding {
-  host: HostRealization
+  host: gunbc.host.host_realization.HostRealization
   requirement: BoundCapabilityRequirement
-  provider: DeclarationRef
+  provider: std.decl_ref.DeclarationRef
 }
 
 type SampleLifecycle
@@ -243,7 +235,7 @@ type BindingStreamState
   | HardwareUnavailable
   | BackendConnectionRefused { error_name: String }
   | NoSamplesObserved { lifecycle: SampleLifecycle }
-  | HollowSamplesObserved { count: Nat }
+  | HollowSamplesObserved { count: std.nat.Nat }
   | SamplesObserved { receipt: SampleReceipt }
   | TapOutcome { receipt: SampleReceipt }
   | BindingStreamUnobserved
@@ -266,7 +258,7 @@ fn binding_stream_key(s: BindingStreamState) -> String {
 type CapabilityBindingObservation {
   binding: CapabilityBinding
   stream: BindingStreamState
-  observation_window_ms: Milliseconds
+  observation_window_ms: std.types.Milliseconds
 }
 
 type CapabilityObstacle
@@ -287,7 +279,7 @@ fn obstacle_key(o: CapabilityObstacle) -> String {
 }
 
 type DegradationCause
-  = DegradedTapRejected { causes: List<TapQualificationCause> }
+  = DegradedTapRejected { causes: std.types.List<TapQualificationCause> }
   | DegradedSamplesWithoutQualification
   | DegradedSamplesCarryNoValues
   | DegradedNoSamplesInWindow { lifecycle: SampleLifecycle }
@@ -304,7 +296,7 @@ fn degradation_key(d: DegradationCause) -> String {
 type TargetCapabilityVerdict
   = CapabilitySupported { receipt: SampleReceipt }
   | CapabilityQualifiedAgainstProvisionalRequirement { receipt: SampleReceipt, pending: String }
-  | CapabilityDegraded { missing: DegradationCause, alternative: DeclarationRef }
+  | CapabilityDegraded { missing: DegradationCause, alternative: std.decl_ref.DeclarationRef }
   | CapabilityUnavailable { obstacle: CapabilityObstacle }
   | CapabilityUnobserved
 
@@ -319,10 +311,10 @@ fn capability_verdict_key(v: TargetCapabilityVerdict) -> String {
   }
 }
 
-data synthetic_tap_provider: DeclarationRef = DeclarationRef {
+data synthetic_tap_provider: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "gunbc.capability_binding",
   decl_name: "synthetic_tap_impulse",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
 fn derive_capability_verdict(o: CapabilityBindingObservation) -> TargetCapabilityVerdict {
@@ -372,7 +364,7 @@ type CapabilityVerdictRow {
   verdict: TargetCapabilityVerdict
 }
 
-fn verdict_rows(rows: List<CapabilityBindingObservation>) -> List<CapabilityVerdictRow> {
+fn verdict_rows(rows: std.types.List<CapabilityBindingObservation>) -> std.types.List<CapabilityVerdictRow> {
   map(rows, o => CapabilityVerdictRow {
     binding: o.binding,
     verdict: derive_capability_verdict(o: o),
@@ -380,7 +372,7 @@ fn verdict_rows(rows: List<CapabilityBindingObservation>) -> List<CapabilityVerd
 }
 
 fn row_supports_a_durable_claim(r: CapabilityVerdictRow) -> Bool {
-  capability_verdict_key(v: r.verdict) == "supported" && host_identity_is_exact(h: r.binding.host)
+  capability_verdict_key(v: r.verdict) == "supported" && gunbc.host.host_realization.host_identity_is_exact(h: r.binding.host)
 }
 
 type SyntheticTapStrength
@@ -396,7 +388,7 @@ fn synthetic_tap_strength_key(t: SyntheticTapStrength) -> String {
   }
 }
 
-fn synthetic_tap_magnitude_milli(t: SyntheticTapStrength) -> Nat {
+fn synthetic_tap_magnitude_milli(t: SyntheticTapStrength) -> std.nat.Nat {
   match t {
     SyntheticTapLight => 900
     SyntheticTapFirm => 2600
@@ -404,7 +396,7 @@ fn synthetic_tap_magnitude_milli(t: SyntheticTapStrength) -> Nat {
   }
 }
 
-fn synthetic_tap_impulse(t: SyntheticTapStrength, at_ms: Milliseconds) -> PhysicalImpulse {
+fn synthetic_tap_impulse(t: SyntheticTapStrength, at_ms: std.types.Milliseconds) -> PhysicalImpulse {
   PhysicalImpulse {
     source_provider: synthetic_tap_provider,
     magnitude_milli_m_per_s2: synthetic_tap_magnitude_milli(t: t),
@@ -423,7 +415,7 @@ fn synthetic_tap_clears_requirement(t: SyntheticTapStrength, r: PhysicalImpulseR
 }
 
 type BindingImplementationState
-  = Implemented { implementation: DeclarationRef }
+  = Implemented { implementation: std.decl_ref.DeclarationRef }
   | NotImplemented
   | NotModelled
 
@@ -437,7 +429,7 @@ fn implementation_state_key(s: BindingImplementationState) -> String {
 
 type BindingProbeState
   = ProbeRequired
-  | ProbeObserved { receipt: DeclarationRef }
+  | ProbeObserved { receipt: std.decl_ref.DeclarationRef }
   | ProbeBlocked { cause: String }
   | ProbeDeferred { trigger: String }
 
@@ -472,7 +464,7 @@ fn probe_state_is_a_support_claim(s: BindingProbeState) -> Bool {
 }
 
 type CoverageProvider
-  = ProviderModelled { declaration: DeclarationRef }
+  = ProviderModelled { declaration: std.decl_ref.DeclarationRef }
   | ProviderNotYetModelled { intended_upstream: String }
 
 fn coverage_provider_is_modelled(p: CoverageProvider) -> Bool {
@@ -489,33 +481,33 @@ type BindingCoverageTarget {
   probe: BindingProbeState
 }
 
-data coverage_targets: List<BindingCoverageTarget> = [
+data coverage_targets: std.types.List<BindingCoverageTarget> = [
   BindingCoverageTarget {
     platform: "any",
     provider: ProviderModelled { declaration: synthetic_tap_provider },
     implementation: Implemented { implementation: synthetic_tap_provider },
     probe: ProbeObserved {
-      receipt: DeclarationRef {
+      receipt: std.decl_ref.DeclarationRef {
         module_path: "test.claim.instrument_bob_witness",
         decl_name: "instrument_bob_keystone_holds",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
   },
   BindingCoverageTarget {
     platform: "web",
     provider: ProviderModelled {
-      declaration: DeclarationRef {
+      declaration: std.decl_ref.DeclarationRef {
         module_path: "extdeps.w3c.device_orientation_and_motion",
         decl_name: "devicemotion_event_type",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
     implementation: Implemented {
-      implementation: DeclarationRef {
+      implementation: std.decl_ref.DeclarationRef {
         module_path: "gunbc.roadmap.roadmap_component",
         decl_name: "motion_devicemotion_probe_statement",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
     probe: ProbeRequired,
@@ -523,17 +515,17 @@ data coverage_targets: List<BindingCoverageTarget> = [
   BindingCoverageTarget {
     platform: "web",
     provider: ProviderModelled {
-      declaration: DeclarationRef {
+      declaration: std.decl_ref.DeclarationRef {
         module_path: "extdeps.w3c.accelerometer",
         decl_name: "LinearAccelerationSensor",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
     implementation: Implemented {
-      implementation: DeclarationRef {
+      implementation: std.decl_ref.DeclarationRef {
         module_path: "gunbc.roadmap.roadmap_component",
         decl_name: "motion_sensor_probe_statement",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     },
     probe: ProbeRequired,

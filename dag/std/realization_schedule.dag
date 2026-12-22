@@ -1,65 +1,40 @@
 module std.realization_schedule
-import std.optional { Absent, Present }
 
-import std.types { CommitSha, NonEmptyStr, Bool, String, List, Int, brand }
-import std.execution_mode { ExecutionMode, Hermetic, execution_mode_eq }
-import std.nat { Nat }
-import std.measure {
-  ClockBasis, CpuClock, WallClock, clock_basis_eq,
-  Measure, Time, ByteSize, Watt,
-  Second, Millisecond,
-  byte_size, byte_size_count, watt, time_measure, measure_count,
-  second_count, millisecond_count
-}
-import std.content_hash { ContentHash }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  as_content_hash_structural,
-  serialize_content_hash,
-  fnv1a64_structural_hex_digest
-}
-import std.algebra { Empty, Cons }
-import std.process_termination { ProcessTermination, ProcessExited, ProcessSignaled, ProcessTerminationUnobserved }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.witness_admission { WitnessConsumerCadence }
 
 type CostAxis<M>
   = CostAxisMeasured { value: M }
   | CostAxisPredicted { value: M }
   | CostAxisUnestablished
 
-type CostTimeAxis<S>
-  = CostTimeMeasured { value: Measure<Time, S, Nat> }
-  | CostTimePredicted { value: Measure<Time, S, Nat> }
+type CostTimeAxis<S: Scale>
+  = CostTimeMeasured { value: std.measure.Measure<std.measure.Time, S, std.nat.Nat> }
+  | CostTimePredicted { value: std.measure.Measure<std.measure.Time, S, std.nat.Nat> }
   | CostTimeUnestablished
 
-data cost_time_axis_fork_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data cost_time_axis_fork_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "std.realization_schedule",
     decl_name: "CostTimeAxis",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-type CostAccount<S> {
+type CostAccount<S: Scale> {
   time: CostTimeAxis<S>
-  space: CostAxis<ByteSize>
-  power: CostAxis<Watt>
+  space: CostAxis<std.measure.ByteSize>
+  power: CostAxis<std.measure.Watt>
 }
 
-fn cost_account_predicted_zero<S>() -> CostAccount<S> {
+fn cost_account_predicted_zero<S: Scale>() -> CostAccount<S> {
   CostAccount {
-    time: CostTimePredicted { value: time_measure(count: 0) }
-    space: CostAxisPredicted { value: byte_size(count: 0) }
-    power: CostAxisPredicted { value: watt(count: 0) }
+    time: CostTimePredicted { value: std.measure.time_measure(count: 0) }
+    space: CostAxisPredicted { value: std.measure.byte_size(count: 0) }
+    power: CostAxisPredicted { value: std.measure.watt(count: 0) }
   }
 }
 
-fn cost_account_measured<S>(time: Measure<Time, S, Nat>) -> CostAccount<S> {
+fn cost_account_measured<S: Scale>(time: std.measure.Measure<std.measure.Time, S, std.nat.Nat>) -> CostAccount<S> {
   CostAccount {
     time: CostTimeMeasured { value: time }
     space: CostAxisUnestablished
@@ -67,18 +42,18 @@ fn cost_account_measured<S>(time: Measure<Time, S, Nat>) -> CostAccount<S> {
   }
 }
 
-fn cost_time_axis_established<S>(axis: CostTimeAxis<S>) -> Measure<Time, S, Nat>? {
+fn cost_time_axis_established<S: Scale>(axis: CostTimeAxis<S>) -> std.measure.Measure<std.measure.Time, S, std.nat.Nat>? {
   match axis {
-    CostTimeMeasured { value: t } => Present { value: t }
-    CostTimePredicted { value: t } => Present { value: t }
+    CostTimeMeasured { value: t } => std.optional.Present { value: t }
+    CostTimePredicted { value: t } => std.optional.Present { value: t }
     CostTimeUnestablished => none
   }
 }
 
-fn cost_account_time_count<S>(account: CostAccount<S>) -> Nat? {
+fn cost_account_time_count<S: Scale>(account: CostAccount<S>) -> std.nat.Nat? {
   match cost_time_axis_established(axis: account.time) {
-    Present { value: t } => Present { value: measure_count(m: t) }
-    Absent => none
+    std.optional.Present { value: t } => std.optional.Present { value: std.measure.measure_count(m: t) }
+    std.optional.Absent => none
   }
 }
 
@@ -94,27 +69,27 @@ type WitnessSeam {
 
 type WitnessCostBasis
   = MeasuredAtExactSubject {
-      clock: ClockBasis,
-      duration: Millisecond,
+      clock: std.measure.ClockBasis,
+      duration: std.measure.Millisecond,
       receipt: String
     }
   | EstimatedFromSiblingClass {
-      clock: ClockBasis,
+      clock: std.measure.ClockBasis,
       source_witness: String,
       basis: String
     }
 
 type ScheduledWitnessEnvelope {
-  path_classification: WitnessConsumerCadence
-  wall_budget: Millisecond
-  max_staleness: Millisecond
+  path_classification: std.witness_admission.WitnessConsumerCadence
+  wall_budget: std.measure.Millisecond
+  max_staleness: std.measure.Millisecond
 }
 
 type WitnessSpan
   = SpanUndeclared
-  | SpanSeams { seams: List<WitnessSeam> }
+  | SpanSeams { seams: std.types.List<WitnessSeam> }
   | SpanEnrolled {
-      seams: List<WitnessSeam>,
+      seams: std.types.List<WitnessSeam>,
       cost_basis: WitnessCostBasis,
       envelope: ScheduledWitnessEnvelope
     }
@@ -153,17 +128,17 @@ type RunnableResourceProfile {
   heavy_whole_tree_resolve: Bool
   spawns_host_compiler: Bool
   memory: RunnableMemoryClass
-  execution_mode: ExecutionMode
+  execution_mode: std.execution_mode.ExecutionMode
 }
 
 type RunnableBatchClamp {
-  overhead: Second
-  per_unit: Millisecond
-  authority: DeclarationRef
+  overhead: std.measure.Second
+  per_unit: std.measure.Millisecond
+  authority: std.decl_ref.DeclarationRef
 }
 
 fn runnable_batch_clamp_ms(clamp: RunnableBatchClamp, units: Int) -> Int {
-  (second_count(s: clamp.overhead) * 1000) + (units * millisecond_count(m: clamp.per_unit))
+  (std.measure.second_count(s: clamp.overhead) * 1000) + (units * std.measure.millisecond_count(m: clamp.per_unit))
 }
 
 type RunnableBatchClampSource
@@ -191,7 +166,7 @@ type FloorWorkerObservationOutcome
 
 type FloorWorkerObservation {
   worker: FloorWorkerIdentity
-  termination: ProcessTermination
+  termination: std.process_termination.ProcessTermination
   terminal_receipt: FloorWorkerTerminalReceipt
 }
 
@@ -201,7 +176,7 @@ fn floor_worker_observation_outcome(observation: FloorWorkerObservation) -> Floo
       detail: "worker termination had no terminal report"
     }
     FloorWorkerTerminalReceiptObserved { report: report } => match observation.termination {
-      ProcessExited { code: 0 } => match report {
+      std.process_termination.ProcessExited { code: 0 } => match report {
         FloorWorkerReportedCompleted { detail: _ } => FloorWorkerCompleted
         FloorWorkerReportedRefused { detail: detail } => FloorWorkerFailed {
           detail: "refusal report contradicted exit code 0: " + detail
@@ -209,7 +184,7 @@ fn floor_worker_observation_outcome(observation: FloorWorkerObservation) -> Floo
         FloorWorkerReportedFailed { detail: detail } => FloorWorkerFailed { detail: detail }
         FloorWorkerTerminalReportMalformed { detail: detail } => FloorWorkerFailed { detail: detail }
       }
-      ProcessExited { code: _ } => match report {
+      std.process_termination.ProcessExited { code: _ } => match report {
         FloorWorkerReportedCompleted { detail: _ } => FloorWorkerFailed {
           detail: "completion report contradicted nonzero exit"
         }
@@ -217,17 +192,17 @@ fn floor_worker_observation_outcome(observation: FloorWorkerObservation) -> Floo
         FloorWorkerReportedFailed { detail: detail } => FloorWorkerFailed { detail: detail }
         FloorWorkerTerminalReportMalformed { detail: detail } => FloorWorkerFailed { detail: detail }
       }
-      ProcessSignaled { signal: _ } => FloorWorkerFailed {
+      std.process_termination.ProcessSignaled { signal: _ } => FloorWorkerFailed {
         detail: "terminal report contradicted signal death"
       }
-      ProcessTerminationUnobserved => FloorWorkerFailed {
+      std.process_termination.ProcessTerminationUnobserved => FloorWorkerFailed {
         detail: "terminal report exists but process termination was unobserved"
       }
     }
   }
 }
 
-type FloorWorkerObservationReceiptPath = NonEmptyStr where brand("FloorWorkerObservationReceiptPath")
+type FloorWorkerObservationReceiptPath = std.types.NonEmptyStr where brand("FloorWorkerObservationReceiptPath")
 
 data floor_worker_observation_receipt_path: FloorWorkerObservationReceiptPath = "target/floor-worker-observation-receipt.tsv"
 
@@ -256,7 +231,7 @@ fn runnable_resource_profile_eq(left: RunnableResourceProfile, right: RunnableRe
   (left.heavy_whole_tree_resolve == right.heavy_whole_tree_resolve)
     && (left.spawns_host_compiler == right.spawns_host_compiler)
     && runnable_memory_class_eq(left: left.memory, right: right.memory)
-    && execution_mode_eq(left: left.execution_mode, right: right.execution_mode)
+    && std.execution_mode.execution_mode_eq(left: left.execution_mode, right: right.execution_mode)
 }
 
 fn runnable_resource_profile_negligible() -> RunnableResourceProfile {
@@ -264,7 +239,7 @@ fn runnable_resource_profile_negligible() -> RunnableResourceProfile {
     heavy_whole_tree_resolve: false
     spawns_host_compiler: false
     memory: runnable_memory_negligible()
-    execution_mode: Hermetic
+    execution_mode: std.execution_mode.Hermetic
   }
 }
 
@@ -272,7 +247,7 @@ fn runnable_resource_profile(
   heavy_whole_tree_resolve: Bool,
   spawns_host_compiler: Bool,
   memory: RunnableMemoryClass,
-  execution_mode: ExecutionMode
+  execution_mode: std.execution_mode.ExecutionMode
 ) -> RunnableResourceProfile {
   RunnableResourceProfile {
     heavy_whole_tree_resolve: heavy_whole_tree_resolve
@@ -320,11 +295,11 @@ fn runnable_forbids_corpus_co_residence(r: Runnable) -> Bool {
 type Runnable
   = RunnableSingleClaim { entry: String, function: String, profile: RunnableResourceProfile }
   | RunnableDiscoveryBatch {
-      source_roots: List<String>
-      scan_dirs: List<String>
-      explicit_entries: List<ScheduleWitnessEntry>
-      exclude_substrings: List<String>
-      discovery_scope_dirs: List<String>
+      source_roots: std.types.List<String>
+      scan_dirs: std.types.List<String>
+      explicit_entries: std.types.List<ScheduleWitnessEntry>
+      exclude_substrings: std.types.List<String>
+      discovery_scope_dirs: std.types.List<String>
       profile: RunnableResourceProfile
     }
   | RunnableKernelWorkload { fused_op_count: Int }
@@ -379,33 +354,33 @@ type PreWalkExecution
   | TypedClaimSubprocess {
       transport_entry: String
       transport_function: String
-      source_roots: List<String>
+      source_roots: std.types.List<String>
       claim_entry: String
       claim_function: String
     }
 
 type WalkPlan<F> {
   pre_walk_execution: PreWalkExecution
-  batches: List<List<Runnable>>
+  batches: std.types.List<std.types.List<Runnable>>
   finalization: F
-  on_success_stages: List<List<Runnable>>
-  ordinary_budget: Millisecond?
-  on_success_budget: Millisecond?
+  on_success_stages: std.types.List<std.types.List<Runnable>>
+  ordinary_budget: std.measure.Millisecond?
+  on_success_budget: std.measure.Millisecond?
 }
 
 type WalkPopulationBudgetRefusal {
   population: String
   plan_site: String
-  population_index: Nat
+  population_index: std.nat.Nat
   active_unit: String
-  elapsed: Millisecond
-  budget: Millisecond
+  elapsed: std.measure.Millisecond
+  budget: std.measure.Millisecond
 }
 
-type Schedule = List<List<Runnable>>
+type Schedule = std.types.List<std.types.List<Runnable>>
 
-type RealizationPlan<S> {
-  target: ContentHash
+type RealizationPlan<S: Scale> {
+  target: std.content_hash.ContentHash
   schedule: Schedule
 
   total: CostAccount<S>
@@ -419,13 +394,13 @@ fn runnable_step_label(r: Runnable) -> String {
   }
 }
 
-fn schedule_batch_contains_label(batch: List<Runnable>, target: String) -> Bool {
+fn schedule_batch_contains_label(batch: std.types.List<Runnable>, target: String) -> Bool {
   fold(batch, init: false, f: fn(acc, r) {
     acc || (runnable_step_label(r: r) == target)
   })
 }
 
-fn schedule_generates_same_batch_count<S>(left: RealizationPlan<S>, right: RealizationPlan<S>) -> Bool {
+fn schedule_generates_same_batch_count<S: Scale>(left: RealizationPlan<S>, right: RealizationPlan<S>) -> Bool {
   left.schedule.count() == right.schedule.count()
 }
 
@@ -434,13 +409,13 @@ fn schedule_witness_entry_eq(a: ScheduleWitnessEntry, b: ScheduleWitnessEntry) -
 }
 
 fn schedule_witness_entry_roster_contains(
-  xs: List<ScheduleWitnessEntry>,
+  xs: std.types.List<ScheduleWitnessEntry>,
   w: ScheduleWitnessEntry
 ) -> Bool {
   fold(xs, init: false, f: fn(found, x) { found || schedule_witness_entry_eq(a: x, b: w) })
 }
 
-fn string_list_eq(left: List<String>, right: List<String>) -> Bool {
+fn string_list_eq(left: std.types.List<String>, right: std.types.List<String>) -> Bool {
   if left.count() != right.count() {
     false
   } else if left.count() == 0 {
@@ -452,18 +427,18 @@ fn string_list_eq(left: List<String>, right: List<String>) -> Bool {
   }
 }
 
-fn schedule_witness_entry_list_eq(left: List<ScheduleWitnessEntry>, right: List<ScheduleWitnessEntry>) -> Bool {
+fn schedule_witness_entry_list_eq(left: std.types.List<ScheduleWitnessEntry>, right: std.types.List<ScheduleWitnessEntry>) -> Bool {
   if left.count() != right.count() {
     false
   } else if left.count() == 0 {
     true
   } else {
     match left.first() {
-      Present { value: l } => match right.first() {
-        Present { value: r } => if !schedule_witness_entry_eq(a: l, b: r) { false } else { schedule_witness_entry_list_eq(left: left.skip(n: 1), right: right.skip(n: 1)) }
-        Absent => false
+      std.optional.Present { value: l } => match right.first() {
+        std.optional.Present { value: r } => if !schedule_witness_entry_eq(a: l, b: r) { false } else { schedule_witness_entry_list_eq(left: left.skip(n: 1), right: right.skip(n: 1)) }
+        std.optional.Absent => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
   }
 }
@@ -495,18 +470,18 @@ fn runnable_eq(left: Runnable, right: Runnable) -> Bool {
   }
 }
 
-fn runnable_batch_eq(left: List<Runnable>, right: List<Runnable>) -> Bool {
+fn runnable_batch_eq(left: std.types.List<Runnable>, right: std.types.List<Runnable>) -> Bool {
   if left.count() != right.count() {
     false
   } else if left.count() == 0 {
     true
   } else {
     match left.first() {
-      Present { value: l } => match right.first() {
-        Present { value: r } => if !runnable_eq(left: l, right: r) { false } else { runnable_batch_eq(left: left.skip(n: 1), right: right.skip(n: 1)) }
-        Absent => false
+      std.optional.Present { value: l } => match right.first() {
+        std.optional.Present { value: r } => if !runnable_eq(left: l, right: r) { false } else { runnable_batch_eq(left: left.skip(n: 1), right: right.skip(n: 1)) }
+        std.optional.Absent => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
   }
 }
@@ -518,15 +493,15 @@ fn schedule_eq(left: Schedule, right: Schedule) -> Bool {
     true
   } else {
     match left.first() {
-      Present { value: l } => match right.first() {
-        Present { value: r } => if !runnable_batch_eq(left: l, right: r) { false } else { schedule_eq(left: left.skip(n: 1), right: right.skip(n: 1)) }
-        Absent => false
+      std.optional.Present { value: l } => match right.first() {
+        std.optional.Present { value: r } => if !runnable_batch_eq(left: l, right: r) { false } else { schedule_eq(left: left.skip(n: 1), right: right.skip(n: 1)) }
+        std.optional.Absent => false
       }
-      Absent => false
+      std.optional.Absent => false
     }
   }
 }
 
-fn schedule_generates_identical_schedule<S>(plan: RealizationPlan<S>, schedule: Schedule) -> Bool {
+fn schedule_generates_identical_schedule<S: Scale>(plan: RealizationPlan<S>, schedule: Schedule) -> Bool {
   schedule_eq(left: plan.schedule, right: schedule)
 }

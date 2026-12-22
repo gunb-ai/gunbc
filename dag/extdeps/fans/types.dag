@@ -1,27 +1,19 @@
 module extdeps.fans.types
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure { Micrometer, Millimeter, Millivolt, Milliwatt, Milliampere, MillilitrePerSecond, Pascal, Percent, PublishedLevelCount, RevolutionsPerMinute, percent_count, published_level_count, published_level_count_value, rpm, rpm_count }
-import extdeps.units.iec_61672 { AWeightedSoundPressureLevel, dba_tenths }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Computer_fan"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.fans.types",
       decl_name: "FanCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -36,44 +28,44 @@ type FanBearing
   | FanBearingUnpublished
 
 type FanPublishedOperatingPoint {
-  duty: Percent
-  speed: RevolutionsPerMinute
-  sound_pressure: AWeightedSoundPressureLevel?
+  duty: std.measure.Percent
+  speed: std.measure.RevolutionsPerMinute
+  sound_pressure: extdeps.units.iec_61672.AWeightedSoundPressureLevel?
 }
 
 type FanSoundPressureResult
-  = FanSoundPressurePublished { level: AWeightedSoundPressureLevel }
-  | FanSoundPressureNotPublishedAtSpeed { speed: RevolutionsPerMinute }
-  | FanSoundPressureUnderdetermined { published_level_count: PublishedLevelCount }
+  = FanSoundPressurePublished { level: extdeps.units.iec_61672.AWeightedSoundPressureLevel }
+  | FanSoundPressureNotPublishedAtSpeed { speed: std.measure.RevolutionsPerMinute }
+  | FanSoundPressureUnderdetermined { published_level_count: std.measure.PublishedLevelCount }
 
 type FanAcousticEvidence
-  = FanAcousticLawFittable { published_level_count: PublishedLevelCount }
-  | FanAcousticTwoPointLawAssumed { published_level_count: PublishedLevelCount }
-  | FanAcousticUnderdetermined { published_level_count: PublishedLevelCount }
+  = FanAcousticLawFittable { published_level_count: std.measure.PublishedLevelCount }
+  | FanAcousticTwoPointLawAssumed { published_level_count: std.measure.PublishedLevelCount }
+  | FanAcousticUnderdetermined { published_level_count: std.measure.PublishedLevelCount }
 
 type FanPublishedSpeedRange
-  = FanSpeedRangePublished { nonzero_minimum: RevolutionsPerMinute, maximum: RevolutionsPerMinute }
+  = FanSpeedRangePublished { nonzero_minimum: std.measure.RevolutionsPerMinute, maximum: std.measure.RevolutionsPerMinute }
   | FanSpeedRangeUnpublished
 
 type FanPublishedStopBehavior
-  = FanStopsBelowPwm { threshold: Percent }
+  = FanStopsBelowPwm { threshold: std.measure.Percent }
   | FanStopBehaviorUnpublished
 
 type FanMaximumSpeed
-  = FanMaximumSpeedKnown { speed: RevolutionsPerMinute }
+  = FanMaximumSpeedKnown { speed: std.measure.RevolutionsPerMinute }
   | FanMaximumSpeedUnpublished
 
 type FanFreeAirFlow
-  = FreeAirFlowPublished { flow: MillilitrePerSecond, standing: CitedFigureStanding }
-  | FreeAirFlowUnread { read_obligation: NonEmptyStr }
+  = FreeAirFlowPublished { flow: std.measure.MillilitrePerSecond, standing: extdeps.external_authority.CitedFigureStanding }
+  | FreeAirFlowUnread { read_obligation: std.types.NonEmptyStr }
 
 type FanCatalogRow {
-  model: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  frame_size: Millimeter
+  model: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  frame_size: std.measure.Millimeter
   bearing: FanBearing
   pwm_controlled: Bool
-  published_points: List<FanPublishedOperatingPoint>
+  published_points: std.types.List<FanPublishedOperatingPoint>
   published_speed_range: FanPublishedSpeedRange
   published_stop_behavior: FanPublishedStopBehavior
   free_air_flow: FanFreeAirFlow
@@ -86,8 +78,8 @@ fn fan_point_has_level(point: FanPublishedOperatingPoint) -> Bool {
   }
 }
 
-fn fan_published_level_count(row: FanCatalogRow) -> PublishedLevelCount {
-  published_level_count(count: fold(
+fn fan_published_level_count(row: FanCatalogRow) -> std.measure.PublishedLevelCount {
+  std.measure.published_level_count(count: fold(
     row.published_points,
     init: 0,
     f: (acc, point) => if fan_point_has_level(point: point) { acc + 1 } else { acc },
@@ -96,10 +88,10 @@ fn fan_published_level_count(row: FanCatalogRow) -> PublishedLevelCount {
 
 fn fan_acoustic_evidence(row: FanCatalogRow) -> FanAcousticEvidence {
   let n = fan_published_level_count(row: row)
-  if published_level_count_value(c: n) >= 3 {
+  if std.measure.published_level_count_value(c: n) >= 3 {
     FanAcousticLawFittable { published_level_count: n }
   } else {
-    if published_level_count_value(c: n) == 2 {
+    if std.measure.published_level_count_value(c: n) == 2 {
       FanAcousticTwoPointLawAssumed { published_level_count: n }
     } else {
       FanAcousticUnderdetermined { published_level_count: n }
@@ -114,11 +106,11 @@ fn fan_speed_range_maximum(range: FanPublishedSpeedRange) -> FanMaximumSpeed {
   }
 }
 
-fn fan_maximum_speed_over(acc: FanMaximumSpeed, candidate: RevolutionsPerMinute) -> FanMaximumSpeed {
+fn fan_maximum_speed_over(acc: FanMaximumSpeed, candidate: std.measure.RevolutionsPerMinute) -> FanMaximumSpeed {
   match acc {
     FanMaximumSpeedUnpublished => FanMaximumSpeedKnown { speed: candidate }
     FanMaximumSpeedKnown { speed } =>
-      if rpm_count(candidate) > rpm_count(speed) {
+      if std.measure.rpm_count(candidate) > std.measure.rpm_count(speed) {
         FanMaximumSpeedKnown { speed: candidate }
       } else {
         FanMaximumSpeedKnown { speed: speed }
@@ -135,9 +127,9 @@ fn fan_max_speed(row: FanCatalogRow) -> FanMaximumSpeed {
 }
 
 fn fan_level_at_published_speed_rec(
-  points: List<FanPublishedOperatingPoint>,
-  speed: RevolutionsPerMinute,
-) -> AWeightedSoundPressureLevel? {
+  points: std.types.List<FanPublishedOperatingPoint>,
+  speed: std.measure.RevolutionsPerMinute,
+) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel? {
   fold(
     points,
     init: none,
@@ -145,7 +137,7 @@ fn fan_level_at_published_speed_rec(
       match acc {
         Present { value } => Present { value: value }
         none =>
-          if rpm_count(point.speed) == rpm_count(speed) {
+          if std.measure.rpm_count(point.speed) == std.measure.rpm_count(speed) {
             point.sound_pressure
           } else {
             none
@@ -156,7 +148,7 @@ fn fan_level_at_published_speed_rec(
 
 fn fan_sound_pressure_at(
   row: FanCatalogRow,
-  speed: RevolutionsPerMinute,
+  speed: std.measure.RevolutionsPerMinute,
 ) -> FanSoundPressureResult {
   match fan_acoustic_evidence(row: row) {
     FanAcousticUnderdetermined { published_level_count } =>
@@ -183,22 +175,22 @@ fn fan_evidence_is_anchored(evidence: FanAcousticEvidence) -> Bool {
 }
 
 type FanMountingPattern sole_constructor {
-  frame_edge: Micrometer
-  hole_pitch: Micrometer
-  hole_clearance_diameter: Micrometer
+  frame_edge: std.measure.Micrometer
+  hole_pitch: std.measure.Micrometer
+  hole_clearance_diameter: std.measure.Micrometer
   evidence: FanMechanicalEvidence
 }
 
 type FanMechanicalEvidence
-  = ConventionUnverified { convention: NonEmptyStr }
-  | ReadFromVendorDrawing { authority: ExternalAuthority }
-  | RelayedFromVendorDocument { document: NonEmptyStr }
-  | MeasuredFromHeldPart { measured_by: NonEmptyStr }
+  = ConventionUnverified { convention: std.types.NonEmptyStr }
+  | ReadFromVendorDrawing { authority: extdeps.external_authority.ExternalAuthority }
+  | RelayedFromVendorDocument { document: std.types.NonEmptyStr }
+  | MeasuredFromHeldPart { measured_by: std.types.NonEmptyStr }
 
 fn fan_mounting_pattern(
-  frame_edge: Micrometer,
-  hole_pitch: Micrometer,
-  hole_clearance_diameter: Micrometer,
+  frame_edge: std.measure.Micrometer,
+  hole_pitch: std.measure.Micrometer,
+  hole_clearance_diameter: std.measure.Micrometer,
   evidence: FanMechanicalEvidence,
 ) -> FanMountingPattern {
   FanMountingPattern {
@@ -219,40 +211,40 @@ fn fan_mounting_pattern_is_verified(p: FanMountingPattern) -> Bool {
 }
 
 type RadialBlowerEnvelope {
-  vendor: Vendor<Hardware>
-  model: NonEmptyStr
-  housing_length: Micrometer
-  housing_depth: Micrometer
-  thickness: Micrometer
-  thickness_tolerance: Micrometer
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  model: std.types.NonEmptyStr
+  housing_length: std.measure.Micrometer
+  housing_depth: std.measure.Micrometer
+  thickness: std.measure.Micrometer
+  thickness_tolerance: std.measure.Micrometer
   mounting_hole_count: Int
-  mounting_hole_diameter: Micrometer
+  mounting_hole_diameter: std.measure.Micrometer
 }
 
 type RadialBlowerHousingEdge = BlowerLengthEdge | BlowerDepthEdge
 
 type RadialBlowerOutlet {
   edge: RadialBlowerHousingEdge
-  opening_along_edge: Micrometer
-  opening_across_thickness: Micrometer
-  frame_along_edge: Micrometer
-  frame_along_edge_tolerance: Micrometer
+  opening_along_edge: std.measure.Micrometer
+  opening_across_thickness: std.measure.Micrometer
+  frame_along_edge: std.measure.Micrometer
+  frame_along_edge_tolerance: std.measure.Micrometer
 }
 
 type RadialBlowerMountingHole {
-  from_outlet_edge: Micrometer
-  from_outlet_corner: Micrometer
-  position_tolerance: Micrometer
+  from_outlet_edge: std.measure.Micrometer
+  from_outlet_corner: std.measure.Micrometer
+  position_tolerance: std.measure.Micrometer
 }
 
 type RadialBlowerRating {
-  rated_voltage: Millivolt
-  operating_voltage_low: Millivolt
-  operating_voltage_high: Millivolt
-  rated_current: Milliampere
-  input_power: Milliwatt
-  speed: RevolutionsPerMinute
-  free_air_flow: MillilitrePerSecond
-  zero_flow_pressure: Pascal
-  sound_pressure: AWeightedSoundPressureLevel
+  rated_voltage: std.measure.Millivolt
+  operating_voltage_low: std.measure.Millivolt
+  operating_voltage_high: std.measure.Millivolt
+  rated_current: std.measure.Milliampere
+  input_power: std.measure.Milliwatt
+  speed: std.measure.RevolutionsPerMinute
+  free_air_flow: std.measure.MillilitrePerSecond
+  zero_flow_pressure: std.measure.Pascal
+  sound_pressure: extdeps.units.iec_61672.AWeightedSoundPressureLevel
 }

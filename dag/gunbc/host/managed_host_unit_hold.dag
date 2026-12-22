@@ -1,144 +1,85 @@
 module gunbc.host.managed_host_unit_hold
 
-import gunbc.process_hold_identity {
-  process_hold_text, process_hold_owner_read, ProcessHoldOwnerRead, ProcessHoldOwnerNamesNoProcess, ProcessHoldOwnerProcessUndecodable, self_process_identity, SelfIdentified, SelfUnidentified, holder_process_liveness,
-}
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.durable_compare_and_set { CasGeneration }
-import std.optional { Present, Absent }
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation, DurableHoldReleaseRefusal,
-  HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
-  HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
-  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-  DurableHoldRecoveryRefusal, Fence, hold_fence_of, DurableHoldRef,
-  HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable, HoldRecoverySlotMoved,
-  HoldRecoveryReportForAnotherHolder, HoldRecoveryReportAboutAnotherHold, HoldRecoverySlotUndecodable, HoldRecoveryObservationUnavailable,
-}
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.algebra { trim }
-import std.list { distinct_by_key }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity, process_identity_eq }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.tools.gnu_coreutils { readlink_command }
-import extdeps.linux.proc_pid_stat {
-  proc_pid_stat_start_time, StartTimeObserved, StartTimeCommUnterminated, StartTimeFieldAbsent, StartTimeUnparseable,
-  proc_pid_stat_pid, PidObserved, PidUnparseable,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_exact_read, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-  FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleaseOutcome,
-  FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
-  FileHoldRecoveryPlanned, FileHoldRecoveryNotEligible, file_hold_recovery_assess,
-  file_hold_recover_dead_holder, FileHoldDeadHolderRecovery, FileHoldDeadHolderRecovered,
-  FileHoldDeadHolderHolderLive, FileHoldDeadHolderHolderUnobservable, FileHoldDeadHolderNotEligible,
-  FileHoldDeadHolderReleaseLost, FileHoldDeadHolderReleaseStoreUnavailable, FileHoldDeadHolderReleaseKeyNotAddressable,
-}
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import std.decl_ref { decl_ref }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.host.managed_host { ManagedHost, OrdinaryMember, MemberUnderDeclaredDrop, managed_host_memberships, managed_membership_for_handle }
-import gunbc.host.host_maintenance_hold_reason {
-  ResetUnitHold, ResetNoUnitHold, ResetUnitHoldRequired, maintenance_hold_reason_env, unit_hold_decision,
-}
-import extdeps.tools.hostname
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot, registered_host_handle }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path, host_state_tree }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse }
-import extdeps.posix.identity { PosixOwnerNames }
 
-type UnitHoldSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type UnitHoldSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data unit_hold_slots: UnitHoldSlotsDeclaration = UnitHoldSlotsDeclaration {
-  member: "unit-holds" as NonEmptyStr,
-  mode: DirectoryOwnerAllEveryoneTraverse,
+  member: "unit-holds" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
 }
 
-fn unit_hold_store_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", unit_hold_slots.member as String], "") as NonEmptyStr
+fn unit_hold_store_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", unit_hold_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type UnitHoldStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type UnitHoldStoreReading
   = UnitHoldStoreReady { store: UnitHoldStore }
   | UnitHoldStoreUnready { detail: String }
 
-fn unit_hold_store(tree: HostStateTree) -> UnitHoldStoreReading {
+fn unit_hold_store(tree: gunbc.host_state_root.HostStateTree) -> UnitHoldStoreReading {
   let root = unit_hold_store_path(tree: tree)
-  let listing = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => UnitHoldStoreUnready { detail: join(["the unit hold store's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => UnitHoldStoreUnready { detail: join(["the unit hold store's directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => UnitHoldStoreReady { store: UnitHoldStore { root: root } }
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => UnitHoldStoreUnready { detail: join(["the unit hold store's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => UnitHoldStoreUnready { detail: join(["the unit hold store's directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => UnitHoldStoreReady { store: UnitHoldStore { root: root } }
   }
 }
 
 fn unit_hold_store_on_production_host() -> UnitHoldStoreReading {
-  unit_hold_store(tree: host_state_tree())
+  unit_hold_store(tree: gunbc.host_state_root.host_state_tree())
 }
 
-fn unit_hold_store_directory(tree: HostStateTree, owner: PosixOwnerNames) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn unit_hold_store_directory(tree: gunbc.host_state_root.HostStateTree, owner: extdeps.posix.identity.PosixOwnerNames) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: unit_hold_slots.member,
-    path: unit_hold_store_path(tree: tree) as String as FilePath,
+    path: unit_hold_store_path(tree: tree) as String as std.types.FilePath,
     owner: owner,
     mode: unit_hold_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
 type AdmittedUnitHoldSubject sole_constructor {
-  host: ManagedHost
-  key: NonEmptyStr
-  store_host: NonEmptyStr
+  host: gunbc.host.managed_host.ManagedHost
+  key: std.types.NonEmptyStr
+  store_host: std.types.NonEmptyStr
 }
 
 type UnitHoldAdmission
   = UnitHoldSubjectAdmitted { subject: AdmittedUnitHoldSubject }
-  | UnitHoldNotRequired { host: HostIdentity }
-  | UnitHoldUndecided { host: HostIdentity }
+  | UnitHoldNotRequired { host: product.host_identity.HostIdentity }
+  | UnitHoldUndecided { host: product.host_identity.HostIdentity }
 
-fn admit_unit_hold_subject(host: ManagedHost) -> UnitHoldAdmission {
-  unit_hold_subject_under(host: host, decision: unit_hold_decision(host: host.host))
+fn admit_unit_hold_subject(host: gunbc.host.managed_host.ManagedHost) -> UnitHoldAdmission {
+  unit_hold_subject_under(host: host, decision: gunbc.host.host_maintenance_hold_reason.unit_hold_decision(host: host.host))
 }
 
-fn unit_hold_subject_under(host: ManagedHost, decision: ResetUnitHold?) -> UnitHoldAdmission
+fn unit_hold_subject_under(host: gunbc.host.managed_host.ManagedHost, decision: gunbc.host.host_maintenance_hold_reason.ResetUnitHold?) -> UnitHoldAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "admit_unit_hold_subject"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_unit_hold_is_refused_and_has_no_store"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_held_host_with_no_reason_variable_is_refused_for_maintenance"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_store_host_with_no_allocated_hostname_refuses_the_executor"),
-    decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_hold_decision_is_undecided_and_refused"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "admit_unit_hold_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_unit_hold_is_refused_and_has_no_store"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_held_host_with_no_reason_variable_is_refused_for_maintenance"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_store_host_with_no_allocated_hostname_refuses_the_executor"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.managed_host_unit_hold_witness", decl_name: "w_a_managed_host_with_no_hold_decision_is_undecided_and_refused"),
   ]
 {
   match decision {
-    Absent => UnitHoldUndecided { host: host.host }
-    Present { value: d } =>
+    std.optional.Absent => UnitHoldUndecided { host: host.host }
+    std.optional.Present { value: d } =>
       match d {
-        ResetUnitHoldRequired { key: k, store_host: s } =>
+        gunbc.host.host_maintenance_hold_reason.ResetUnitHoldRequired { key: k, store_host: s } =>
           UnitHoldSubjectAdmitted { subject: AdmittedUnitHoldSubject { host: host, key: k, store_host: s } }
-        ResetNoUnitHold => UnitHoldNotRequired { host: host.host }
+        gunbc.host.host_maintenance_hold_reason.ResetNoUnitHold => UnitHoldNotRequired { host: host.host }
       }
   }
 }
 
-fn unit_hold_admission_host(admission: UnitHoldAdmission) -> HostIdentity {
+fn unit_hold_admission_host(admission: UnitHoldAdmission) -> product.host_identity.HostIdentity {
   match admission {
     UnitHoldSubjectAdmitted { subject: s } => s.host.host
     UnitHoldNotRequired { host: h } => h
@@ -148,11 +89,11 @@ fn unit_hold_admission_host(admission: UnitHoldAdmission) -> HostIdentity {
 
 type UnitHoldHostAdmission
   = UnitHoldHostAdmitted { subject: AdmittedUnitHoldSubject }
-  | UnitHoldHostNotManaged { host: NonEmptyStr }
-  | UnitHoldHostNotRequired { host: HostIdentity }
-  | UnitHoldHostUndecided { host: HostIdentity }
+  | UnitHoldHostNotManaged { host: std.types.NonEmptyStr }
+  | UnitHoldHostNotRequired { host: product.host_identity.HostIdentity }
+  | UnitHoldHostUndecided { host: product.host_identity.HostIdentity }
 
-fn unit_hold_admission_in(admissions: List<UnitHoldAdmission>, host: NonEmptyStr) -> UnitHoldHostAdmission {
+fn unit_hold_admission_in(admissions: std.types.List<UnitHoldAdmission>, host: std.types.NonEmptyStr) -> UnitHoldHostAdmission {
   fold(
     admissions,
     init: UnitHoldHostNotManaged { host: host },
@@ -174,31 +115,31 @@ fn unit_hold_admission_in(admissions: List<UnitHoldAdmission>, host: NonEmptyStr
   )
 }
 
-fn unit_hold_admission_for(host: NonEmptyStr) -> UnitHoldHostAdmission {
-  match managed_membership_for_handle(raw: host as String) {
-    Absent => UnitHoldHostNotManaged { host: host }
-    Present { value: m } =>
+fn unit_hold_admission_for(host: std.types.NonEmptyStr) -> UnitHoldHostAdmission {
+  match gunbc.host.managed_host.managed_membership_for_handle(raw: host as String) {
+    std.optional.Absent => UnitHoldHostNotManaged { host: host }
+    std.optional.Present { value: m } =>
       match m {
-        OrdinaryMember { host: h } => unit_hold_admission_in(admissions: [admit_unit_hold_subject(host: h)], host: host)
-        MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
+        gunbc.host.managed_host.OrdinaryMember { host: h } => unit_hold_admission_in(admissions: [admit_unit_hold_subject(host: h)], host: host)
+        gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
           unit_hold_admission_in(admissions: [admit_unit_hold_subject(host: h)], host: host)
       }
   }
 }
 
-fn unit_hold_host_admission_refusal(admission: UnitHoldHostAdmission) -> NonEmptyStr? {
+fn unit_hold_host_admission_refusal(admission: UnitHoldHostAdmission) -> std.types.NonEmptyStr? {
   match admission {
     UnitHoldHostAdmitted { subject: _ } => none
     UnitHoldHostNotManaged { host: h } =>
-      Present { value: join(["'", h as String, "' is not a managed host (gunbc.host.managed_host managed_hosts has no row for it), so it has no unit hold; nothing was taken, released or written"], "") as NonEmptyStr }
+      std.optional.Present { value: join(["'", h as String, "' is not a managed host (gunbc.host.managed_host managed_hosts has no row for it), so it has no unit hold; nothing was taken, released or written"], "") as std.types.NonEmptyStr }
     UnitHoldHostNotRequired { host: h } =>
-      Present { value: join(["managed host '", h as String, "' declares no unit hold (ResetNoUnitHold), so there is no hold slot for it; nothing was taken, released or written"], "") as NonEmptyStr }
+      std.optional.Present { value: join(["managed host '", h as String, "' declares no unit hold (ResetNoUnitHold), so there is no hold slot for it; nothing was taken, released or written"], "") as std.types.NonEmptyStr }
     UnitHoldHostUndecided { host: h } =>
-      Present { value: join(["managed host '", h as String, "' has no unit hold decision (gunbc.host.host_maintenance_hold_reason unit_hold_decision has no row for it), and an undecided host is never driven as if it needed no hold; nothing was taken, released or written"], "") as NonEmptyStr }
+      std.optional.Present { value: join(["managed host '", h as String, "' has no unit hold decision (gunbc.host.host_maintenance_hold_reason unit_hold_decision has no row for it), and an undecided host is never driven as if it needed no hold; nothing was taken, released or written"], "") as std.types.NonEmptyStr }
   }
 }
 
-fn unit_hold_named_store_hosts_reversed(admissions: List<UnitHoldAdmission>) -> List<NonEmptyStr> {
+fn unit_hold_named_store_hosts_reversed(admissions: std.types.List<UnitHoldAdmission>) -> std.types.List<std.types.NonEmptyStr> {
   fold(
     admissions,
     init: [],
@@ -210,77 +151,77 @@ fn unit_hold_named_store_hosts_reversed(admissions: List<UnitHoldAdmission>) -> 
   )
 }
 
-fn unit_hold_store_hosts_of(admissions: List<UnitHoldAdmission>) -> List<NonEmptyStr> {
-  distinct_by_key(xs: reverse(unit_hold_named_store_hosts_reversed(admissions: admissions)), key: fn(h) { h as String })
+fn unit_hold_store_hosts_of(admissions: std.types.List<UnitHoldAdmission>) -> std.types.List<std.types.NonEmptyStr> {
+  std.list.distinct_by_key(xs: reverse(unit_hold_named_store_hosts_reversed(admissions: admissions)), key: fn(h) { h as String })
 }
 
-fn unit_hold_store_hosts() -> List<NonEmptyStr> {
+fn unit_hold_store_hosts() -> std.types.List<std.types.NonEmptyStr> {
   unit_hold_store_hosts_of(
     admissions: fold(
-      managed_host_memberships(),
+      gunbc.host.managed_host.managed_host_memberships(),
       init: [],
       f: (acc, m) => match m {
-        OrdinaryMember { host: h } => concat(acc, [admit_unit_hold_subject(host: h)])
-        MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } => concat(acc, [admit_unit_hold_subject(host: h)])
+        gunbc.host.managed_host.OrdinaryMember { host: h } => concat(acc, [admit_unit_hold_subject(host: h)])
+        gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } => concat(acc, [admit_unit_hold_subject(host: h)])
       },
     ),
   )
 }
 
 type UnitHoldStoreExecutorDecision
-  = UnitHoldExecutorIsStoreHost { observed: NonEmptyStr }
-  | UnitHoldExecutorElsewhere { observed: NonEmptyStr, store_host: NonEmptyStr, allocated: NonEmptyStr }
-  | UnitHoldStoreHostUnallocated { store_host: NonEmptyStr }
-  | UnitHoldExecutorUnread { store_host: NonEmptyStr }
+  = UnitHoldExecutorIsStoreHost { observed: std.types.NonEmptyStr }
+  | UnitHoldExecutorElsewhere { observed: std.types.NonEmptyStr, store_host: std.types.NonEmptyStr, allocated: std.types.NonEmptyStr }
+  | UnitHoldStoreHostUnallocated { store_host: std.types.NonEmptyStr }
+  | UnitHoldExecutorUnread { store_host: std.types.NonEmptyStr }
 
 fn unit_hold_store_executor_decision(subject: AdmittedUnitHoldSubject, observed: String?) -> UnitHoldStoreExecutorDecision {
-  let name = match registered_host_handle(raw: subject.store_host as String) {
-    Absent => none
-    Present { value: host } => canonical_hostname_for_fleet_slot(fleet_slot: host)
+  let name = match gunbc.hostname_allocation.registered_host_handle(raw: subject.store_host as String) {
+    std.optional.Absent => none
+    std.optional.Present { value: host } => gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host)
   }
   match name {
-    Absent => UnitHoldStoreHostUnallocated { store_host: subject.store_host }
-    Present { value: allocated } =>
+    std.optional.Absent => UnitHoldStoreHostUnallocated { store_host: subject.store_host }
+    std.optional.Present { value: allocated } =>
       match observed {
-        Absent => UnitHoldExecutorUnread { store_host: subject.store_host }
-        Present { value: raw } =>
-          if trim(s: raw) == "" {
+        std.optional.Absent => UnitHoldExecutorUnread { store_host: subject.store_host }
+        std.optional.Present { value: raw } =>
+          if std.algebra.trim(s: raw) == "" {
             UnitHoldExecutorUnread { store_host: subject.store_host }
-          } else if trim(s: raw) == (allocated as String) {
-            UnitHoldExecutorIsStoreHost { observed: trim(s: raw) as NonEmptyStr }
+          } else if std.algebra.trim(s: raw) == (allocated as String) {
+            UnitHoldExecutorIsStoreHost { observed: std.algebra.trim(s: raw) as std.types.NonEmptyStr }
           } else {
-            UnitHoldExecutorElsewhere { observed: trim(s: raw) as NonEmptyStr, store_host: subject.store_host, allocated: allocated as String as NonEmptyStr }
+            UnitHoldExecutorElsewhere { observed: std.algebra.trim(s: raw) as std.types.NonEmptyStr, store_host: subject.store_host, allocated: allocated as String as std.types.NonEmptyStr }
           }
       }
   }
 }
 
-fn unit_hold_store_executor_refusal(key: NonEmptyStr, decision: UnitHoldStoreExecutorDecision) -> NonEmptyStr? {
+fn unit_hold_store_executor_refusal(key: std.types.NonEmptyStr, decision: UnitHoldStoreExecutorDecision) -> std.types.NonEmptyStr? {
   match decision {
     UnitHoldExecutorIsStoreHost { observed: _ } => none
     UnitHoldExecutorElsewhere { observed: o, store_host: h, allocated: a } =>
-      Present { value: join(["the unit hold store for '", key as String, "' is on '", h as String, "' (hostname '", a as String, "'), and this process observes its own host as '", o as String, "'; a hold taken or released here would act on a store nobody reads; nothing was read or written"], "") as NonEmptyStr }
+      std.optional.Present { value: join(["the unit hold store for '", key as String, "' is on '", h as String, "' (hostname '", a as String, "'), and this process observes its own host as '", o as String, "'; a hold taken or released here would act on a store nobody reads; nothing was read or written"], "") as std.types.NonEmptyStr }
     UnitHoldStoreHostUnallocated { store_host: h } =>
-      Present { value: join(["the unit hold store for '", key as String, "' is on '", h as String, "', which has no hostname allocated in gunbc.hostname_allocation, so this process cannot establish that it runs there; nothing was read or written"], "") as NonEmptyStr }
+      std.optional.Present { value: join(["the unit hold store for '", key as String, "' is on '", h as String, "', which has no hostname allocated in gunbc.hostname_allocation, so this process cannot establish that it runs there; nothing was read or written"], "") as std.types.NonEmptyStr }
     UnitHoldExecutorUnread { store_host: h } =>
-      Present { value: join(["the unit hold store for '", key as String, "' is on '", h as String, "', and this process could not read its own short hostname, so it cannot establish that it runs there; nothing was read or written"], "") as NonEmptyStr }
+      std.optional.Present { value: join(["the unit hold store for '", key as String, "' is on '", h as String, "', and this process could not read its own short hostname, so it cannot establish that it runs there; nothing was read or written"], "") as std.types.NonEmptyStr }
   }
 }
 
 type UnitHoldStoreExecutor sole_constructor {
   subject: AdmittedUnitHoldSubject
-  observed_hostname: NonEmptyStr
+  observed_hostname: std.types.NonEmptyStr
   store: UnitHoldStore
 }
 
 type UnitHoldStoreExecutorStanding
   = UnitHoldOnStoreHost { executor: UnitHoldStoreExecutor }
-  | UnitHoldNotOnStoreHost { reason: NonEmptyStr }
+  | UnitHoldNotOnStoreHost { reason: std.types.NonEmptyStr }
   | UnitHoldStoreUnreadyOnExecutor { detail: String }
 
-fn unit_hold_store_executor(subject: AdmittedUnitHoldSubject, tree: HostStateTree) -> UnitHoldStoreExecutorStanding {
-  let read = os.Hostname.ReadShort()
-  let observed = if read.success { Present { value: read.value } } else { none }
+fn unit_hold_store_executor(subject: AdmittedUnitHoldSubject, tree: gunbc.host_state_root.HostStateTree) -> UnitHoldStoreExecutorStanding {
+  let read = extdeps.tools.hostname.os.Hostname.ReadShort()
+  let observed = if read.success { std.optional.Present { value: read.value } } else { none }
   let decision = unit_hold_store_executor_decision(subject: subject, observed: observed)
   match decision {
     UnitHoldExecutorIsStoreHost { observed: o } =>
@@ -294,16 +235,16 @@ fn unit_hold_store_executor(subject: AdmittedUnitHoldSubject, tree: HostStateTre
   }
 }
 
-fn unit_hold_not_on_store_host(key: NonEmptyStr, decision: UnitHoldStoreExecutorDecision) -> UnitHoldStoreExecutorStanding {
+fn unit_hold_not_on_store_host(key: std.types.NonEmptyStr, decision: UnitHoldStoreExecutorDecision) -> UnitHoldStoreExecutorStanding {
   match unit_hold_store_executor_refusal(key: key, decision: decision) {
-    Present { value: r } => UnitHoldNotOnStoreHost { reason: r }
-    Absent => UnitHoldNotOnStoreHost { reason: "unit hold store executor decision unclassified; nothing was read or written" as NonEmptyStr }
+    std.optional.Present { value: r } => UnitHoldNotOnStoreHost { reason: r }
+    std.optional.Absent => UnitHoldNotOnStoreHost { reason: "unit hold store executor decision unclassified; nothing was read or written" as std.types.NonEmptyStr }
   }
 }
 
 type ProcessHeldRunKind = BootRunKind | KvmObserverProbeKind | QualificationRunKind
 
-data process_held_run_kinds: List<ProcessHeldRunKind> = [BootRunKind, KvmObserverProbeKind, QualificationRunKind]
+data process_held_run_kinds: std.types.List<ProcessHeldRunKind> = [BootRunKind, KvmObserverProbeKind, QualificationRunKind]
 
 fn process_held_run_tag(k: ProcessHeldRunKind) -> String {
   match k {
@@ -322,9 +263,9 @@ fn process_held_run_noun(k: ProcessHeldRunKind) -> String {
 }
 
 type UnitHoldOwner
-  = OperatorMaintenance { reason: NonEmptyStr }
-  | ProcessHeldRun { kind: ProcessHeldRunKind, run_id: NonEmptyStr, process: ProcessIdentity, pid_namespace: NonEmptyStr }
-  | HostResetReturn { attempt: NonEmptyStr }
+  = OperatorMaintenance { reason: std.types.NonEmptyStr }
+  | ProcessHeldRun { kind: ProcessHeldRunKind, run_id: std.types.NonEmptyStr, process: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr }
+  | HostResetReturn { attempt: std.types.NonEmptyStr }
 
 fn unit_hold_owner_tag(o: UnitHoldOwner) -> String {
   match o {
@@ -338,13 +279,13 @@ fn unit_hold_owner_tag(o: UnitHoldOwner) -> String {
 fn unit_hold_owner_detail(o: UnitHoldOwner) -> String {
   match o {
     OperatorMaintenance { reason: r } => r as String
-    ProcessHeldRun { kind: _, run_id: r, process: p, pid_namespace: n } => concat(r as String, process_hold_text(p: p, pid_namespace: n))
+    ProcessHeldRun { kind: _, run_id: r, process: p, pid_namespace: n } => concat(r as String, gunbc.process_hold_identity.process_hold_text(p: p, pid_namespace: n))
     HostResetReturn { attempt: a } => a as String
   }
 }
 
-fn unit_hold_owner_ref(o: UnitHoldOwner) -> DurableHoldOwnerRef {
-  concat(unit_hold_owner_tag(o: o), unit_hold_owner_detail(o: o)) as DurableHoldOwnerRef
+fn unit_hold_owner_ref(o: UnitHoldOwner) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  concat(unit_hold_owner_tag(o: o), unit_hold_owner_detail(o: o)) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
 fn unit_hold_owner_label(o: UnitHoldOwner) -> String {
@@ -359,214 +300,214 @@ type UnitHoldOwnerDecode
   = UnitHoldOwnerDecoded { owner: UnitHoldOwner }
   | UnitHoldOwnerUnrecognized { raw: String }
 
-fn unit_hold_owner_detail_after(raw: String, tag: String) -> NonEmptyStr? {
+fn unit_hold_owner_detail_after(raw: String, tag: String) -> std.types.NonEmptyStr? {
   let rest = substring(s: raw, start: string_length(tag), end: string_length(raw))
-  if rest == "" { none } else { Present { value: rest as NonEmptyStr } }
+  if rest == "" { none } else { std.optional.Present { value: rest as std.types.NonEmptyStr } }
 }
 
 fn decode_process_held_run(raw: String, kind: ProcessHeldRunKind) -> UnitHoldOwnerDecode {
   match unit_hold_owner_detail_after(raw: raw, tag: process_held_run_tag(k: kind)) {
-    Absent => UnitHoldOwnerUnrecognized { raw: raw }
-    Present { value: d } => {
-      match process_hold_owner_read(owner: d as String) {
-        ProcessHoldOwnerRead { head: id, holder: h } => UnitHoldOwnerDecoded { owner: ProcessHeldRun { kind: kind, run_id: id, process: h.process, pid_namespace: h.pid_namespace } }
-        ProcessHoldOwnerNamesNoProcess => UnitHoldOwnerUnrecognized { raw: raw }
-        ProcessHoldOwnerProcessUndecodable => UnitHoldOwnerUnrecognized { raw: raw }
+    std.optional.Absent => UnitHoldOwnerUnrecognized { raw: raw }
+    std.optional.Present { value: d } => {
+      match gunbc.process_hold_identity.process_hold_owner_read(owner: d as String) {
+        gunbc.process_hold_identity.ProcessHoldOwnerRead { head: id, holder: h } => UnitHoldOwnerDecoded { owner: ProcessHeldRun { kind: kind, run_id: id, process: h.process, pid_namespace: h.pid_namespace } }
+        gunbc.process_hold_identity.ProcessHoldOwnerNamesNoProcess => UnitHoldOwnerUnrecognized { raw: raw }
+        gunbc.process_hold_identity.ProcessHoldOwnerProcessUndecodable => UnitHoldOwnerUnrecognized { raw: raw }
       }
     }
   }
 }
 
-fn decode_unit_hold_owner(owner: DurableHoldOwnerRef) -> UnitHoldOwnerDecode {
+fn decode_unit_hold_owner(owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> UnitHoldOwnerDecode {
   let raw = owner as String
-  let op = unit_hold_owner_tag(o: OperatorMaintenance { reason: "x" as NonEmptyStr })
-  let reset = unit_hold_owner_tag(o: HostResetReturn { attempt: "x" as NonEmptyStr })
+  let op = unit_hold_owner_tag(o: OperatorMaintenance { reason: "x" as std.types.NonEmptyStr })
+  let reset = unit_hold_owner_tag(o: HostResetReturn { attempt: "x" as std.types.NonEmptyStr })
   if starts_with(s: raw, prefix: op) {
-    match unit_hold_owner_detail_after(raw: raw, tag: op) { Present { value: d } => UnitHoldOwnerDecoded { owner: OperatorMaintenance { reason: d } }  Absent => UnitHoldOwnerUnrecognized { raw: raw } }
+    match unit_hold_owner_detail_after(raw: raw, tag: op) { std.optional.Present { value: d } => UnitHoldOwnerDecoded { owner: OperatorMaintenance { reason: d } }  std.optional.Absent => UnitHoldOwnerUnrecognized { raw: raw } }
   } else if starts_with(s: raw, prefix: reset) {
-    match unit_hold_owner_detail_after(raw: raw, tag: reset) { Present { value: d } => UnitHoldOwnerDecoded { owner: HostResetReturn { attempt: d } }  Absent => UnitHoldOwnerUnrecognized { raw: raw } }
+    match unit_hold_owner_detail_after(raw: raw, tag: reset) { std.optional.Present { value: d } => UnitHoldOwnerDecoded { owner: HostResetReturn { attempt: d } }  std.optional.Absent => UnitHoldOwnerUnrecognized { raw: raw } }
   } else {
     match first(filter(process_held_run_kinds, k => starts_with(s: raw, prefix: process_held_run_tag(k: k)))) {
-      Present { value: k } => decode_process_held_run(raw: raw, kind: k)
-      Absent => UnitHoldOwnerUnrecognized { raw: raw }
+      std.optional.Present { value: k } => decode_process_held_run(raw: raw, kind: k)
+      std.optional.Absent => UnitHoldOwnerUnrecognized { raw: raw }
     }
   }
 }
 
-fn host_reset_owner(attempt: NonEmptyStr) -> DurableHoldOwnerRef {
+fn host_reset_owner(attempt: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
   unit_hold_owner_ref(o: HostResetReturn { attempt: attempt })
 }
 
-fn operator_maintenance_owner(reason: NonEmptyStr) -> DurableHoldOwnerRef {
+fn operator_maintenance_owner(reason: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
   unit_hold_owner_ref(o: OperatorMaintenance { reason: reason })
 }
 
-fn boot_run_owner(run_id: NonEmptyStr, process: ProcessIdentity, pid_namespace: NonEmptyStr) -> DurableHoldOwnerRef {
+fn boot_run_owner(run_id: std.types.NonEmptyStr, process: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
   unit_hold_owner_ref(o: ProcessHeldRun { kind: BootRunKind, run_id: run_id, process: process, pid_namespace: pid_namespace })
 }
 
 type UnitHoldProof sole_constructor {
   subject: AdmittedUnitHoldSubject
-  owner: DurableHoldOwnerRef
-  generation: CasGeneration
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef
+  generation: std.durable_compare_and_set.CasGeneration
   store: UnitHoldStore
-  acquisition_fence: Fence
+  acquisition_fence: std.durable_fence.Fence
 }
 
 type UnitHoldAcquisition
   = UnitHeld { proof: UnitHoldProof }
-  | UnitHoldRefused { reason: NonEmptyStr }
+  | UnitHoldRefused { reason: std.types.NonEmptyStr }
 
-fn unit_hold_refusal(outcome: FileHoldAcquireOutcome) -> NonEmptyStr? {
+fn unit_hold_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> std.types.NonEmptyStr? {
   match outcome {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => none
-    FileHoldOccupied { slot_key: k, holder: h, generation: _ } =>
-      Present { value: join(["unit ", k as String, " is held by '", h as String, "'; no BMC actuation until it is released; controller untouched"], "") as NonEmptyStr }
-    FileHoldAcquireLost { slot_key: k } =>
-      Present { value: join(["lost the race for unit hold ", k as String, "; controller untouched"], "") as NonEmptyStr }
-    FileHoldAcquireStoreUnavailable { slot_key: k, cause: _ } =>
-      Present { value: join(["unit hold store unavailable for ", k as String, "; an unreadable interlock is not a released one; controller untouched"], "") as NonEmptyStr }
-    FileHoldSlotUndecodable { slot_key: k, generation: _, detail: d } =>
-      Present { value: join(["unit hold ", k as String, " undecodable (", d as String, "); controller untouched"], "") as NonEmptyStr }
-    FileHoldKeyNotSlotAddressable { slot_key: k } =>
-      Present { value: join(["unit hold key ", k as String, " is not slot-addressable; controller untouched"], "") as NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => none
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: k, holder: h, generation: _ } =>
+      std.optional.Present { value: join(["unit ", k as String, " is held by '", h as String, "'; no BMC actuation until it is released; controller untouched"], "") as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: k } =>
+      std.optional.Present { value: join(["lost the race for unit hold ", k as String, "; controller untouched"], "") as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: k, cause: _ } =>
+      std.optional.Present { value: join(["unit hold store unavailable for ", k as String, "; an unreadable interlock is not a released one; controller untouched"], "") as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: k, generation: _, detail: d } =>
+      std.optional.Present { value: join(["unit hold ", k as String, " undecodable (", d as String, "); controller untouched"], "") as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: k } =>
+      std.optional.Present { value: join(["unit hold key ", k as String, " is not slot-addressable; controller untouched"], "") as std.types.NonEmptyStr }
   }
 }
 
 type HolderLivenessRoute
-  = HolderObserveProcess { process: ProcessIdentity, pid_namespace: NonEmptyStr }
-  | HolderNotObservable { cause: NonEmptyStr }
+  = HolderObserveProcess { process: gunbc.build_cache.build_cache_instance.ProcessIdentity, pid_namespace: std.types.NonEmptyStr }
+  | HolderNotObservable { cause: std.types.NonEmptyStr }
 
-fn holder_liveness_route(holder: DurableHoldOwnerRef) -> HolderLivenessRoute {
+fn holder_liveness_route(holder: std.durable_exclusive_hold.DurableHoldOwnerRef) -> HolderLivenessRoute {
   match decode_unit_hold_owner(owner: holder) {
     UnitHoldOwnerDecoded { owner: ProcessHeldRun { kind: _, run_id: _, process: p, pid_namespace: n } } => HolderObserveProcess { process: p, pid_namespace: n }
     UnitHoldOwnerDecoded { owner: OperatorMaintenance { reason: _ } } =>
-      HolderNotObservable { cause: "an operator maintenance hold is not bound to a process; only the operator releases it" as NonEmptyStr }
+      HolderNotObservable { cause: "an operator maintenance hold is not bound to a process; only the operator releases it" as std.types.NonEmptyStr }
     UnitHoldOwnerDecoded { owner: HostResetReturn { attempt: _ } } =>
-      HolderNotObservable { cause: "a host reset-return hold names no process, so its holder cannot be observed" as NonEmptyStr }
+      HolderNotObservable { cause: "a host reset-return hold names no process, so its holder cannot be observed" as std.types.NonEmptyStr }
     UnitHoldOwnerUnrecognized { raw: _ } =>
-      HolderNotObservable { cause: "the holder's owner names no process this module can observe (it was written without one, or not by this module)" as NonEmptyStr }
+      HolderNotObservable { cause: "the holder's owner names no process this module can observe (it was written without one, or not by this module)" as std.types.NonEmptyStr }
   }
 }
 
 type DeadHolderRecovery
-  = DeadHolderRecovered { dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
-  | DeadHolderNotRecovered { reason: NonEmptyStr }
+  = DeadHolderRecovered { dead_holder: std.durable_exclusive_hold.DurableHoldOwnerRef, evidence: std.types.NonEmptyStr }
+  | DeadHolderNotRecovered { reason: std.types.NonEmptyStr }
 
-fn recovery_refusal_text(key: NonEmptyStr, r: DurableHoldRecoveryRefusal) -> NonEmptyStr {
+fn recovery_refusal_text(key: std.types.NonEmptyStr, r: std.durable_exclusive_hold.DurableHoldRecoveryRefusal) -> std.types.NonEmptyStr {
   let why = match r {
-    HoldRecoveryNothingHeld => "the slot was released before recovery"
-    HoldRecoveryHolderLive { generation: _, holder: h, evidence: e } => join(["is held by '", h as String, "', which is alive (", e as String, "); no BMC actuation until it is released"], "")
-    HoldRecoveryHolderUnobservable { generation: _, holder: h, cause: c } => join(["is held by '", h as String, "', whose liveness could not be observed (", c as String, "); an unobserved holder is not a dead one, so the hold stands"], "")
-    HoldRecoverySlotMoved { reported: _, observed: _ } => "moved while its holder was being observed; re-run"
-    HoldRecoveryReportForAnotherHolder { holder: h, reported: _ } => join(["changed hands to '", h as String, "' while its holder was being observed; re-run"], "")
-    HoldRecoveryReportAboutAnotherHold { presented: p, current: c } =>
+    std.durable_exclusive_hold.HoldRecoveryNothingHeld => "the slot was released before recovery"
+    std.durable_exclusive_hold.HoldRecoveryHolderLive { generation: _, holder: h, evidence: e } => join(["is held by '", h as String, "', which is alive (", e as String, "); no BMC actuation until it is released"], "")
+    std.durable_exclusive_hold.HoldRecoveryHolderUnobservable { generation: _, holder: h, cause: c } => join(["is held by '", h as String, "', whose liveness could not be observed (", c as String, "); an unobserved holder is not a dead one, so the hold stands"], "")
+    std.durable_exclusive_hold.HoldRecoverySlotMoved { reported: _, observed: _ } => "moved while its holder was being observed; re-run"
+    std.durable_exclusive_hold.HoldRecoveryReportForAnotherHolder { holder: h, reported: _ } => join(["changed hands to '", h as String, "' while its holder was being observed; re-run"], "")
+    std.durable_exclusive_hold.HoldRecoveryReportAboutAnotherHold { presented: p, current: c } =>
       join(["presents the fence of another resource '", p as String, "'; this slot currently fences '", c as String, "', so the report addresses another hold and recovery cannot proceed on it"], "")
-    HoldRecoverySlotUndecodable { generation: _, detail: d } => concat("became undecodable: ", d as String)
-    HoldRecoveryObservationUnavailable { cause: _ } => "could not be re-read for recovery; an unreadable interlock is not a released one"
+    std.durable_exclusive_hold.HoldRecoverySlotUndecodable { generation: _, detail: d } => concat("became undecodable: ", d as String)
+    std.durable_exclusive_hold.HoldRecoveryObservationUnavailable { cause: _ } => "could not be re-read for recovery; an unreadable interlock is not a released one"
   }
-  join(["unit ", key as String, " ", why, "; controller untouched"], "") as NonEmptyStr
+  join(["unit ", key as String, " ", why, "; controller untouched"], "") as std.types.NonEmptyStr
 }
 
-fn unit_hold_live_owner(holder: DurableHoldOwnerRef) -> DurableHoldHolderLiveness {
+fn unit_hold_live_owner(holder: std.durable_exclusive_hold.DurableHoldOwnerRef) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match holder_liveness_route(holder: holder) {
-    HolderObserveProcess { process: p, pid_namespace: n } => holder_process_liveness(p: p, pid_namespace: n)
-    HolderNotObservable { cause: c } => HolderLivenessUnobservable { cause: c }
+    HolderObserveProcess { process: p, pid_namespace: n } => gunbc.process_hold_identity.holder_process_liveness(p: p, pid_namespace: n)
+    HolderNotObservable { cause: c } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c }
   }
 }
 
-fn unit_hold_recover_dead_holder(store: UnitHoldStore, key: NonEmptyStr, holder: DurableHoldOwnerRef, generation: CasGeneration) -> DeadHolderRecovery
+fn unit_hold_recover_dead_holder(store: UnitHoldStore, key: std.types.NonEmptyStr, holder: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration) -> DeadHolderRecovery
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_acquire_on_store_host"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_acquire_on_store_host"),
   ]
 {
-  match file_hold_recover_dead_holder(root: store.root, slot_key: key, holder: holder, generation: generation, released_by: join(["recovered-dead-holder:", holder as String], "") as DurableHoldReleaseRef, live_owner: unit_hold_live_owner) {
-    FileHoldDeadHolderRecovered { dead_holder: h, evidence: e } => DeadHolderRecovered { dead_holder: h, evidence: e }
-    FileHoldDeadHolderHolderLive { holder: h, evidence: e } => DeadHolderNotRecovered { reason: recovery_refusal_text(key: key, r: HoldRecoveryHolderLive { generation: generation, holder: h, evidence: e }) }
-    FileHoldDeadHolderHolderUnobservable { holder: h, cause: c } => DeadHolderNotRecovered { reason: recovery_refusal_text(key: key, r: HoldRecoveryHolderUnobservable { generation: generation, holder: h, cause: c }) }
-    FileHoldDeadHolderNotEligible { refusal: r } => DeadHolderNotRecovered { reason: recovery_refusal_text(key: key, r: r) }
-    FileHoldDeadHolderReleaseLost => DeadHolderNotRecovered { reason: join(["unit ", key as String, " moved before the dead holder's hold was freed; re-run; controller untouched"], "") as NonEmptyStr }
-    FileHoldDeadHolderReleaseStoreUnavailable { cause: _ } => DeadHolderNotRecovered { reason: join(["unit hold store refused freeing the dead holder's hold on ", key as String, "; controller untouched"], "") as NonEmptyStr }
-    FileHoldDeadHolderReleaseKeyNotAddressable => DeadHolderNotRecovered { reason: join(["unit hold key ", key as String, " is not slot-addressable; controller untouched"], "") as NonEmptyStr }
+  match gunbc.durable_exclusive_hold_file_store.file_hold_recover_dead_holder(root: store.root, slot_key: key, holder: holder, generation: generation, released_by: join(["recovered-dead-holder:", holder as String], "") as std.durable_exclusive_hold.DurableHoldReleaseRef, live_owner: unit_hold_live_owner) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderRecovered { dead_holder: h, evidence: e } => DeadHolderRecovered { dead_holder: h, evidence: e }
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderHolderLive { holder: h, evidence: e } => DeadHolderNotRecovered { reason: recovery_refusal_text(key: key, r: std.durable_exclusive_hold.HoldRecoveryHolderLive { generation: generation, holder: h, evidence: e }) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderHolderUnobservable { holder: h, cause: c } => DeadHolderNotRecovered { reason: recovery_refusal_text(key: key, r: std.durable_exclusive_hold.HoldRecoveryHolderUnobservable { generation: generation, holder: h, cause: c }) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderNotEligible { refusal: r } => DeadHolderNotRecovered { reason: recovery_refusal_text(key: key, r: r) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderReleaseLost => DeadHolderNotRecovered { reason: join(["unit ", key as String, " moved before the dead holder's hold was freed; re-run; controller untouched"], "") as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderReleaseStoreUnavailable { cause: _ } => DeadHolderNotRecovered { reason: join(["unit hold store refused freeing the dead holder's hold on ", key as String, "; controller untouched"], "") as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderReleaseKeyNotAddressable => DeadHolderNotRecovered { reason: join(["unit hold key ", key as String, " is not slot-addressable; controller untouched"], "") as std.types.NonEmptyStr }
   }
 }
 
-fn unit_hold_minted(subject: AdmittedUnitHoldSubject, outcome: FileHoldAcquireOutcome, store: UnitHoldStore) -> UnitHoldAcquisition
+fn unit_hold_minted(subject: AdmittedUnitHoldSubject, outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome, store: UnitHoldStore) -> UnitHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_acquire_on_store_host"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_acquire_on_store_host"),
   ]
 {
   match outcome {
-    FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
       UnitHeld { proof: UnitHoldProof { subject: subject, owner: o, generation: g, store: store, acquisition_fence: fence } }
-    FileHoldOccupied { slot_key: _, holder: _, generation: _ } => unit_hold_not_acquired(outcome: outcome)
-    FileHoldAcquireLost { slot_key: _ } => unit_hold_not_acquired(outcome: outcome)
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => unit_hold_not_acquired(outcome: outcome)
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => unit_hold_not_acquired(outcome: outcome)
-    FileHoldKeyNotSlotAddressable { slot_key: _ } => unit_hold_not_acquired(outcome: outcome)
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => unit_hold_not_acquired(outcome: outcome)
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => unit_hold_not_acquired(outcome: outcome)
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => unit_hold_not_acquired(outcome: outcome)
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => unit_hold_not_acquired(outcome: outcome)
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => unit_hold_not_acquired(outcome: outcome)
   }
 }
 
-fn unit_hold_not_acquired(outcome: FileHoldAcquireOutcome) -> UnitHoldAcquisition {
+fn unit_hold_not_acquired(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> UnitHoldAcquisition {
   match unit_hold_refusal(outcome: outcome) {
-    Present { value: r } => UnitHoldRefused { reason: r }
-    Absent => UnitHoldRefused { reason: "unit hold outcome unclassified; controller untouched" as NonEmptyStr }
+    std.optional.Present { value: r } => UnitHoldRefused { reason: r }
+    std.optional.Absent => UnitHoldRefused { reason: "unit hold outcome unclassified; controller untouched" as std.types.NonEmptyStr }
   }
 }
 
-fn unit_hold_acquire(subject: AdmittedUnitHoldSubject, owner: DurableHoldOwnerRef, tree: HostStateTree) -> UnitHoldAcquisition
+fn unit_hold_acquire(subject: AdmittedUnitHoldSubject, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, tree: gunbc.host_state_root.HostStateTree) -> UnitHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "boot_run_acquire_unit_hold"),
-    decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_wet"),
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "kvm_observer_acquire_unit_hold"),
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "qualification_acquire_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "boot_run_acquire_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_wet"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "kvm_observer_acquire_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "qualification_acquire_unit_hold"),
   ]
 {
   match unit_hold_store_executor(subject: subject, tree: tree) {
-    UnitHoldNotOnStoreHost { reason: r } => UnitHoldRefused { reason: join([r as String, "; controller untouched"], "") as NonEmptyStr }
-    UnitHoldStoreUnreadyOnExecutor { detail: d } => UnitHoldRefused { reason: join(["the unit hold store refused to open (", d, "); controller untouched"], "") as NonEmptyStr }
+    UnitHoldNotOnStoreHost { reason: r } => UnitHoldRefused { reason: join([r as String, "; controller untouched"], "") as std.types.NonEmptyStr }
+    UnitHoldStoreUnreadyOnExecutor { detail: d } => UnitHoldRefused { reason: join(["the unit hold store refused to open (", d, "); controller untouched"], "") as std.types.NonEmptyStr }
     UnitHoldOnStoreHost { executor: e } => unit_hold_acquire_on_store_host(executor: e, owner: owner)
   }
 }
 
-fn unit_hold_acquire_on_store_host(executor: UnitHoldStoreExecutor, owner: DurableHoldOwnerRef) -> UnitHoldAcquisition
+fn unit_hold_acquire_on_store_host(executor: UnitHoldStoreExecutor, owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> UnitHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_acquire"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "unit_hold_acquire"),
   ]
 {
   let subject = executor.subject
-  let outcome = file_hold_acquire(root: executor.store.root, slot_key: subject.key, requested_owner: owner)
+  let outcome = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: executor.store.root, slot_key: subject.key, requested_owner: owner)
   match outcome {
-    FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
       match unit_hold_recover_dead_holder(store: executor.store, key: subject.key, holder: h, generation: g) {
         DeadHolderNotRecovered { reason: r } => UnitHoldRefused { reason: r }
         DeadHolderRecovered { dead_holder: _, evidence: _ } =>
-          unit_hold_minted(subject: subject, outcome: file_hold_acquire(root: executor.store.root, slot_key: subject.key, requested_owner: owner), store: executor.store)
+          unit_hold_minted(subject: subject, outcome: gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: executor.store.root, slot_key: subject.key, requested_owner: owner), store: executor.store)
       }
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
-    FileHoldAcquireLost { slot_key: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
-    FileHoldKeyNotSlotAddressable { slot_key: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => unit_hold_minted(subject: subject, outcome: outcome, store: executor.store)
   }
 }
 
-fn boot_run_acquire_unit_hold(host: HostIdentity, run_id: NonEmptyStr, tree: HostStateTree) -> UnitHoldAcquisition
+fn boot_run_acquire_unit_hold(host: product.host_identity.HostIdentity, run_id: std.types.NonEmptyStr, tree: gunbc.host_state_root.HostStateTree) -> UnitHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_under_live_unit_hold"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_bmc_cold_reset", decl_name: "mtcollins1_bmc_cold_reset_wet_admitted"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_under_live_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_bmc_cold_reset", decl_name: "mtcollins1_bmc_cold_reset_wet_admitted"),
   ]
 {
-  match unit_hold_admission_for(host: host as NonEmptyStr) {
+  match unit_hold_admission_for(host: host as std.types.NonEmptyStr) {
     UnitHoldHostNotManaged { host: h } => unit_hold_not_admitted(admission: UnitHoldHostNotManaged { host: h })
     UnitHoldHostNotRequired { host: h } => unit_hold_not_admitted(admission: UnitHoldHostNotRequired { host: h })
     UnitHoldHostUndecided { host: h } => unit_hold_not_admitted(admission: UnitHoldHostUndecided { host: h })
     UnitHoldHostAdmitted { subject: subject } =>
-      match self_process_identity() {
-        SelfUnidentified { cause: c } =>
-          UnitHoldRefused { reason: join(["this boot cannot name its own process (", c as String, "), and a hold it could never be shown dead in would lock the unit out if it died; controller untouched"], "") as NonEmptyStr }
-        SelfIdentified { process: p, pid_namespace: n } =>
+      match gunbc.process_hold_identity.self_process_identity() {
+        gunbc.process_hold_identity.SelfUnidentified { cause: c } =>
+          UnitHoldRefused { reason: join(["this boot cannot name its own process (", c as String, "), and a hold it could never be shown dead in would lock the unit out if it died; controller untouched"], "") as std.types.NonEmptyStr }
+        gunbc.process_hold_identity.SelfIdentified { process: p, pid_namespace: n } =>
           unit_hold_acquire(subject: subject, owner: boot_run_owner(run_id: run_id, process: p, pid_namespace: n), tree: tree)
       }
   }
@@ -574,66 +515,66 @@ fn boot_run_acquire_unit_hold(host: HostIdentity, run_id: NonEmptyStr, tree: Hos
 
 fn unit_hold_not_admitted(admission: UnitHoldHostAdmission) -> UnitHoldAcquisition {
   match unit_hold_host_admission_refusal(admission: admission) {
-    Present { value: r } => UnitHoldRefused { reason: join([r as String, "; controller untouched"], "") as NonEmptyStr }
-    Absent => UnitHoldRefused { reason: "unit hold admission unclassified; controller untouched" as NonEmptyStr }
+    std.optional.Present { value: r } => UnitHoldRefused { reason: join([r as String, "; controller untouched"], "") as std.types.NonEmptyStr }
+    std.optional.Absent => UnitHoldRefused { reason: "unit hold admission unclassified; controller untouched" as std.types.NonEmptyStr }
   }
 }
 
-fn kvm_observer_acquire_unit_hold(host: HostIdentity, run_id: NonEmptyStr, tree: HostStateTree) -> UnitHoldAcquisition
+fn kvm_observer_acquire_unit_hold(host: product.host_identity.HostIdentity, run_id: std.types.NonEmptyStr, tree: gunbc.host_state_root.HostStateTree) -> UnitHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_kvm_observer_observe", decl_name: "megarac_kvm_observer_observe"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_kvm_observer_observe", decl_name: "megarac_kvm_observer_observe"),
   ]
 {
-  match unit_hold_admission_for(host: host as NonEmptyStr) {
+  match unit_hold_admission_for(host: host as std.types.NonEmptyStr) {
     UnitHoldHostNotManaged { host: h } => unit_hold_not_admitted(admission: UnitHoldHostNotManaged { host: h })
     UnitHoldHostNotRequired { host: h } => unit_hold_not_admitted(admission: UnitHoldHostNotRequired { host: h })
     UnitHoldHostUndecided { host: h } => unit_hold_not_admitted(admission: UnitHoldHostUndecided { host: h })
     UnitHoldHostAdmitted { subject: subject } =>
-      match self_process_identity() {
-        SelfUnidentified { cause: c } =>
-          UnitHoldRefused { reason: join(["this probe cannot name its own process (", c as String, "), and a hold it could never be shown dead in would lock the unit out if it died; controller untouched"], "") as NonEmptyStr }
-        SelfIdentified { process: p, pid_namespace: n } =>
+      match gunbc.process_hold_identity.self_process_identity() {
+        gunbc.process_hold_identity.SelfUnidentified { cause: c } =>
+          UnitHoldRefused { reason: join(["this probe cannot name its own process (", c as String, "), and a hold it could never be shown dead in would lock the unit out if it died; controller untouched"], "") as std.types.NonEmptyStr }
+        gunbc.process_hold_identity.SelfIdentified { process: p, pid_namespace: n } =>
           unit_hold_acquire(subject: subject, owner: unit_hold_owner_ref(o: ProcessHeldRun { kind: KvmObserverProbeKind, run_id: run_id, process: p, pid_namespace: n }), tree: tree)
       }
   }
 }
 
-fn qualification_acquire_unit_hold(host: HostIdentity, run_id: NonEmptyStr) -> UnitHoldAcquisition
+fn qualification_acquire_unit_hold(host: product.host_identity.HostIdentity, run_id: std.types.NonEmptyStr) -> UnitHoldAcquisition
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_under_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_under_hold"),
   ]
 {
-  match unit_hold_admission_for(host: host as NonEmptyStr) {
+  match unit_hold_admission_for(host: host as std.types.NonEmptyStr) {
     UnitHoldHostNotManaged { host: h } => unit_hold_not_admitted(admission: UnitHoldHostNotManaged { host: h })
     UnitHoldHostNotRequired { host: h } => unit_hold_not_admitted(admission: UnitHoldHostNotRequired { host: h })
     UnitHoldHostUndecided { host: h } => unit_hold_not_admitted(admission: UnitHoldHostUndecided { host: h })
     UnitHoldHostAdmitted { subject: subject } =>
-      match self_process_identity() {
-        SelfUnidentified { cause: c } =>
-          UnitHoldRefused { reason: join(["this qualification run cannot name its own process (", c as String, "), and a hold it could never be shown dead in would lock the unit out if it died; nothing started"], "") as NonEmptyStr }
-        SelfIdentified { process: p, pid_namespace: n } =>
-          unit_hold_acquire(subject: subject, owner: unit_hold_owner_ref(o: ProcessHeldRun { kind: QualificationRunKind, run_id: run_id, process: p, pid_namespace: n }), tree: host_state_tree())
+      match gunbc.process_hold_identity.self_process_identity() {
+        gunbc.process_hold_identity.SelfUnidentified { cause: c } =>
+          UnitHoldRefused { reason: join(["this qualification run cannot name its own process (", c as String, "), and a hold it could never be shown dead in would lock the unit out if it died; nothing started"], "") as std.types.NonEmptyStr }
+        gunbc.process_hold_identity.SelfIdentified { process: p, pid_namespace: n } =>
+          unit_hold_acquire(subject: subject, owner: unit_hold_owner_ref(o: ProcessHeldRun { kind: QualificationRunKind, run_id: run_id, process: p, pid_namespace: n }), tree: gunbc.host_state_root.host_state_tree())
       }
   }
 }
 
 type ProbeHoldReleaseDecision
-  = ProbeHoldReleaseAt { owner: DurableHoldOwnerRef, generation: CasGeneration }
+  = ProbeHoldReleaseAt { owner: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration }
   | ProbeHoldFreeNoop
   | ProbeHoldForeignNoop { holder: String }
   | ProbeHoldUnobservable { cause: String }
 
-fn probe_hold_release_decision(observed: DurableHoldObservation, run_id: NonEmptyStr) -> ProbeHoldReleaseDecision {
+fn probe_hold_release_decision(observed: std.durable_exclusive_hold.DurableHoldObservation, run_id: std.types.NonEmptyStr) -> ProbeHoldReleaseDecision {
   process_held_run_release_decision(observed: observed, kind: KvmObserverProbeKind, run_id: run_id)
 }
 
-fn process_held_run_release_decision(observed: DurableHoldObservation, kind: ProcessHeldRunKind, run_id: NonEmptyStr) -> ProbeHoldReleaseDecision {
+fn process_held_run_release_decision(observed: std.durable_exclusive_hold.DurableHoldObservation, kind: ProcessHeldRunKind, run_id: std.types.NonEmptyStr) -> ProbeHoldReleaseDecision {
   match observed {
-    HoldSlotAbsent => ProbeHoldFreeNoop
-    HoldSlotFree { generation: _, released_by: _ } => ProbeHoldFreeNoop
-    HoldSlotUndecodable { generation: _, detail: d } => ProbeHoldUnobservable { cause: concat("slot undecodable: ", d as String) }
-    HoldObservationUnavailable { cause: _ } => ProbeHoldUnobservable { cause: "the store could not be read" }
-    HoldSlotHeld { generation: g, owner: o } =>
+    std.durable_exclusive_hold.HoldSlotAbsent => ProbeHoldFreeNoop
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => ProbeHoldFreeNoop
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: d } => ProbeHoldUnobservable { cause: concat("slot undecodable: ", d as String) }
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => ProbeHoldUnobservable { cause: "the store could not be read" }
+    std.durable_exclusive_hold.HoldSlotHeld { generation: g, owner: o } =>
       match decode_unit_hold_owner(owner: o) {
         UnitHoldOwnerDecoded { owner: ProcessHeldRun { kind: k, run_id: r, process: p, pid_namespace: n } } =>
           if k == kind && (r as String) == (run_id as String) { ProbeHoldReleaseAt { owner: o, generation: g } }
@@ -651,16 +592,16 @@ type ProbeHoldReleaseOutcome
   | ProbeHoldStale { detail: String }
   | ProbeHoldUnreleased { cause: String }
 
-fn probe_hold_release_refused(refusal: DurableHoldReleaseRefusal) -> ProbeHoldReleaseOutcome {
+fn probe_hold_release_refused(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> ProbeHoldReleaseOutcome {
   match refusal {
-    HoldReleaseSlotAbsent => ProbeHoldAlreadyFree
-    HoldReleaseAlreadyFree { generation: _, released_by: _ } => ProbeHoldAlreadyFree
-    HoldReleaseHeldByAnotherOwner { generation: _, holder: h } => ProbeHoldNotOurs { holder: h as String }
-    HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => ProbeHoldStale { detail: "the slot moved to another generation after it was observed" }
+    std.durable_exclusive_hold.HoldReleaseSlotAbsent => ProbeHoldAlreadyFree
+    std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: _, released_by: _ } => ProbeHoldAlreadyFree
+    std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: _, holder: h } => ProbeHoldNotOurs { holder: h as String }
+    std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => ProbeHoldStale { detail: "the slot moved to another generation after it was observed" }
     HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
       ProbeHoldStale { detail: "the presented acquisition names a different hold than the slot being released" }
-    HoldReleaseSlotUndecodable { generation: _, detail: d } => ProbeHoldUnreleased { cause: concat("slot undecodable: ", d as String) }
-    HoldReleaseObservationUnavailable { cause: _ } => ProbeHoldUnreleased { cause: "the store could not be read" }
+    std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: _, detail: d } => ProbeHoldUnreleased { cause: concat("slot undecodable: ", d as String) }
+    std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: _ } => ProbeHoldUnreleased { cause: "the store could not be read" }
   }
 }
 
@@ -674,22 +615,22 @@ fn probe_hold_release_outcome_text(o: ProbeHoldReleaseOutcome) -> String {
   }
 }
 
-fn probe_hold_release_step_exit(o: ProbeHoldReleaseOutcome, context_line: String) -> ProcessExit {
+fn probe_hold_release_step_exit(o: ProbeHoldReleaseOutcome, context_line: String) -> std.process.ProcessExit {
   match o {
-    ProbeHoldReleased => ExitSuccess
-    ProbeHoldAlreadyFree => ExitSuccess
-    ProbeHoldNotOurs { holder: _ } => ExitSuccess
-    ProbeHoldStale { detail: _ } => ExitSuccess
-    ProbeHoldUnreleased { cause: _ } => exit_failure(reason: context_line)
+    ProbeHoldReleased => std.process.ExitSuccess
+    ProbeHoldAlreadyFree => std.process.ExitSuccess
+    ProbeHoldNotOurs { holder: _ } => std.process.ExitSuccess
+    ProbeHoldStale { detail: _ } => std.process.ExitSuccess
+    ProbeHoldUnreleased { cause: _ } => std.process.exit_failure(reason: context_line)
   }
 }
 
-fn kvm_observer_release_unit_hold(host: HostIdentity, run_id: NonEmptyStr, tree: HostStateTree) -> ProbeHoldReleaseOutcome
+fn kvm_observer_release_unit_hold(host: product.host_identity.HostIdentity, run_id: std.types.NonEmptyStr, tree: gunbc.host_state_root.HostStateTree) -> ProbeHoldReleaseOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_kvm_observer_observe", decl_name: "megarac_kvm_observer_release"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_kvm_observer_observe", decl_name: "megarac_kvm_observer_release"),
   ]
 {
-  match unit_hold_admission_for(host: host as NonEmptyStr) {
+  match unit_hold_admission_for(host: host as std.types.NonEmptyStr) {
     UnitHoldHostNotManaged { host: h } => kvm_observer_release_not_admitted(admission: UnitHoldHostNotManaged { host: h })
     UnitHoldHostNotRequired { host: h } => kvm_observer_release_not_admitted(admission: UnitHoldHostNotRequired { host: h })
     UnitHoldHostUndecided { host: h } => kvm_observer_release_not_admitted(admission: UnitHoldHostUndecided { host: h })
@@ -702,25 +643,25 @@ fn kvm_observer_release_unit_hold(host: HostIdentity, run_id: NonEmptyStr, tree:
   }
 }
 
-fn kvm_observer_release_on_store_host(executor: UnitHoldStoreExecutor, run_id: NonEmptyStr) -> ProbeHoldReleaseOutcome
+fn kvm_observer_release_on_store_host(executor: UnitHoldStoreExecutor, run_id: std.types.NonEmptyStr) -> ProbeHoldReleaseOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "kvm_observer_release_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "kvm_observer_release_unit_hold"),
   ]
 {
   let key = executor.subject.key
-  match probe_hold_release_decision(observed: observe_file_hold(root: executor.store.root, key: key), run_id: run_id) {
+  match probe_hold_release_decision(observed: gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: executor.store.root, key: key), run_id: run_id) {
     ProbeHoldFreeNoop => ProbeHoldAlreadyFree
     ProbeHoldForeignNoop { holder: h } => ProbeHoldNotOurs { holder: h }
     ProbeHoldUnobservable { cause: c } => ProbeHoldUnreleased { cause: c }
     ProbeHoldReleaseAt { owner: o, generation: g } =>
-      match file_hold_release_assess(root: executor.store.root, slot_key: key, owner: o, presented: hold_fence_of(hold: file_hold_ref(root: executor.store.root, slot_key: key), generation: g), released_by: concat("kvm-observer-always-release:", run_id as String) as DurableHoldReleaseRef) {
-        FileHoldReleaseNotEligible { slot_key: _, refusal: r } => probe_hold_release_refused(refusal: r)
-        FileHoldReleasePlanned { plan: p } =>
-          match file_hold_release_commit(plan: p) {
-            FileHoldReleased { slot_key: _, generation: _ } => ProbeHoldReleased
-            FileHoldReleaseLost { slot_key: _ } => ProbeHoldStale { detail: "the slot moved before the release committed" }
-            FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => ProbeHoldUnreleased { cause: "the store refused the release; the unit is STILL held" }
-            FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => ProbeHoldUnreleased { cause: "the key is not slot-addressable" }
+      match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: executor.store.root, slot_key: key, owner: o, presented: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: executor.store.root, slot_key: key), generation: g), released_by: concat("kvm-observer-always-release:", run_id as String) as std.durable_exclusive_hold.DurableHoldReleaseRef) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: r } => probe_hold_release_refused(refusal: r)
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } =>
+          match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => ProbeHoldReleased
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => ProbeHoldStale { detail: "the slot moved before the release committed" }
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => ProbeHoldUnreleased { cause: "the store refused the release; the unit is STILL held" }
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => ProbeHoldUnreleased { cause: "the key is not slot-addressable" }
           }
       }
   }
@@ -728,82 +669,82 @@ fn kvm_observer_release_on_store_host(executor: UnitHoldStoreExecutor, run_id: N
 
 fn kvm_observer_release_not_admitted(admission: UnitHoldHostAdmission) -> ProbeHoldReleaseOutcome {
   match unit_hold_host_admission_refusal(admission: admission) {
-    Present { value: r } => ProbeHoldUnreleased { cause: r as String }
-    Absent => ProbeHoldUnreleased { cause: "unit hold admission unclassified" }
+    std.optional.Present { value: r } => ProbeHoldUnreleased { cause: r as String }
+    std.optional.Absent => ProbeHoldUnreleased { cause: "unit hold admission unclassified" }
   }
 }
 
 type UnitHoldReleaseOutcome
   = UnitHoldReleasedCleanly
-  | UnitHoldLeftHeld { cause: NonEmptyStr }
+  | UnitHoldLeftHeld { cause: std.types.NonEmptyStr }
 
 fn unit_hold_release_outcome(proof: UnitHoldProof) -> UnitHoldReleaseOutcome {
-  match file_hold_release_assess(root: proof.store.root, slot_key: proof.subject.key, owner: proof.owner, presented: proof.acquisition_fence, released_by: proof.owner as String as DurableHoldReleaseRef) {
-    FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => UnitHoldLeftHeld { cause: "the slot no longer showed this run's hold" as NonEmptyStr }
-    FileHoldReleasePlanned { plan: p } =>
-      match file_hold_release_commit(plan: p) {
-        FileHoldReleased { slot_key: _, generation: _ } => UnitHoldReleasedCleanly
-        FileHoldReleaseLost { slot_key: _ } => UnitHoldLeftHeld { cause: "the slot moved before the release committed" as NonEmptyStr }
-        FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => UnitHoldLeftHeld { cause: "the store refused the release" as NonEmptyStr }
-        FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => UnitHoldLeftHeld { cause: "the key is not slot-addressable" as NonEmptyStr }
+  match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: proof.store.root, slot_key: proof.subject.key, owner: proof.owner, presented: proof.acquisition_fence, released_by: proof.owner as String as std.durable_exclusive_hold.DurableHoldReleaseRef) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => UnitHoldLeftHeld { cause: "the slot no longer showed this run's hold" as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => UnitHoldReleasedCleanly
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => UnitHoldLeftHeld { cause: "the slot moved before the release committed" as std.types.NonEmptyStr }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => UnitHoldLeftHeld { cause: "the store refused the release" as std.types.NonEmptyStr }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => UnitHoldLeftHeld { cause: "the key is not slot-addressable" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn unit_hold_release(proof: UnitHoldProof, outcome: ProcessExit) -> ProcessExit {
+fn unit_hold_release(proof: UnitHoldProof, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
   unit_hold_release_compose(proof: proof, released: unit_hold_release_outcome(proof: proof), outcome: outcome)
 }
 
-fn unit_hold_release_compose(proof: UnitHoldProof, released: UnitHoldReleaseOutcome, outcome: ProcessExit) -> ProcessExit {
+fn unit_hold_release_compose(proof: UnitHoldProof, released: UnitHoldReleaseOutcome, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
   match released {
     UnitHoldReleasedCleanly => outcome
     UnitHoldLeftHeld { cause: c } =>
-      exit_failure(reason: join(["unit hold ", proof.subject.key as String, " left held (", c as String, "); step outcome was: ", match outcome {
-        ExitSuccess => "success"
-        ExitFailure { code: _, reason: r } => concat("failure: ", r)
+      std.process.exit_failure(reason: join(["unit hold ", proof.subject.key as String, " left held (", c as String, "); step outcome was: ", match outcome {
+        std.process.ExitSuccess => "success"
+        std.process.ExitFailure { code: _, reason: r } => concat("failure: ", r)
       }], ""))
   }
 }
 
-fn unit_hold_proof_refusal(proof: UnitHoldProof, host: HostIdentity, label: String) -> String? {
-  if host_identity_eq(a: proof.subject.host.host, b: host) {
+fn unit_hold_proof_refusal(proof: UnitHoldProof, host: product.host_identity.HostIdentity, label: String) -> String? {
+  if product.host_identity.host_identity_eq(a: proof.subject.host.host, b: host) {
     none
   } else {
-    Present { value: join([label, ": unit hold proof is for '", proof.subject.host.host as String, "', not '", host as String, "'; controller untouched"], "") }
+    std.optional.Present { value: join([label, ": unit hold proof is for '", proof.subject.host.host as String, "', not '", host as String, "'; controller untouched"], "") }
   }
 }
 
 type AdmittedMaintenanceHold sole_constructor {
   subject: AdmittedUnitHoldSubject
-  reason_env: NonEmptyStr
+  reason_env: std.types.NonEmptyStr
 }
 
 type MaintenanceHoldAdmission
   = MaintenanceHoldAdmitted { hold: AdmittedMaintenanceHold }
   | MaintenanceHoldHostRefused { admission: UnitHoldHostAdmission }
-  | MaintenanceHoldNoReasonVariable { host: HostIdentity }
+  | MaintenanceHoldNoReasonVariable { host: product.host_identity.HostIdentity }
 
-fn admit_maintenance_hold_for(host: NonEmptyStr) -> MaintenanceHoldAdmission {
-  match managed_membership_for_handle(raw: host as String) {
-    Absent => MaintenanceHoldHostRefused { admission: UnitHoldHostNotManaged { host: host } }
-    Present { value: m } =>
+fn admit_maintenance_hold_for(host: std.types.NonEmptyStr) -> MaintenanceHoldAdmission {
+  match gunbc.host.managed_host.managed_membership_for_handle(raw: host as String) {
+    std.optional.Absent => MaintenanceHoldHostRefused { admission: UnitHoldHostNotManaged { host: host } }
+    std.optional.Present { value: m } =>
       match m {
-        OrdinaryMember { host: h } => admit_maintenance_hold_in(admissions: [admit_unit_hold_subject(host: h)], host: host)
-        MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
+        gunbc.host.managed_host.OrdinaryMember { host: h } => admit_maintenance_hold_in(admissions: [admit_unit_hold_subject(host: h)], host: host)
+        gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } =>
           admit_maintenance_hold_in(admissions: [admit_unit_hold_subject(host: h)], host: host)
       }
   }
 }
 
-fn admit_maintenance_hold_in(admissions: List<UnitHoldAdmission>, host: NonEmptyStr) -> MaintenanceHoldAdmission {
+fn admit_maintenance_hold_in(admissions: std.types.List<UnitHoldAdmission>, host: std.types.NonEmptyStr) -> MaintenanceHoldAdmission {
   match unit_hold_admission_in(admissions: admissions, host: host) {
     UnitHoldHostNotManaged { host: h } => MaintenanceHoldHostRefused { admission: UnitHoldHostNotManaged { host: h } }
     UnitHoldHostNotRequired { host: h } => MaintenanceHoldHostRefused { admission: UnitHoldHostNotRequired { host: h } }
     UnitHoldHostUndecided { host: h } => MaintenanceHoldHostRefused { admission: UnitHoldHostUndecided { host: h } }
     UnitHoldHostAdmitted { subject: s } =>
-      match maintenance_hold_reason_env(host: s.host) {
-        Absent => MaintenanceHoldNoReasonVariable { host: s.host.host }
-        Present { value: env } => MaintenanceHoldAdmitted { hold: AdmittedMaintenanceHold { subject: s, reason_env: env } }
+      match gunbc.host.host_maintenance_hold_reason.maintenance_hold_reason_env(host: s.host) {
+        std.optional.Absent => MaintenanceHoldNoReasonVariable { host: s.host.host }
+        std.optional.Present { value: env } => MaintenanceHoldAdmitted { hold: AdmittedMaintenanceHold { subject: s, reason_env: env } }
       }
   }
 }
@@ -813,22 +754,22 @@ fn maintenance_hold_admission_refusal(admission: MaintenanceHoldAdmission) -> St
     MaintenanceHoldAdmitted { hold: _ } => ""
     MaintenanceHoldHostRefused { admission: a } =>
       match unit_hold_host_admission_refusal(admission: a) {
-        Present { value: r } => concat("maintenance hold: ", r as String)
-        Absent => "maintenance hold: unit hold admission unclassified"
+        std.optional.Present { value: r } => concat("maintenance hold: ", r as String)
+        std.optional.Absent => "maintenance hold: unit hold admission unclassified"
       }
     MaintenanceHoldNoReasonVariable { host: h } =>
       join(["maintenance hold: managed host '", h as String, "' has a unit hold but gunbc.host.host_maintenance_hold_reason declares no reason variable for it; nothing was taken or released"], "")
   }
 }
 
-fn maintenance_hold_take(host: String) -> ProcessExit {
-  if trim(s: host) == "" {
-    return exit_failure(reason: "maintenance hold: no host named; pass --arg host=<managed host>")
+fn maintenance_hold_take(host: String) -> std.process.ProcessExit {
+  if std.algebra.trim(s: host) == "" {
+    return std.process.exit_failure(reason: "maintenance hold: no host named; pass --arg host=<managed host>")
   }
-  match admit_maintenance_hold_for(host: trim(s: host) as NonEmptyStr) {
+  match admit_maintenance_hold_for(host: std.algebra.trim(s: host) as std.types.NonEmptyStr) {
     MaintenanceHoldAdmitted { hold: h } => maintenance_hold_take_admitted(hold: h)
-    MaintenanceHoldHostRefused { admission: a } => exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldHostRefused { admission: a }))
-    MaintenanceHoldNoReasonVariable { host: x } => exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldNoReasonVariable { host: x }))
+    MaintenanceHoldHostRefused { admission: a } => std.process.exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldHostRefused { admission: a }))
+    MaintenanceHoldNoReasonVariable { host: x } => std.process.exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldNoReasonVariable { host: x }))
   }
 }
 
@@ -836,85 +777,85 @@ fn maintenance_hold_label(hold: AdmittedMaintenanceHold) -> String {
   concat("maintenance hold on ", hold.subject.key as String)
 }
 
-fn maintenance_hold_take_admitted(hold: AdmittedMaintenanceHold) -> ProcessExit
+fn maintenance_hold_take_admitted(hold: AdmittedMaintenanceHold) -> std.process.ProcessExit
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "maintenance_hold_take"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "maintenance_hold_take"),
   ]
 {
   let label = maintenance_hold_label(hold: hold)
-  match unit_hold_store_executor(subject: hold.subject, tree: host_state_tree()) {
-    UnitHoldNotOnStoreHost { reason: r } => exit_failure(reason: concat("maintenance hold: ", r as String))
-    UnitHoldStoreUnreadyOnExecutor { detail: d } => exit_failure(reason: join(["maintenance hold: the unit hold store refused to open (", d, ")"], ""))
+  match unit_hold_store_executor(subject: hold.subject, tree: gunbc.host_state_root.host_state_tree()) {
+    UnitHoldNotOnStoreHost { reason: r } => std.process.exit_failure(reason: concat("maintenance hold: ", r as String))
+    UnitHoldStoreUnreadyOnExecutor { detail: d } => std.process.exit_failure(reason: join(["maintenance hold: the unit hold store refused to open (", d, ")"], ""))
     UnitHoldOnStoreHost { executor: e } => {
-      let reason = actions_variable_trimmed(name: hold.reason_env)
+      let reason = gunbc.actions_run_binding.actions_variable_trimmed(name: hold.reason_env)
       if reason == "" {
-        exit_failure(reason: concat(hold.reason_env as String, " is unset; a maintenance hold names why the unit is held"))
+        std.process.exit_failure(reason: concat(hold.reason_env as String, " is unset; a maintenance hold names why the unit is held"))
       } else {
-        match file_hold_acquire(root: e.store.root, slot_key: e.subject.key, requested_owner: operator_maintenance_owner(reason: reason as NonEmptyStr)) {
-          FileHoldAcquired { slot_key: _, owner: _, generation: _ } => ExitSuccess
-          FileHoldOccupied { slot_key: _, holder: h, generation: _ } =>
-            exit_failure(reason: join([label, ": unit already held by ", h as String], ""))
-          FileHoldAcquireLost { slot_key: _ } => exit_failure(reason: concat(label, ": lost the race; re-run"))
-          FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => exit_failure(reason: concat(label, ": store unavailable; the unit is NOT held"))
-          FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => exit_failure(reason: join([label, ": slot undecodable: ", d as String], ""))
-          FileHoldKeyNotSlotAddressable { slot_key: _ } => exit_failure(reason: concat(label, ": key not slot-addressable"))
+        match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: e.store.root, slot_key: e.subject.key, requested_owner: operator_maintenance_owner(reason: reason as std.types.NonEmptyStr)) {
+          gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => std.process.ExitSuccess
+          gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: h, generation: _ } =>
+            std.process.exit_failure(reason: join([label, ": unit already held by ", h as String], ""))
+          gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => std.process.exit_failure(reason: concat(label, ": lost the race; re-run"))
+          gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => std.process.exit_failure(reason: concat(label, ": store unavailable; the unit is NOT held"))
+          gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => std.process.exit_failure(reason: join([label, ": slot undecodable: ", d as String], ""))
+          gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => std.process.exit_failure(reason: concat(label, ": key not slot-addressable"))
         }
       }
     }
   }
 }
 
-fn maintenance_hold_release(host: String) -> ProcessExit {
-  if trim(s: host) == "" {
-    return exit_failure(reason: "maintenance hold: no host named; pass --arg host=<managed host>")
+fn maintenance_hold_release(host: String) -> std.process.ProcessExit {
+  if std.algebra.trim(s: host) == "" {
+    return std.process.exit_failure(reason: "maintenance hold: no host named; pass --arg host=<managed host>")
   }
-  match admit_maintenance_hold_for(host: trim(s: host) as NonEmptyStr) {
+  match admit_maintenance_hold_for(host: std.algebra.trim(s: host) as std.types.NonEmptyStr) {
     MaintenanceHoldAdmitted { hold: h } => maintenance_hold_release_admitted(hold: h)
-    MaintenanceHoldHostRefused { admission: a } => exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldHostRefused { admission: a }))
-    MaintenanceHoldNoReasonVariable { host: x } => exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldNoReasonVariable { host: x }))
+    MaintenanceHoldHostRefused { admission: a } => std.process.exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldHostRefused { admission: a }))
+    MaintenanceHoldNoReasonVariable { host: x } => std.process.exit_failure(reason: maintenance_hold_admission_refusal(admission: MaintenanceHoldNoReasonVariable { host: x }))
   }
 }
 
-fn maintenance_hold_release_admitted(hold: AdmittedMaintenanceHold) -> ProcessExit
+fn maintenance_hold_release_admitted(hold: AdmittedMaintenanceHold) -> std.process.ProcessExit
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "maintenance_hold_release"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "maintenance_hold_release"),
   ]
 {
-  match unit_hold_store_executor(subject: hold.subject, tree: host_state_tree()) {
-    UnitHoldNotOnStoreHost { reason: r } => exit_failure(reason: concat("maintenance hold: ", r as String))
-    UnitHoldStoreUnreadyOnExecutor { detail: d } => exit_failure(reason: join(["maintenance hold: the unit hold store refused to open (", d, ")"], ""))
+  match unit_hold_store_executor(subject: hold.subject, tree: gunbc.host_state_root.host_state_tree()) {
+    UnitHoldNotOnStoreHost { reason: r } => std.process.exit_failure(reason: concat("maintenance hold: ", r as String))
+    UnitHoldStoreUnreadyOnExecutor { detail: d } => std.process.exit_failure(reason: join(["maintenance hold: the unit hold store refused to open (", d, ")"], ""))
     UnitHoldOnStoreHost { executor: e } => maintenance_hold_release_on_store_host(executor: e)
   }
 }
 
-fn maintenance_hold_release_on_store_host(executor: UnitHoldStoreExecutor) -> ProcessExit
+fn maintenance_hold_release_on_store_host(executor: UnitHoldStoreExecutor) -> std.process.ProcessExit
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "maintenance_hold_release_admitted"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "maintenance_hold_release_admitted"),
   ]
 {
   let label = concat("maintenance hold on ", executor.subject.key as String)
-  match observe_file_hold(root: executor.store.root, key: executor.subject.key) {
-    HoldSlotAbsent => exit_failure(reason: concat(label, ": no hold was ever taken"))
-    HoldSlotFree { generation: _, released_by: b } => exit_failure(reason: join([label, ": already free (released by ", b as String, ")"], ""))
-    HoldSlotUndecodable { generation: _, detail: d } => exit_failure(reason: join([label, ": slot undecodable: ", d as String], ""))
-    HoldObservationUnavailable { cause: _ } => exit_failure(reason: concat(label, ": store unavailable"))
-    HoldSlotHeld { generation: g, owner: o } =>
+  match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: executor.store.root, key: executor.subject.key) {
+    std.durable_exclusive_hold.HoldSlotAbsent => std.process.exit_failure(reason: concat(label, ": no hold was ever taken"))
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: b } => std.process.exit_failure(reason: join([label, ": already free (released by ", b as String, ")"], ""))
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: d } => std.process.exit_failure(reason: join([label, ": slot undecodable: ", d as String], ""))
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => std.process.exit_failure(reason: concat(label, ": store unavailable"))
+    std.durable_exclusive_hold.HoldSlotHeld { generation: g, owner: o } =>
       match decode_unit_hold_owner(owner: o) {
         UnitHoldOwnerUnrecognized { raw: r } =>
-          exit_failure(reason: join([label, ": held by an owner this module did not write, so it is not released from here: ", r], ""))
+          std.process.exit_failure(reason: join([label, ": held by an owner this module did not write, so it is not released from here: ", r], ""))
         UnitHoldOwnerDecoded { owner: ProcessHeldRun { kind: k, run_id: r, process: p, pid_namespace: n } } =>
-          exit_failure(reason: join([label, ": held by ", unit_hold_owner_label(o: ProcessHeldRun { kind: k, run_id: r, process: p, pid_namespace: n }), ", not by maintenance; that run frees its own hold, and the next acquirer recovers it if that run is observed dead"], ""))
+          std.process.exit_failure(reason: join([label, ": held by ", unit_hold_owner_label(o: ProcessHeldRun { kind: k, run_id: r, process: p, pid_namespace: n }), ", not by maintenance; that run frees its own hold, and the next acquirer recovers it if that run is observed dead"], ""))
         UnitHoldOwnerDecoded { owner: HostResetReturn { attempt: a } } =>
-          exit_failure(reason: join([label, ": held by ", unit_hold_owner_label(o: HostResetReturn { attempt: a }), ", not by maintenance; that run frees its own hold"], ""))
+          std.process.exit_failure(reason: join([label, ": held by ", unit_hold_owner_label(o: HostResetReturn { attempt: a }), ", not by maintenance; that run frees its own hold"], ""))
         UnitHoldOwnerDecoded { owner: OperatorMaintenance { reason: _ } } =>
-          match file_hold_release_assess(root: executor.store.root, slot_key: executor.subject.key, owner: o, presented: hold_fence_of(hold: file_hold_ref(root: executor.store.root, slot_key: executor.subject.key), generation: g), released_by: "operator-maintenance-release" as DurableHoldReleaseRef) {
-            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => exit_failure(reason: concat(label, ": slot moved before release; re-run"))
-            FileHoldReleasePlanned { plan: p } =>
-              match file_hold_release_commit(plan: p) {
-                FileHoldReleased { slot_key: _, generation: _ } => ExitSuccess
-                FileHoldReleaseLost { slot_key: _ } => exit_failure(reason: concat(label, ": lost the release race; re-run"))
-                FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => exit_failure(reason: concat(label, ": store refused the release; the unit is STILL held"))
-                FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => exit_failure(reason: concat(label, ": key not slot-addressable"))
+          match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: executor.store.root, slot_key: executor.subject.key, owner: o, presented: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: executor.store.root, slot_key: executor.subject.key), generation: g), released_by: "operator-maintenance-release" as std.durable_exclusive_hold.DurableHoldReleaseRef) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => std.process.exit_failure(reason: concat(label, ": slot moved before release; re-run"))
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } =>
+              match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+                gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => std.process.ExitSuccess
+                gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => std.process.exit_failure(reason: concat(label, ": lost the release race; re-run"))
+                gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => std.process.exit_failure(reason: concat(label, ": store refused the release; the unit is STILL held"))
+                gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => std.process.exit_failure(reason: concat(label, ": key not slot-addressable"))
               }
           }
       }

@@ -1,8 +1,5 @@
 module v1.compiler.frontend_observation
 
-import v1.std.core { ErrorNode }
-import std.occurrence_identity { OccurrenceTransport }
-import v1.compiler.compile { SourceFile, FrontendResult, front_end_sources }
 
 type FrontendPhaseReceipt {
   module_count: Int
@@ -13,13 +10,13 @@ type FrontendPhaseReceipt {
 }
 
 type OrdinaryFrontendObservation {
-  subject: List<SourceFile>
-  occurrence_transport: OccurrenceTransport
-  diagnostics: List<ErrorNode>
+  subject: List<v1.compiler.compile.SourceFile>
+  occurrence_transport: std.occurrence_identity.OccurrenceTransport
+  diagnostics: List<v1.std.core.ErrorNode>
   receipt: FrontendPhaseReceipt
 }
 
-fn frontend_phase_receipt(frontend: FrontendResult) -> FrontendPhaseReceipt {
+fn frontend_phase_receipt(frontend: v1.compiler.compile.FrontendResult) -> FrontendPhaseReceipt {
   FrontendPhaseReceipt {
     module_count: match frontend.graph {
       Present { value: graph } => graph.modules |> count
@@ -32,8 +29,8 @@ fn frontend_phase_receipt(frontend: FrontendResult) -> FrontendPhaseReceipt {
   }
 }
 
-fn observe_ordinary_frontend(sources: List<SourceFile>) -> OrdinaryFrontendObservation {
-  let frontend = front_end_sources(sources: sources)
+fn observe_ordinary_frontend(sources: List<v1.compiler.compile.SourceFile>) -> OrdinaryFrontendObservation {
+  let frontend = v1.compiler.compile.front_end_sources(sources: sources)
   OrdinaryFrontendObservation {
     subject: sources,
     occurrence_transport: frontend.occurrence_transport,

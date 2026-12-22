@@ -1,96 +1,61 @@
 module test.claim.fleet.posix_quoted_remote_word_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import gunbc.remote_shell_command { remote_exec_command_string, remote_exec_command_rendered, RemoteExecCommandBuilt, RemoteExecCommandRefused, PosixShellInterpreted }
-import extdeps.ssh.openssh_remote_command { openssh_remote_command_string, openssh_remote_command_execution, openssh_release_of_version_output }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  ProbeLeg,
-  SshTarget,
-  SshTargetResolved,
-  SshTargetRefused,
-  fleet_ssh_target_at_standard_port,
-  shape_ssh_shell_exec,
-  PosixLoginShellProof,
-  LoginShellStanding,
-  LoginShellPosix,
-  LoginShellNotPosix,
-  LoginShellUnreadable,
-  login_shell_standing,
-  portable_remote_words,
-  fleet_posix_quoted_leg,
-  FleetRemoteLeg,
-  PosixRemoteRoute,
-  PosixRemoteRouteStanding,
-  PosixRemoteRouteCovered,
-  PosixRemoteRouteUnmeasured,
-  PosixRemoteRouteUncovered,
-  OpenSshExecutorClient,
-  OpenSshTargetServer,
-  posix_remote_route_standing,
-  FleetBareWordLeg,
-  FleetPosixQuotedLeg,
-  fleet_remote_leg_target,
-  fleet_remote_leg_strings,
-  portable_remote_words_strings,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn proof_or_fail(standing: LoginShellStanding, claim: fn(PosixLoginShellProof) -> Bool) -> Bool {
+fn proof_or_fail(standing: gunbc.fleet.fleet_known_hosts_anchor.LoginShellStanding, claim: fn(gunbc.fleet.fleet_known_hosts_anchor.PosixLoginShellProof) -> Bool) -> Bool {
   match standing {
-    LoginShellPosix { proof: p } => claim(p)
-    LoginShellNotPosix { principal: _, shell: _ } => false
-    LoginShellUnreadable { principal: _, reason: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: p } => claim(p)
+    gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: _ } => false
   }
 }
 
-fn target_at(endpoint: String, principal: String) -> SshTarget? {
-  match fleet_ssh_target_at_standard_port(endpoint: endpoint, principal: principal as NonEmptyStr) {
-    SshTargetResolved { target: t } => Present { value: t }
-    SshTargetRefused { endpoint: _, refusal: _ } => Absent
+fn target_at(endpoint: String, principal: String) -> gunbc.fleet.fleet_known_hosts_anchor.SshTarget? {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: endpoint, principal: principal as std.types.NonEmptyStr) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => Present { value: t }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => Absent
   }
 }
 
-fn with_target(endpoint: String, principal: String, claim: fn(SshTarget) -> Bool) -> Bool {
+fn with_target(endpoint: String, principal: String, claim: fn(gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> Bool) -> Bool {
   match target_at(endpoint: endpoint, principal: principal) {
     Present { value: t } => claim(t)
     Absent => false
   }
 }
 
-fn bash_proof(claim: fn(PosixLoginShellProof) -> Bool) -> Bool {
-  with_target(endpoint: "192.0.2.10", principal: "ubuntu", claim: t => proof_or_fail(standing: login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"), claim: claim))
+fn bash_proof(claim: fn(gunbc.fleet.fleet_known_hosts_anchor.PosixLoginShellProof) -> Bool) -> Bool {
+  with_target(endpoint: "192.0.2.10", principal: "ubuntu", claim: t => proof_or_fail(standing: gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"), claim: claim))
 }
 
 data executor_client_version: String = "OpenSSH_10.0p2 Debian-7+deb13u4, OpenSSL 3.5.7 9 Jun 2026\n"
 data ubuntu_noble_server_version: String = "OpenSSH_9.6p1 Ubuntu-3ubuntu13.5, OpenSSL 3.0.13 30 Jan 2024\n"
 
-fn route_or_fail(p: PosixLoginShellProof, claim: fn(PosixRemoteRoute) -> Bool) -> Bool {
-  match posix_remote_route_standing(proof: p, client_success: true, client_output: executor_client_version, server_success: true, server_output: ubuntu_noble_server_version) {
-    PosixRemoteRouteCovered { route: r } => claim(r)
-    PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
-    PosixRemoteRouteUncovered { side: _, release_name: _ } => false
+fn route_or_fail(p: gunbc.fleet.fleet_known_hosts_anchor.PosixLoginShellProof, claim: fn(gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRoute) -> Bool) -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: p, client_success: true, client_output: executor_client_version, server_success: true, server_output: ubuntu_noble_server_version) {
+    gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteCovered { route: r } => claim(r)
+    gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: _, release_name: _ } => false
   }
 }
 
-fn leg_or_fail(raws: List<String>, p: PosixLoginShellProof, claim: fn(FleetRemoteLeg) -> Bool) -> Bool {
-  route_or_fail(p: p, claim: r => match fleet_posix_quoted_leg(kind: ProbeLeg, route: r, argv: raws) {
+fn leg_or_fail(raws: std.types.List<String>, p: gunbc.fleet.fleet_known_hosts_anchor.PosixLoginShellProof, claim: fn(gunbc.fleet.fleet_known_hosts_anchor.FleetRemoteLeg) -> Bool) -> Bool {
+  route_or_fail(p: p, claim: r => match gunbc.fleet.fleet_known_hosts_anchor.fleet_posix_quoted_leg(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, route: r, argv: raws) {
     Present { value: leg } => claim(leg)
     Absent => false
   })
 }
 
-fn leg_refused(raws: List<String>, p: PosixLoginShellProof) -> Bool {
-  route_or_fail(p: p, claim: r => match fleet_posix_quoted_leg(kind: ProbeLeg, route: r, argv: raws) {
+fn leg_refused(raws: std.types.List<String>, p: gunbc.fleet.fleet_known_hosts_anchor.PosixLoginShellProof) -> Bool {
+  route_or_fail(p: p, claim: r => match gunbc.fleet.fleet_known_hosts_anchor.fleet_posix_quoted_leg(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, route: r, argv: raws) {
     Present { value: _ } => false
     Absent => true
   })
 }
 
 test fn the_bare_route_still_refuses_a_plus() -> Bool {
-  match portable_remote_words(raws: ["dpkg-deb", "-x", "grub-efi-amd64-signed_1.202.5+2.12-1ubuntu7.3_amd64.deb", "/tmp/x"]) {
+  match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["dpkg-deb", "-x", "grub-efi-amd64-signed_1.202.5+2.12-1ubuntu7.3_amd64.deb", "/tmp/x"]) {
     Absent => true
     Present { value: _ } => false
   }
@@ -99,11 +64,11 @@ test fn the_bare_route_still_refuses_a_plus() -> Bool {
 test fn the_quoted_leg_carries_remote_shell_commands_own_rendering() -> Bool {
   let argv = ["dpkg-deb", "-x", "grub-efi-amd64-signed_1.202.5+2.12-1ubuntu7.3_amd64.deb", "it's $(id)"]
   bash_proof(claim: p => leg_or_fail(raws: argv, p: p, claim: leg =>
-    match remote_exec_command_string(argv: map(argv, w => w as NonEmptyStr), interpretation: PosixShellInterpreted) {
-      RemoteExecCommandRefused { cause: _ } => false
-      RemoteExecCommandBuilt { command: c } =>
-        fleet_remote_leg_strings(leg: leg) == [remote_exec_command_rendered(command: c) as String]
-          && fleet_remote_leg_strings(leg: leg) == [join(map(argv, w => posix_single_quote(spelling: w)), " ")]
+    match gunbc.remote_shell_command.remote_exec_command_string(argv: map(argv, w => w as std.types.NonEmptyStr), interpretation: gunbc.remote_shell_command.PosixShellInterpreted) {
+      gunbc.remote_shell_command.RemoteExecCommandRefused { cause: _ } => false
+      gunbc.remote_shell_command.RemoteExecCommandBuilt { command: c } =>
+        gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_strings(leg: leg) == [gunbc.remote_shell_command.remote_exec_command_rendered(command: c) as String]
+          && gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_strings(leg: leg) == [join(map(argv, w => extdeps.posix.shell_command_language.posix_single_quote(spelling: w)), " ")]
     }))
 }
 
@@ -112,38 +77,38 @@ test fn nul_empty_words_and_empty_argv_refuse_and_a_newline_is_carried() -> Bool
     leg_refused(raws: ["printf", "a\x00b"], p: p)
       && leg_refused(raws: ["printf", ""], p: p)
       && leg_refused(raws: [], p: p)
-      && leg_or_fail(raws: ["printf", "a\nb"], p: p, claim: leg => fleet_remote_leg_strings(leg: leg) == ["'printf' 'a\nb'"])
+      && leg_or_fail(raws: ["printf", "a\nb"], p: p, claim: leg => gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_strings(leg: leg) == ["'printf' 'a\nb'"])
   )
 }
 
 test fn only_the_principals_own_posix_passwd_entry_mints_the_proof() -> Bool {
   with_target(endpoint: "192.0.2.10", principal: "ubuntu", claim: t =>
   bash_proof(claim: p => (p.shell as String) == "/bin/bash" && (p.target.principal as String) == "ubuntu")
-    && proof_or_fail(standing: login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/bin/sh"), claim: p => (p.shell as String) == "/bin/sh")
-    && (match login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/usr/bin/zsh\n") {
-      LoginShellNotPosix { principal: _, shell: s } => s == "/usr/bin/zsh"
-      LoginShellPosix { proof: _ } => false
-      LoginShellUnreadable { principal: _, reason: _ } => false
+    && proof_or_fail(standing: gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/bin/sh"), claim: p => (p.shell as String) == "/bin/sh")
+    && (match gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/usr/bin/zsh\n") {
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: s } => s == "/usr/bin/zsh"
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: _ } => false
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: _ } => false
     })
-    && (match login_shell_standing(target: t, success: true, output: "root:x:0:0:root:/root:/bin/bash\n") {
-      LoginShellUnreadable { principal: _, reason: _ } => true
-      LoginShellPosix { proof: _ } => false
-      LoginShellNotPosix { principal: _, shell: _ } => false
+    && (match gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: true, output: "root:x:0:0:root:/root:/bin/bash\n") {
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: _ } => true
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: _ } => false
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: _ } => false
     })
-    && (match login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000:/bin/bash\n") {
-      LoginShellUnreadable { principal: _, reason: _ } => true
-      LoginShellPosix { proof: _ } => false
-      LoginShellNotPosix { principal: _, shell: _ } => false
+    && (match gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000:/bin/bash\n") {
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: _ } => true
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: _ } => false
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: _ } => false
     })
-    && (match login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\nubuntu:x:1001:1001::/home/u2:/bin/bash\n") {
-      LoginShellUnreadable { principal: _, reason: _ } => true
-      LoginShellPosix { proof: _ } => false
-      LoginShellNotPosix { principal: _, shell: _ } => false
+    && (match gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: true, output: "ubuntu:x:1000:1000::/home/ubuntu:/bin/bash\nubuntu:x:1001:1001::/home/u2:/bin/bash\n") {
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: _ } => true
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: _ } => false
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: _ } => false
     })
-    && (match login_shell_standing(target: t, success: false, output: "") {
-      LoginShellUnreadable { principal: _, reason: _ } => true
-      LoginShellPosix { proof: _ } => false
-      LoginShellNotPosix { principal: _, shell: _ } => false
+    && (match gunbc.fleet.fleet_known_hosts_anchor.login_shell_standing(target: t, success: false, output: "") {
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellUnreadable { principal: _, reason: _ } => true
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellPosix { proof: _ } => false
+      gunbc.fleet.fleet_known_hosts_anchor.LoginShellNotPosix { principal: _, shell: _ } => false
     })
   )
 }
@@ -151,59 +116,59 @@ test fn only_the_principals_own_posix_passwd_entry_mints_the_proof() -> Bool {
 
 test fn a_quoted_leg_runs_against_the_target_its_proof_was_read_from() -> Bool {
   bash_proof(claim: p => leg_or_fail(raws: ["dpkg-deb", "-x", "a b+c.deb", "/tmp/x"], p: p, claim: leg =>
-    fleet_remote_leg_target(leg: leg) == p.target
+    gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_target(leg: leg) == p.target
       && (p.target.principal as String) == "ubuntu"
       && with_target(endpoint: "192.0.2.11", principal: "ubuntu", claim: other =>
-        match portable_remote_words(raws: ["hostname"]) {
+        match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: ["hostname"]) {
           Absent => false
-          Present { value: w } => fleet_remote_leg_target(leg: FleetBareWordLeg { target: other, words: w }) == other && other != p.target
+          Present { value: w } => gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_target(leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: other, words: w }) == other && other != p.target
         })
   ))
 }
 
 test fn the_final_remote_string_is_the_space_join_of_the_rendered_words() -> Bool {
   bash_proof(claim: p => leg_or_fail(raws: ["dpkg-deb", "-x", "a b+c.deb", "/tmp/x"], p: p, claim: leg => {
-    let rendered = fleet_remote_leg_strings(leg: leg)
-    shape_ssh_shell_exec(host: "192.0.2.10", argv: rendered) == concat(["192.0.2.10", "--"], rendered)
-      && openssh_remote_command_string(arguments: rendered) == "'dpkg-deb' '-x' 'a b+c.deb' '/tmp/x'"
-      && openssh_remote_command_execution(login_shell: p.shell as String, command: openssh_remote_command_string(arguments: rendered)) == ["/bin/bash", "-c", "'dpkg-deb' '-x' 'a b+c.deb' '/tmp/x'"]
+    let rendered = gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_strings(leg: leg)
+    gunbc.fleet.fleet_known_hosts_anchor.shape_ssh_shell_exec(host: "192.0.2.10", argv: rendered) == concat(["192.0.2.10", "--"], rendered)
+      && extdeps.ssh.openssh_remote_command.openssh_remote_command_string(arguments: rendered) == "'dpkg-deb' '-x' 'a b+c.deb' '/tmp/x'"
+      && extdeps.ssh.openssh_remote_command.openssh_remote_command_execution(login_shell: p.shell as String, command: extdeps.ssh.openssh_remote_command.openssh_remote_command_string(arguments: rendered)) == ["/bin/bash", "-c", "'dpkg-deb' '-x' 'a b+c.deb' '/tmp/x'"]
   }))
 }
 
 test fn a_version_line_parses_to_its_release() -> Bool {
-  openssh_release_of_version_output(output: executor_client_version) == Present { value: "10.0p2" as NonEmptyStr }
-    && openssh_release_of_version_output(output: ubuntu_noble_server_version) == Present { value: "9.6p1" as NonEmptyStr }
-    && openssh_release_of_version_output(output: "OpenSSH_9.6p1, OpenSSL 3.0.13 30 Jan 2024") == Present { value: "9.6p1" as NonEmptyStr }
-    && (match openssh_release_of_version_output(output: "usage: sshd [-46DdeGiqTtV]\n") { Absent => true Present { value: _ } => false })
-    && (match openssh_release_of_version_output(output: "OpenSSH_9.6p1, x\nOpenSSH_10.0p2, y\n") { Absent => true Present { value: _ } => false })
+  extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: executor_client_version) == Present { value: "10.0p2" as std.types.NonEmptyStr }
+    && extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: ubuntu_noble_server_version) == Present { value: "9.6p1" as std.types.NonEmptyStr }
+    && extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: "OpenSSH_9.6p1, OpenSSL 3.0.13 30 Jan 2024") == Present { value: "9.6p1" as std.types.NonEmptyStr }
+    && (match extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: "usage: sshd [-46DdeGiqTtV]\n") { Absent => true Present { value: _ } => false })
+    && (match extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: "OpenSSH_9.6p1, x\nOpenSSH_10.0p2, y\n") { Absent => true Present { value: _ } => false })
 }
 
 test fn only_a_measured_covered_release_pair_mints_the_route() -> Bool {
   bash_proof(claim: p =>
     route_or_fail(p: p, claim: r => (r.client_release as String) == "10.0p2" && (r.server_release as String) == "9.6p1" && r.proof.target == p.target)
-      && (match posix_remote_route_standing(proof: p, client_success: true, client_output: executor_client_version, server_success: true, server_output: "OpenSSH_9.7p1 Ubuntu-7ubuntu4, OpenSSL 3.0.13 30 Jan 2024") {
-        PosixRemoteRouteUncovered { side: OpenSshTargetServer, release_name: rl } => (rl as String) == "9.7p1"
-        PosixRemoteRouteUncovered { side: OpenSshExecutorClient, release_name: _ } => false
-        PosixRemoteRouteCovered { route: _ } => false
-        PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
+      && (match gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: p, client_success: true, client_output: executor_client_version, server_success: true, server_output: "OpenSSH_9.7p1 Ubuntu-7ubuntu4, OpenSSL 3.0.13 30 Jan 2024") {
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshTargetServer, release_name: rl } => (rl as String) == "9.7p1"
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshExecutorClient, release_name: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteCovered { route: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
       })
-      && (match posix_remote_route_standing(proof: p, client_success: true, client_output: "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022", server_success: true, server_output: ubuntu_noble_server_version) {
-        PosixRemoteRouteUncovered { side: OpenSshExecutorClient, release_name: rl } => (rl as String) == "8.9p1"
-        PosixRemoteRouteUncovered { side: OpenSshTargetServer, release_name: _ } => false
-        PosixRemoteRouteCovered { route: _ } => false
-        PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
+      && (match gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: p, client_success: true, client_output: "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022", server_success: true, server_output: ubuntu_noble_server_version) {
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshExecutorClient, release_name: rl } => (rl as String) == "8.9p1"
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshTargetServer, release_name: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteCovered { route: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: _, reason: _ } => false
       })
-      && (match posix_remote_route_standing(proof: p, client_success: false, client_output: "", server_success: true, server_output: ubuntu_noble_server_version) {
-        PosixRemoteRouteUnmeasured { side: OpenSshExecutorClient, reason: _ } => true
-        PosixRemoteRouteUnmeasured { side: OpenSshTargetServer, reason: _ } => false
-        PosixRemoteRouteCovered { route: _ } => false
-        PosixRemoteRouteUncovered { side: _, release_name: _ } => false
+      && (match gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: p, client_success: false, client_output: "", server_success: true, server_output: ubuntu_noble_server_version) {
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshExecutorClient, reason: _ } => true
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshTargetServer, reason: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteCovered { route: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: _, release_name: _ } => false
       })
-      && (match posix_remote_route_standing(proof: p, client_success: true, client_output: executor_client_version, server_success: true, server_output: "sshd: command not found\n") {
-        PosixRemoteRouteUnmeasured { side: OpenSshTargetServer, reason: _ } => true
-        PosixRemoteRouteUnmeasured { side: OpenSshExecutorClient, reason: _ } => false
-        PosixRemoteRouteCovered { route: _ } => false
-        PosixRemoteRouteUncovered { side: _, release_name: _ } => false
+      && (match gunbc.fleet.fleet_known_hosts_anchor.posix_remote_route_standing(proof: p, client_success: true, client_output: executor_client_version, server_success: true, server_output: "sshd: command not found\n") {
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshTargetServer, reason: _ } => true
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUnmeasured { side: gunbc.fleet.fleet_known_hosts_anchor.OpenSshExecutorClient, reason: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteCovered { route: _ } => false
+        gunbc.fleet.fleet_known_hosts_anchor.PosixRemoteRouteUncovered { side: _, release_name: _ } => false
       })
   )
 }

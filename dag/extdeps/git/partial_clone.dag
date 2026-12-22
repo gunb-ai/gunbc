@@ -1,33 +1,9 @@
 module extdeps.git.partial_clone
 
-import std.types { FilePath, Int, List, String }
-import std.algebra { trim }
-import std.optional { Absent, Optional, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.git {
-  git_config_key_extensions_partial_clone,
-  git_config_regexp_remote_promisor,
-  git_config_regexp_remote_partialclonefilter,
-  git_rev_parse_is_shallow_true,
-  git_no_lazy_fetch_environment,
-  git_no_lazy_fetch_internally_set_value,
-  git_repository_unusable_exit_code,
-}
-import extdeps.git.inspect {
-  ConfigReading,
-  ConfigSet,
-  ConfigUnset,
-  ConfigUnreadable,
-  config_reading,
-  git_config_get_in_repo_tail,
-  git_config_get_regexp_in_repo_tail,
-  git_rev_parse_is_shallow_in_repo_tail,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-config"
   }
 }
@@ -38,10 +14,10 @@ type ShallowRepositoryReading
   | ShallowRepositoryUnreadable { exit_code: Int, stderr: String }
 
 fn shallow_repository_reading(exit_code: Int, stdout: String, stderr: String) -> ShallowRepositoryReading {
-  if exit_code == git_repository_unusable_exit_code {
+  if exit_code == extdeps.git.git_repository_unusable_exit_code {
     ShallowRepositoryUnreadable { exit_code: exit_code, stderr: stderr }
   } else {
-    if exit_code == 0 && trim(s: stdout) == git_rev_parse_is_shallow_true {
+    if exit_code == 0 && std.algebra.trim(s: stdout) == extdeps.git.git_rev_parse_is_shallow_true {
       ShallowRepositoryYes
     } else {
       if exit_code == 0 {
@@ -69,10 +45,10 @@ type ObjectSourceServeProbe
   | ProbeConfigGetRegexp { pattern: String, set_kind: ConfigSetKind }
   | ProbeShallow
 
-data object_source_serve_probes: List<ObjectSourceServeProbe> = [
-  ProbeConfigGet { key: git_config_key_extensions_partial_clone, set_kind: SetMeansPromisor },
-  ProbeConfigGetRegexp { pattern: git_config_regexp_remote_promisor, set_kind: SetMeansPromisor },
-  ProbeConfigGetRegexp { pattern: git_config_regexp_remote_partialclonefilter, set_kind: SetMeansFilter },
+data object_source_serve_probes: std.types.List<ObjectSourceServeProbe> = [
+  ProbeConfigGet { key: extdeps.git.git_config_key_extensions_partial_clone, set_kind: SetMeansPromisor },
+  ProbeConfigGetRegexp { pattern: extdeps.git.git_config_regexp_remote_promisor, set_kind: SetMeansPromisor },
+  ProbeConfigGetRegexp { pattern: extdeps.git.git_config_regexp_remote_partialclonefilter, set_kind: SetMeansFilter },
   ProbeShallow,
 ]
 
@@ -83,11 +59,11 @@ fn standing_for_config_set(set_kind: ConfigSetKind, detail: String) -> PartialCl
   }
 }
 
-fn object_source_serve_probe_git_tail(probe: ObjectSourceServeProbe) -> List<String> {
+fn object_source_serve_probe_git_tail(probe: ObjectSourceServeProbe) -> std.types.List<String> {
   match probe {
-    ProbeConfigGet { key: k, set_kind: _ } => git_config_get_in_repo_tail(key: k)
-    ProbeConfigGetRegexp { pattern: p, set_kind: _ } => git_config_get_regexp_in_repo_tail(pattern: p)
-    ProbeShallow => git_rev_parse_is_shallow_in_repo_tail()
+    ProbeConfigGet { key: k, set_kind: _ } => extdeps.git.inspect.git_config_get_in_repo_tail(key: k)
+    ProbeConfigGetRegexp { pattern: p, set_kind: _ } => extdeps.git.inspect.git_config_get_regexp_in_repo_tail(pattern: p)
+    ProbeShallow => extdeps.git.inspect.git_rev_parse_is_shallow_in_repo_tail()
   }
 }
 
@@ -111,18 +87,18 @@ fn object_source_serve_probe_unreadable_detail(probe: ObjectSourceServeProbe) ->
 }
 
 type ProbeObservation
-  = ObservedConfig { set_kind: ConfigSetKind, label: String, reading: ConfigReading }
+  = ObservedConfig { set_kind: ConfigSetKind, label: String, reading: extdeps.git.inspect.ConfigReading }
   | ObservedShallow { reading: ShallowRepositoryReading }
 
-fn standing_from_observation(obs: ProbeObservation) -> Optional<PartialCloneStanding> {
+fn standing_from_observation(obs: ProbeObservation) -> std.optional.Optional<PartialCloneStanding> {
   match obs {
     ObservedConfig { set_kind: sk, label: label, reading: reading } =>
       match reading {
-        ConfigSet { value: v } =>
-          Present { value: standing_for_config_set(set_kind: sk, detail: join([label, "=", trim(s: v)], "")) }
-        ConfigUnset => Absent
-        ConfigUnreadable { exit_code: c, stderr: e } =>
-          Present {
+        extdeps.git.inspect.ConfigSet { value: v } =>
+          std.optional.Present { value: standing_for_config_set(set_kind: sk, detail: join([label, "=", std.algebra.trim(s: v)], "")) }
+        extdeps.git.inspect.ConfigUnset => std.optional.Absent
+        extdeps.git.inspect.ConfigUnreadable { exit_code: c, stderr: e } =>
+          std.optional.Present {
             value: PartialCloneUnreadable {
               detail: join(["git config ", label, " exited ", to_string(value: c), ": ", e], ""),
             },
@@ -131,47 +107,47 @@ fn standing_from_observation(obs: ProbeObservation) -> Optional<PartialCloneStan
     ObservedShallow { reading: reading } =>
       match reading {
         ShallowRepositoryUnreadable { exit_code: c, stderr: e } =>
-          Present {
+          std.optional.Present {
             value: PartialCloneUnreadable {
               detail: join(["git rev-parse --is-shallow-repository exited ", to_string(value: c), ": ", e], ""),
             },
           }
-        ShallowRepositoryYes => Present { value: ShallowClone }
-        ShallowRepositoryNo => Present { value: ObjectStoreComplete }
+        ShallowRepositoryYes => std.optional.Present { value: ShallowClone }
+        ShallowRepositoryNo => std.optional.Present { value: ObjectStoreComplete }
       }
   }
 }
 
-fn partial_clone_standing_of_observations(observations: List<ProbeObservation>) -> PartialCloneStanding {
-  match fold(observations, init: Absent, f: (acc, obs) => match acc {
-    Present { value: s } => Present { value: s }
-    Absent => standing_from_observation(obs: obs)
+fn partial_clone_standing_of_observations(observations: std.types.List<ProbeObservation>) -> PartialCloneStanding {
+  match fold(observations, init: std.optional.Absent, f: (acc, obs) => match acc {
+    std.optional.Present { value: s } => (std.optional.Present { value: s })
+    std.optional.Absent => standing_from_observation(obs: obs)
   }) {
-    Present { value: s } => s
-    Absent => ObjectStoreComplete
+    std.optional.Present { value: s } => s
+    std.optional.Absent => ObjectStoreComplete
   }
 }
 
-fn observe_one_probe(probe: ObjectSourceServeProbe, repository_path: FilePath) -> ProbeObservation {
+fn observe_one_probe(probe: ObjectSourceServeProbe, repository_path: std.types.FilePath) -> ProbeObservation {
   match probe {
     ProbeConfigGet { key: k, set_kind: sk } => {
-      let r = git.Inspect.ConfigGetInRepo(repository_path: repository_path, key: k)
+      let r = extdeps.git.inspect.git.Inspect.ConfigGetInRepo(repository_path: repository_path, key: k)
       ObservedConfig {
         set_kind: sk,
         label: k,
-        reading: config_reading(exit_code: r.exit_code, stdout: r.value, stderr: r.stderr),
+        reading: extdeps.git.inspect.config_reading(exit_code: r.exit_code, stdout: r.value, stderr: r.stderr),
       }
     }
     ProbeConfigGetRegexp { pattern: p, set_kind: sk } => {
-      let r = git.Inspect.ConfigGetRegexpInRepo(repository_path: repository_path, pattern: p)
+      let r = extdeps.git.inspect.git.Inspect.ConfigGetRegexpInRepo(repository_path: repository_path, pattern: p)
       ObservedConfig {
         set_kind: sk,
         label: p,
-        reading: config_reading(exit_code: r.exit_code, stdout: r.value, stderr: r.stderr),
+        reading: extdeps.git.inspect.config_reading(exit_code: r.exit_code, stdout: r.value, stderr: r.stderr),
       }
     }
     ProbeShallow => {
-      let r = git.Inspect.IsShallowRepository(repository_path: repository_path)
+      let r = extdeps.git.inspect.git.Inspect.IsShallowRepository(repository_path: repository_path)
       ObservedShallow {
         reading: shallow_repository_reading(exit_code: r.exit_code, stdout: r.answer, stderr: r.stderr),
       }
@@ -179,7 +155,7 @@ fn observe_one_probe(probe: ObjectSourceServeProbe, repository_path: FilePath) -
   }
 }
 
-fn observe_partial_clone_observations(repository_path: FilePath) -> List<ProbeObservation> {
+fn observe_partial_clone_observations(repository_path: std.types.FilePath) -> std.types.List<ProbeObservation> {
   map(object_source_serve_probes, p => observe_one_probe(probe: p, repository_path: repository_path))
 }
 
@@ -191,9 +167,9 @@ type ObjectSourceServeAdmission
 fn upload_pack_lazy_fetch_consequence() -> String {
   join([
     "; git-upload-pack(1) sets ",
-    git_no_lazy_fetch_environment,
+    extdeps.git.git_no_lazy_fetch_environment,
     "=",
-    git_no_lazy_fetch_internally_set_value,
+    extdeps.git.git_no_lazy_fetch_internally_set_value,
     " by default, so pack-objects dies reading blobs the source does not hold",
   ], "")
 }
@@ -229,6 +205,6 @@ fn object_source_serve_refusal_text(admission: ObjectSourceServeAdmission) -> St
 fn observe_object_source_serve(source: String) -> ObjectSourceServeAdmission {
   object_source_serve_admission(
     source: source,
-    standing: partial_clone_standing_of_observations(observations: observe_partial_clone_observations(repository_path: source as FilePath)),
+    standing: partial_clone_standing_of_observations(observations: observe_partial_clone_observations(repository_path: source as std.types.FilePath)),
   )
 }
