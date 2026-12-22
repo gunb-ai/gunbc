@@ -1,8 +1,5 @@
 module gunbc.harness.harness_goal_audit_guidance
 
-import std.types { String, Int, List, Bool, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.harness.harness_tool_kind { HarnessTool, RunCommandTool, harness_tool_wire_name }
 
 type AuditEvidenceSource
   = TheApprovedGoal
@@ -18,7 +15,7 @@ type AuditVerdictWord = ApproveWord | RequestChangesWord | CannotJudgeWord
 
 type AuditPremise
   = AuditorOfOneCandidate
-  | ToolIs { tool: HarnessTool }
+  | ToolIs { tool: gunbc.harness.harness_tool_kind.HarnessTool }
   | ToolRunsInTheCandidateWorktreeAt { path: String }
   | ToolReturnsCombinedOutput
   | EvidenceOffered { source: AuditEvidenceSource }
@@ -30,7 +27,7 @@ type AuditPremise
 
 type AuditGroundedPremise {
   premise: AuditPremise
-  grounds: DeclarationRef
+  grounds: std.decl_ref.DeclarationRef
 }
 
 type AuditConclusion
@@ -70,7 +67,7 @@ fn audit_verdict_word_text(w: AuditVerdictWord) -> String {
 fn audit_premise_text(p: AuditPremise) -> String {
   match p {
     AuditorOfOneCandidate => "You are the goal auditor of one candidate change. You did not write it, you were not shown the worker's instructions, and you will not fix it."
-    ToolIs { tool: t } => join(["Your one tool is ", harness_tool_wire_name(tool: t) as String, "."], "")
+    ToolIs { tool: t } => join(["Your one tool is ", gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: t) as String, "."], "")
     ToolRunsInTheCandidateWorktreeAt { path } => join(["It runs in the candidate's worktree at ", path, ", which already holds the change; the diff, the files it names and the acceptance command are all read there, and paths outside it are not part of this review."], "")
     ToolReturnsCombinedOutput => "It returns the command's combined stdout and stderr."
     EvidenceOffered { source: s } => join(["Evidence: ", audit_evidence_text(s: s), "."], "")
@@ -162,11 +159,11 @@ fn audit_premise_requires_verdict(p: AuditPremise) -> Bool {
   }
 }
 
-fn any_audit_premise(rows: List<AuditGroundedPremise>, f: fn(AuditPremise) -> Bool) -> Bool {
+fn any_audit_premise(rows: std.types.List<AuditGroundedPremise>, f: fn(AuditPremise) -> Bool) -> Bool {
   any(rows, r => f(r.premise))
 }
 
-fn audit_conclusions(rows: List<AuditGroundedPremise>) -> List<AuditConclusion> {
+fn audit_conclusions(rows: std.types.List<AuditGroundedPremise>) -> std.types.List<AuditConclusion> {
   let verdict = any_audit_premise(rows: rows, f: audit_premise_requires_verdict)
   concat(
     concat(
@@ -180,18 +177,18 @@ fn audit_conclusions(rows: List<AuditGroundedPremise>) -> List<AuditConclusion> 
   )
 }
 
-fn audit_guidance_prose(rows: List<AuditGroundedPremise>) -> String {
+fn audit_guidance_prose(rows: std.types.List<AuditGroundedPremise>) -> String {
   join(concat(map(rows, r => audit_premise_text(p: r.premise)), map(audit_conclusions(rows: rows), c => audit_conclusion_text(c: c))), " ")
 }
 
 fn audit_grounded(premise: AuditPremise, module_path: String, decl_name: String) -> AuditGroundedPremise {
-  AuditGroundedPremise { premise: premise, grounds: decl_ref(module_path: module_path, decl_name: decl_name) }
+  AuditGroundedPremise { premise: premise, grounds: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) }
 }
 
-fn harness_auditor_guidance_at(worktree: String, verdict_path: String, verdict_shape: String) -> List<AuditGroundedPremise> {
+fn harness_auditor_guidance_at(worktree: String, verdict_path: String, verdict_shape: String) -> std.types.List<AuditGroundedPremise> {
   [
     audit_grounded(premise: AuditorOfOneCandidate, module_path: "gunbc.roadmap.roadmap_goal_audit_role", decl_name: "goal_audit_brief"),
-    audit_grounded(premise: ToolIs { tool: RunCommandTool }, module_path: "gunbc.harness.harness_tool", decl_name: "harness_offered_tools"),
+    audit_grounded(premise: ToolIs { tool: gunbc.harness.harness_tool_kind.RunCommandTool }, module_path: "gunbc.harness.harness_tool", decl_name: "harness_offered_tools"),
     audit_grounded(premise: ToolRunsInTheCandidateWorktreeAt { path: worktree }, module_path: "gunbc.harness.harness_tool", decl_name: "HarnessToolEnvironment"),
     audit_grounded(premise: ToolReturnsCombinedOutput, module_path: "gunbc.harness.harness_tool", decl_name: "harness_run_command"),
     audit_grounded(premise: EvidenceOffered { source: TheApprovedGoal }, module_path: "gunbc.roadmap.roadmap_goal_audit_role", decl_name: "goal_audit_brief"),

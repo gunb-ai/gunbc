@@ -1,51 +1,46 @@
 module test.claim.self_host_logic_seed_unavailable_check_fixture
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.instruments.self_host_logic_seed_unavailable_transport {
-  slbu_check_no_seed_crate_refs
-}
 
 test fn clean_directory_passes_v1_rt_check() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let clean_file = Filesystem.Write(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let clean_file = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(dir.path, "/std_logic.rs"),
     content: "pub enum Foo { A, B }\npub fn do_thing(x: Foo) -> Foo { match x { Foo::A => Foo::B, Foo::B => Foo::A } }\n"
   )
-  let rt_file = Filesystem.Write(
+  let rt_file = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(dir.path, "/v1_rt.rs"),
     content: "// Runtime shim\npub fn lookup(key: String) -> String { unimplemented!() }\n"
   )
   let result = clean_file.success && rt_file.success
-    && slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    && gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && result && cleaned.success
 }
 
 test fn directory_with_v1_compiler_ref_fails_check() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let bad_file = Filesystem.Write(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let bad_file = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(dir.path, "/std_logic.rs"),
     content: "pub fn do_lookup(key: String) -> String { v1_compiler::lookup(key) }\n"
   )
   let result = bad_file.success
-    && !slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    && !gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && result && cleaned.success
 }
 
 test fn directory_with_v1_rt_containing_calls_passes() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let rt_file = Filesystem.Write(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let rt_file = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(dir.path, "/v1_rt.rs"),
     content: "// Mirrors the seed crate's v1_compiler::lookup interface.\npub fn lookup(key: String) -> String { unimplemented!() }\n"
   )
-  let clean_subject = Filesystem.Write(
+  let clean_subject = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: concat(dir.path, "/std_logic.rs"),
     content: "pub enum Foo { A, B }\n"
   )
   let result = rt_file.success && clean_subject.success
-    && slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+    && gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && result && cleaned.success
 }

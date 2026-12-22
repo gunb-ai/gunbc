@@ -1,193 +1,178 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt
 
-import std.types { List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.host_identity { HostIdentity }
-import extdeps.network.mac { Eui48Address, mac_address }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.bmc.ipmi_boot_selection { IpmiBootPxe, IpmiBootSelection, uefi_once_boot_selection }
-import gunbc.fleet.provider_acquisition { OperatorPerformed }
-import gunbc.fleet.fleet_host_identity { operator_host_ba61f9, operator_host_srv4 }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity { supermicro_h11ssl_unit4_bmc_mac }
-import gunbc.machine_intake.supermicro_h11ssl_unit_observation { H11sslReportedFigure, sha256_artifact }
-import gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt { HandInstallRealization, Completed }
-import gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation { H11sslBoardPortLabel, Lan1 }
 
-data supermicro_h11ssl_unit4_hand_install_steps_log: EvidenceRef = sha256_artifact(
+data supermicro_h11ssl_unit4_hand_install_steps_log: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.supermicro_h11ssl_unit_observation.sha256_artifact(
   path: "artifacts/host-observations/john-hand-install-2026-11-26/john-hand-steps.log",
   hex: "cd83b1cc7d587d3d81fcb9651fc1e1af89d0c70226e6b9f5c007be07936ef64d",
 )
 
-data supermicro_h11ssl_unit4_seed_as_staged: EvidenceRef = sha256_artifact(
+data supermicro_h11ssl_unit4_seed_as_staged: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.supermicro_h11ssl_unit_observation.sha256_artifact(
   path: "artifacts/host-observations/john-hand-install-2026-11-26/seed-user-data-as-staged-20261126T224812Z.yaml",
   hex: "0776d6d20956a92f06626001c758d0be7e9a1f1ea932bcd89e19a75896a6296d",
 )
 
 type InstallerUdevDiskReading {
-  device: NonEmptyStr
-  id_serial: NonEmptyStr
-  id_serial_short: NonEmptyStr
-  id_model: NonEmptyStr
-  id_wwn: NonEmptyStr
-  read_at: Rfc3339Timestamp
-  standing: CitedFigureStanding
+  device: std.types.NonEmptyStr
+  id_serial: std.types.NonEmptyStr
+  id_serial_short: std.types.NonEmptyStr
+  id_model: std.types.NonEmptyStr
+  id_wwn: std.types.NonEmptyStr
+  read_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HandInstallAttemptOutcome
-  = InstallerRefusedBeforeStorageWrite { installer_message: NonEmptyStr }
-  | InstallerInstalled { evidence: NonEmptyStr }
+  = InstallerRefusedBeforeStorageWrite { installer_message: std.types.NonEmptyStr }
+  | InstallerInstalled { evidence: std.types.NonEmptyStr }
 
 type HandInstallAttempt {
-  booted_at: Rfc3339Timestamp
-  served_serial_match: NonEmptyStr
-  served_model_match: NonEmptyStr
+  booted_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  served_serial_match: std.types.NonEmptyStr
+  served_model_match: std.types.NonEmptyStr
   outcome: HandInstallAttemptOutcome
 }
 
 type SupermicroH11sslUnit4HandInstall {
-  fleet_slot: HostIdentity
-  bmc_mac: Eui48Address
-  bmc_ipv4: Ipv4Address
-  install_nic_mac: Eui48Address
-  install_nic_port: H11sslBoardPortLabel
-  forced_boot_asked_for: IpmiBootSelection
-  forced_boot_landed_on: H11sslBoardPortLabel
-  host_lease_ipv4: Ipv4Address
-  realization: HandInstallRealization
-  edge_host: HostIdentity
-  edge_staged: List<NonEmptyStr>
-  edge_withdrawn_at: Rfc3339Timestamp
-  edge_withdrawn_paths: List<NonEmptyStr>
-  edge_config_restored: H11sslReportedFigure
-  identification_pass: H11sslReportedFigure
-  attempts: List<HandInstallAttempt>
+  fleet_slot: product.host_identity.HostIdentity
+  bmc_mac: extdeps.network.mac.Eui48Address
+  bmc_ipv4: extdeps.network.ipv4.Ipv4Address
+  install_nic_mac: extdeps.network.mac.Eui48Address
+  install_nic_port: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.H11sslBoardPortLabel
+  forced_boot_asked_for: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection
+  forced_boot_landed_on: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.H11sslBoardPortLabel
+  host_lease_ipv4: extdeps.network.ipv4.Ipv4Address
+  realization: gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.HandInstallRealization
+  edge_host: product.host_identity.HostIdentity
+  edge_staged: std.types.List<std.types.NonEmptyStr>
+  edge_withdrawn_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  edge_withdrawn_paths: std.types.List<std.types.NonEmptyStr>
+  edge_config_restored: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure
+  identification_pass: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure
+  attempts: std.types.List<HandInstallAttempt>
   target_disk: InstallerUdevDiskReading
-  hardware: List<H11sslReportedFigure>
-  installed_state: List<H11sslReportedFigure>
-  route_refused_by: List<DeclarationRef>
-  steps_log: EvidenceRef
+  hardware: std.types.List<gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure>
+  installed_state: std.types.List<gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure>
+  route_refused_by: std.types.List<std.decl_ref.DeclarationRef>
+  steps_log: gunbc.machine_intake.receipt.EvidenceRef
 }
 
 data supermicro_h11ssl_unit4_hand_install: SupermicroH11sslUnit4HandInstall = SupermicroH11sslUnit4HandInstall {
-  fleet_slot: operator_host_ba61f9,
-  bmc_mac: supermicro_h11ssl_unit4_bmc_mac,
-  bmc_ipv4: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 251),
-  install_nic_mac: mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 121, octet6: 114),
-  install_nic_port: Lan1,
-  forced_boot_asked_for: uefi_once_boot_selection(device: IpmiBootPxe),
-  forced_boot_landed_on: Lan1,
-  host_lease_ipv4: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 240),
-  realization: Completed {
-    performed: OperatorPerformed {
+  fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+  bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_bmc_mac,
+  bmc_ipv4: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 251),
+  install_nic_mac: extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 121, octet6: 114),
+  install_nic_port: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.Lan1,
+  forced_boot_asked_for: extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: extdeps.bmc.ipmi_boot_selection.IpmiBootPxe),
+  forced_boot_landed_on: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.Lan1,
+  host_lease_ipv4: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 240),
+  realization: gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.Completed {
+    performed: gunbc.fleet.provider_acquisition.OperatorPerformed {
       performed_on: "2026-11-26",
       relayed: "installed by hand on 2026-11-26 by session 128748d2 on the operator's instruction ('hand install, recorded'); attempt 2 booted 22:53:58Z, the installed system answered ssh at 192.168.1.240 and took the hostname john at 23:06:11Z (step log)",
     },
   },
-  edge_host: operator_host_srv4,
+  edge_host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
   edge_staged: [
-    "/etc/gunbc-site-pxe-edge.dnsmasq.conf: appended dhcp-host=ac:1f:6b:e6:79:72,set:onboarding-known (backup taken first: /etc/gunbc-site-pxe-edge.dnsmasq.conf.bak-before-john-20261126T224436Z)" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/tftp/grub/install/ac:1f:6b:e6:79:72.cfg: the per-MAC grub install entry, one-shot" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-79-72/\{user-data,meta-data}: the NoCloud seed, read-only identification first, then the key-only autoinstall" as NonEmptyStr,
+    "/etc/gunbc-site-pxe-edge.dnsmasq.conf: appended dhcp-host=ac:1f:6b:e6:79:72,set:onboarding-known (backup taken first: /etc/gunbc-site-pxe-edge.dnsmasq.conf.bak-before-john-20261126T224436Z)" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/tftp/grub/install/ac:1f:6b:e6:79:72.cfg: the per-MAC grub install entry, one-shot" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/http/seed/ac-1f-6b-e6-79-72/\{user-data,meta-data}: the NoCloud seed, read-only identification first, then the key-only autoinstall" as std.types.NonEmptyStr,
   ],
   edge_withdrawn_at: "2026-11-26T23:03:55Z",
   edge_withdrawn_paths: [
-    "/srv/gunbc-site-pxe-edge/staging/withdrawn-john/ac:1f:6b:e6:79:72.cfg" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/staging/withdrawn-john/ac-1f-6b-e6-79-72/user-data" as NonEmptyStr,
-    "/srv/gunbc-site-pxe-edge/staging/withdrawn-john/ac-1f-6b-e6-79-72/meta-data" as NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/staging/withdrawn-john/ac:1f:6b:e6:79:72.cfg" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/staging/withdrawn-john/ac-1f-6b-e6-79-72/user-data" as std.types.NonEmptyStr,
+    "/srv/gunbc-site-pxe-edge/staging/withdrawn-john/ac-1f-6b-e6-79-72/meta-data" as std.types.NonEmptyStr,
   ],
-  edge_config_restored: H11sslReportedFigure {
-    value: "the dhcp-host line removed at withdrawal; /etc/gunbc-site-pxe-edge.dnsmasq.conf compared byte-equal to its pre-john backup; gunbc-site-pxe-edge.service restarted" as NonEmptyStr,
-    standing: TranscribedUncited {
-      read_obligation: "a read-only site_pxe_edge observe (gunbc.fleet.site_pxe_edge_converge site_pxe_edge_observe_ci_wet) after this date, expecting no ac:1f:6b:e6:79:72 line in the config and the three paths above in its stale listing; the session's byte comparison is in the step log only" as NonEmptyStr,
+  edge_config_restored: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+    value: "the dhcp-host line removed at withdrawal; /etc/gunbc-site-pxe-edge.dnsmasq.conf compared byte-equal to its pre-john backup; gunbc-site-pxe-edge.service restarted" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited {
+      read_obligation: "a read-only site_pxe_edge observe (gunbc.fleet.site_pxe_edge_converge site_pxe_edge_observe_ci_wet) after this date, expecting no ac:1f:6b:e6:79:72 line in the config and the three paths above in its stale listing; the session's byte comparison is in the step log only" as std.types.NonEmptyStr,
     },
   },
-  identification_pass: H11sslReportedFigure {
-    value: "pass 1 (booted 22:44:44Z): a READ-ONLY identification seed -- autoinstall interactive-sections '*' so the installer stops before any storage action, with early-commands printing lsblk, the NVMe identity and the NIC list to ttyS1 -- read over SOL; it named one NVMe disk, nvme0, WDC PC SN730 SDBQNTY-512G-1001 serial 20152C807439, and the cabled port. Pass 2 replaced the seed with the key-only autoinstall." as NonEmptyStr,
-    standing: TranscribedUncited {
-      read_obligation: "the SOL transcript of pass 1 is not committed; an in-band `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN` and `ip -o link` on the installed host would re-read the same identity and port" as NonEmptyStr,
+  identification_pass: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+    value: "pass 1 (booted 22:44:44Z): a READ-ONLY identification seed -- autoinstall interactive-sections '*' so the installer stops before any storage action, with early-commands printing lsblk, the NVMe identity and the NIC list to ttyS1 -- read over SOL; it named one NVMe disk, nvme0, WDC PC SN730 SDBQNTY-512G-1001 serial 20152C807439, and the cabled port. Pass 2 replaced the seed with the key-only autoinstall." as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited {
+      read_obligation: "the SOL transcript of pass 1 is not committed; an in-band `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN` and `ip -o link` on the installed host would re-read the same identity and port" as std.types.NonEmptyStr,
     },
   },
   attempts: [
     HandInstallAttempt {
       booted_at: "2026-11-26T22:48:29Z",
-      served_serial_match: "*20152C807439" as NonEmptyStr,
-      served_model_match: "WDC PC SN730 SDBQNTY-512G-1001" as NonEmptyStr,
+      served_serial_match: "*20152C807439" as std.types.NonEmptyStr,
+      served_model_match: "WDC PC SN730 SDBQNTY-512G-1001" as std.types.NonEmptyStr,
       outcome: InstallerRefusedBeforeStorageWrite {
-        installer_message: "Failed to find matching device for {'model': 'WDC PC SN730 SDBQNTY-512G-1001', 'serial': '*20152C807439'}" as NonEmptyStr,
+        installer_message: "Failed to find matching device for {'model': 'WDC PC SN730 SDBQNTY-512G-1001', 'serial': '*20152C807439'}" as std.types.NonEmptyStr,
       },
     },
     HandInstallAttempt {
       booted_at: "2026-11-26T22:53:58Z",
-      served_serial_match: "*20152C807439*" as NonEmptyStr,
-      served_model_match: "WDC PC SN730 SDBQNTY-512G-1001" as NonEmptyStr,
+      served_serial_match: "*20152C807439*" as std.types.NonEmptyStr,
+      served_model_match: "WDC PC SN730 SDBQNTY-512G-1001" as std.types.NonEmptyStr,
       outcome: InstallerInstalled {
-        evidence: "the installer completed and the unit rebooted into the installed system, which answered ssh with the fleet key at 192.168.1.240 (step log, 23:06:11Z onward)" as NonEmptyStr,
+        evidence: "the installer completed and the unit rebooted into the installed system, which answered ssh with the fleet key at 192.168.1.240 (step log, 23:06:11Z onward)" as std.types.NonEmptyStr,
       },
     },
   ],
   target_disk: InstallerUdevDiskReading {
-    device: "nvme0n1" as NonEmptyStr,
-    id_serial: "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1" as NonEmptyStr,
-    id_serial_short: "20152C807439" as NonEmptyStr,
-    id_model: "WDC PC SN730 SDBQNTY-512G-1001" as NonEmptyStr,
-    id_wwn: "eui.001b448b460ee596" as NonEmptyStr,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    id_serial: "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1" as std.types.NonEmptyStr,
+    id_serial_short: "20152C807439" as std.types.NonEmptyStr,
+    id_model: "WDC PC SN730 SDBQNTY-512G-1001" as std.types.NonEmptyStr,
+    id_wwn: "eui.001b448b460ee596" as std.types.NonEmptyStr,
     read_at: "2026-11-26T22:53:58Z",
-    standing: TranscribedUncited {
-      read_obligation: "`udevadm info --query=property --name=/dev/nvme0n1` on the installed host, committed with its sha256: the installed system's udev composes ID_SERIAL by the same rule the installer's did, so one capture re-reads all four properties" as NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited {
+      read_obligation: "`udevadm info --query=property --name=/dev/nvme0n1` on the installed host, committed with its sha256: the installed system's udev composes ID_SERIAL by the same rule the installer's did, so one capture re-reads all four properties" as std.types.NonEmptyStr,
     },
   },
   hardware: [
-    H11sslReportedFigure {
-      value: "Supermicro H11SSL-class board, BIOS 2.0a; BMC ASPEED firmware 1.52, Redfish 1.0.1 with Storage refused as OemLicenseNotPassed (DCMS licence)" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`dmidecode -t baseboard -t bios` and `ipmitool mc info` IN BAND on the installed host (no LAN read with a factory credential), committed with sha256; the board serial is unread" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "Supermicro H11SSL-class board, BIOS 2.0a; BMC ASPEED firmware 1.52, Redfish 1.0.1 with Storage refused as OemLicenseNotPassed (DCMS licence)" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`dmidecode -t baseboard -t bios` and `ipmitool mc info` IN BAND on the installed host (no LAN read with a factory credential), committed with sha256; the board serial is unread" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "AMD EPYC 7702P, 64 cores" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`lscpu` or `dmidecode -t processor` in band, committed" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "AMD EPYC 7702P, 64 cores" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`lscpu` or `dmidecode -t processor` in band, committed" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "112 GB visible; POST prints 'Memory PMU Training error at Socket 0 Channel 4 DIMM 0', and 7 of 8 DIMMs train -- one slot's DIMM is not in service" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`dmidecode -t memory` in band (which slot reads empty or untrained), plus the BMC SEL in band before anyone clears it; reseating or replacing the Channel 4 DIMM is the operator's physical action" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "112 GB visible; POST prints 'Memory PMU Training error at Socket 0 Channel 4 DIMM 0', and 7 of 8 DIMMs train -- one slot's DIMM is not in service" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`dmidecode -t memory` in band (which slot reads empty or untrained), plus the BMC SEL in band before anyone clears it; reseating or replacing the Channel 4 DIMM is the operator's physical action" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "NVMe WDC PC SN730 SDBQNTY-512G-1001, serial 20152C807439, firmware 11170101, 476.9G, EUI eui.001b448b460ee596 -- the install target and the only disk" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`nvme id-ctrl /dev/nvme0` and `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN` in band, committed" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "NVMe WDC PC SN730 SDBQNTY-512G-1001, serial 20152C807439, firmware 11170101, 476.9G, EUI eui.001b448b460ee596 -- the install target and the only disk" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`nvme id-ctrl /dev/nvme0` and `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN` in band, committed" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "host NICs: LAN1 eno1 ac:1f:6b:e6:79:72 cabled (carrier=1, DHCP lease 192.168.1.240); LAN2 eno2 ac:1f:6b:e6:79:73 uncabled" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`ip -o link` with /sys/class/net/*/carrier in band, committed -- the read that pins LAN1 to eno1 by MAC rather than by label" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "host NICs: LAN1 eno1 ac:1f:6b:e6:79:72 cabled (carrier=1, DHCP lease 192.168.1.240); LAN2 eno2 ac:1f:6b:e6:79:73 uncabled" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`ip -o link` with /sys/class/net/*/carrier in band, committed -- the read that pins LAN1 to eno1 by MAC rather than by label" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "two accelerators: Tesla M40 24GB at 0000:81:00.0 (10de:17fd; power limit 180-250 W; slowdown 89 C, shutdown 92 C) and Tesla P100-PCIE-16GB at 0000:c1:00.0 (10de:15f8; 125-250 W; slowdown 82 C, shutdown 85 C)" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "the sysfs vendor/device read per function (domain-prefixed paths) and `nvidia-smi -q -d POWER,TEMPERATURE` in band, committed the way artifacts/host-observations/ken-gpu-read-2026-11-18/ was; the M40 has no extdeps.gpu catalog row today and the P100 binds to extdeps.gpu.nvidia_p100 only after that read" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "two accelerators: Tesla M40 24GB at 0000:81:00.0 (10de:17fd; power limit 180-250 W; slowdown 89 C, shutdown 92 C) and Tesla P100-PCIE-16GB at 0000:c1:00.0 (10de:15f8; 125-250 W; slowdown 82 C, shutdown 85 C)" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the sysfs vendor/device read per function (domain-prefixed paths) and `nvidia-smi -q -d POWER,TEMPERATURE` in band, committed the way artifacts/host-observations/ken-gpu-read-2026-11-18/ was; the M40 has no extdeps.gpu catalog row today and the P100 binds to extdeps.gpu.nvidia_p100 only after that read" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "chassis fan readings present for FAN2 (CPU zone) and FANA (zone 1) only" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`ipmitool sdr type Fan` in band, committed" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "chassis fan readings present for FAN2 (CPU zone) and FANA (zone 1) only" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`ipmitool sdr type Fan` in band, committed" as std.types.NonEmptyStr },
     },
   ],
   installed_state: [
-    H11sslReportedFigure {
-      value: "hostname john (hostnamectl; /etc/hosts 127.0.1.1 john) -- the name gunbc.hostname_allocation draws for host-ba61f9" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`hostnamectl --static` in band; an adoption run's identity read supersedes it" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "hostname john (hostnamectl; /etc/hosts 127.0.1.1 john) -- the name gunbc.hostname_allocation draws for host-ba61f9" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`hostnamectl --static` in band; an adoption run's identity read supersedes it" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "NVIDIA R580 proprietary driver: nvidia-headless-580-server 580.178.04, nvidia-utils-580-server, linux-modules-nvidia-580-server-generic; nouveau blacklisted (modeset=0) with the initramfs rebuilt. The open kernel modules were not used because they do not support Maxwell (M40) or Pascal (P100)" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "`dpkg-query -W 'nvidia-*580*'` and `cat /proc/driver/nvidia/version` in band, committed; no modeled host-software row carries this package set yet" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "NVIDIA R580 proprietary driver: nvidia-headless-580-server 580.178.04, nvidia-utils-580-server, linux-modules-nvidia-580-server-generic; nouveau blacklisted (modeset=0) with the initramfs rebuilt. The open kernel modules were not used because they do not support Maxwell (M40) or Pascal (P100)" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "`dpkg-query -W 'nvidia-*580*'` and `cat /proc/driver/nvidia/version` in band, committed; no modeled host-software row carries this package set yet" as std.types.NonEmptyStr },
     },
-    H11sslReportedFigure {
-      value: "BMC fan mode Heavy IO and zone 1 duty 0x64 (100%), set over IPMI OEM raw commands; NOT persistent across power-off -- the same unmodeled duty floor gunbc.integration_concern.h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer carries for ken" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: "the GetFanMode / GetZoneDuty read of extdeps.bmc.supermicro_oem_fan through gunbc.machine_intake.fan_observe, in band, taken once now and once after a power cycle" as NonEmptyStr },
+    gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
+      value: "BMC fan mode Heavy IO and zone 1 duty 0x64 (100%), set over IPMI OEM raw commands; NOT persistent across power-off -- the same unmodeled duty floor gunbc.integration_concern.h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer carries for ken" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the GetFanMode / GetZoneDuty read of extdeps.bmc.supermicro_oem_fan through gunbc.machine_intake.fan_observe, in band, taken once now and once after a power cycle" as std.types.NonEmptyStr },
     },
   ],
   route_refused_by: [
-    decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
-    decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "admit_install_boot_subject"),
-    decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_managed_row"),
-    decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_chain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "admit_install_boot_subject"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_managed_row"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_chain"),
   ],
   steps_log: supermicro_h11ssl_unit4_hand_install_steps_log,
 }

@@ -1,10 +1,9 @@
 module test.fixture.ipmi_retry_bound_probe
 
-import std.types { NonEmptyStr, String, Unit }
 
 service IpmiRetryBoundProbe {
   operation AuthenticatedPinned {
-    input { bmc_host: String, username: String, password_file: String, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    input { bmc_host: String, username: String, password_file: String, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output { stdout_text: String from "stdout" }
     readonly
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "chassis", "status"] }
@@ -15,7 +14,7 @@ service IpmiRetryBoundProbe {
   }
 
   operation AuthenticatedUnspliced {
-    input { bmc_host: String, username: String, password_file: String, retry_bound_retries: NonEmptyStr, retry_bound_timeout: NonEmptyStr }
+    input { bmc_host: String, username: String, password_file: String, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
     output { stdout_text: String from "stdout" }
     readonly
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", "-U", "{username}", "-f", "{password_file}", "chassis", "status"] }

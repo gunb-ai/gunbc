@@ -1,23 +1,15 @@
 module product.capacity.quota
 
-import std.types { String, NonEmptyStr, EpochSecs }
-import std.nat { Nat }
-import std.measure { Measure, Count, One }
-import extdeps.api_rate_limit { UpstreamRateLimit, rate_limit_period_seconds, upstream_rate_limit_key }
-import extdeps.accounting.appropriation_period { AppropriationPeriod }
-import product.capacity.pool { Pool, LapseAtPeriodEnd, pool_of }
-import product.capacity.event_chain { PartitionId }
-import std.resource_release_law { FencedResource }
 
-fn quota_partition(limit: UpstreamRateLimit) -> PartitionId {
-  join(["quota-", upstream_rate_limit_key(l: limit) as String], "") as PartitionId
+fn quota_partition(limit: extdeps.api_rate_limit.UpstreamRateLimit) -> product.capacity.event_chain.PartitionId {
+  join(["quota-", extdeps.api_rate_limit.upstream_rate_limit_key(l: limit) as String], "") as product.capacity.event_chain.PartitionId
 }
 
-fn quota_root_pool(limit: UpstreamRateLimit) -> Pool<Count, One> {
-  pool_of(
-    identity: quota_partition(limit: limit) as String as NonEmptyStr,
-    ceiling: Measure { count: limit.requests },
-    replenishment: LapseAtPeriodEnd { period: AppropriationPeriod { period_seconds: rate_limit_period_seconds(p: limit.period), anchor: 0 } },
-    release_law: FencedResource,
+fn quota_root_pool(limit: extdeps.api_rate_limit.UpstreamRateLimit) -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  product.capacity.pool.pool_of(
+    identity: quota_partition(limit: limit) as String as std.types.NonEmptyStr,
+    ceiling: std.measure.Measure { count: limit.requests },
+    replenishment: product.capacity.pool.LapseAtPeriodEnd { period: extdeps.accounting.appropriation_period.AppropriationPeriod { period_seconds: extdeps.api_rate_limit.rate_limit_period_seconds(p: limit.period), anchor: 0 } },
+    release_law: std.resource_release_law.FencedResource,
   )
 }

@@ -1,238 +1,70 @@
 module test.claim.live_deploy.emit
 
-import gunbc.live_deploy.member_identity {
-  ReleaseEffectPlan, converged_effect_plan, uniform_release_plan, InstallExecutable, RestartService, KeepMember,
-  plan_mutation_is, CreateRoot,
-  ConvergedMember, TreePublication, Executable, UnitFile, UnitManager, ServiceProcess, DirectoryRoot,
-}
-import gunbc.live_deploy.member_observe { deployment_member_roster }
-import gunbc.owned_directory { owned_directory_path, owned_directory_demand_at }
-import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text, pipeline_step_text, apply_empty_host_effects, claim_oidc_now_for, apply_complete_object_source_serve }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_executable_digest, deploy_witness_release_revision, deploy_witness_other_release_revision, deploy_witness_full_install_plan, deploy_witness_release_target, deploy_witness_spec_with_only_directory }
-import std.types { Bool, String, List, NonEmptyStr, Int, Port }
-import std.os.types { Apt, Winget, HomebrewDeFacto }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_door_socket, fabric_storage_door_directory_path, fabric_storage_store_root, fabric_storage_https_port, fabric_storage_entry_mode, FabricStorageEntryModeDerived, FabricStorageEntryModeRefused }
-import extdeps.access.posix { file_mode_octal }
-import gunbc.fabric.fabric_storage_file_store { fabric_store_area_paths, fabric_storage_slots }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file }
-import std.optional { Present, Absent }
-import gunbc.live_deploy.spec { NotPairDelivered }
-import gunbc.live_deploy.spec {
-  HoldsNoRoleSingleton,
-  DeploymentArtifactStep,
-  gunbc_approval_broker_unit_name, gunbc_approval_broker_slice_unit_name,
-  gunbc_repository_convergence_slice_unit_name, gunbc_repository_convergence_slice_unit_path,
-  gunbc_user_work_slice_unit_path,
-  gunbc_service_uid,
-  gunbc_approval_broker_unit_path, deployment_owns_the_host_approval_broker,
-  DeploymentSpec,
-  DeploymentDependencyStep,
-  ensured_subject_identity,
-  deployment_fabric_storage_steps,
-  deployment_tailnet_door_steps,
-  deployment_approval_broker_front_door_steps,
-  deployment_oidc_config_steps,
-  deployment_agent_door_steps,
-  deployment_fabric_storage_serve_endpoint,
-  deployment_fabric_storage_unit_name, deployment_fabric_storage_unit_path,
-  EnsuredPackage,
-  TailscalePackage,
-  TmuxPackage,
-  deployment_plan_host_identity,
-  deployment_plan_listen_port,
-  deployment_owned_steps,
-  deployment_owned_steps_retract_order,
-  deployment_steps_apply_order,
-  deployment_spec_for,
-  deployment_srv1_target,
-  DeploymentHostTarget,
-  srv1_live_deployment_names,
-  ArtifactStep,
-  Dependency,
-  DeploymentStep,
-  deployment_tailnet_url,
-  gunbc_roadmap_unit_name,
-  ServeBinary,
-  OwnedArtifactKind,
-  UpsertOwned, ComposeOwned, FabricStorageServeUnit,
-  GunbcSourceTree,
-  SystemdUnit,
-  FleetConvergeTimerUnit,
-  TailscaleServeMapping,
-  TeardownDisposition,
-  TeardownActs,
-  TeardownRefuses,
-  TeardownRefusalCause,
-  TeardownOutsideOwnership,
-  owned_artifact_teardown_disposition,
-  deployment_step_teardown_disposition,
-  gunbc_service_user,
-  deployment_retired_belt_timer_unit_name,
-  deployment_retired_belt_timer_unit_path,
-  deployment_publication_timer_unit_name,
-  deployment_publication_path_unit_name,
-  deployment_publication_service_unit_name,
-}
-import gunbc.live_deploy.desired { prod_role_actuated_realization, deployment_spec_srv1, srv1_lab_desired_deployment, selected_deployment_spec, srv2_deploy_desired_deployment, spec_same_host_surface_collision, spec_owned_identities }
-import gunbc.live_deploy.lab_host_plan { LabPlanRefused, LabSandbox }
-import gunbc.host.host_software_surface { UserManagerSandboxEnforcementUnobserved }
-import gunbc.host.host_layout { srv1_dispatch_attempt_state_root, belt_spawn_workdir_env_var, srv1_attempt_state_directory }
-import gunbc.managed_directory {
-  managed_directory_mode_octal,
-  managed_directory_permissions,
-  declared_directory_mode,
-  DirectoryOwnerAllEveryoneTraverse,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  srv1_lab_dashboard_instance,
-  srv1_live_dashboard_instance,
-}
-import extdeps.version.semver { semver_version_parse }
-import extdeps.tailscale.serve {
-  tailscale_serve_route_member_path,
-  ScopedRemovalUnobserved,
-  tailscale_scoped_removal_capability,
-  TailscaleServeEndpoint,
-  tailscale_serve_enable_argv,
-  tailscale_serve_off_argv,
-  ServeRootMount,
-  ServeSetPath,
-}
-import extdeps.exec.command { shell_quote }
-import std.materialization_ladder { string_list_contains }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import gunbc.shell_command_text { shell_privileged_command_text_of_argv, shell_command_text_of_node }
-import gunbc.live_deploy.operations {
-  systemctl_disable_now_command, systemctl_user_daemon_reload_command,
-}
-import gunbc.live_deploy.effect_leaf {
-  deploy_effect_command, systemctl_restart_effect,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_port }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart,
-  systemd_unit_file_lines,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_host }
-import gunbc.host.host_layout { srv1_gunbc_approval_broker_root, srv1_gunbc_repo_root }
-import gunbc.live_deploy.spec { deployment_directory_demands }
-import gunbc.live_deploy.serve_binary { ServeBinarySource, PerReleaseBinary, serve_binary_path, fixed_serve_binary_path, admit_fixed_serve_path, FixedServeBinary, AdmittedFixedServeBinary, SeedBuiltAtRevision, SourceUndeclared }
-import test.claim.live_deploy.serve_binary_spec_fixture { spec_with_serve_binary, spec_overriding_surfaces }
-import gunbc.live_deploy.spec { deployment_belt_credential_recovery_timer_unit_name }
-import gunbc.membership_reconcile { EffectRemove }
-import gunbc.live_deploy.retract_legs {
-  DeployRetractLeg, deploy_retract_effect_plan, deploy_retract_artifact_plan, retract_leftover_timer_legs, RetractPlanReady, RetractPlanRefused, deploy_retract_plan_legs,
-  RetractServeOff, RetractDisableIfLoaded, RetractRemoveForce, RetractRemoveEmptyDirectory, RetractRemoveRecursive, RetractDaemonReload, RetractUnitGoneReadback,
-}
-import extdeps.tailscale.serve { tailscale_serve_off_argv }
-import std.algebra { Cons, Empty, non_empty_to_list }
-import gunbc.live_deploy.emit {
-  live_deploy_belt_credential_recovery_timer_unit_file,
-}
-import gunbc.live_deploy.emit {
-  live_deploy_approval_broker_unit_file, approval_broker_unit_emission, BrokerUnitBound, deployment_serve_route_command, install_d_shared_mode, path_parent_dir, live_deploy_systemd_unit_for, live_deploy_remote_mutation_service_op_realization_dissolution_trigger, live_deploy_intent_dependency_graph_emit_dissolution_trigger, live_deploy_publication_path_unit_file,
-  live_deploy_belt_service_unit_file, live_deploy_publication_service_unit_file, live_deploy_fabric_storage_unit_file,
-}
-import gunbc.live_deploy.release_locus {
-  release_locus_tree_receipt_path,
-  release_locus_dir,
-  release_locus_binary_path,
-  RevisionBoundAtEmission,
-}
-import gunbc.host.host_effect { HostEffectIntent, HostOs, LocalShell, LiveDeployRetract, host_effect_identity_evidence }
-import gunbc.host.host_effect_realize { realize_live_deploy_retract_on_host }
-import gunbc.fleet.fleet_intent { srv1_host }
-import std.realization_reconcile { Converged, NotConverged }
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
-import gunbc.fleet.fleet_posix_accounts { ci_runner_sudo_binary_path, SudoVisudo, fleet_posix_ci_runner_principal }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import std.algebra { FreeSemigroup }
-import std.measure { byte_size_count }
-import v2.std.orchestration { Do, Run, PipelineStep, Comment, Exit, If, For, While, Retry, Let }
-import std.disposition { Scaffold, RealizationDispatch, Terminal }
-import std.dissolution { UnboundDissolution, BoundDissolution }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.generated_artifact {
-  artifact_path,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_static_site {
-  roadmap_site_health_path,
-  roadmap_site_dispatch_url_path,
-  roadmap_site_text_static_routes,
-  served_static_route_literal_path,
-}
-import extdeps.package_managers.apt { package_tailscale, package_tmux }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.host_text { chars }
 
-fn retract_leg_text(leg: DeployRetractLeg) -> String {
+fn retract_leg_text(leg: gunbc.live_deploy.retract_legs.DeployRetractLeg) -> String {
   match leg {
-    RetractServeOff { endpoint: e } => join(["serve-off ", join(tailscale_serve_off_argv(endpoint: e), " ")], "")
-    RetractDisableIfLoaded { unit: u } => join(["disable-if-loaded ", u as String], "")
-    RetractRemoveForce { paths: ps } => join(["remove-files ", join(non_empty_to_list(xs: ps) |> map(p => p as String), " ")], "")
-    RetractRemoveEmptyDirectory { path: p } => join(["remove-empty-directory ", p as String], "")
-    RetractRemoveRecursive { path: p } => join(["remove-tree ", p as String], "")
-    RetractDaemonReload => "daemon-reload"
-    RetractUnitGoneReadback { unit: u } => join(["unit-gone-readback ", u as String], "")
+    gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: e } => join(["serve-off ", join(extdeps.tailscale.serve.tailscale_serve_off_argv(endpoint: e), " ")], "")
+    gunbc.live_deploy.retract_legs.RetractDisableIfLoaded { unit: u } => join(["disable-if-loaded ", u as String], "")
+    gunbc.live_deploy.retract_legs.RetractRemoveForce { paths: ps } => join(["remove-files ", join(std.algebra.non_empty_to_list(xs: ps) |> map(p => p as String), " ")], "")
+    gunbc.live_deploy.retract_legs.RetractRemoveEmptyDirectory { path: p } => join(["remove-empty-directory ", p as String], "")
+    gunbc.live_deploy.retract_legs.RetractRemoveRecursive { path: p } => join(["remove-tree ", p as String], "")
+    gunbc.live_deploy.retract_legs.RetractDaemonReload => "daemon-reload"
+    gunbc.live_deploy.retract_legs.RetractUnitGoneReadback { unit: u } => join(["unit-gone-readback ", u as String], "")
   }
 }
 
-fn retract_plan_text(spec: DeploymentSpec) -> String {
-  match deploy_retract_plan_legs(spec: spec) {
-    RetractPlanRefused { step: st, reason: r } => join(["REFUSED ", st, ": ", r], "")
-    RetractPlanReady { legs: ls } => join(ls |> map(l => retract_leg_text(leg: l)), "\n")
+fn retract_plan_text(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  match gunbc.live_deploy.retract_legs.deploy_retract_plan_legs(spec: spec) {
+    gunbc.live_deploy.retract_legs.RetractPlanRefused { step: st, reason: r } => join(["REFUSED ", st, ": ", r], "")
+    gunbc.live_deploy.retract_legs.RetractPlanReady { legs: ls } => join(ls |> map(l => retract_leg_text(leg: l)), "\n")
   }
 }
 
 fn witness_retract_script() -> String {
-  retract_plan_text(spec: deployment_spec_srv1())
+  retract_plan_text(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 
 test fn witness_spec_targets_srv1() -> Bool {
-  deployment_plan_host_identity(spec: deployment_spec_srv1()) == "srv1"
+  gunbc.live_deploy.spec.deployment_plan_host_identity(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) == "srv1"
 }
 
 test fn witness_spec_uses_apt_package_manager() -> Bool {
-  match deployment_spec_srv1().target.os_package_manager {
-    Absent => false
-    Present { value: m } =>
+  match gunbc.live_deploy.desired.deployment_spec_srv1().target.os_package_manager {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
       match m {
-        Apt => true
+        std.os.types.Apt => true
         _ => false
       }
   }
 }
 
 test fn witness_spec_listen_port_is_8080() -> Bool {
-  deployment_plan_listen_port(spec: deployment_spec_srv1()) == 8080
+  gunbc.live_deploy.spec.deployment_plan_listen_port(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) == 8080
 }
 
 test fn witness_owned_vs_ensured_typed() -> Bool {
-  let spec = deployment_spec_srv1()
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let has_owned = fold(spec.steps, init: false, f: (acc, s) =>
     match s {
-      ArtifactStep { step: _ } => true
-      Dependency { step: _ } => acc
+      gunbc.live_deploy.spec.ArtifactStep { step: _ } => true
+      gunbc.live_deploy.spec.Dependency { step: _ } => acc
     }
   )
   let has_ensured = fold(spec.steps, init: false, f: (acc, s) =>
     match s {
-      Dependency { step: _ } => true
-      ArtifactStep { step: _ } => acc
+      gunbc.live_deploy.spec.Dependency { step: _ } => true
+      gunbc.live_deploy.spec.ArtifactStep { step: _ } => acc
     }
   )
   has_owned && has_ensured
 }
 
 test fn witness_attempt_state_mode_derives_to_owner_only() -> Bool {
-  let perms = managed_directory_permissions(d: srv1_attempt_state_directory())
+  let perms = gunbc.managed_directory.managed_directory_permissions(d: gunbc.host.host_layout.srv1_attempt_state_directory())
   let owner_full = perms.mode.owner.read && perms.mode.owner.write && perms.mode.owner.execute
   let group_none = !perms.mode.group.read && !perms.mode.group.write && !perms.mode.group.execute
   let other_none = !perms.mode.other.read && !perms.mode.other.write && !perms.mode.other.execute
@@ -241,23 +73,23 @@ test fn witness_attempt_state_mode_derives_to_owner_only() -> Bool {
 
 test fn witness_retract_attempt_state_root_refuses_when_nonempty() -> Bool {
   let script = witness_retract_script()
-  let path = srv1_dispatch_attempt_state_root as String
+  let path = gunbc.host.host_layout.srv1_dispatch_attempt_state_root as String
   let empty_dir_removal = string_contains(s: script, pattern: join(["remove-empty-directory ", path], ""))
   let recursive_removal = string_contains(s: script, pattern: join(["remove-tree ", path], ""))
   empty_dir_removal && !recursive_removal
 }
 
 test fn witness_tailnet_domain_propagates_optional() -> Bool {
-  match deployment_spec_srv1().target.tailnet_domain {
-    Present { value: d } => d == "tailecbe08.ts.net"
-    Absent => false
+  match gunbc.live_deploy.desired.deployment_spec_srv1().target.tailnet_domain {
+    std.optional.Present { value: d } => d == "tailecbe08.ts.net"
+    std.optional.Absent => false
   }
 }
 
 test fn witness_tailnet_url_absent_not_fabricated() -> Bool {
-  match deployment_tailnet_url(spec: deployment_spec_srv1()) {
-    Present { value: url } => string_contains(s: url, pattern: "https://srv1.tailecbe08.ts.net")
-    Absent => false
+  match gunbc.live_deploy.spec.deployment_tailnet_url(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    std.optional.Present { value: url } => string_contains(s: url, pattern: "https://srv1.tailecbe08.ts.net")
+    std.optional.Absent => false
   }
 }
 
@@ -276,13 +108,13 @@ fn transports_git_metadata_as_files(unit: String) -> Bool {
     && string_contains(s: unit, pattern: "--include=/refs/***")
 }
 
-fn later_segments_contain_third_after_second(segments: List<String>, second: String, third: String) -> Bool {
+fn later_segments_contain_third_after_second(segments: std.types.List<String>, second: String, third: String) -> Bool {
   if segments.count() == 0 {
     false
   } else {
     match segments.first() {
-      Absent => false
-      Present { value: segment } =>
+      std.optional.Absent => false
+      std.optional.Present { value: segment } =>
         if string_contains(s: segment, pattern: second) {
           any(split(s: segment, sep: second).skip(n: 1), part => string_contains(s: part, pattern: third))
             || any(segments.skip(n: 1), part => string_contains(s: part, pattern: third))
@@ -304,8 +136,8 @@ test fn witness_retract_script_owned_only() -> Bool {
   let sh = witness_retract_script()
   !string_contains(s: sh, pattern: "sudo bash")
     && !string_contains(s: sh, pattern: "tailscale serve reset")
-    && string_contains(s: sh, pattern: retract_leg_text(leg: RetractServeOff { endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint }))
-    && string_contains(s: sh, pattern: join(["disable-if-loaded ", gunbc_roadmap_unit_name as String], ""))
+    && string_contains(s: sh, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint }))
+    && string_contains(s: sh, pattern: join(["disable-if-loaded ", gunbc.live_deploy.spec.gunbc_roadmap_unit_name as String], ""))
     && string_contains(s: sh, pattern: "remove-files /opt/gunbc/bin/gunbc")
     && string_contains(s: sh, pattern: "remove-empty-directory /opt/gunbc/dispatch-worktrees")
     && string_contains(s: sh, pattern: "remove-tree /opt/gunbc/gunbc")
@@ -320,63 +152,63 @@ test fn witness_retract_script_owned_only() -> Bool {
 test fn witness_retract_owned_process_removes_serve_service() -> Bool {
   let sh = witness_retract_script()
   string_contains(s: sh, pattern: "/opt/gunbc/bin/gunbc")
-    && string_contains(s: sh, pattern: gunbc_roadmap_unit_name)
+    && string_contains(s: sh, pattern: gunbc.live_deploy.spec.gunbc_roadmap_unit_name)
     && !string_contains(s: sh, pattern: "tailscale serve reset")
-    && string_contains(s: sh, pattern: retract_leg_text(leg: RetractServeOff { endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint }))
-    && string_contains(s: sh, pattern: join(["disable-if-loaded ", gunbc_roadmap_unit_name as String], ""))
+    && string_contains(s: sh, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint }))
+    && string_contains(s: sh, pattern: join(["disable-if-loaded ", gunbc.live_deploy.spec.gunbc_roadmap_unit_name as String], ""))
     && !string_contains(s: sh, pattern: "roadmap-site-readback")
 }
 
 test fn witness_execstart_carries_exactly_the_admitted_revision() -> Bool {
-  let unit = live_deploy_systemd_unit_for(
-    spec: deployment_spec_srv1(),
-    revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision },
-    now_epoch: claim_oidc_now_for(spec: deployment_spec_srv1()),
+  let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
   )
   let expected = join([
     "ExecStart=/opt/gunbc/bin/gunbc run --source-root dag --source-root src/v2",
     " --entry dag/gunbc/roadmap/roadmap_ingress.dag --function roadmap_ingress",
     " --arg handler=roadmap_serve_handle",
     " --arg listener=tcp:127.0.0.1:8080",
-    " --arg release_revision=", deploy_witness_release_revision as String,
+    " --arg release_revision=", test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String,
     " --arg cpu_limit_ms=30000",
     " --arg wall_limit_ms=120000",
   ], "")
   string_contains(s: unit, pattern: expected)
     && !string_contains(s: unit, pattern: concat(expected, " --arg release_revision"))
-    && !string_contains(s: unit, pattern: deploy_witness_other_release_revision as String)
+    && !string_contains(s: unit, pattern: test.claim.live_deploy.deploy_release_fixture.deploy_witness_other_release_revision as String)
     && !string_contains(s: unit, pattern: "$")
 }
 
 test fn witness_execstart_omitting_the_revision_is_not_the_emitted_line() -> Bool {
-  let unit = live_deploy_systemd_unit_for(
-    spec: deployment_spec_srv1(),
-    revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision },
-    now_epoch: claim_oidc_now_for(spec: deployment_spec_srv1()),
+  let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
   )
   !string_contains(s: unit, pattern: "listener=tcp:127.0.0.1:8080\nRestart=")
     && !string_contains(s: unit, pattern: "--arg release_revision= ")
-    && string_contains(s: unit, pattern: concat("--arg release_revision=", deploy_witness_release_revision as String))
+    && string_contains(s: unit, pattern: concat("--arg release_revision=", test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String))
 }
 
 test fn witness_execstart_at_another_candidate_differs() -> Bool {
-  let a = live_deploy_systemd_unit_for(
-    spec: deployment_spec_srv1(),
-    revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision },
-    now_epoch: claim_oidc_now_for(spec: deployment_spec_srv1()),
+  let a = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
   )
-  let b = live_deploy_systemd_unit_for(
-    spec: deployment_spec_srv1(),
-    revision: RevisionBoundAtEmission { revision: deploy_witness_other_release_revision },
-    now_epoch: claim_oidc_now_for(spec: deployment_spec_srv1()),
+  let b = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_other_release_revision },
+    now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
   )
   a != b
-    && string_contains(s: b, pattern: deploy_witness_other_release_revision as String)
-    && !string_contains(s: b, pattern: deploy_witness_release_revision as String)
+    && string_contains(s: b, pattern: test.claim.live_deploy.deploy_release_fixture.deploy_witness_other_release_revision as String)
+    && !string_contains(s: b, pattern: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String)
 }
 
 test fn witness_systemd_unit_emitted() -> Bool {
-  let unit = live_deploy_systemd_unit_for(spec: deployment_spec_srv1(), revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision }, now_epoch: claim_oidc_now_for(spec: deployment_spec_srv1()))
+  let unit = gunbc.live_deploy.emit.live_deploy_systemd_unit_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }, now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: gunbc.live_deploy.desired.deployment_spec_srv1()))
   string_contains(s: unit, pattern: "ExecStart=/opt/gunbc/bin/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/roadmap_ingress.dag --function roadmap_ingress --arg handler=roadmap_serve_handle --arg listener=tcp:127.0.0.1:8080")
     && string_contains(s: unit, pattern: "User=briansrls")
     && string_contains(s: unit, pattern: "Group=briansrls")
@@ -385,63 +217,63 @@ test fn witness_systemd_unit_emitted() -> Bool {
 }
 
 test fn witness_remote_mutation_service_op_realization_binds_emit_shell_phase_b_axis() -> Bool {
-  match live_deploy_remote_mutation_service_op_realization_dissolution_trigger {
-    Scaffold {
-      dissolves_to: RealizationDispatch,
-      bind: DeclarationRef { module_path: m, decl_name: n, field: WholeDeclaration },
+  match gunbc.live_deploy.emit.live_deploy_remote_mutation_service_op_realization_dissolution_trigger {
+    std.disposition.Scaffold {
+      dissolves_to: std.disposition.RealizationDispatch,
+      bind: std.decl_ref.DeclarationRef { module_path: m, decl_name: n, field: std.decl_ref.WholeDeclaration },
     } =>
       m == "gunbc.live_deploy.emit"
         && n == "tree_sync_restart_step_with_diagnosis"
-    Terminal { reason: _ } => false
-    Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
-    Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
+    std.disposition.Terminal { reason: _ } => false
+    std.disposition.Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
+    std.disposition.Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
   }
 }
 
 test fn witness_dependency_graph_emit_frontier_binds_orch_emit_pipeline() -> Bool {
-  match live_deploy_intent_dependency_graph_emit_dissolution_trigger {
-    Scaffold {
-      dissolves_to: RealizationDispatch,
-      bind: DeclarationRef { module_path: m, decl_name: n, field: WholeDeclaration },
+  match gunbc.live_deploy.emit.live_deploy_intent_dependency_graph_emit_dissolution_trigger {
+    std.disposition.Scaffold {
+      dissolves_to: std.disposition.RealizationDispatch,
+      bind: std.decl_ref.DeclarationRef { module_path: m, decl_name: n, field: std.decl_ref.WholeDeclaration },
     } =>
       m == "v2.compiler.emit_orchestration" && n == "orch_emit_pipeline"
-    Terminal { reason: _ } => false
-    Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
-    Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
+    std.disposition.Terminal { reason: _ } => false
+    std.disposition.Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
+    std.disposition.Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
   }
 }
 
 
 
 test fn witness_teardown_dependency_arm_refuses_golden_independent() -> Bool {
-  match deploy_retract_effect_plan(
-    effect: EffectRemove { from: Dependency { step: DeploymentDependencyStep { kind: TmuxPackage, subject: EnsuredPackage { package: package_tmux } } } },
-    spec: deployment_spec_srv1(),
+  match gunbc.live_deploy.retract_legs.deploy_retract_effect_plan(
+    effect: (gunbc.membership_reconcile.EffectRemove { from: (gunbc.live_deploy.spec.Dependency { step: (gunbc.live_deploy.spec.DeploymentDependencyStep { kind: gunbc.live_deploy.spec.TmuxPackage, subject: (gunbc.live_deploy.spec.EnsuredPackage { package: extdeps.package_managers.apt.package_tmux }) }) }) }),
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
   ) {
-    RetractPlanRefused { step: st, reason: _ } => st == "dependency-teardown"
-    RetractPlanReady { legs: _ } => false
+    gunbc.live_deploy.retract_legs.RetractPlanRefused { step: st, reason: _ } => st == "dependency-teardown"
+    gunbc.live_deploy.retract_legs.RetractPlanReady { legs: _ } => false
   }
 }
 
-fn srv1_twin_spec() -> DeploymentSpec {
-  selected_deployment_spec(row: srv1_lab_desired_deployment())
+fn srv1_twin_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
 }
 
-fn spec_owned_paths(spec: DeploymentSpec) -> List<String> {
-  deployment_owned_steps_retract_order(spec: spec) |> map(s => s.path as String)
+fn spec_owned_paths(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
+  gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: spec) |> map(s => s.path as String)
 }
 
 
-fn placement_scoped_paths(spec: DeploymentSpec, instance: HostDashboardInstance) -> List<String> {
+fn placement_scoped_paths(spec: gunbc.live_deploy.spec.DeploymentSpec, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
   concat(
-    deployment_fabric_storage_steps(holding: spec.role_singletons, names: spec.names),
+    gunbc.live_deploy.spec.deployment_fabric_storage_steps(holding: spec.role_singletons, names: spec.names),
     concat(
-      deployment_approval_broker_front_door_steps(holding: spec.role_singletons),
+      gunbc.live_deploy.spec.deployment_approval_broker_front_door_steps(holding: spec.role_singletons),
       concat(
-        deployment_tailnet_door_steps(names: spec.names),
+        gunbc.live_deploy.spec.deployment_tailnet_door_steps(names: spec.names),
         concat(
-          deployment_oidc_config_steps(instance: instance),
-          deployment_agent_door_steps(instance: instance, names: spec.names),
+          gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: instance),
+          gunbc.live_deploy.spec.deployment_agent_door_steps(instance: instance, names: spec.names),
         ),
       ),
     ),
@@ -449,54 +281,54 @@ fn placement_scoped_paths(spec: DeploymentSpec, instance: HostDashboardInstance)
 }
 
 test fn a_twin_deployment_on_one_host_collides_with_nothing() -> Bool {
-  let live = deployment_spec_srv1()
+  let live = gunbc.live_deploy.desired.deployment_spec_srv1()
   let twin = srv1_twin_spec()
-  let live_instance = srv1_live_dashboard_instance()
-  let lab_instance = srv1_lab_dashboard_instance()
+  let live_instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab_instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let live_paths = spec_owned_paths(spec: live)
   let twin_paths = spec_owned_paths(spec: twin)
   let live_scoped_paths = placement_scoped_paths(spec: live, instance: live_instance)
   let twin_scoped_paths = placement_scoped_paths(spec: twin, instance: lab_instance)
-  let live_instance_scoped = filter(deployment_owned_steps_retract_order(spec: live), l => !any(live_scoped_paths, h => h == (l.path as String)))
-  let twin_instance_scoped = filter(deployment_owned_steps_retract_order(spec: twin), t => !any(twin_scoped_paths, h => h == (t.path as String)))
-  deployment_plan_host_identity(spec: live) == deployment_plan_host_identity(spec: twin)
-    && !(deployment_plan_listen_port(spec: live) == deployment_plan_listen_port(spec: twin))
+  let live_instance_scoped = filter(gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: live), l => !any(live_scoped_paths, h => h == (l.path as String)))
+  let twin_instance_scoped = filter(gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: twin), t => !any(twin_scoped_paths, h => h == (t.path as String)))
+  gunbc.live_deploy.spec.deployment_plan_host_identity(spec: live) == gunbc.live_deploy.spec.deployment_plan_host_identity(spec: twin)
+    && !(gunbc.live_deploy.spec.deployment_plan_listen_port(spec: live) == gunbc.live_deploy.spec.deployment_plan_listen_port(spec: twin))
     && !(live.service.unit_name == twin.service.unit_name)
     && !(live.service.repo_root == twin.service.repo_root)
-    && !(fixed_serve_binary_path(binary: live.service.serve_binary) == fixed_serve_binary_path(binary: twin.service.serve_binary))
+    && !(gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: live.service.serve_binary) == gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: twin.service.serve_binary))
     && count(live_instance_scoped) > 0
     && all(live_scoped_paths, h => any(live_paths, l => l == h))
     && all(twin_scoped_paths, h => any(twin_paths, t => t == h))
     && all(live_instance_scoped, l => any(twin_instance_scoped, t => t.kind == l.kind))
     && all(twin_instance_scoped, t => any(live_instance_scoped, l => l.kind == t.kind))
-    && count(deployment_fabric_storage_steps(holding: HoldsNoRoleSingleton, names: twin.names)) == 0
-    && count(deployment_approval_broker_front_door_steps(holding: HoldsNoRoleSingleton)) == 0
-    && count(deployment_tailnet_door_steps(names: twin.names)) == 0
-    && count(deployment_oidc_config_steps(instance: live_instance)) == count(deployment_oidc_config_steps(instance: lab_instance))
-    && count(deployment_oidc_config_steps(instance: lab_instance)) > 0
-    && count(deployment_agent_door_steps(instance: live_instance, names: live.names)) == 0
-    && count(deployment_agent_door_steps(instance: lab_instance, names: twin.names)) > 0
+    && count(gunbc.live_deploy.spec.deployment_fabric_storage_steps(holding: gunbc.live_deploy.spec.HoldsNoRoleSingleton, names: twin.names)) == 0
+    && count(gunbc.live_deploy.spec.deployment_approval_broker_front_door_steps(holding: gunbc.live_deploy.spec.HoldsNoRoleSingleton)) == 0
+    && count(gunbc.live_deploy.spec.deployment_tailnet_door_steps(names: twin.names)) == 0
+    && count(gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: live_instance)) == count(gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: lab_instance))
+    && count(gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: lab_instance)) > 0
+    && count(gunbc.live_deploy.spec.deployment_agent_door_steps(instance: live_instance, names: live.names)) == 0
+    && count(gunbc.live_deploy.spec.deployment_agent_door_steps(instance: lab_instance, names: twin.names)) > 0
     && all(twin_paths, t => !any(live_paths, l => l == t))
 }
 
 test fn twin_teardown_removes_nothing_production_owns() -> Bool {
-  let live_paths = spec_owned_paths(spec: deployment_spec_srv1())
-  let twin_teardown = deployment_owned_steps_retract_order(spec: srv1_twin_spec())
+  let live_paths = spec_owned_paths(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
+  let twin_teardown = gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: srv1_twin_spec())
   count(twin_teardown) > 0
     && all(twin_teardown, t => !any(live_paths, l => l == (t.path as String)))
 }
 
 test fn retract_is_the_reverse_of_what_this_spec_applies() -> Bool {
   let twin = srv1_twin_spec()
-  let applied = deployment_steps_apply_order(
-    instance: srv1_lab_dashboard_instance(),
+  let applied = gunbc.live_deploy.spec.deployment_steps_apply_order(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     holding: twin.role_singletons,
     target: twin.target,
     names: twin.names,
   )
   let applied_paths = applied |> flat_map(s => match s {
-    ArtifactStep { step } => [step.path as String]
-    Dependency { step: _ } => []
+    gunbc.live_deploy.spec.ArtifactStep { step } => [step.path as String]
+    gunbc.live_deploy.spec.Dependency { step: _ } => []
   })
   spec_owned_paths(spec: twin) == reverse(applied_paths)
 }
@@ -506,99 +338,99 @@ test fn emitted_twin_retract_removes_nothing_of_productions() -> Bool {
   !string_contains(s: twin, pattern: "/etc/systemd/system/gunbc-roadmap.service")
     && !string_contains(s: twin, pattern: "/etc/gunbc-tree-sync.env")
     && !string_contains(s: twin, pattern: "tailscale serve reset")
-    && !string_contains(s: twin, pattern: retract_leg_text(leg: RetractServeOff { endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint }))
-    && string_contains(s: twin, pattern: retract_leg_text(leg: RetractServeOff { endpoint: srv1_twin_spec().names.tailscale_serve_endpoint }))
+    && !string_contains(s: twin, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint }))
+    && string_contains(s: twin, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: srv1_twin_spec().names.tailscale_serve_endpoint }))
 }
 
 
 test fn shell_quote_escapes_an_embedded_apostrophe() -> Bool {
-  shell_quote(arg: "deployment's routing") == "'deployment'\\''s routing'"
-    && shell_quote(arg: "plain") == "'plain'"
+  extdeps.exec.command.shell_quote(arg: "deployment's routing") == "'deployment'\\''s routing'"
+    && extdeps.exec.command.shell_quote(arg: "plain") == "'plain'"
 }
 
 
 test fn teardown_disposition_separates_owned_from_ensured() -> Bool {
-  let mapping = match owned_artifact_teardown_disposition(kind: UpsertOwned { kind: TailscaleServeMapping }) {
-    TeardownActs => true
-    TeardownRefuses { cause: _ } => false
+  let mapping = match gunbc.live_deploy.spec.owned_artifact_teardown_disposition(kind: (gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.TailscaleServeMapping })) {
+    gunbc.live_deploy.spec.TeardownActs => true
+    gunbc.live_deploy.spec.TeardownRefuses { cause: _ } => false
   }
-  let binary = match owned_artifact_teardown_disposition(kind: UpsertOwned { kind: ServeBinary }) {
-    TeardownActs => true
-    TeardownRefuses { cause: _ } => false
+  let binary = match gunbc.live_deploy.spec.owned_artifact_teardown_disposition(kind: (gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ServeBinary })) {
+    gunbc.live_deploy.spec.TeardownActs => true
+    gunbc.live_deploy.spec.TeardownRefuses { cause: _ } => false
   }
-  let package = match deployment_step_teardown_disposition(
-    step: Dependency {
-      step: DeploymentDependencyStep { kind: TailscalePackage, subject: EnsuredPackage { package: package_tailscale } },
-    },
+  let package = match gunbc.live_deploy.spec.deployment_step_teardown_disposition(
+    step: (gunbc.live_deploy.spec.Dependency {
+      step: (gunbc.live_deploy.spec.DeploymentDependencyStep { kind: gunbc.live_deploy.spec.TailscalePackage, subject: (gunbc.live_deploy.spec.EnsuredPackage { package: extdeps.package_managers.apt.package_tailscale }) }),
+    }),
   ) {
-    TeardownActs => false
-    TeardownRefuses { cause } =>
+    gunbc.live_deploy.spec.TeardownActs => false
+    gunbc.live_deploy.spec.TeardownRefuses { cause } =>
       match cause {
-        TeardownOutsideOwnership => true
+        gunbc.live_deploy.spec.TeardownOutsideOwnership => true
       }
   }
   mapping && binary && package
 }
 
 test fn the_fabric_storage_unit_teardown_acts_where_its_retract_legs_act() -> Bool {
-  let spec = deployment_spec_srv1()
-  let unit_step = DeploymentArtifactStep {
-    kind: ComposeOwned { kind: FabricStorageServeUnit },
-    path: deployment_fabric_storage_unit_path(names: spec.names),
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let unit_step = gunbc.live_deploy.spec.DeploymentArtifactStep {
+    kind: gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FabricStorageServeUnit },
+    path: gunbc.live_deploy.spec.deployment_fabric_storage_unit_path(names: spec.names),
   }
-  let disposition_acts = match owned_artifact_teardown_disposition(kind: unit_step.kind) {
-    TeardownActs => true
-    TeardownRefuses { cause: _ } => false
+  let disposition_acts = match gunbc.live_deploy.spec.owned_artifact_teardown_disposition(kind: unit_step.kind) {
+    gunbc.live_deploy.spec.TeardownActs => true
+    gunbc.live_deploy.spec.TeardownRefuses { cause: _ } => false
   }
-  let legs_act = match deploy_retract_artifact_plan(art: unit_step, spec: spec) {
-    RetractPlanReady { legs: ls } => match ls {
-      Cons {
-        head: RetractDisableIfLoaded { unit: disabled },
-        tail: Cons {
-          head: RetractRemoveForce { paths: removed },
-          tail: Cons { head: RetractDaemonReload, tail: Empty },
+  let legs_act = match gunbc.live_deploy.retract_legs.deploy_retract_artifact_plan(art: unit_step, spec: spec) {
+    gunbc.live_deploy.retract_legs.RetractPlanReady { legs: ls } => match ls {
+      std.algebra.Cons {
+        head: gunbc.live_deploy.retract_legs.RetractDisableIfLoaded { unit: disabled },
+        tail: std.algebra.Cons {
+          head: gunbc.live_deploy.retract_legs.RetractRemoveForce { paths: removed },
+          tail: std.algebra.Cons { head: gunbc.live_deploy.retract_legs.RetractDaemonReload, tail: std.algebra.Empty },
         },
       } =>
-        (disabled as String) == (deployment_fabric_storage_unit_name(names: spec.names) as String)
-          && join(non_empty_to_list(xs: removed) |> map(p => p as String), "|") == (unit_step.path as String)
+        (disabled as String) == (gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: spec.names) as String)
+          && join(std.algebra.non_empty_to_list(xs: removed) |> map(p => p as String), "|") == (unit_step.path as String)
       _ => false
     }
-    RetractPlanRefused { step: _, reason: _ } => false
+    gunbc.live_deploy.retract_legs.RetractPlanRefused { step: _, reason: _ } => false
   }
   disposition_acts && legs_act
 }
 
 test fn production_retract_offs_its_own_endpoint() -> Bool {
-  string_contains(s: witness_retract_script(), pattern: retract_leg_text(leg: RetractServeOff { endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint }))
+  string_contains(s: witness_retract_script(), pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint }))
 }
 
 test fn twin_retract_offs_its_own_endpoint_and_not_productions() -> Bool {
   let twin_retract = retract_plan_text(spec: srv1_twin_spec())
-  string_contains(s: twin_retract, pattern: retract_leg_text(leg: RetractServeOff { endpoint: srv1_twin_spec().names.tailscale_serve_endpoint }))
-    && !string_contains(s: twin_retract, pattern: retract_leg_text(leg: RetractServeOff { endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint }))
+  string_contains(s: twin_retract, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: srv1_twin_spec().names.tailscale_serve_endpoint }))
+    && !string_contains(s: twin_retract, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint }))
 }
 
-fn unmeasured_client_target() -> DeploymentHostTarget {
-  let t = deployment_srv1_target()
-  DeploymentHostTarget {
+fn unmeasured_client_target() -> gunbc.live_deploy.spec.DeploymentHostTarget {
+  let t = gunbc.live_deploy.spec.deployment_srv1_target()
+  gunbc.live_deploy.spec.DeploymentHostTarget {
     host: t.host,
     ssh_host: t.ssh_host,
     tailscale_endpoint: t.tailscale_endpoint,
     tailnet_domain: t.tailnet_domain,
     lab_plan: t.lab_plan,
     os_package_manager: t.os_package_manager,
-    tailscale_client: ScopedRemovalUnobserved { reason: "host never probed for a tailscale client version" },
+    tailscale_client: extdeps.tailscale.serve.ScopedRemovalUnobserved { reason: "host never probed for a tailscale client version" },
     host_directories: t.host_directories,
   }
 }
 
-fn preserve_removal_client_target() -> DeploymentHostTarget {
-  let t = deployment_srv1_target()
-  let client = match semver_version_parse(cps: chars(text: "1.40.0" as String)) {
-    Absent => ScopedRemovalUnobserved { reason: "the fixture client version label failed to parse — a defect in the fixture, not an observation gap" }
-    Present { value: observed } => tailscale_scoped_removal_capability(observed: observed)
+fn preserve_removal_client_target() -> gunbc.live_deploy.spec.DeploymentHostTarget {
+  let t = gunbc.live_deploy.spec.deployment_srv1_target()
+  let client = match extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.40.0" as String)) {
+    std.optional.Absent => extdeps.tailscale.serve.ScopedRemovalUnobserved { reason: "the fixture client version label failed to parse — a defect in the fixture, not an observation gap" }
+    std.optional.Present { value: observed } => extdeps.tailscale.serve.tailscale_scoped_removal_capability(observed: observed)
   }
-  DeploymentHostTarget {
+  gunbc.live_deploy.spec.DeploymentHostTarget {
     host: t.host,
     ssh_host: t.ssh_host,
     tailscale_endpoint: t.tailscale_endpoint,
@@ -610,17 +442,17 @@ fn preserve_removal_client_target() -> DeploymentHostTarget {
   }
 }
 
-fn sandbox_refused_ready_client_target() -> DeploymentHostTarget {
-  let t = deployment_srv1_target()
-  DeploymentHostTarget {
+fn sandbox_refused_ready_client_target() -> gunbc.live_deploy.spec.DeploymentHostTarget {
+  let t = gunbc.live_deploy.spec.deployment_srv1_target()
+  gunbc.live_deploy.spec.DeploymentHostTarget {
     host: t.host,
     ssh_host: t.ssh_host,
     tailscale_endpoint: t.tailscale_endpoint,
     tailnet_domain: t.tailnet_domain,
-    lab_plan: LabPlanRefused {
-      cause: LabSandbox {
-        cause: UserManagerSandboxEnforcementUnobserved {
-          obligation: "sysctl is 0" as NonEmptyStr,
+    lab_plan: gunbc.live_deploy.lab_host_plan.LabPlanRefused {
+      cause: gunbc.live_deploy.lab_host_plan.LabSandbox {
+        cause: gunbc.host.host_software_surface.UserManagerSandboxEnforcementUnobserved {
+          obligation: "sysctl is 0" as std.types.NonEmptyStr,
         },
       },
     },
@@ -630,31 +462,31 @@ fn sandbox_refused_ready_client_target() -> DeploymentHostTarget {
   }
 }
 
-fn spec_with_target(target: DeploymentHostTarget) -> DeploymentSpec {
-  deployment_spec_for(
-    realization: prod_role_actuated_realization(),
-    instance: srv1_live_dashboard_instance(),
+fn spec_with_target(target: gunbc.live_deploy.spec.DeploymentHostTarget) -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.deployment_spec_for(
+    realization: gunbc.live_deploy.desired.prod_role_actuated_realization(),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     target: target,
-    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
-    pair_delivery: NotPairDelivered,
+    names: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()),
+    pair_delivery: gunbc.live_deploy.spec.NotPairDelivered,
   )
 }
 
-fn retract_route_refusal(spec: DeploymentSpec) -> String {
-  match realize_live_deploy_retract_on_host(
+fn retract_route_refusal(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  match gunbc.host.host_effect_realize.realize_live_deploy_retract_on_host(
     spec: spec,
-    transport: LocalShell,
-    intent: HostEffectIntent {
-      target: HostOs { node: srv1_host },
-      effect: LiveDeployRetract { spec: spec },
-      evidence: host_effect_identity_evidence,
-      transport: LocalShell,
+    transport: gunbc.host.host_effect.LocalShell,
+    intent: (gunbc.host.host_effect.HostEffectIntent {
+      target: (gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }),
+      effect: (gunbc.host.host_effect.LiveDeployRetract { spec: spec }),
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+      transport: gunbc.host.host_effect.LocalShell,
       privilege_denial: none,
-    },
-    access: ci_deploy_srv1_access,
+    }),
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
   ) {
-    NotConverged { reason: r, applied: _ } => r
-    Converged { evidence: _, applied: _ } => "CONVERGED"
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } => r
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => "CONVERGED"
   }
 }
 
@@ -677,62 +509,62 @@ test fn retract_is_not_emitted_without_an_observed_scoped_removal() -> Bool {
     && !string_contains(s: too_old, pattern: "UNOBSERVED")
     && !string_contains(s: too_old, pattern: "serve-off")
     && !string_contains(s: measured, pattern: "REFUSED")
-    && string_contains(s: measured, pattern: retract_leg_text(leg: RetractServeOff { endpoint: deployment_spec_srv1().names.tailscale_serve_endpoint }))
+    && string_contains(s: measured, pattern: retract_leg_text(leg: gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: gunbc.live_deploy.desired.deployment_spec_srv1().names.tailscale_serve_endpoint }))
 }
 
 test fn a_lab_plan_refusal_is_not_an_unobserved_tailscale_client() -> Bool {
   let sandbox = retract_plan_text(spec: spec_with_target(target: sandbox_refused_ready_client_target()))
-  let srv2 = retract_plan_text(spec: selected_deployment_spec(row: srv2_deploy_desired_deployment()))
+  let srv2 = retract_plan_text(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv2_deploy_desired_deployment()))
   match sandbox_refused_ready_client_target().os_package_manager {
-    Absent => false
-    Present { value: pm } =>
+    std.optional.Absent => false
+    std.optional.Present { value: pm } =>
       match pm {
-        Apt =>
+        std.os.types.Apt =>
           string_contains(s: sandbox, pattern: "lab plan refused")
             && string_contains(s: sandbox, pattern: "sysctl is 0")
             && !string_contains(s: sandbox, pattern: "tailscale client version is UNOBSERVED")
             && string_contains(s: srv2, pattern: "lab plan refused")
             && !string_contains(s: srv2, pattern: "tailscale client version is UNOBSERVED")
-        Winget => false
-        HomebrewDeFacto => false
+        std.os.types.Winget => false
+        std.os.types.HomebrewDeFacto => false
       }
   }
 }
 
 fn emitted_tailscale_binary_word() -> String {
-  posix_single_quote(spelling: "tailscale")
+  extdeps.posix.shell_command_language.posix_single_quote(spelling: "tailscale")
 }
 
-fn tailscale_enable_command(endpoint: TailscaleServeEndpoint) -> String {
-  shell_privileged_command_text_of_argv(
-    argv: concat(["tailscale"], tailscale_serve_enable_argv(endpoint: endpoint)),
+fn tailscale_enable_command(endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint) -> String {
+  gunbc.shell_command_text.shell_privileged_command_text_of_argv(
+    argv: concat(["tailscale"], extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: endpoint)),
   )
 }
 
-fn tailscale_off_command(endpoint: TailscaleServeEndpoint) -> String {
-  shell_privileged_command_text_of_argv(
-    argv: concat(["tailscale"], tailscale_serve_off_argv(endpoint: endpoint)),
+fn tailscale_off_command(endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint) -> String {
+  gunbc.shell_command_text.shell_privileged_command_text_of_argv(
+    argv: concat(["tailscale"], extdeps.tailscale.serve.tailscale_serve_off_argv(endpoint: endpoint)),
   )
 }
 
 
-fn preamble_step_command(step: PipelineStep) -> String {
+fn preamble_step_command(step: v2.std.orchestration.PipelineStep) -> String {
   match step {
-    Do { run } => run.command
+    v2.std.orchestration.Do { run } => run.command
     _ => ""
   }
 }
 
 
-fn owned_step_index(steps: List<DeploymentStep>, kind: OwnedArtifactKind) -> Int {
+fn owned_step_index(steps: std.types.List<gunbc.live_deploy.spec.DeploymentStep>, kind: gunbc.live_deploy.spec.OwnedArtifactKind) -> Int {
   fold(
     steps,
     init: StepScan { at: 0, found: 0 - 1 },
     f: (acc, st) => StepScan {
       at: acc.at + 1,
       found: match st {
-        ArtifactStep { step: art } => if art.kind == kind && acc.found < 0 { acc.at } else { acc.found }
-        Dependency { step: _ } => acc.found
+        gunbc.live_deploy.spec.ArtifactStep { step: art } => if art.kind == kind && acc.found < 0 { acc.at } else { acc.found }
+        gunbc.live_deploy.spec.Dependency { step: _ } => acc.found
       },
     },
   ).found
@@ -744,30 +576,30 @@ type StepScan {
 }
 
 fn srv1_demands_directory(path: String) -> Bool {
-  any(deployment_directory_demands(spec: deployment_spec_srv1()), t => (owned_directory_path(t: t) as String) == path)
+  any(gunbc.live_deploy.spec.deployment_directory_demands(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == path)
 }
 
 test fn the_fabric_storage_store_root_reaches_the_srv1_apply_path() -> Bool {
-  srv1_demands_directory(path: fabric_storage_store_root(instance: srv1_live_dashboard_instance()) as String)
+  srv1_demands_directory(path: gunbc.fabric.fabric_storage_placement.fabric_storage_store_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String)
 }
 
 test fn the_fabric_storage_store_areas_reach_the_srv1_apply_path() -> Bool {
-  let files = fabric_store_area_paths(members: fabric_storage_slots, instance: srv1_live_dashboard_instance())
+  let files = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
   srv1_demands_directory(path: files.objects as String) && srv1_demands_directory(path: files.heads as String)
 }
 
 test fn the_placed_fabric_store_derives_entry_mode_0400() -> Bool {
-  match fabric_storage_entry_mode(instance: srv1_live_dashboard_instance()) {
-    FabricStorageEntryModeDerived { mode } => file_mode_octal(mode: mode) == "0400"
-    FabricStorageEntryModeRefused { detail: _ } => false
+  match gunbc.fabric.fabric_storage_placement.fabric_storage_entry_mode(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) {
+    gunbc.fabric.fabric_storage_placement.FabricStorageEntryModeDerived { mode } => extdeps.access.posix.file_mode_octal(mode: mode) == "0400"
+    gunbc.fabric.fabric_storage_placement.FabricStorageEntryModeRefused { detail: _ } => false
   }
 }
 
 test fn no_retract_can_remove_the_fabric_storage_store() -> Bool {
-  srv1_demands_directory(path: fabric_storage_store_root(instance: srv1_live_dashboard_instance()) as String)
-    && !any(deployment_spec_srv1().steps, st => match st {
-      ArtifactStep { step: art } => (art.path as String) == (fabric_storage_store_root(instance: srv1_live_dashboard_instance()) as String)
-      Dependency { step: _ } => false
+  srv1_demands_directory(path: gunbc.fabric.fabric_storage_placement.fabric_storage_store_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String)
+    && !any(gunbc.live_deploy.desired.deployment_spec_srv1().steps, st => match st {
+      gunbc.live_deploy.spec.ArtifactStep { step: art } => (art.path as String) == (gunbc.fabric.fabric_storage_placement.fabric_storage_store_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String)
+      gunbc.live_deploy.spec.Dependency { step: _ } => false
     })
 }
 
@@ -779,29 +611,29 @@ type UnitFileOrderScan
   | RoadmapUnitBeforeHelperGrant
 
 test fn both_install_paths_bind_the_brokers_one_port() -> Bool {
-  match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
-    BrokerUnitBound { url: broker_base_url } => both_install_paths_bind_the_brokers_one_port_check(broker_base_url: broker_base_url)
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.live_deploy.emit.BrokerUnitBound { url: broker_base_url } => both_install_paths_bind_the_brokers_one_port_check(broker_base_url: broker_base_url)
     _ => false
   }
 }
 
-fn both_install_paths_bind_the_brokers_one_port_check(broker_base_url: NonEmptyStr) -> Bool {
-  let unit = live_deploy_approval_broker_unit_file(
-    spec: deployment_spec_srv1(),
-    revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision },
+fn both_install_paths_bind_the_brokers_one_port_check(broker_base_url: std.types.NonEmptyStr) -> Bool {
+  let unit = gunbc.live_deploy.emit.live_deploy_approval_broker_unit_file(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
     broker_base_url: broker_base_url,
   )
   service_has_execstart_containing(
     file: unit,
-    fragment: join([":", to_string(approval_broker_listen_port), " --arg release_revision="], ""),
+    fragment: join([":", to_string(gunbc.auth.approval_broker_endpoint.approval_broker_listen_port), " --arg release_revision="], ""),
   )
 }
 
-fn service_has_execstart_containing(file: SystemdUnitFile, fragment: String) -> Bool {
+fn service_has_execstart_containing(file: extdeps.systemd.unit_file.SystemdUnitFile, fragment: String) -> Bool {
   match file {
-    ServiceUnitFile { unit: _, service: directives, install: _ } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: directives, install: _ } =>
       any(directives, d => match d {
-        ExecStart { command: c } => string_contains(s: c as String, pattern: fragment)
+        extdeps.systemd.unit_file.ExecStart { command: c } => string_contains(s: c as String, pattern: fragment)
         _ => false
       })
     _ => false
@@ -809,83 +641,83 @@ fn service_has_execstart_containing(file: SystemdUnitFile, fragment: String) -> 
 }
 
 test fn the_broker_unit_binds_loopback_and_runs_from_its_own_tree() -> Bool {
-  match approval_broker_unit_emission(spec: deployment_spec_srv1()) {
-    BrokerUnitBound { url: broker_base_url } => the_broker_unit_binds_loopback_and_runs_from_its_own_tree_check(broker_base_url: broker_base_url)
+  match gunbc.live_deploy.emit.approval_broker_unit_emission(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) {
+    gunbc.live_deploy.emit.BrokerUnitBound { url: broker_base_url } => the_broker_unit_binds_loopback_and_runs_from_its_own_tree_check(broker_base_url: broker_base_url)
     _ => false
   }
 }
 
-fn the_broker_unit_binds_loopback_and_runs_from_its_own_tree_check(broker_base_url: NonEmptyStr) -> Bool {
-  let unit = serialize_systemd_unit_file(file: live_deploy_approval_broker_unit_file(
-    spec: deployment_spec_srv1(),
-    revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision },
+fn the_broker_unit_binds_loopback_and_runs_from_its_own_tree_check(broker_base_url: std.types.NonEmptyStr) -> Bool {
+  let unit = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_approval_broker_unit_file(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
     broker_base_url: broker_base_url,
   ))
-  let release_dir = release_locus_dir(
-    root: srv1_gunbc_approval_broker_root as String,
-    revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision },
+  let release_dir = gunbc.live_deploy.release_locus.release_locus_dir(
+    root: gunbc.host.host_layout.srv1_gunbc_approval_broker_root as String,
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision },
   )
-  string_contains(s: unit, pattern: join(["--arg listener=tcp:", approval_broker_listen_host as String, ":"], ""))
+  string_contains(s: unit, pattern: join(["--arg listener=tcp:", gunbc.auth.approval_broker_endpoint.approval_broker_listen_host as String, ":"], ""))
     && !string_contains(s: unit, pattern: "0.0.0.0")
     && string_contains(s: unit, pattern: join(["WorkingDirectory=", release_dir], ""))
-    && !string_contains(s: unit, pattern: join(["WorkingDirectory=", srv1_gunbc_repo_root as String, "\n"], ""))
+    && !string_contains(s: unit, pattern: join(["WorkingDirectory=", gunbc.host.host_layout.srv1_gunbc_repo_root as String, "\n"], ""))
     && string_contains(s: unit, pattern: join(["ExecStart=", release_dir, "/gunbc run"], ""))
     && !string_contains(s: unit, pattern: "ExecStart=/opt/gunbc/bin/gunbc")
 }
 
 
 test fn the_broker_serve_binary_is_the_per_release_arm_over_the_bound_revision() -> Bool {
-  let spec = deployment_spec_srv1()
-  let rev = RevisionBoundAtEmission { revision: deploy_witness_release_revision }
-  serve_binary_path(binary: spec.approval_broker.serve_binary, release_root: spec.approval_broker.repo_root as String, revision: rev)
-    == release_locus_binary_path(root: srv1_gunbc_approval_broker_root as String, revision: rev)
-    && spec.approval_broker.serve_binary == PerReleaseBinary
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }
+  gunbc.live_deploy.serve_binary.serve_binary_path(binary: spec.approval_broker.serve_binary, release_root: spec.approval_broker.repo_root as String, revision: rev)
+    == gunbc.live_deploy.release_locus.release_locus_binary_path(root: gunbc.host.host_layout.srv1_gunbc_approval_broker_root as String, revision: rev)
+    && spec.approval_broker.serve_binary == gunbc.live_deploy.serve_binary.PerReleaseBinary
 }
 
 test fn a_fixed_serve_binary_resolves_to_its_own_path_whatever_the_revision() -> Bool {
-  let admitted = admit_fixed_serve_path(path: "/opt/gunbc/bin/gunbc" as NonEmptyStr, source: SeedBuiltAtRevision)
-  let fixed = FixedServeBinary { binary: admitted }
-  fixed_serve_binary_path(binary: admitted) == "/opt/gunbc/bin/gunbc"
-    && serve_binary_path(binary: fixed, release_root: "/x", revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision }) == "/opt/gunbc/bin/gunbc"
+  let admitted = gunbc.live_deploy.serve_binary.admit_fixed_serve_path(path: "/opt/gunbc/bin/gunbc" as std.types.NonEmptyStr, source: gunbc.live_deploy.serve_binary.SeedBuiltAtRevision)
+  let fixed = gunbc.live_deploy.serve_binary.FixedServeBinary { binary: admitted }
+  gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: admitted) == "/opt/gunbc/bin/gunbc"
+    && gunbc.live_deploy.serve_binary.serve_binary_path(binary: fixed, release_root: "/x", revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }) == "/opt/gunbc/bin/gunbc"
 }
 
 test fn the_fixed_only_renderers_emit_no_unbound_marker_off_the_apply_route() -> Bool {
   let marker = "__GUNBC_DEPLOY_UNREACHABLE__"
-  let spec = deployment_spec_srv1()
-  let rev = RevisionBoundAtEmission { revision: deploy_witness_release_revision }
-  let fabric = serialize_systemd_unit_file(file: live_deploy_fabric_storage_unit_file(spec: spec, revision: rev, door_socket: fabric_storage_door_socket(instance: srv1_live_dashboard_instance())))
-  let belt = serialize_systemd_unit_file(file: live_deploy_belt_service_unit_file(spec: spec))
-  let publication = serialize_systemd_unit_file(file: live_deploy_publication_service_unit_file(spec: spec))
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }
+  let fabric = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: rev, door_socket: gunbc.fabric.fabric_storage_placement.fabric_storage_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())))
+  let belt = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_belt_service_unit_file(spec: spec))
+  let publication = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_publication_service_unit_file(spec: spec))
   !string_contains(s: fabric, pattern: marker)
     && !string_contains(s: belt, pattern: marker)
     && !string_contains(s: publication, pattern: marker)
-    && string_contains(s: belt, pattern: fixed_serve_binary_path(binary: spec.service.serve_binary))
+    && string_contains(s: belt, pattern: gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary))
 }
 
 test fn the_fabric_storage_unit_is_composed_binds_its_door_socket_and_the_route_proxies_to_it() -> Bool {
-  let spec = deployment_spec_srv1()
-  let rev = RevisionBoundAtEmission { revision: deploy_witness_release_revision }
-  let door = fabric_storage_door_socket(instance: srv1_live_dashboard_instance())
-  let unit = serialize_systemd_unit_file(file: live_deploy_fabric_storage_unit_file(spec: spec, revision: rev, door_socket: door))
-  let route = deployment_fabric_storage_serve_endpoint(door_socket: door)
-  let members = deployment_fabric_storage_steps(holding: spec.role_singletons, names: spec.names)
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let rev = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision }
+  let door = gunbc.fabric.fabric_storage_placement.fabric_storage_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
+  let unit = extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: rev, door_socket: door))
+  let route = gunbc.live_deploy.spec.deployment_fabric_storage_serve_endpoint(door_socket: door)
+  let members = gunbc.live_deploy.spec.deployment_fabric_storage_steps(holding: spec.role_singletons, names: spec.names)
   string_contains(s: unit, pattern: "--entry dag/gunbc/fabric/fabric_storage_ingress.dag --function fabric_storage_ingress --arg handler=fabric_storage_serve_handle")
     && string_contains(s: unit, pattern: join(["--arg listener=unix:", door as String], ""))
     && !string_contains(s: unit, pattern: "listener=tcp:")
-    && route.https_port == fabric_storage_https_port
+    && route.https_port == gunbc.fabric.fabric_storage_placement.fabric_storage_https_port
     && (route.backend as String) == join(["unix:", door as String], "")
-    && (match route.mount { ServeRootMount => true  ServeSetPath { path: _ } => false })
+    && (match route.mount { extdeps.tailscale.serve.ServeRootMount => true  extdeps.tailscale.serve.ServeSetPath { path: _ } => false })
     && count(members) == 2
     && count(filter(members, s => match s {
-         DeploymentArtifactStep { kind: ComposeOwned { kind: FabricStorageServeUnit }, path: _ } => true
+         gunbc.live_deploy.spec.DeploymentArtifactStep { kind: gunbc.live_deploy.spec.ComposeOwned { kind: gunbc.live_deploy.spec.FabricStorageServeUnit }, path: _ } => true
          _ => false })) == 1
 }
 
 test fn retract_leftover_timer_legs_retire_a_present_unit() -> Bool {
-  let spec = deployment_spec_srv1()
-  let unit = deployment_retired_belt_timer_unit_name(names: spec.names)
-  let path = deployment_retired_belt_timer_unit_path(names: spec.names)
-  let text = join(retract_leftover_timer_legs(unit: unit, path: path) |> map(l => retract_leg_text(leg: l)), "\n")
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let unit = gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: spec.names)
+  let path = gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_path(names: spec.names)
+  let text = join(gunbc.live_deploy.retract_legs.retract_leftover_timer_legs(unit: unit, path: path) |> map(l => retract_leg_text(leg: l)), "\n")
   string_contains(s: text, pattern: join(["disable-if-loaded ", unit as String], ""))
     && string_contains(s: text, pattern: join(["remove-files ", path as String], ""))
     && string_contains(s: text, pattern: "daemon-reload")
@@ -905,21 +737,21 @@ test fn the_retract_plan_never_restarts_the_serve_unit() -> Bool {
 }
 
 test fn the_serve_binary_collision_clause_reads_the_path_not_the_provenance() -> Bool {
-  let live = deployment_spec_srv1()
-  let shared = fixed_serve_binary_path(binary: live.service.serve_binary)
-  let twin_forced = spec_with_serve_binary(
+  let live = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let shared = gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: live.service.serve_binary)
+  let twin_forced = test.claim.live_deploy.serve_binary_spec_fixture.spec_with_serve_binary(
     base: srv1_twin_spec(),
-    binary: admit_fixed_serve_path(path: shared as NonEmptyStr,
-      source: SourceUndeclared { reason: "collision-pair fixture: a declared built binary no lane records" }))
+    binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(path: shared as std.types.NonEmptyStr,
+      source: gunbc.live_deploy.serve_binary.SourceUndeclared { reason: "collision-pair fixture: a declared built binary no lane records" }))
   match live.service.serve_binary {
-    AdmittedFixedServeBinary { path: live_path, source: live_source } =>
+    gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary { path: live_path, source: live_source } =>
       match twin_forced.service.serve_binary {
-        AdmittedFixedServeBinary { path: twin_path, source: twin_source } =>
+        gunbc.live_deploy.serve_binary.AdmittedFixedServeBinary { path: twin_path, source: twin_source } =>
           live_path == twin_path
             && !(live_source == twin_source)
-            && spec_same_host_surface_collision(
+            && gunbc.live_deploy.desired.spec_same_host_surface_collision(
               a: live, b: twin_forced,
-              a_owned: spec_owned_identities(spec: live), b_owned: spec_owned_identities(spec: twin_forced))
+              a_owned: gunbc.live_deploy.desired.spec_owned_identities(spec: live), b_owned: gunbc.live_deploy.desired.spec_owned_identities(spec: twin_forced))
         _ => false
       }
     _ => false
@@ -927,144 +759,144 @@ test fn the_serve_binary_collision_clause_reads_the_path_not_the_provenance() ->
 }
 
 test fn the_untouched_lab_twin_collides_with_nothing_under_the_law() -> Bool {
-  let live = deployment_spec_srv1()
+  let live = gunbc.live_deploy.desired.deployment_spec_srv1()
   let twin = srv1_twin_spec()
-  !(fixed_serve_binary_path(binary: live.service.serve_binary) == fixed_serve_binary_path(binary: twin.service.serve_binary))
-    && !(spec_same_host_surface_collision(
+  !(gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: live.service.serve_binary) == gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: twin.service.serve_binary))
+    && !(gunbc.live_deploy.desired.spec_same_host_surface_collision(
       a: live, b: twin,
-      a_owned: spec_owned_identities(spec: live), b_owned: spec_owned_identities(spec: twin)))
+      a_owned: gunbc.live_deploy.desired.spec_owned_identities(spec: live), b_owned: gunbc.live_deploy.desired.spec_owned_identities(spec: twin)))
 }
 
 test fn the_srv1_instances_carry_their_oidc_config_members() -> Bool {
-  count(deployment_oidc_config_steps(instance: srv1_live_dashboard_instance())) == 1
-    && count(deployment_oidc_config_steps(instance: srv1_lab_dashboard_instance())) == 1
+  count(gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())) == 1
+    && count(gunbc.live_deploy.spec.deployment_oidc_config_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())) == 1
 }
-fn law_pair_distinct_twin() -> DeploymentSpec {
-  spec_overriding_surfaces(
+fn law_pair_distinct_twin() -> gunbc.live_deploy.spec.DeploymentSpec {
+  test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(
     base: srv1_twin_spec(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: 14477,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: law_pair_witness_endpoint(),
   )
 }
 
-fn law_pair_live() -> DeploymentSpec { deployment_spec_srv1() }
+fn law_pair_live() -> gunbc.live_deploy.spec.DeploymentSpec { gunbc.live_deploy.desired.deployment_spec_srv1() }
 
-fn law_pair_witness_endpoint() -> TailscaleServeEndpoint {
-  TailscaleServeEndpoint {
+fn law_pair_witness_endpoint() -> extdeps.tailscale.serve.TailscaleServeEndpoint {
+  extdeps.tailscale.serve.TailscaleServeEndpoint {
     https_port: 14478,
-    mount: ServeSetPath { path: "/law-witness" as NonEmptyStr },
-    backend: "law-witness" as NonEmptyStr,
+    mount: extdeps.tailscale.serve.ServeSetPath { path: "/law-witness" as std.types.NonEmptyStr },
+    backend: "law-witness" as std.types.NonEmptyStr,
   }
 }
 
 test fn the_all_distinct_pair_collides_with_nothing() -> Bool {
   let live = law_pair_live()
   let twin = law_pair_distinct_twin()
-  !(spec_same_host_surface_collision(
+  !(gunbc.live_deploy.desired.spec_same_host_surface_collision(
     a: live, b: twin, a_owned: [], b_owned: []))
 }
 
 test fn the_listen_port_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: live.service.listen.port,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: law_pair_witness_endpoint())
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_unit_name_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
     unit_name: live.names.unit_name,
     listen_port: 14477,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: law_pair_witness_endpoint())
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_repo_root_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: 14477,
     repo_root: live.service.repo_root,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: law_pair_witness_endpoint())
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_serve_function_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: 14477,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
     serve_function: live.service.serve_function,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: law_pair_witness_endpoint())
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_tree_sync_unit_name_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: 14477,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
     tree_sync_unit_name: live.names.tree_sync_unit_name,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: law_pair_witness_endpoint())
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_tree_sync_env_path_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: 14477,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
     tree_sync_env_path: live.names.tree_sync_env_path,
     tailscale_endpoint: law_pair_witness_endpoint())
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_tailscale_endpoint_clause_alone_collides() -> Bool {
   let live = law_pair_live()
-  let twin = spec_overriding_surfaces(base: law_pair_distinct_twin(),
-    unit_name: "law-witness-gonit-unit" as NonEmptyStr,
+  let twin = test.claim.live_deploy.serve_binary_spec_fixture.spec_overriding_surfaces(base: law_pair_distinct_twin(),
+    unit_name: "law-witness-gonit-unit" as std.types.NonEmptyStr,
     listen_port: 14477,
-    repo_root: "/law-witness/gonit/repo" as NonEmptyStr,
-    serve_function: "law_witness_gonit_serve" as NonEmptyStr,
-    tree_sync_unit_name: "law-witness-gonit-tree-sync" as NonEmptyStr,
-    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as NonEmptyStr,
+    repo_root: "/law-witness/gonit/repo" as std.types.NonEmptyStr,
+    serve_function: "law_witness_gonit_serve" as std.types.NonEmptyStr,
+    tree_sync_unit_name: "law-witness-gonit-tree-sync" as std.types.NonEmptyStr,
+    tree_sync_env_path: "/law-witness/gonit/tree-sync.env" as std.types.NonEmptyStr,
     tailscale_endpoint: live.names.tailscale_serve_endpoint)
-  spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(a: live, b: twin, a_owned: [], b_owned: [])
 }
 
 test fn the_shared_owned_identity_clause_alone_collides() -> Bool {
   let live = law_pair_live()
   let twin = law_pair_distinct_twin()
-  spec_same_host_surface_collision(
+  gunbc.live_deploy.desired.spec_same_host_surface_collision(
     a: live, b: twin,
-    a_owned: ["/law-witness/shared/store" as NonEmptyStr],
-    b_owned: ["/law-witness/shared/store" as NonEmptyStr])
+    a_owned: ["/law-witness/shared/store" as std.types.NonEmptyStr],
+    b_owned: ["/law-witness/shared/store" as std.types.NonEmptyStr])
 }

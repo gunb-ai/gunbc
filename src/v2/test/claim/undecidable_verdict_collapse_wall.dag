@@ -1,102 +1,71 @@
 module v2.test.claim.undecidable_verdict_collapse_wall
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.undecidable_verdict_collapse {
-  module_allows_verdict_collapse,
-  undecidable_verdict_collapse_compile_gate,
-  undecidable_verdict_collapse_findings
-}
-import std.optional { Absent, Present }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.extdeps.languages.dag {
-  dag_match_arm_node,
-  dag_match_body_from_arms,
-  dag_named_edge,
-  dag_type_atom_node
-}
-import std.algebra { Empty, length }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
-import v2.std.node {
-  Conj,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  MatchArmBodyEdge,
-  MatchArmPatternEdge,
-  core_edge,
-  NotADeclaration
-}
-import v2.std.witness { Witness }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data collapse_reason: Symbol = ^undecidable_verdict_collapsed_to_literal
+data collapse_reason: v2.std.node.Symbol = ^undecidable_verdict_collapsed_to_literal
 
-fn planted_scrutinee() -> Node {
-  dag_type_atom_node(identity: ^planted_equality_verdict)
+fn planted_scrutinee() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^planted_equality_verdict)
 }
 
-fn collapsing_arm_bare() -> Node {
-  dag_match_arm_node(
+fn collapsing_arm_bare() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_match_arm_node(
     pattern_lit: ^RuntimeValueEqualityUnavailable,
     body_lit: ^dag_token_kw_false
   )
 }
 
-fn collapsing_arm_with_payload() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn collapsing_arm_with_payload() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      core_edge(marker: MatchArmPatternEdge,
-        target: Node {
-          kind: TypeNode { connective: Conj },
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
           children: [
-            Edge {
-              label: Positional,
-              target: dag_type_atom_node(identity: ^RuntimeValueEqualityUnavailable),
-              declaration: NotADeclaration
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
+              target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^RuntimeValueEqualityUnavailable),
+              declaration: v2.std.node.NotADeclaration
             },
-            Edge {
-              label: Positional,
-              target: dag_type_atom_node(identity: ^reason),
-              declaration: NotADeclaration
+            v2.std.node.Edge {
+              label: v2.std.node.Positional,
+              target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^reason),
+              declaration: v2.std.node.NotADeclaration
             }
           ],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         }
       ),
-      core_edge(marker: MatchArmBodyEdge,
-        target: dag_type_atom_node(identity: ^dag_token_kw_false)
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge,
+        target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_false)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn routing_arm() -> Node {
-  dag_match_arm_node(
+fn routing_arm() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_match_arm_node(
     pattern_lit: ^RuntimeValueEqualityUnavailable,
     body_lit: ^Violates
   )
 }
 
-fn decidable_arm() -> Node {
-  dag_match_arm_node(pattern_lit: ^RuntimeValuesDiffer, body_lit: ^dag_token_kw_false)
+fn decidable_arm() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_match_arm_node(pattern_lit: ^RuntimeValuesDiffer, body_lit: ^dag_token_kw_false)
 }
 
-fn match_with(first: Node, second: Node) -> Node {
-  dag_match_body_from_arms(
+fn match_with(first: v2.std.node.Node, second: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_match_body_from_arms(
     scrutinee: planted_scrutinee(),
     true_arm: first,
     false_arm: second
   )
 }
 
-fn non_empty_contains_reason(d: NonEmptyDiagnostics, reason: Symbol) -> Bool {
+fn non_empty_contains_reason(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
   if d.head.reason == reason {
     true
   } else {
@@ -104,36 +73,36 @@ fn non_empty_contains_reason(d: NonEmptyDiagnostics, reason: Symbol) -> Bool {
   }
 }
 
-fn gate_accepts(o: Outcome<Witness<Node>>) -> Bool {
+fn gate_accepts(o: v2.std.diagnostic.Outcome<v2.std.witness.Witness<v2.std.node.Node>>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn gate_red_bare_variant_collapses_to_literal() -> Bool {
-  match undecidable_verdict_collapse_compile_gate(
+  match v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_compile_gate(
     node: match_with(first: decidable_arm(), second: collapsing_arm_bare())
   ) {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       non_empty_contains_reason(d: d, reason: collapse_reason)
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn gate_red_payload_variant_collapses_to_literal() -> Bool {
-  match undecidable_verdict_collapse_compile_gate(
+  match v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_compile_gate(
     node: match_with(first: decidable_arm(), second: collapsing_arm_with_payload())
   ) {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       non_empty_contains_reason(d: d, reason: collapse_reason)
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn gate_green_routing_arm_admits() -> Bool {
   gate_accepts(
-    o: undecidable_verdict_collapse_compile_gate(
+    o: v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_compile_gate(
       node: match_with(first: decidable_arm(), second: routing_arm())
     )
   )
@@ -141,33 +110,33 @@ test fn gate_green_routing_arm_admits() -> Bool {
 
 test fn gate_green_unrostered_variant_may_decide() -> Bool {
   gate_accepts(
-    o: undecidable_verdict_collapse_compile_gate(
+    o: v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_compile_gate(
       node: match_with(first: decidable_arm(), second: decidable_arm())
     )
   )
 }
 
 test fn findings_count_one_per_collapsing_arm() -> Bool {
-  length(
-    xs: undecidable_verdict_collapse_findings(
+  std.algebra.length(
+    xs: v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_findings(
       root: match_with(first: collapsing_arm_bare(), second: collapsing_arm_with_payload())
     )
   ) == 2
 }
 
 test fn findings_empty_on_clean_tree() -> Bool {
-  match undecidable_verdict_collapse_findings(
+  match v2.lens.undecidable_verdict_collapse.undecidable_verdict_collapse_findings(
     root: match_with(first: decidable_arm(), second: routing_arm())
   ) {
-    Empty => true
+    std.algebra.Empty => true
     _ => false
   }
 }
 
 
 fn module_admits(dotted: String) -> Bool {
-  module_allows_verdict_collapse(
-    qn: Present { value: qualified_name_from_dotted_string(dotted: dotted) }
+  v2.lens.undecidable_verdict_collapse.module_allows_verdict_collapse(
+    qn: std.optional.Present { value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted) }
   )
 }
 
@@ -187,5 +156,5 @@ test fn module_scope_ordinary_test_module_is_walled() -> Bool {
 
 test fn module_scope_production_and_unattributed_are_walled() -> Bool {
   !module_admits(dotted: "v2.program")
-    && !module_allows_verdict_collapse(qn: Absent)
+    && !v2.lens.undecidable_verdict_collapse.module_allows_verdict_collapse(qn: std.optional.Absent)
 }

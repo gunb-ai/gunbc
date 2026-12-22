@@ -1,14 +1,10 @@
 module gunbc.fleet.org_actions_standing
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.error_primitives { Never }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.goal_assessment { GoalAssessment, assess_by_deviations }
 
 type RepoRunnerAccess {
-  repository: NonEmptyStr
+  repository: std.types.NonEmptyStr
   must_reach_fleet: Bool
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
 data access_gunbc: RepoRunnerAccess = RepoRunnerAccess {
@@ -23,28 +19,28 @@ data access_gunbc_private: RepoRunnerAccess = RepoRunnerAccess {
   reason: "the private witness roster moved to the fleet 2026-08-30 (hosted-minutes pool exhausted; the business dogfoods its own runners)",
 }
 
-data desired_repo_access: List<RepoRunnerAccess> = [access_gunbc, access_gunbc_private]
+data desired_repo_access: std.types.List<RepoRunnerAccess> = [access_gunbc, access_gunbc_private]
 
 data desired_allows_public_repositories: Bool = false
 
 type ObservedGroupAccess {
-  group_name: NonEmptyStr
+  group_name: std.types.NonEmptyStr
   allows_public_repositories: Bool
-  repositories: List<NonEmptyStr>
+  repositories: std.types.List<std.types.NonEmptyStr>
 }
 
-fn observed_admits(groups: List<ObservedGroupAccess>, repository: NonEmptyStr) -> Bool {
+fn observed_admits(groups: std.types.List<ObservedGroupAccess>, repository: std.types.NonEmptyStr) -> Bool {
   fold(groups, init: false, f: fn(acc, g) {
     acc || count(filter(g.repositories, x => x == repository)) >= 1
   })
 }
 
-fn exposing_groups_for(groups: List<ObservedGroupAccess>, repository: NonEmptyStr) -> List<ObservedGroupAccess> {
+fn exposing_groups_for(groups: std.types.List<ObservedGroupAccess>, repository: std.types.NonEmptyStr) -> std.types.List<ObservedGroupAccess> {
   filter(groups, g => g.allows_public_repositories && count(filter(g.repositories, x => x == repository)) >= 1)
 }
 
 type OrgActionsGoal {
-  access: List<RepoRunnerAccess>
+  access: std.types.List<RepoRunnerAccess>
   allows_public_repositories: Bool
 }
 
@@ -54,12 +50,12 @@ data desired_org_actions_goal: OrgActionsGoal = OrgActionsGoal {
 }
 
 type OrgActionsDeviation
-  = RepoAdmissionDiverges { repository: NonEmptyStr, observed_admitted: Bool, desired: Bool }
-  | RepoPublicExposureDiverges { repository: NonEmptyStr, exposing_groups: List<NonEmptyStr> }
+  = RepoAdmissionDiverges { repository: std.types.NonEmptyStr, observed_admitted: Bool, desired: Bool }
+  | RepoPublicExposureDiverges { repository: std.types.NonEmptyStr, exposing_groups: std.types.List<std.types.NonEmptyStr> }
 
 type OrgActionsAgreement { repositories_checked: Int }
 
-fn admission_deviations(goal: OrgActionsGoal, groups: List<ObservedGroupAccess>) -> List<OrgActionsDeviation> {
+fn admission_deviations(goal: OrgActionsGoal, groups: std.types.List<ObservedGroupAccess>) -> std.types.List<OrgActionsDeviation> {
   flat_map(goal.access, r => {
     let admitted = observed_admits(groups: groups, repository: r.repository)
     if admitted == r.must_reach_fleet { [] } else {
@@ -68,7 +64,7 @@ fn admission_deviations(goal: OrgActionsGoal, groups: List<ObservedGroupAccess>)
   })
 }
 
-fn exposure_deviations(goal: OrgActionsGoal, groups: List<ObservedGroupAccess>) -> List<OrgActionsDeviation> {
+fn exposure_deviations(goal: OrgActionsGoal, groups: std.types.List<ObservedGroupAccess>) -> std.types.List<OrgActionsDeviation> {
   if goal.allows_public_repositories { [] } else {
     flat_map(goal.access, r => {
       let exposing = exposing_groups_for(groups: groups, repository: r.repository)
@@ -81,9 +77,9 @@ fn exposure_deviations(goal: OrgActionsGoal, groups: List<ObservedGroupAccess>) 
 
 fn assess_org_actions(
   goal: OrgActionsGoal,
-  observed: List<ObservedGroupAccess>,
-) -> GoalAssessment<OrgActionsAgreement, OrgActionsDeviation, Never, Never> {
-  assess_by_deviations(
+  observed: std.types.List<ObservedGroupAccess>,
+) -> std.goal_assessment.GoalAssessment<OrgActionsAgreement, OrgActionsDeviation, std.error_primitives.Never, std.error_primitives.Never> {
+  std.goal_assessment.assess_by_deviations(
     evidence: OrgActionsAgreement { repositories_checked: count(goal.access) },
     deviations: concat(admission_deviations(goal: goal, groups: observed), exposure_deviations(goal: goal, groups: observed)),
   )
@@ -102,4 +98,4 @@ fn org_actions_deviation_text(d: OrgActionsDeviation) -> String {
   }
 }
 
-data org_converge_binding_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the read-only half has landed in gunbc.fleet.org_actions_inspection and consumes assess_org_actions through std.goal_assessment inspect_goal in the existing fleet-converge workflow; this condition now retains only authorized write convergence. It retires when operator-approved write authority lets that same phase apply a typed settings diff and read it back. Until then divergence refuses and the UI remains the hand-actuated write authority.")
+data org_converge_binding_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the read-only half has landed in gunbc.fleet.org_actions_inspection and consumes assess_org_actions through std.goal_assessment inspect_goal in the existing fleet-converge workflow; this condition now retains only authorized write convergence. It retires when operator-approved write authority lets that same phase apply a typed settings diff and read it back. Until then divergence refuses and the UI remains the hand-actuated write authority.")

@@ -1,111 +1,92 @@
 module gunbc.machine_intake.pre_os_capture_replay
 
-import gunbc.machine_intake.mtcollins1_netboot_client_observation { mtcollins1_host_nic_mac }
 
-import gunbc.host.mtcollins_memory_change { mtcollins_dram_cycle_start }
 
-import extdeps.network.mac { Eui48Address }
-import std.types { Bool, List, NonEmptyStr, String }
-import gunbc.machine_intake.terminal_transcript { terminal_transcript_lines }
-import std.nat { Nat }
-import gunbc.machine_intake.sol_collector_observation { SolCollectorObservation }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.ampere.mt_collins_product_brief.memory_population { mt_collins_channel_population_roles, PopulationRolesResolved, PopulationRolesRefused }
-import gunbc.host.memory_configuration { MemoryConfiguration, PositionedMemoryModule }
-import gunbc.host.memory_observation {
-  MemoryCaptureCycles, memory_cycle_coverage_refusal, memory_inventory_in_capture, read_verified_memory_capture,
-}
-import gunbc.runner.runner_host_first_boot_receipt { mtcollins1_first_own_image_boot }
-import gunbc.host.mtcollins_3ds_memory_change { mtcollins_3ds_capture_path, mtcollins_3ds_capture_sha256, mtcollins_3ds_configuration, mtcollins_3ds_printed_parts, mtcollins_3ds_printed_positions }
-import gunbc.machine_intake.pre_os_bringup_verdict { FirmwareConsoleReport, firmware_console_report }
-import gunbc.machine_intake.pre_os_observer { pre_os_has_banner, PreOsMilestones, pre_os_milestones, pre_os_host_userspace_boot, pre_os_host_population_statement, pre_os_firmware_boot_selection }
-import gunbc.machine_intake.sel_stimulus_listener { sel_snapshot_summary }
-import gunbc.machine_intake.pre_os_inventory_assessment { PreOsInventoryQuestion, pre_os_inventory_observation }
 
 type PreOsHostArchiveAssessment {
-  milestones: PreOsMilestones
-  population_statement: ObservationAttempt<NonEmptyStr, NonEmptyStr>
+  milestones: gunbc.machine_intake.pre_os_observer.PreOsMilestones
+  population_statement: std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr>
 }
 
-fn pre_os_host_archive_assessment(payload: String, host_mac: Eui48Address) -> PreOsHostArchiveAssessment {
+fn pre_os_host_archive_assessment(payload: String, host_mac: extdeps.network.mac.Eui48Address) -> PreOsHostArchiveAssessment {
   PreOsHostArchiveAssessment {
-    milestones: pre_os_milestones(console: ObservationEstablished { observed: payload }, os_boot: pre_os_host_userspace_boot(text: payload, host_mac: host_mac)),
-    population_statement: pre_os_host_population_statement(text: payload),
+    milestones: gunbc.machine_intake.pre_os_observer.pre_os_milestones(console: std.goal_assessment.ObservationEstablished { observed: payload }, os_boot: gunbc.machine_intake.pre_os_observer.pre_os_host_userspace_boot(text: payload, host_mac: host_mac)),
+    population_statement: gunbc.machine_intake.pre_os_observer.pre_os_host_population_statement(text: payload),
   }
 }
 
 type PreOsQuietArchiveAssessment {
-  sel: ObservationAttempt<NonEmptyStr, NonEmptyStr>
-  milestones: PreOsMilestones
-  configuration: ObservationAttempt<MemoryConfiguration, NonEmptyStr>
+  sel: std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr>
+  milestones: gunbc.machine_intake.pre_os_observer.PreOsMilestones
+  configuration: std.goal_assessment.ObservationAttempt<gunbc.host.memory_configuration.MemoryConfiguration, std.types.NonEmptyStr>
 }
 
 fn pre_os_quiet_archive_assessment(payload: String) -> PreOsQuietArchiveAssessment {
   let rows = filter(split(s: payload, delimiter: "\n"), line => contains(line, "|"))
   PreOsQuietArchiveAssessment {
-    sel: if count(rows) == 0 { ObservationRefused { cause: "SEL archive has no record rows" } }
-      else { sel_snapshot_summary(text: join(rows, "\n")) },
-    milestones: pre_os_milestones(console: ObservationRefused { cause: "console collector failed; no captured host output" },
-      os_boot: ObservationRefused { cause: "no independent OS evidence in SEL archive" }),
-    configuration: ObservationRefused { cause: "operator subject is not a captured populated-DIMMs inventory" },
+    sel: if count(rows) == 0 { std.goal_assessment.ObservationRefused { cause: "SEL archive has no record rows" } }
+      else { gunbc.machine_intake.sel_stimulus_listener.sel_snapshot_summary(text: join(rows, "\n")) },
+    milestones: gunbc.machine_intake.pre_os_observer.pre_os_milestones(console: std.goal_assessment.ObservationRefused { cause: "console collector failed; no captured host output" },
+      os_boot: std.goal_assessment.ObservationRefused { cause: "no independent OS evidence in SEL archive" }),
+    configuration: std.goal_assessment.ObservationRefused { cause: "operator subject is not a captured populated-DIMMs inventory" },
   }
 }
 
-fn replay_pre_os_quiet_archive() -> ObservationAttempt<PreOsQuietArchiveAssessment, NonEmptyStr> {
-  match read_verified_memory_capture(path: "artifacts/bmc/mtcollins1-topology-control-known-good-socket0-2026-09-12.txt",
+fn replay_pre_os_quiet_archive() -> std.goal_assessment.ObservationAttempt<PreOsQuietArchiveAssessment, std.types.NonEmptyStr> {
+  match gunbc.host.memory_observation.read_verified_memory_capture(path: "artifacts/bmc/mtcollins1-topology-control-known-good-socket0-2026-09-12.txt",
     expected_sha256: "81137a1169d3d1bc4fde2ae91910a85e9b70c4195e53d248d7d668adc347eb64") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: payload } => ObservationEstablished { observed: pre_os_quiet_archive_assessment(payload: payload) }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: payload } => std.goal_assessment.ObservationEstablished { observed: pre_os_quiet_archive_assessment(payload: payload) }
   }
 }
 
 type PreOsArchiveSpec {
-  path: NonEmptyStr
-  sha256: NonEmptyStr
-  configuration: MemoryConfiguration
-  required_cycles: Nat
-  completion: NonEmptyStr
+  path: std.types.NonEmptyStr
+  sha256: std.types.NonEmptyStr
+  configuration: gunbc.host.memory_configuration.MemoryConfiguration
+  required_cycles: std.nat.Nat
+  completion: std.types.NonEmptyStr
 }
 type PreOsArchiveReading {
   spec: PreOsArchiveSpec
-  firmware: FirmwareConsoleReport
+  firmware: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport
   banner_present: Bool
   script_exit_footer_present: Bool
-  inventory: ObservationAttempt<MemoryConfiguration, NonEmptyStr>
+  inventory: std.goal_assessment.ObservationAttempt<gunbc.host.memory_configuration.MemoryConfiguration, std.types.NonEmptyStr>
 }
 
-fn pre_os_archive_inventory_question(spec: PreOsArchiveSpec) -> PreOsInventoryQuestion {
-  PreOsInventoryQuestion {
+fn pre_os_archive_inventory_question(spec: PreOsArchiveSpec) -> gunbc.machine_intake.pre_os_inventory_assessment.PreOsInventoryQuestion {
+  gunbc.machine_intake.pre_os_inventory_assessment.PreOsInventoryQuestion {
     configuration: spec.configuration,
-    coverage: MemoryCaptureCycles { required_cycles: spec.required_cycles, start_token: mtcollins_dram_cycle_start, completion_token: spec.completion },
-    printed_parts: mtcollins_3ds_printed_parts(), printed_positions: mtcollins_3ds_printed_positions(configuration: spec.configuration),
+    coverage: gunbc.host.memory_observation.MemoryCaptureCycles { required_cycles: spec.required_cycles, start_token: gunbc.host.mtcollins_memory_change.mtcollins_dram_cycle_start, completion_token: spec.completion },
+    printed_parts: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_printed_parts(), printed_positions: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_printed_positions(configuration: spec.configuration),
     expected_payload_token: "DRAM populated DIMMs:",
   }
 }
 
 fn pre_os_archive_classify(spec: PreOsArchiveSpec, payload: String) -> PreOsArchiveReading {
-  let inventory = pre_os_inventory_observation(question: pre_os_archive_inventory_question(spec: spec), payload: payload)
+  let inventory = gunbc.machine_intake.pre_os_inventory_assessment.pre_os_inventory_observation(question: pre_os_archive_inventory_question(spec: spec), payload: payload)
 
-  PreOsArchiveReading { spec: spec, firmware: firmware_console_report(lines: terminal_transcript_lines(text: payload)),
-    banner_present: pre_os_has_banner(text: payload),
+  PreOsArchiveReading { spec: spec, firmware: gunbc.machine_intake.pre_os_bringup_verdict.firmware_console_report(lines: gunbc.machine_intake.terminal_transcript.terminal_transcript_lines(text: payload)),
+    banner_present: gunbc.machine_intake.pre_os_observer.pre_os_has_banner(text: payload),
     script_exit_footer_present: contains(payload, "[COMMAND_EXIT_CODE=\"0\"]"), inventory: inventory,
   }
 }
 
-fn pre_os_archive_specs() -> ObservationAttempt<List<PreOsArchiveSpec>, NonEmptyStr> {
-  match mt_collins_channel_population_roles {
-    PopulationRolesRefused { refusals: _ } => ObservationRefused { cause: "Mt. Collins positions unresolved" }
-    PopulationRolesResolved { roles } => {
-      let mixture = mtcollins_3ds_configuration(roles: roles)
+fn pre_os_archive_specs() -> std.goal_assessment.ObservationAttempt<std.types.List<PreOsArchiveSpec>, std.types.NonEmptyStr> {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => std.goal_assessment.ObservationRefused { cause: "Mt. Collins positions unresolved" }
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles } => {
+      let mixture = gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_configuration(roles: roles)
       match mixture.population.first() {
-        Absent => ObservationRefused { cause: "reference inventory empty" }
+        Absent => std.goal_assessment.ObservationRefused { cause: "reference inventory empty" }
         Present { value: samsung } => {
-          let uniform = MemoryConfiguration { platform: mixture.platform, population: map(mixture.population, dimm =>
-            if dimm.position.socket == 0 { PositionedMemoryModule { position: dimm.position, part: samsung.part,
+          let uniform = gunbc.host.memory_configuration.MemoryConfiguration { platform: mixture.platform, population: map(mixture.population, dimm =>
+            if dimm.position.socket == 0 { gunbc.host.memory_configuration.PositionedMemoryModule { position: dimm.position, part: samsung.part,
               identity: samsung.identity, alternatives: samsung.alternatives, origin: samsung.origin } } else { dimm }) }
-          let socket0 = MemoryConfiguration { platform: uniform.platform, population: filter(uniform.population, dimm => dimm.position.socket == 0) }
-          ObservationEstablished { observed: [
-            PreOsArchiveSpec { path: mtcollins_3ds_capture_path, sha256: mtcollins_3ds_capture_sha256, configuration: mixture, required_cycles: 2, completion: "ERROR:   Non-identical DIMM mixture NOT supported!" },
+          let socket0 = gunbc.host.memory_configuration.MemoryConfiguration { platform: uniform.platform, population: filter(uniform.population, dimm => dimm.position.socket == 0) }
+          std.goal_assessment.ObservationEstablished { observed: [
+            PreOsArchiveSpec { path: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_capture_path, sha256: gunbc.host.mtcollins_3ds_memory_change.mtcollins_3ds_capture_sha256, configuration: mixture, required_cycles: 2, completion: "ERROR:   Non-identical DIMM mixture NOT supported!" },
             PreOsArchiveSpec { path: "artifacts/bmc/mtcollins1-sol-uniform-per-socket-ddr-init-failure-2026-09-12.txt", sha256: "1f8146273ee6e2152ca40991cc49d48d7758e94c3be46e5d1ebb961d3b094cb3", configuration: uniform, required_cycles: 1, completion: "ERROR:   DDR initialization failure. STOP!" },
             PreOsArchiveSpec { path: "artifacts/bmc/mtcollins1-sol-socket0-only-ddr-init-failure-2026-09-12.txt", sha256: "1fe93980e77ab7c1e38864332dfb803dd42a3624b3540d5bd2cf7088701d126f", configuration: socket0, required_cycles: 1, completion: "ERROR:   DDR initialization failure. STOP!" },
             PreOsArchiveSpec { path: "artifacts/bmc/mtcollins1-sol-socket0-reseated-ddr-init-failure-2026-09-12.txt", sha256: "2baa7637d7fb328d20fb625bf801d90c89fb91dc337baf22f27b01425f0d18ca", configuration: socket0, required_cycles: 1, completion: "ERROR:   DDR initialization failure. STOP!" },
@@ -116,44 +97,44 @@ fn pre_os_archive_specs() -> ObservationAttempt<List<PreOsArchiveSpec>, NonEmpty
   }
 }
 
-fn replay_pre_os_archives() -> List<ObservationAttempt<PreOsArchiveReading, NonEmptyStr>> {
+fn replay_pre_os_archives() -> std.types.List<std.goal_assessment.ObservationAttempt<PreOsArchiveReading, std.types.NonEmptyStr>> {
   match pre_os_archive_specs() {
-    ObservationRefused { cause } => [ObservationRefused { cause: cause }]
-    ObservationEstablished { observed: specs } => map(specs, spec => match read_verified_memory_capture(path: spec.path, expected_sha256: spec.sha256) {
-      ObservationRefused { cause } => ObservationRefused { cause: cause }
-      ObservationEstablished { observed: payload } => ObservationEstablished { observed: pre_os_archive_classify(spec: spec, payload: payload) }
+    std.goal_assessment.ObservationRefused { cause } => [std.goal_assessment.ObservationRefused { cause: cause }]
+    std.goal_assessment.ObservationEstablished { observed: specs } => map(specs, spec => match gunbc.host.memory_observation.read_verified_memory_capture(path: spec.path, expected_sha256: spec.sha256) {
+      std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: payload } => std.goal_assessment.ObservationEstablished { observed: pre_os_archive_classify(spec: spec, payload: payload) }
     })
   }
 }
 
 type PreOsFirmwareSelectionArchiveAssessment {
-  selection: ObservationAttempt<NonEmptyStr, NonEmptyStr>
-  milestones: PreOsMilestones
+  selection: std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr>
+  milestones: gunbc.machine_intake.pre_os_observer.PreOsMilestones
 }
 
-fn replay_pre_os_host_archive() -> ObservationAttempt<PreOsHostArchiveAssessment, NonEmptyStr> {
-  match read_verified_memory_capture(path: mtcollins1_first_own_image_boot.capture_artifact,
-    expected_sha256: mtcollins1_first_own_image_boot.capture_sha256) {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: payload } => ObservationEstablished { observed: pre_os_host_archive_assessment(payload: payload, host_mac: mtcollins1_host_nic_mac) }
+fn replay_pre_os_host_archive() -> std.goal_assessment.ObservationAttempt<PreOsHostArchiveAssessment, std.types.NonEmptyStr> {
+  match gunbc.host.memory_observation.read_verified_memory_capture(path: gunbc.runner.runner_host_first_boot_receipt.mtcollins1_first_own_image_boot.capture_artifact,
+    expected_sha256: gunbc.runner.runner_host_first_boot_receipt.mtcollins1_first_own_image_boot.capture_sha256) {
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: payload } => std.goal_assessment.ObservationEstablished { observed: pre_os_host_archive_assessment(payload: payload, host_mac: gunbc.machine_intake.mtcollins1_netboot_client_observation.mtcollins1_host_nic_mac) }
   }
 }
 
-data pre_os_selection_capture_path: NonEmptyStr = "artifacts/bmc/mtcollins1-topology-control-rerun-attached-before-stimulus-2026-09-12.txt"
-data pre_os_selection_capture_sha256: NonEmptyStr = "c0ca51569050d46c225881eee7de46bad436953e8564a2509f016ceed5475eb7"
+data pre_os_selection_capture_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-topology-control-rerun-attached-before-stimulus-2026-09-12.txt"
+data pre_os_selection_capture_sha256: std.types.NonEmptyStr = "c0ca51569050d46c225881eee7de46bad436953e8564a2509f016ceed5475eb7"
 
-fn replay_pre_os_selection_archive() -> ObservationAttempt<PreOsFirmwareSelectionArchiveAssessment, NonEmptyStr> {
-  match read_verified_memory_capture(path: pre_os_selection_capture_path,
+fn replay_pre_os_selection_archive() -> std.goal_assessment.ObservationAttempt<PreOsFirmwareSelectionArchiveAssessment, std.types.NonEmptyStr> {
+  match gunbc.host.memory_observation.read_verified_memory_capture(path: pre_os_selection_capture_path,
     expected_sha256: pre_os_selection_capture_sha256) {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: payload } => ObservationEstablished { observed: PreOsFirmwareSelectionArchiveAssessment {
-      selection: pre_os_firmware_boot_selection(text: payload, host_mac: mtcollins1_host_nic_mac),
-      milestones: pre_os_milestones(console: ObservationEstablished { observed: payload }, os_boot: pre_os_host_userspace_boot(text: payload, host_mac: mtcollins1_host_nic_mac)),
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: payload } => std.goal_assessment.ObservationEstablished { observed: PreOsFirmwareSelectionArchiveAssessment {
+      selection: gunbc.machine_intake.pre_os_observer.pre_os_firmware_boot_selection(text: payload, host_mac: gunbc.machine_intake.mtcollins1_netboot_client_observation.mtcollins1_host_nic_mac),
+      milestones: gunbc.machine_intake.pre_os_observer.pre_os_milestones(console: std.goal_assessment.ObservationEstablished { observed: payload }, os_boot: gunbc.machine_intake.pre_os_observer.pre_os_host_userspace_boot(text: payload, host_mac: gunbc.machine_intake.mtcollins1_netboot_client_observation.mtcollins1_host_nic_mac)),
     } }
   }
 }
 
-data pre_os_archive_collection: ObservationAttempt<SolCollectorObservation, NonEmptyStr> = ObservationRefused {
+data pre_os_archive_collection: std.goal_assessment.ObservationAttempt<gunbc.machine_intake.sol_collector_observation.SolCollectorObservation, std.types.NonEmptyStr> = std.goal_assessment.ObservationRefused {
   cause: "historical archives supply no independent live-client, SEL watermark or flush receipts",
 }
 

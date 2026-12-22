@@ -1,58 +1,46 @@
 module v2.test.claim.compiler.fold_domain_alias
 
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_list_peers }
-import v2.test.claim.compiler.callback_argument_formal { caf_correction_type, caf_same_type }
-import v2.compiler.infer { infer }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Diagnostic, Rejected, diagnostics_fatal, diagnostics_fatal_reason, diagnostics_has_reason }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { list_snoc_item }
-import std.types { Bool, List, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fda_types_artifact: Artifact = Artifact { kind: SourceFile, id: ^fda_types_artifact, file_path: "src/v2/pilot/fda_types.dag" }
+data fda_types_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^fda_types_artifact, file_path: "src/v2/pilot/fda_types.dag" }
 
 data fda_types_source: String = "module q.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<element> = FreeMonoid<element>\n"
 
-fn fda_peers() -> List<DagSourceReadWitness> {
-  list_snoc_item(xs: fmi_list_peers(), item: bla_source(src: fda_types_source, artifact: fda_types_artifact, cu: ^fda_types_cu))
+fn fda_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.list_snoc_item(xs: v2.test.claim.compiler.infer_fold_member_instance.fmi_list_peers(), item: v2.test.claim.body_let_annotation.bla_source(src: fda_types_source, artifact: fda_types_artifact, cu: ^fda_types_cu))
 }
 
-fn fda_reason(src: String) -> Symbol {
-  match bla_assemble_with_peers(p_src: src, peers: fda_peers()) {
-    Rejected { diagnostics: _ } => ^fda_assembly_refused
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => ^accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn fda_reason(src: String) -> v2.std.node.Symbol {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: fda_peers()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^fda_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }
 
-fn fda_fatal(src: String) -> Optional<Diagnostic> {
-  match bla_assemble_with_peers(p_src: src, peers: fda_peers()) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => optional_absent()
-        Rejected { diagnostics: d } => optional_present(value: diagnostics_fatal(d: d))
+fn fda_fatal(src: String) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: fda_peers()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal(d: d))
       }
   }
 }
 
-fn fda_produced_at_b(src: String) -> Optional<Node> {
+fn fda_produced_at_b(src: String) -> std.optional.Optional<v2.std.node.Node> {
   match fda_fatal(src: src) {
-    Absent => optional_absent()
-    Present { value: x } =>
-      match caf_correction_type(d: x, name: ^b) {
-        Absent => optional_absent()
-        Present { value: _ } =>
-          if x.reason == ^application_argument_does_not_inhabit { caf_correction_type(d: x, name: ^inhabitance_produced_type) } else { optional_absent() }
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: x } =>
+      match v2.test.claim.compiler.callback_argument_formal.caf_correction_type(d: x, name: ^b) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: _ } =>
+          if x.reason == ^application_argument_does_not_inhabit { v2.test.claim.compiler.callback_argument_formal.caf_correction_type(d: x, name: ^inhabitance_produced_type) } else { std.optional.optional_absent() }
       }
   }
 }
@@ -60,18 +48,18 @@ fn fda_produced_at_b(src: String) -> Optional<Node> {
 data fda_declared_member: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn need_bool(b: Bool) -> Int {\n  0\n}\n\nfn g(p: Pair) -> Int {\n  need_bool(b: p.target)\n}\n"
 
 fn fda_member_typed(import_line: String) -> Bool {
-  caf_same_type(a: fda_produced_at_b(src: fda_fold(import_line: import_line, step: "need_bool(b: e.target)")), b: fda_produced_at_b(src: fda_declared_member))
+  v2.test.claim.compiler.callback_argument_formal.caf_same_type(a: fda_produced_at_b(src: fda_fold(import_line: import_line, step: "need_bool(b: e.target)")), b: fda_produced_at_b(src: fda_declared_member))
 }
 
 fn fda_member_use_accepted(import_line: String) -> Bool {
-  match bla_assemble_with_peers(p_src: fda_fold(import_line: import_line, step: "need_int(n: e.target)"), peers: fda_peers()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: d } =>
-          !diagnostics_has_reason(d: d, reason: ^infer_reason_fold_member_domain_not_a_collection)
-            && !diagnostics_has_reason(d: d, reason: ^infer_reason_projection_receiver_declares_no_fields)
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: fda_fold(import_line: import_line, step: "need_int(n: e.target)"), peers: fda_peers()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
+          !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_reason_fold_member_domain_not_a_collection)
+            && !v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_reason_projection_receiver_declares_no_fields)
       }
   }
 }

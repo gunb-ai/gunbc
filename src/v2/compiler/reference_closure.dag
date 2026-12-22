@@ -1,35 +1,24 @@
 module v2.compiler.reference_closure
 
-import std.algebra { FreeMonoid, contains, fold_list, list_snoc_item }
-import v2.compiler.source_authority { reference_prefixes, text_set_has }
-import std.types { Map }
-import v2.std.node { Node, arrow_signature_order_edge }
-import std.optional { Absent, Present, optional_absent, optional_present }
-import v2.std.qualified_name {
-  QualifiedName,
-  declaration_reference_path_optional,
-  parameter_reference_path_optional,
-  qualified_name_to_dotted_string
-}
 
 type ReferenceOwnership
   = ReferencesOwned
-  | ReferenceOwnerless { target: QualifiedName, at: Node }
+  | ReferenceOwnerless { target: v2.std.qualified_name.QualifiedName, at: v2.std.node.Node }
 
-fn reference_closure_path_owned(roster: Map<String, Bool>, target: QualifiedName) -> Bool {
-  fold_list(
-    xs: reference_prefixes(reference: qualified_name_to_dotted_string(qn: target)),
+fn reference_closure_path_owned(roster: std.types.Map<String, Bool>, target: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_authority.reference_prefixes(reference: v2.std.qualified_name.qualified_name_to_dotted_string(qn: target)),
     empty: false,
     cons: fn(owned, prefix) {
-      if owned { true } else { text_set_has(set: roster, name: prefix) }
+      if owned { true } else { v2.compiler.source_authority.text_set_has(set: roster, name: prefix) }
     }
   )
 }
 
 fn reference_closure_check_target(
-  roster: Map<String, Bool>,
-  target: QualifiedName,
-  at: Node
+  roster: std.types.Map<String, Bool>,
+  target: v2.std.qualified_name.QualifiedName,
+  at: v2.std.node.Node
 ) -> ReferenceOwnership {
   if reference_closure_path_owned(roster: roster, target: target) {
     ReferencesOwned
@@ -39,7 +28,7 @@ fn reference_closure_check_target(
 }
 
 type ReferenceCollection {
-  owners: FreeMonoid<String>,
+  owners: std.algebra.FreeMonoid<String>,
   ownership: ReferenceOwnership
 }
 
@@ -47,18 +36,18 @@ fn reference_collection_empty() -> ReferenceCollection {
   ReferenceCollection { owners: [], ownership: ReferencesOwned }
 }
 
-fn reference_closure_owner_of_target(roster: Map<String, Bool>, target: QualifiedName) -> Optional<String> {
-  fold_list(
-    xs: reference_prefixes(reference: qualified_name_to_dotted_string(qn: target)),
-    empty: optional_absent(),
+fn reference_closure_owner_of_target(roster: std.types.Map<String, Bool>, target: v2.std.qualified_name.QualifiedName) -> Optional<String> {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_authority.reference_prefixes(reference: v2.std.qualified_name.qualified_name_to_dotted_string(qn: target)),
+    empty: std.optional.optional_absent(),
     cons: fn(best, prefix) {
       match best {
-        Present { value: _ } => best
-        Absent =>
-          if text_set_has(set: roster, name: prefix) {
-            optional_present(value: prefix)
+        std.optional.Present { value: _ } => best
+        std.optional.Absent =>
+          if v2.compiler.source_authority.text_set_has(set: roster, name: prefix) {
+            std.optional.optional_present(value: prefix)
           } else {
-            optional_absent()
+            std.optional.optional_absent()
           }
       }
     }
@@ -67,39 +56,39 @@ fn reference_closure_owner_of_target(roster: Map<String, Bool>, target: Qualifie
 
 fn reference_closure_walk(
 
-  n: Node,
-  roster: Map<String, Bool>,
-  at: Node,
+  n: v2.std.node.Node,
+  roster: std.types.Map<String, Bool>,
+  at: v2.std.node.Node,
   acc: ReferenceCollection
 ) -> ReferenceCollection {
   match acc.ownership {
     ReferenceOwnerless { target: _, at: _ } => acc
     ReferencesOwned =>
-      match declaration_reference_path_optional(node: n) {
-        Present { value: path } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+        std.optional.Present { value: path } =>
           match reference_closure_check_target(roster: roster, target: path, at: at) {
             ReferenceOwnerless { target: t, at: a } =>
               ReferenceCollection { owners: acc.owners, ownership: ReferenceOwnerless { target: t, at: a } }
             ReferencesOwned =>
               match reference_closure_owner_of_target(roster: roster, target: path) {
-                Present { value: owner } =>
-                  if contains(xs: acc.owners, item: owner, eq: fn(a, b) { a == b }) {
+                std.optional.Present { value: owner } =>
+                  if std.algebra.contains(xs: acc.owners, item: owner, eq: fn(a, b) { a == b }) {
                     acc
                   } else {
                     ReferenceCollection {
-                      owners: list_snoc_item(xs: acc.owners, item: owner),
+                      owners: std.algebra.list_snoc_item(xs: acc.owners, item: owner),
                       ownership: ReferencesOwned
                     }
                   }
-                Absent => acc
+                std.optional.Absent => acc
               }
           }
-        Absent =>
-          match parameter_reference_path_optional(node: n) {
-            Present { value: _ } => acc
-            Absent =>
+        std.optional.Absent =>
+          match v2.std.qualified_name.parameter_reference_path_optional(node: n) {
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent =>
               fold(n.children, init: acc, f: fn(a, e) {
-                if arrow_signature_order_edge(parent: n, edge: e) {
+                if v2.std.node.arrow_signature_order_edge(parent: n, edge: e) {
                   a
                 } else {
                   reference_closure_walk(n: e.target, roster: roster, at: at, acc: a)
@@ -111,16 +100,16 @@ fn reference_closure_walk(
 }
 
 fn reference_closure_collect(
-  resolved: Node,
-  import_targets: FreeMonoid<QualifiedName>,
-  roster: Map<String, Bool>
+  resolved: v2.std.node.Node,
+  import_targets: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  roster: std.types.Map<String, Bool>
 ) -> ReferenceCollection {
   let walked = reference_closure_walk(n: resolved, roster: roster, at: resolved, acc: reference_collection_empty())
   match walked.ownership {
     ReferenceOwnerless { target: _, at: _ } => walked
     ReferencesOwned => ReferenceCollection {
       owners: walked.owners,
-      ownership: fold_list(
+      ownership: std.algebra.fold_list(
         xs: import_targets,
         empty: ReferencesOwned,
         cons: fn(acc, target) {
@@ -135,9 +124,9 @@ fn reference_closure_collect(
 }
 
 fn reference_closure_ownership(
-  resolved: Node,
-  import_targets: FreeMonoid<QualifiedName>,
-  roster: Map<String, Bool>
+  resolved: v2.std.node.Node,
+  import_targets: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>,
+  roster: std.types.Map<String, Bool>
 ) -> ReferenceOwnership {
   reference_closure_collect(
     resolved: resolved,
@@ -147,8 +136,8 @@ fn reference_closure_ownership(
 }
 
 fn reference_closure_references(
-  resolved: Node,
-  roster: Map<String, Bool>
-) -> FreeMonoid<String> {
+  resolved: v2.std.node.Node,
+  roster: std.types.Map<String, Bool>
+) -> std.algebra.FreeMonoid<String> {
   reference_closure_walk(n: resolved, roster: roster, at: resolved, acc: reference_collection_empty()).owners
 }

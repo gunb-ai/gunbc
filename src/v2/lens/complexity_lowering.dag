@@ -1,6 +1,5 @@
 module v2.lens.complexity_lowering
 
-import v2.lens.cost { asymptotic_class_of_cost, asymptotic_class_dominates, polynomial_degree_two }
 
 type ComplexityLowering {
   name: Symbol
@@ -9,18 +8,18 @@ type ComplexityLowering {
 }
 
 fn asymptotic_class_equal(a: AsymptoticClass, b: AsymptoticClass) -> Bool {
-  asymptotic_class_dominates(a: a, b: b) && asymptotic_class_dominates(a: b, b: a)
+  v2.lens.cost.asymptotic_class_dominates(a: a, b: b) && v2.lens.cost.asymptotic_class_dominates(a: b, b: a)
 }
 
 fn strictly_lowers(r: ComplexityLowering) -> Bool {
-  asymptotic_class_dominates(a: r.before, b: r.after)
-    && !asymptotic_class_dominates(a: r.after, b: r.before)
+  v2.lens.cost.asymptotic_class_dominates(a: r.before, b: r.after)
+    && !v2.lens.cost.asymptotic_class_dominates(a: r.after, b: r.before)
 }
 
 fn loop_invariant_hoist() -> ComplexityLowering {
   ComplexityLowering {
     name: ^loop_invariant_hoist,
-    before: ClassPolynomial { degree: polynomial_degree_two() },
+    before: ClassPolynomial { degree: v2.lens.cost.polynomial_degree_two() },
     after: ClassLinear
   }
 }
@@ -42,15 +41,15 @@ fn cost_class_is_lowerable(cls: AsymptoticClass) -> Bool {
 }
 
 fn cost_is_lowerable(c: SymbolicCost) -> Bool {
-  cost_class_is_lowerable(cls: asymptotic_class_of_cost(cost: c))
+  cost_class_is_lowerable(cls: v2.lens.cost.asymptotic_class_of_cost(cost: c))
 }
 
 fn minimized_class(c: SymbolicCost) -> AsymptoticClass {
   fold_list(
     xs: lowering_catalog(),
-    empty: asymptotic_class_of_cost(cost: c),
+    empty: v2.lens.cost.asymptotic_class_of_cost(cost: c),
     cons: fn(acc, r) {
-      if lowering_matches_class(r: r, cls: asymptotic_class_of_cost(cost: c)) {
+      if lowering_matches_class(r: r, cls: v2.lens.cost.asymptotic_class_of_cost(cost: c)) {
         r.after
       } else {
         acc

@@ -1,80 +1,58 @@
 module v2.test.claim.manual.floor_drain_retention
 
-import std.types { String }
-import std.cache_interface {
-  InProcess,
-  ReleasedAtProviderScopeExit,
-  CapacityBounded,
-  EntryCountCapacity,
-  RuntimeDerivedLimit,
-  NativeInternalHash,
-}
-import std.materialization_ladder { empty_frame_path, CoversAllComputations }
-import extdeps.cache { cache_interface_facts_from_catalog }
-import extdeps.cache.types { catalog_key_derivation_classification }
-import extdeps.cache.materialization {
-  provider_from_catalog,
-  provider_for_capacity_bounded_role,
-  provider_for_exact_byte_budget_role,
-  ProviderEligible,
-  ProviderIneligible,
-  CapacityUnitMismatchForRole,
-}
-import extdeps.realization.reconcile_in_process { typed_module_cache_facts }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_typed_module_cache_is_scope_released_with_entry_ceiling() -> Bool {
-  let row = cache_interface_facts_from_catalog(row: typed_module_cache_facts)
-  let retention = typed_module_cache_facts.placement.retention
+  let row = extdeps.cache.cache_interface_facts_from_catalog(row: extdeps.realization.reconcile_in_process.typed_module_cache_facts)
+  let retention = extdeps.realization.reconcile_in_process.typed_module_cache_facts.placement.retention
   let released_at_scope_exit = match retention.release_policy {
-    ReleasedAtProviderScopeExit => true
+    std.retention.ReleasedAtOwnerScopeExit => true
     _ => false
   }
   let entry_ceiling_is_runtime_derived = match retention.capacity {
-    CapacityBounded { limit: l, at_capacity: _ } => match l {
-      EntryCountCapacity { limit: v } => match v {
-        RuntimeDerivedLimit { authority: _ } => true
+    std.retention.CapacityBounded { limit: l, at_capacity: _ } => match l {
+      std.retention.EntryCountCapacity { limit: v } => match v {
+        std.retention.RuntimeDerivedLimit { authority: _ } => true
         _ => false
       }
       _ => false
     }
     _ => false
   }
-  (row.locality == InProcess)
+  (row.locality == std.cache_interface.InProcess)
     && released_at_scope_exit
     && entry_ceiling_is_runtime_derived
-    && (catalog_key_derivation_classification(kd: typed_module_cache_facts.key_derivation) == NativeInternalHash)
+    && (extdeps.cache.types.catalog_key_derivation_classification(kd: extdeps.realization.reconcile_in_process.typed_module_cache_facts.key_derivation) == std.cache_interface.NativeInternalHash)
 }
 
 test fn witness_provider_preserves_the_cited_retention() -> Bool {
-  let prov = provider_from_catalog(
-    facts: typed_module_cache_facts,
-    scope: empty_frame_path,
-    coverage: CoversAllComputations
+  let prov = extdeps.cache.materialization.provider_from_catalog(
+    facts: extdeps.realization.reconcile_in_process.typed_module_cache_facts,
+    scope: std.materialization_ladder.empty_frame_path,
+    coverage: std.materialization_ladder.CoversAllComputations
   )
-  prov.retention == typed_module_cache_facts.placement.retention
+  prov.retention == extdeps.realization.reconcile_in_process.typed_module_cache_facts.placement.retention
 }
 
 test fn witness_entry_capped_row_is_eligible_for_a_capacity_bounded_role() -> Bool {
-  match provider_for_capacity_bounded_role(
-    facts: typed_module_cache_facts,
-    scope: empty_frame_path,
-    coverage: CoversAllComputations
+  match extdeps.cache.materialization.provider_for_capacity_bounded_role(
+    facts: extdeps.realization.reconcile_in_process.typed_module_cache_facts,
+    scope: std.materialization_ladder.empty_frame_path,
+    coverage: std.materialization_ladder.CoversAllComputations
   ) {
-    ProviderEligible { role: _, provider: _ } => true
-    ProviderIneligible { role: _, interface: _, reason: _ } => false
+    extdeps.cache.materialization.ProviderEligible { role: _, provider: _ } => true
+    extdeps.cache.materialization.ProviderIneligible { role: _, interface: _, reason: _ } => false
   }
 }
 
 test fn witness_entry_capped_row_is_refused_for_an_exact_byte_role_naming_the_unit() -> Bool {
-  match provider_for_exact_byte_budget_role(
-    facts: typed_module_cache_facts,
-    scope: empty_frame_path,
-    coverage: CoversAllComputations
+  match extdeps.cache.materialization.provider_for_exact_byte_budget_role(
+    facts: extdeps.realization.reconcile_in_process.typed_module_cache_facts,
+    scope: std.materialization_ladder.empty_frame_path,
+    coverage: std.materialization_ladder.CoversAllComputations
   ) {
-    ProviderEligible { role: _, provider: _ } => false
-    ProviderIneligible { role: _, interface: _, reason: why } => why == CapacityUnitMismatchForRole
+    extdeps.cache.materialization.ProviderEligible { role: _, provider: _ } => false
+    extdeps.cache.materialization.ProviderIneligible { role: _, interface: _, reason: why } => why == extdeps.cache.materialization.CapacityUnitMismatchForRole
   }
 }

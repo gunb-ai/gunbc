@@ -1,87 +1,69 @@
 module test.claim.roster_import_sweep_native_control_witness
 
-import std.types { Bool, List, String }
-import std.optional { Absent, Optional, Present }
-import gunbc.instrument_targets {
-  instrument_bindings,
-  instrument_targets,
-  roster_import_sweep_native_binding,
-  roster_import_sweep_native_child_deadline,
-  roster_import_sweep_native_entry,
-  roster_import_sweep_native_label
-}
-import gunbc.instruments.roster_import_sweep_native {
-  expected_path,
-  first_diff,
-  manifest_path,
-  manifest_rows,
-  split_pipe_pair
-}
-import gunbc.target_binding { NativeClaimProgramProducer }
 
 test fn the_binding_row_binds_the_entry_to_the_native_claim_program_producer() -> Bool {
-  let b = roster_import_sweep_native_binding()
-  b.target == roster_import_sweep_native_label()
-    && b.producer == NativeClaimProgramProducer {
-         entry: roster_import_sweep_native_entry()
-         deadline: roster_import_sweep_native_child_deadline()
+  let b = gunbc.instrument_targets.roster_import_sweep_native_binding()
+  b.target == gunbc.instrument_targets.roster_import_sweep_native_label()
+    && b.producer == gunbc.target_binding.NativeClaimProgramProducer {
+         entry: gunbc.instrument_targets.roster_import_sweep_native_entry()
+         deadline: gunbc.instrument_targets.roster_import_sweep_native_child_deadline()
        }
 }
 
 test fn the_entry_is_the_instrument_module_itself() -> Bool {
-  roster_import_sweep_native_entry() == "dag/gunbc/instruments/roster_import_sweep_native.dag"
+  gunbc.instrument_targets.roster_import_sweep_native_entry() == "dag/gunbc/instruments/roster_import_sweep_native.dag"
 }
 
 test fn the_label_joins_both_instrument_populations() -> Bool {
-  (instrument_targets() |> filter(t => t == roster_import_sweep_native_label()) |> count) == 1
-    && (instrument_bindings() |> filter(b => b.target == roster_import_sweep_native_label()) |> count) == 1
+  (gunbc.instrument_targets.instrument_targets() |> filter(t => t == gunbc.instrument_targets.roster_import_sweep_native_label()) |> count) == 1
+    && (gunbc.instrument_targets.instrument_bindings() |> filter(b => b.target == gunbc.instrument_targets.roster_import_sweep_native_label()) |> count) == 1
 }
 
 test fn a_row_without_a_pipe_is_no_row() -> Bool {
-  match split_pipe_pair(line: "no-pipe-at-all") {
-    Absent => true
+  match gunbc.instruments.roster_import_sweep_native.split_pipe_pair(line: "no-pipe-at-all") {
+    std.optional.Absent => true
     _ => false
   }
 }
 
 test fn a_row_with_two_pipes_is_no_row() -> Bool {
-  match split_pipe_pair(line: "a|b|c") {
-    Absent => true
+  match gunbc.instruments.roster_import_sweep_native.split_pipe_pair(line: "a|b|c") {
+    std.optional.Absent => true
     _ => false
   }
 }
 
 test fn a_row_with_an_empty_identity_is_no_row() -> Bool {
-  match split_pipe_pair(line: "|dag/x.dag") {
-    Absent => true
+  match gunbc.instruments.roster_import_sweep_native.split_pipe_pair(line: "|dag/x.dag") {
+    std.optional.Absent => true
     _ => false
   }
 }
 
 test fn the_paths_column_keeps_its_commas() -> Bool {
-  match split_pipe_pair(line: "a|dag/x.dag,dag/y.dag") {
-    Present { value: p } => p.first == "a" && p.second == "dag/x.dag,dag/y.dag"
-    Absent => false
+  match gunbc.instruments.roster_import_sweep_native.split_pipe_pair(line: "a|dag/x.dag,dag/y.dag") {
+    std.optional.Present { value: p } => p.first == "a" && p.second == "dag/x.dag,dag/y.dag"
+    std.optional.Absent => false
   }
 }
 
 test fn comment_lines_and_blank_lines_are_skipped() -> Bool {
-  manifest_rows(paths: "# comment\n\na|dag/x.dag\n") |> count == 1
+  gunbc.instruments.roster_import_sweep_native.manifest_rows(paths: "# comment\n\na|dag/x.dag\n") |> count == 1
 }
 
 test fn first_diff_names_the_byte_where_bytes_disagree() -> Bool {
-  first_diff(a: "EDIT 1 2 x\n", b: "EDIT 1 2 y\n") == "9:native[x\n] oracle[y\n]"
+  gunbc.instruments.roster_import_sweep_native.first_diff(a: "EDIT 1 2 x\n", b: "EDIT 1 2 y\n") == "9:native[x\n] oracle[y\n]"
 }
 
 test fn first_diff_names_a_missing_tail_as_the_shared_prefix() -> Bool {
-  first_diff(a: "EDIT", b: "EDIT AND MORE") == "shared_prefix_ends_at=4"
+  gunbc.instruments.roster_import_sweep_native.first_diff(a: "EDIT", b: "EDIT AND MORE") == "shared_prefix_ends_at=4"
 }
 
 test fn the_expected_file_lives_under_the_expected_directory_named_by_the_identity() -> Bool {
-  expected_path(identity: "node_dag_sweep")
+  gunbc.instruments.roster_import_sweep_native.expected_path(identity: "node_dag_sweep")
     == "docs/measurements/roster_import_sweep_native/expected/node_dag_sweep.txt"
 }
 
 test fn the_manifest_is_at_the_fixed_path_the_child_reads_without_arguments() -> Bool {
-  manifest_path() == "docs/measurements/roster_import_sweep_native/manifest.txt"
+  gunbc.instruments.roster_import_sweep_native.manifest_path() == "docs/measurements/roster_import_sweep_native/manifest.txt"
 }

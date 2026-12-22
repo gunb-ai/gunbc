@@ -1,110 +1,96 @@
 module gunbc.compute.work_class_grant
 
-import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs }
-import std.nat { Nat }
-import std.measure { ByteSize, Kibibyte, kibibyte, kibibyte_count, byte_size_count }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max }
-import gunbc.compute.work_request { UnitMemoryPeakReading, UnitMemoryPeakAtMost, UnitMemoryPeakUnread, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, TestGateSubject, RunDeclared, CargoProfile, cargo_profile_wire, work_operation_canonical }
-import gunbc.compute.declared_operation { DeclaredOperationKey, declared_operation_word }
-import extdeps.systemd.systemd_run {
-  SystemdRunWaitSummary, SystemdMemoryPeakReading, MemoryPeakRead, MemoryPeakUnparseable, MemoryPeakNotReported, systemd_formatted_bytes_upper,
-  MemoryPeakFormatNotGrounded, summary_format_standing_wire,
-  SummaryAbsence, summary_absence_wire,
-}
-import std.algebra { Cons, Empty }
 
 type WorkClass
-  = WorkClassBuild { profile: CargoProfile }
+  = WorkClassBuild { profile: gunbc.compute.work_request.CargoProfile }
   | WorkClassCompile
   | WorkClassClaims
   | WorkClassAgentSession
   | WorkClassGateSubject
-  | WorkClassDeclared { row: DeclaredOperationKey }
+  | WorkClassDeclared { row: gunbc.compute.declared_operation_key.DeclaredOperationKey }
 
-fn work_class_of(op: WorkOperation) -> WorkClass {
+fn work_class_of(op: gunbc.compute.work_request.WorkOperation) -> WorkClass {
   match op {
-    BuildGunbcBinaries { profile, bins: _ } => WorkClassBuild { profile: profile }
-    CompileEntry { entry: _ } => WorkClassCompile
-    RunClaims { entry: _, functions: _, hermetic: _, window: _ } => WorkClassClaims
-    TestGateSubject { label: _ } => WorkClassGateSubject
-    RunDeclared { row } => WorkClassDeclared { row: row }
+    gunbc.compute.work_request.BuildGunbcBinaries { profile, bins: _ } => WorkClassBuild { profile: profile }
+    gunbc.compute.work_request.CompileEntry { entry: _ } => WorkClassCompile
+    gunbc.compute.work_request.RunClaims { entry: _, functions: _, hermetic: _, window: _ } => WorkClassClaims
+    gunbc.compute.work_request.TestGateSubject { label: _ } => WorkClassGateSubject
+    gunbc.compute.work_request.RunDeclared { row } => WorkClassDeclared { row: row }
   }
 }
 
 type WorkloadProfileStanding
-  = QuotedFromFleetFact { fact: DeclarationRef }
-  | MeasuredFromSamples { samples: List<WorkClassPeakSample> }
+  = QuotedFromFleetFact { fact: std.decl_ref.DeclarationRef }
+  | MeasuredFromSamples { samples: std.types.List<WorkClassPeakSample> }
 
 type WorkloadProfile {
   class: WorkClass
-  worst_case: ByteSize
+  worst_case: std.measure.ByteSize
   standing: WorkloadProfileStanding
 }
 
 data compute_gate_workload_profile: WorkloadProfile = WorkloadProfile {
   class: WorkClassGateSubject,
-  worst_case: gunbc_runner_slot_memory_max,
-  standing: QuotedFromFleetFact { fact: decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_memory_max") },
+  worst_case: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max,
+  standing: QuotedFromFleetFact { fact: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "gunbc_runner_slot_memory_max") },
 }
 
 fn workload_profile_for(class: WorkClass) -> WorkloadProfile? {
   match class {
-    WorkClassBuild { profile: _ } => Absent
-    WorkClassCompile => Absent
-    WorkClassClaims => Absent
-    WorkClassAgentSession => Absent
-    WorkClassGateSubject => Present { value: compute_gate_workload_profile }
-    WorkClassDeclared { row: _ } => Absent
+    WorkClassBuild { profile: _ } => std.optional.Absent
+    WorkClassCompile => std.optional.Absent
+    WorkClassClaims => std.optional.Absent
+    WorkClassAgentSession => std.optional.Absent
+    WorkClassGateSubject => std.optional.Present { value: compute_gate_workload_profile }
+    WorkClassDeclared { row: _ } => std.optional.Absent
   }
 }
 
-fn workload_profile_worst_case_kibibyte(p: WorkloadProfile) -> Kibibyte {
-  kibibyte((byte_size_count(b: p.worst_case) + 1023) / 1024)
+fn workload_profile_worst_case_kibibyte(p: WorkloadProfile) -> std.measure.Kibibyte {
+  std.measure.kibibyte((std.measure.byte_size_count(b: p.worst_case) + 1023) / 1024)
 }
 
 fn work_class_wire(c: WorkClass) -> String {
   match c {
-    WorkClassBuild { profile } => join(["build-", cargo_profile_wire(p: profile)], "")
+    WorkClassBuild { profile } => join(["build-", gunbc.compute.work_request.cargo_profile_wire(p: profile)], "")
     WorkClassCompile => "compile"
     WorkClassClaims => "claims"
     WorkClassAgentSession => "agent-session"
     WorkClassGateSubject => "gate-subject"
-    WorkClassDeclared { row } => concat("declared-", declared_operation_word(key: row) as String)
+    WorkClassDeclared { row } => concat("declared-", gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String)
   }
 }
 
 type WorkClassPeakSample {
-  work_identity: NonEmptyStr
-  operation: NonEmptyStr
-  host: NonEmptyStr
-  observed_at: EpochSecs
-  peak_upper: Kibibyte
+  work_identity: std.types.NonEmptyStr
+  operation: std.types.NonEmptyStr
+  host: std.types.NonEmptyStr
+  observed_at: std.types.EpochSecs
+  peak_upper: std.measure.Kibibyte
 }
 
-fn work_class_summary_peak_upper(summary: SystemdRunWaitSummary) -> Kibibyte? {
+fn work_class_summary_peak_upper(summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary) -> std.measure.Kibibyte? {
   match summary.memory_peak {
-    MemoryPeakRead { peak: b } => Present { value: kibibyte(count: (byte_size_count(b: systemd_formatted_bytes_upper(b: b)) + 1023) / 1024) }
-    MemoryPeakUnparseable { text: _ } => none
-    MemoryPeakNotReported { absence: _ } => none
-    MemoryPeakFormatNotGrounded { standing: _ } => none
+    extdeps.systemd.systemd_run.MemoryPeakRead { peak: b } => std.optional.Present { value: std.measure.kibibyte(count: (std.measure.byte_size_count(b: extdeps.systemd.systemd_run.systemd_formatted_bytes_upper(b: b)) + 1023) / 1024) }
+    extdeps.systemd.systemd_run.MemoryPeakUnparseable { text: _ } => none
+    extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: _ } => none
+    extdeps.systemd.systemd_run.MemoryPeakFormatNotGrounded { standing: _ } => none
   }
 }
 
-fn work_class_summary_peak_unread_reason(summary: SystemdRunWaitSummary) -> String {
+fn work_class_summary_peak_unread_reason(summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary) -> String {
   match summary.memory_peak {
-    MemoryPeakUnparseable { text } => join(["the Memory peak line did not parse: ", text], "")
-    MemoryPeakNotReported { absence } => summary_absence_wire(a: absence)
-    MemoryPeakFormatNotGrounded { standing } => summary_format_standing_wire(s: standing)
-    MemoryPeakRead { peak: _ } => "the peak was read but produced no upper bound"
+    extdeps.systemd.systemd_run.MemoryPeakUnparseable { text } => join(["the Memory peak line did not parse: ", text], "")
+    extdeps.systemd.systemd_run.MemoryPeakNotReported { absence } => extdeps.systemd.systemd_run.summary_absence_wire(a: absence)
+    extdeps.systemd.systemd_run.MemoryPeakFormatNotGrounded { standing } => extdeps.systemd.systemd_run.summary_format_standing_wire(s: standing)
+    extdeps.systemd.systemd_run.MemoryPeakRead { peak: _ } => "the peak was read but produced no upper bound"
   }
 }
 
-fn work_class_summary_peak_reading(summary: SystemdRunWaitSummary) -> UnitMemoryPeakReading {
+fn work_class_summary_peak_reading(summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary) -> gunbc.compute.work_request.UnitMemoryPeakReading {
   match work_class_summary_peak_upper(summary: summary) {
-    Present { value: upper } => UnitMemoryPeakAtMost { upper: upper }
-    Absent => UnitMemoryPeakUnread { reason: work_class_summary_peak_unread_reason(summary: summary) }
+    std.optional.Present { value: upper } => gunbc.compute.work_request.UnitMemoryPeakAtMost { upper: upper }
+    std.optional.Absent => gunbc.compute.work_request.UnitMemoryPeakUnread { reason: work_class_summary_peak_unread_reason(summary: summary) }
   }
 }
 
@@ -112,20 +98,20 @@ type WorkClassPeakSampleReading
   = PeakSampleTaken { class: WorkClass, sample: WorkClassPeakSample }
   | PeakSampleNotTaken { reason: String }
 
-fn work_class_peak_sample(summary: SystemdRunWaitSummary, work_identity: String, op: WorkOperation, host: String, observed_at: EpochSecs?) -> WorkClassPeakSampleReading {
+fn work_class_peak_sample(summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary, work_identity: String, op: gunbc.compute.work_request.WorkOperation, host: String, observed_at: std.types.EpochSecs?) -> WorkClassPeakSampleReading {
   match work_class_summary_peak_upper(summary: summary) {
-    Absent => PeakSampleNotTaken { reason: work_class_summary_peak_unread_reason(summary: summary) }
-    Present { value: upper } =>
+    std.optional.Absent => PeakSampleNotTaken { reason: work_class_summary_peak_unread_reason(summary: summary) }
+    std.optional.Present { value: upper } =>
       match observed_at {
-        Absent => PeakSampleNotTaken { reason: "the clock could not be read as epoch seconds" }
-        Present { value: at } =>
+        std.optional.Absent => PeakSampleNotTaken { reason: "the clock could not be read as epoch seconds" }
+        std.optional.Present { value: at } =>
           if work_identity == "" || host == "" {
             PeakSampleNotTaken { reason: "the attempt carries no work identity or host" }
           } else {
             PeakSampleTaken { class: work_class_of(op: op), sample: WorkClassPeakSample {
-              work_identity: work_identity as NonEmptyStr,
-              operation: work_operation_canonical(op: op) as NonEmptyStr,
-              host: host as NonEmptyStr,
+              work_identity: work_identity as std.types.NonEmptyStr,
+              operation: gunbc.compute.work_request.work_operation_canonical(op: op) as std.types.NonEmptyStr,
+              host: host as std.types.NonEmptyStr,
               observed_at: at,
               peak_upper: upper,
             } }
@@ -138,7 +124,7 @@ fn work_class_peak_sample_wire(r: WorkClassPeakSampleReading) -> String {
   match r {
     PeakSampleTaken { class, sample } =>
       join(["class=", work_class_wire(c: class), " identity=", sample.work_identity as String, " host=", sample.host as String,
-        " observed_at=", to_string(value: sample.observed_at), " peak_upper_kib=", to_string(value: kibibyte_count(k: sample.peak_upper)),
+        " observed_at=", to_string(value: sample.observed_at), " peak_upper_kib=", to_string(value: std.measure.kibibyte_count(k: sample.peak_upper)),
         " operation=", sample.operation as String], "")
     PeakSampleNotTaken { reason } => join(["NOT TAKEN (", reason, ")"], "")
   }
@@ -146,27 +132,27 @@ fn work_class_peak_sample_wire(r: WorkClassPeakSampleReading) -> String {
 
 type WorkClassGrantRow {
   class: WorkClass
-  samples: List<WorkClassPeakSample>
-  headroom: Kibibyte
-  headroom_authority: NonEmptyStr
+  samples: std.types.List<WorkClassPeakSample>
+  headroom: std.measure.Kibibyte
+  headroom_authority: std.types.NonEmptyStr
 }
 
 data work_class_minimum_samples: Int = 2
 
-data work_class_grant_rows: List<WorkClassGrantRow> = []
+data work_class_grant_rows: std.types.List<WorkClassGrantRow> = []
 
 type WorkClassCeilingReason
   = ClassUnmeasured
   | ClassTooFewSamples { samples: Int }
   | ClassRowsAmbiguous { rows: Int }
-  | ClassRetryAfterGrantExceeded { exceeded: Kibibyte }
-  | ClassSizedAtOrAboveCeiling { samples: Int, sized: Kibibyte }
+  | ClassRetryAfterGrantExceeded { exceeded: std.measure.Kibibyte }
+  | ClassSizedAtOrAboveCeiling { samples: Int, sized: std.measure.Kibibyte }
 
 type WorkClassGrant
-  = GrantAtCeiling { class: WorkClass, amount: Kibibyte, reason: WorkClassCeilingReason }
-  | GrantSized { class: WorkClass, amount: Kibibyte, samples: Int, peak_upper: Kibibyte, headroom: Kibibyte, headroom_authority: NonEmptyStr }
+  = GrantAtCeiling { class: WorkClass, amount: std.measure.Kibibyte, reason: WorkClassCeilingReason }
+  | GrantSized { class: WorkClass, amount: std.measure.Kibibyte, samples: Int, peak_upper: std.measure.Kibibyte, headroom: std.measure.Kibibyte, headroom_authority: std.types.NonEmptyStr }
 
-fn work_class_grant_amount(g: WorkClassGrant) -> Kibibyte {
+fn work_class_grant_amount(g: WorkClassGrant) -> std.measure.Kibibyte {
   match g {
     GrantAtCeiling { class: _, amount, reason: _ } => amount
     GrantSized { class: _, amount, samples: _, peak_upper: _, headroom: _, headroom_authority: _ } => amount
@@ -183,46 +169,46 @@ fn work_class_grant_is_ceiling(g: WorkClassGrant) -> Bool {
 fn work_class_grant_wire(g: WorkClassGrant) -> String {
   match g {
     GrantAtCeiling { class, amount, reason } =>
-      join(["class ", work_class_wire(c: class), " reserves the ceiling ", to_string(value: kibibyte_count(k: amount)), " KiB (",
+      join(["class ", work_class_wire(c: class), " reserves the ceiling ", to_string(value: std.measure.kibibyte_count(k: amount)), " KiB (",
         match reason {
           ClassUnmeasured => "no grant row"
           ClassTooFewSamples { samples } => join([to_string(value: samples), " sample(s), fewer than ", to_string(value: work_class_minimum_samples)], "")
-          ClassRetryAfterGrantExceeded { exceeded } => join(["this attempt's grant of ", to_string(value: kibibyte_count(k: exceeded)), " KiB was exceeded, so it is retried at the ceiling"], "")
+          ClassRetryAfterGrantExceeded { exceeded } => join(["this attempt's grant of ", to_string(value: std.measure.kibibyte_count(k: exceeded)), " KiB was exceeded, so it is retried at the ceiling"], "")
           ClassRowsAmbiguous { rows } => join([to_string(value: rows), " grant rows name this class, so none of them decides"], "")
-          ClassSizedAtOrAboveCeiling { samples, sized } => join(["sized ", to_string(value: kibibyte_count(k: sized)), " KiB from ", to_string(value: samples), " samples, not below the ceiling"], "")
+          ClassSizedAtOrAboveCeiling { samples, sized } => join(["sized ", to_string(value: std.measure.kibibyte_count(k: sized)), " KiB from ", to_string(value: samples), " samples, not below the ceiling"], "")
         }, ")"], "")
     GrantSized { class, amount, samples, peak_upper, headroom, headroom_authority } =>
-      join(["class ", work_class_wire(c: class), " reserves ", to_string(value: kibibyte_count(k: amount)), " KiB = peak ",
-        to_string(value: kibibyte_count(k: peak_upper)), " KiB over ", to_string(value: samples), " samples + headroom ",
-        to_string(value: kibibyte_count(k: headroom)), " KiB (", headroom_authority as String, ")"], "")
+      join(["class ", work_class_wire(c: class), " reserves ", to_string(value: std.measure.kibibyte_count(k: amount)), " KiB = peak ",
+        to_string(value: std.measure.kibibyte_count(k: peak_upper)), " KiB over ", to_string(value: samples), " samples + headroom ",
+        to_string(value: std.measure.kibibyte_count(k: headroom)), " KiB (", headroom_authority as String, ")"], "")
   }
 }
 
-fn work_class_rows_for(rows: List<WorkClassGrantRow>, class: WorkClass) -> List<WorkClassGrantRow> {
+fn work_class_rows_for(rows: std.types.List<WorkClassGrantRow>, class: WorkClass) -> std.types.List<WorkClassGrantRow> {
   filter(rows, r => work_class_wire(c: r.class) == work_class_wire(c: class))
 }
 
-fn work_class_samples_peak(samples: List<WorkClassPeakSample>) -> Nat {
-  fold(samples, init: kibibyte_count(k: kibibyte(count: 0)), f: (acc, s) => if kibibyte_count(k: s.peak_upper) > acc { kibibyte_count(k: s.peak_upper) } else { acc })
+fn work_class_samples_peak(samples: std.types.List<WorkClassPeakSample>) -> std.nat.Nat {
+  fold(samples, init: std.measure.kibibyte_count(k: std.measure.kibibyte(count: 0)), f: (acc, s) => if std.measure.kibibyte_count(k: s.peak_upper) > acc { std.measure.kibibyte_count(k: s.peak_upper) } else { acc })
 }
 
-fn work_class_grant(class: WorkClass, rows: List<WorkClassGrantRow>, ceiling: Kibibyte) -> WorkClassGrant {
+fn work_class_grant(class: WorkClass, rows: std.types.List<WorkClassGrantRow>, ceiling: std.measure.Kibibyte) -> WorkClassGrant {
   match work_class_rows_for(rows: rows, class: class) {
-    Empty {} => GrantAtCeiling { class: class, amount: ceiling, reason: ClassUnmeasured }
-    Cons { head: row, tail: more } =>
+    std.algebra.Empty {} => GrantAtCeiling { class: class, amount: ceiling, reason: ClassUnmeasured }
+    std.algebra.Cons { head: row, tail: more } =>
       match more {
-        Cons { head: _, tail: _ } => GrantAtCeiling { class: class, amount: ceiling, reason: ClassRowsAmbiguous { rows: length(work_class_rows_for(rows: rows, class: class)) } }
-        Empty {} => {
+        std.algebra.Cons { head: _, tail: _ } => GrantAtCeiling { class: class, amount: ceiling, reason: ClassRowsAmbiguous { rows: length(work_class_rows_for(rows: rows, class: class)) } }
+        std.algebra.Empty {} => {
           let n = length(row.samples)
           if n < work_class_minimum_samples {
             GrantAtCeiling { class: class, amount: ceiling, reason: ClassTooFewSamples { samples: n } }
           } else {
             let peak = work_class_samples_peak(samples: row.samples)
-            let sized = kibibyte(count: peak + kibibyte_count(k: row.headroom))
-            if kibibyte_count(k: sized) >= kibibyte_count(k: ceiling) {
+            let sized = std.measure.kibibyte(count: peak + std.measure.kibibyte_count(k: row.headroom))
+            if std.measure.kibibyte_count(k: sized) >= std.measure.kibibyte_count(k: ceiling) {
               GrantAtCeiling { class: class, amount: ceiling, reason: ClassSizedAtOrAboveCeiling { samples: n, sized: sized } }
             } else {
-              GrantSized { class: class, amount: sized, samples: n, peak_upper: kibibyte(count: peak), headroom: row.headroom, headroom_authority: row.headroom_authority }
+              GrantSized { class: class, amount: sized, samples: n, peak_upper: std.measure.kibibyte(count: peak), headroom: row.headroom, headroom_authority: row.headroom_authority }
             }
           }
         }

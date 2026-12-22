@@ -1,68 +1,11 @@
 module gunbc.emitted_crate_workspace
 
-import gunbc.crate_partition {
-  EmittedEdgeRefusal,
-  PartitionPolicy,
-  PolicyPartitionParam,
-  ResolvePartitionOk,
-  ResolvePartitionRefused,
-  ResolvePartitionRefusalCause,
-  EmitterReverseEdge,
-  EmittedEdgeEndpointOutsideDag,
-  PolicyTargetCountNotPositive,
-  AssignmentOmitsModule,
-  AssignmentNamesModuleOutsideDag,
-  PartitionRustAdmissibilityRefused,
-  PartitionEmittedEdgeRefused,
-  Stage0FoundationCrate,
-  Stage0LayeredCoreCrate,
-  Stage0PartitionCrateRow,
-  UnitDepEdge,
-  DerivedDepPackagesOk,
-  DerivedDepPackagesUnitHasNoRow,
-  derived_dep_packages,
-  unit_dep_closure,
-  unit_direct_deps,
-  CompilationUnitId,
-  ModuleDagEdge,
-  ModuleId,
-  list_unique_sorted_ids,
-  EmittedEdgesMerged,
-  EmittedEdgesRefused,
-  assignment_unit_dep_edges_over,
-  crate_partition_declared_core_target,
-  merge_emitted_edges,
-  resolve_partition_over,
-  EmittedEdgesMerge
-}
 
-import std.types { List, String, Bool, Int, NonEmptyStr }
-import std.optional { Absent, Optional, Present, optional_present }
-import extdeps.rust.cargo { Bin, cargo_target_source_path }
-import gunbc.rust_emitted_edge {
-  EmittedEdge,
-  EmittedModuleTarget,
-  EmittedCrateRootTarget,
-  RuntimePrelude,
-  ReexportFacade,
-  SemanticSourceReference,
-  DeclaredImport,
-  InlinePathReference,
-  ServiceRuntimeSurface,
-  rust_module_emit_filename,
-  rust_runtime_prelude_module
-}
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedPartitionCrateRow,
-  GeneratedFoundationCrate,
-  GeneratedLayeredCoreCrate,
-  GeneratedFacadeCrate
-}
 
 type EmittedWorkspaceRefusal
-  = EmittedWorkspaceEdgeMergeRefused { cause: EmittedEdgeRefusal }
-  | EmittedWorkspacePartitionRefused { cause: ResolvePartitionRefusalCause }
-  | EmittedWorkspaceUnitHasNoRow { unit_id: CompilationUnitId }
+  = EmittedWorkspaceEdgeMergeRefused { cause: gunbc.crate_partition.EmittedEdgeRefusal }
+  | EmittedWorkspacePartitionRefused { cause: gunbc.crate_partition.ResolvePartitionRefusalCause }
+  | EmittedWorkspaceUnitHasNoRow { unit_id: gunbc.crate_partition.CompilationUnitId }
   | EmittedWorkspaceNoDiscriminatingEdge
 
 type EmittedWorkspaceRedDrop {
@@ -73,21 +16,21 @@ type EmittedWorkspaceRedDrop {
 }
 
 type EmittedWorkspacePlan {
-  rows: List<GeneratedPartitionCrateRow>
-  red: Optional<EmittedWorkspaceRedDrop>
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
+  red: std.optional.Optional<EmittedWorkspaceRedDrop>
   module_count: Int
   crate_count: Int
   facade_is_whole_closure: Bool
 }
 
 type EmittedWorkspaceRedOutcome
-  = EmittedWorkspaceRedPlanned { red: EmittedWorkspaceRedDrop, red_rows: List<GeneratedPartitionCrateRow> }
+  = EmittedWorkspaceRedPlanned { red: EmittedWorkspaceRedDrop, red_rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> }
   | EmittedWorkspaceRedRefused { cause: EmittedWorkspaceRefusal }
 
 fn emitted_workspace_red_over(plan: EmittedWorkspacePlan) -> EmittedWorkspaceRedOutcome {
   match plan.red {
-    Absent => EmittedWorkspaceRedRefused { cause: EmittedWorkspaceNoDiscriminatingEdge }
-    Present { value: red } => EmittedWorkspaceRedPlanned { red: red, red_rows: emitted_workspace_red_rows(rows: plan.rows, red: red) }
+    std.optional.Absent => EmittedWorkspaceRedRefused { cause: EmittedWorkspaceNoDiscriminatingEdge }
+    std.optional.Present { value: red } => EmittedWorkspaceRedPlanned { red: red, red_rows: emitted_workspace_red_rows(rows: plan.rows, red: red) }
   }
 }
 
@@ -98,11 +41,11 @@ type EmittedWorkspaceOutcome
 data emitted_workspace_runtime_package: String = "v2-emitted-runtime"
 
 type EmittedModuleGraph {
-  modules: List<ModuleId>
-  edges: List<ModuleDagEdge>
+  modules: std.types.List<gunbc.crate_partition.ModuleId>
+  edges: std.types.List<gunbc.crate_partition.ModuleDagEdge>
 }
 
-fn emitted_workspace_package(unit_id: CompilationUnitId) -> String {
+fn emitted_workspace_package(unit_id: gunbc.crate_partition.CompilationUnitId) -> String {
   concat("v2-emitted-", unit_id as String)
 }
 
@@ -110,28 +53,28 @@ fn emitted_workspace_crate_dir(package: String) -> String {
   concat("src/v1/", package)
 }
 
-fn emitted_workspace_lookup(m: Map<String, String>, key: String) -> Optional<String> {
+fn emitted_workspace_lookup(m: Map<String, String>, key: String) -> std.optional.Optional<String> {
   map_get(m, key)
 }
 
 fn emitted_workspace_without_runtime(graph: EmittedModuleGraph) -> EmittedModuleGraph {
   EmittedModuleGraph {
-    modules: graph.modules |> filter(m => (m as String) != rust_runtime_prelude_module),
-    edges: graph.edges |> filter(e => (e.from as String) != rust_runtime_prelude_module && (e.to as String) != rust_runtime_prelude_module)
+    modules: graph.modules |> filter(m => (m as String) != gunbc.rust_emitted_edge.rust_runtime_prelude_module),
+    edges: graph.edges |> filter(e => (e.from as String) != gunbc.rust_emitted_edge.rust_runtime_prelude_module && (e.to as String) != gunbc.rust_emitted_edge.rust_runtime_prelude_module)
   }
 }
 
-fn emitted_workspace_unit_rows(modules: List<ModuleId>, assignment: Map<ModuleId, CompilationUnitId>, unit_ids: List<CompilationUnitId>) -> List<Stage0PartitionCrateRow> {
+fn emitted_workspace_unit_rows(modules: std.types.List<gunbc.crate_partition.ModuleId>, assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>, unit_ids: std.types.List<gunbc.crate_partition.CompilationUnitId>) -> std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow> {
   unit_ids |> map(unit_id => {
     let package = emitted_workspace_package(unit_id: unit_id)
-    Stage0PartitionCrateRow {
+    gunbc.crate_partition.Stage0PartitionCrateRow {
       unit_id: unit_id,
       package_name: package,
       crate_dir: emitted_workspace_crate_dir(package: package),
-      kind: Stage0LayeredCoreCrate,
+      kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
       modules: modules |> filter(m => match map_get(assignment, m) {
-          Present { value: u } => u == unit_id
-          Absent => false
+          std.optional.Present { value: u } => u == unit_id
+          std.optional.Absent => false
         }) |> map(m => m as String) |> sort_by(m => m),
       reexport_packages: [],
       carries_non_empty_wrappers: false
@@ -139,40 +82,40 @@ fn emitted_workspace_unit_rows(modules: List<ModuleId>, assignment: Map<ModuleId
   })
 }
 
-fn emitted_workspace_generated_row(row: Stage0PartitionCrateRow, reexports: List<String>) -> GeneratedPartitionCrateRow {
-  GeneratedPartitionCrateRow {
+fn emitted_workspace_generated_row(row: gunbc.crate_partition.Stage0PartitionCrateRow, reexports: std.types.List<String>) -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: row.package_name,
     crate_dir: row.crate_dir,
-    kind: GeneratedLayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate,
     modules: row.modules,
     reexport_packages: reexports,
     carries_non_empty_wrappers: false
   }
 }
 
-fn emitted_workspace_runtime_row() -> GeneratedPartitionCrateRow {
-  GeneratedPartitionCrateRow {
+fn emitted_workspace_runtime_row() -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: emitted_workspace_runtime_package,
     crate_dir: emitted_workspace_crate_dir(package: emitted_workspace_runtime_package),
-    kind: GeneratedFoundationCrate,
-    modules: [rust_runtime_prelude_module],
+    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate,
+    modules: [gunbc.rust_emitted_edge.rust_runtime_prelude_module],
     reexport_packages: [],
     carries_non_empty_wrappers: true
   }
 }
 
 type DerivedRowsBuild
-  = DerivedRowsOk { rows: List<GeneratedPartitionCrateRow> }
+  = DerivedRowsOk { rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> }
   | DerivedRowsRefused { cause: EmittedWorkspaceRefusal }
 
-fn emitted_workspace_derived_rows(unit_rows: List<Stage0PartitionCrateRow>, unit_edges: List<UnitDepEdge>) -> DerivedRowsBuild {
+fn emitted_workspace_derived_rows(unit_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>, unit_edges: std.types.List<gunbc.crate_partition.UnitDepEdge>) -> DerivedRowsBuild {
   unit_rows |> fold(init: DerivedRowsOk { rows: [emitted_workspace_runtime_row()] }, f: fn(acc, row) {
     match acc {
       DerivedRowsRefused { cause: c } => DerivedRowsRefused { cause: c }
       DerivedRowsOk { rows: rows } =>
-        match derived_dep_packages(edges: unit_edges, rows: unit_rows, row: row) {
-          DerivedDepPackagesUnitHasNoRow { unit_id: u } => DerivedRowsRefused { cause: EmittedWorkspaceUnitHasNoRow { unit_id: u } }
-          DerivedDepPackagesOk { packages: packages } =>
+        match gunbc.crate_partition.derived_dep_packages(edges: unit_edges, rows: unit_rows, row: row) {
+          gunbc.crate_partition.DerivedDepPackagesUnitHasNoRow { unit_id: u } => DerivedRowsRefused { cause: EmittedWorkspaceUnitHasNoRow { unit_id: u } }
+          gunbc.crate_partition.DerivedDepPackagesOk { packages: packages } =>
             DerivedRowsOk {
               rows: rows |> list_push(emitted_workspace_generated_row(
                 row: row,
@@ -184,37 +127,37 @@ fn emitted_workspace_derived_rows(unit_rows: List<Stage0PartitionCrateRow>, unit
   })
 }
 
-fn emitted_workspace_unit_of(assignment: Map<ModuleId, CompilationUnitId>, module: String) -> Optional<CompilationUnitId> {
-  map_get(assignment, module as ModuleId)
+fn emitted_workspace_unit_of(assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>, module: String) -> std.optional.Optional<gunbc.crate_partition.CompilationUnitId> {
+  map_get(assignment, module as gunbc.crate_partition.ModuleId)
 }
 
-fn emitted_workspace_edge_is_irredundant(unit_edges: List<UnitDepEdge>, from_unit: CompilationUnitId, to_unit: CompilationUnitId) -> Bool {
-  let others = unit_direct_deps(edges: unit_edges, unit_id: from_unit) |> filter(d => d != to_unit)
-  !(unit_dep_closure(edges: unit_edges, acc: others, fuel: (unit_edges |> count) + 1) |> any(u => u == to_unit))
+fn emitted_workspace_edge_is_irredundant(unit_edges: std.types.List<gunbc.crate_partition.UnitDepEdge>, from_unit: gunbc.crate_partition.CompilationUnitId, to_unit: gunbc.crate_partition.CompilationUnitId) -> Bool {
+  let others = gunbc.crate_partition.unit_direct_deps(edges: unit_edges, unit_id: from_unit) |> filter(d => d != to_unit)
+  !(gunbc.crate_partition.unit_dep_closure(edges: unit_edges, acc: others, fuel: (unit_edges |> count) + 1) |> any(u => u == to_unit))
 }
 
 fn emitted_workspace_red(
-  edges: List<EmittedEdge>,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_edges: List<UnitDepEdge>
-) -> Optional<EmittedWorkspaceRedDrop> {
-  edges |> fold(init: Absent, f: fn(acc, edge) {
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_edges: std.types.List<gunbc.crate_partition.UnitDepEdge>
+) -> std.optional.Optional<EmittedWorkspaceRedDrop> {
+  edges |> fold(init: std.optional.Absent, f: fn(acc, edge) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match edge.provenance {
-          SemanticSourceReference =>
+          gunbc.rust_emitted_edge.SemanticSourceReference =>
             match edge.to {
-              EmittedCrateRootTarget => Absent
-              EmittedModuleTarget { module: to_module } =>
+              gunbc.rust_emitted_edge.EmittedCrateRootTarget => std.optional.Absent
+              gunbc.rust_emitted_edge.EmittedModuleTarget { module: to_module } =>
                 match emitted_workspace_unit_of(assignment: assignment, module: edge.from) {
-                  Absent => Absent
-                  Present { value: from_unit } =>
+                  std.optional.Absent => std.optional.Absent
+                  std.optional.Present { value: from_unit } =>
                     match emitted_workspace_unit_of(assignment: assignment, module: to_module) {
-                      Absent => Absent
-                      Present { value: to_unit } =>
+                      std.optional.Absent => std.optional.Absent
+                      std.optional.Present { value: to_unit } =>
                         if from_unit != to_unit && emitted_workspace_edge_is_irredundant(unit_edges: unit_edges, from_unit: from_unit, to_unit: to_unit) {
-                          optional_present(
+                          std.optional.optional_present(
                             value: EmittedWorkspaceRedDrop {
                               package: emitted_workspace_package(unit_id: from_unit),
                               dropped_package: emitted_workspace_package(unit_id: to_unit),
@@ -222,24 +165,24 @@ fn emitted_workspace_red(
                               to_module: to_module
                             }
                           )
-                        } else { Absent }
+                        } else { std.optional.Absent }
                     }
                 }
             }
-          RuntimePrelude => Absent
-          ReexportFacade => Absent
-          DeclaredImport => Absent
-          InlinePathReference => Absent
-          ServiceRuntimeSurface => Absent
+          gunbc.rust_emitted_edge.RuntimePrelude => std.optional.Absent
+          gunbc.rust_emitted_edge.ReexportFacade => std.optional.Absent
+          gunbc.rust_emitted_edge.DeclaredImport => std.optional.Absent
+          gunbc.rust_emitted_edge.InlinePathReference => std.optional.Absent
+          gunbc.rust_emitted_edge.ServiceRuntimeSurface => std.optional.Absent
         }
     }
   })
 }
 
-fn emitted_workspace_red_rows(rows: List<GeneratedPartitionCrateRow>, red: EmittedWorkspaceRedDrop) -> List<GeneratedPartitionCrateRow> {
+fn emitted_workspace_red_rows(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, red: EmittedWorkspaceRedDrop) -> std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
   rows |> map(row =>
     if row.package_name == red.package {
-      GeneratedPartitionCrateRow {
+      gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
         package_name: row.package_name,
         crate_dir: row.crate_dir,
         kind: row.kind,
@@ -251,29 +194,29 @@ fn emitted_workspace_red_rows(rows: List<GeneratedPartitionCrateRow>, red: Emitt
   )
 }
 
-fn emitted_workspace_facade_is_whole_closure(rows: List<GeneratedPartitionCrateRow>) -> Bool {
+fn emitted_workspace_facade_is_whole_closure(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> Bool {
   let layered = rows |> filter(r => r.package_name != emitted_workspace_runtime_package)
   layered |> all(r => (r.reexport_packages |> count) == (rows |> count) - 1)
 }
 
-fn emitted_workspace_is_source_edge(edge: EmittedEdge) -> Bool {
+fn emitted_workspace_is_source_edge(edge: gunbc.rust_emitted_edge.EmittedEdge) -> Bool {
   match edge.provenance {
-    DeclaredImport => true
-    InlinePathReference => true
-    RuntimePrelude => false
-    ReexportFacade => false
-    SemanticSourceReference => false
-    ServiceRuntimeSurface => false
+    gunbc.rust_emitted_edge.DeclaredImport => true
+    gunbc.rust_emitted_edge.InlinePathReference => true
+    gunbc.rust_emitted_edge.RuntimePrelude => false
+    gunbc.rust_emitted_edge.ReexportFacade => false
+    gunbc.rust_emitted_edge.SemanticSourceReference => false
+    gunbc.rust_emitted_edge.ServiceRuntimeSurface => false
   }
 }
 
-fn emitted_workspace_emission_graph(emitted_basenames: List<String>) -> EmittedModuleGraph {
-  EmittedModuleGraph { modules: emitted_basenames |> map(b => b as ModuleId), edges: [] }
+fn emitted_workspace_emission_graph(emitted_basenames: std.types.List<String>) -> EmittedModuleGraph {
+  EmittedModuleGraph { modules: emitted_basenames |> map(b => b as gunbc.crate_partition.ModuleId), edges: [] }
 }
 
 fn emitted_workspace_plan_from_emission(
-  emitted_basenames: List<String>,
-  edges: List<EmittedEdge>,
+  emitted_basenames: std.types.List<String>,
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
   target_crate_count: Int
 ) -> EmittedWorkspaceOutcome {
   emitted_workspace_plan_over_graph(
@@ -285,7 +228,7 @@ fn emitted_workspace_plan_from_emission(
 
 type EmittedWorkspaceBuild {
   layout: EmittedWorkspacePlan
-  rows: List<GeneratedPartitionCrateRow>
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
   top_package: String
   bin_name: String
   bin_source_path: String
@@ -297,11 +240,11 @@ type EmittedWorkspaceBuildOutcome
 
 data emitted_workspace_root_crate_dir: String = "."
 
-fn emitted_workspace_top_row(crate_name: String, layout_rows: List<GeneratedPartitionCrateRow>) -> GeneratedPartitionCrateRow {
-  GeneratedPartitionCrateRow {
+fn emitted_workspace_top_row(crate_name: String, layout_rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: crate_name,
     crate_dir: emitted_workspace_root_crate_dir,
-    kind: GeneratedFacadeCrate,
+    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate,
     modules: layout_rows |> flat_map(r => r.modules),
     reexport_packages: [],
     carries_non_empty_wrappers: false
@@ -309,8 +252,8 @@ fn emitted_workspace_top_row(crate_name: String, layout_rows: List<GeneratedPart
 }
 
 fn emitted_workspace_build_from_emission(
-  emitted_basenames: List<String>,
-  edges: List<EmittedEdge>,
+  emitted_basenames: std.types.List<String>,
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
   target_crate_count: Int,
   crate_name: String,
   bin_name: String
@@ -329,39 +272,39 @@ fn emitted_workspace_build_from_emission(
           rows: concat(layout.rows, [top]),
           top_package: crate_name,
           bin_name: bin_name,
-          bin_source_path: cargo_target_source_path(target: Bin { name: bin_name }, package_name: crate_name).segments |> join(separator: "/")
+          bin_source_path: extdeps.rust.cargo.cargo_target_source_path(target: extdeps.rust.cargo.Bin { name: bin_name }, package_name: crate_name).segments |> join(separator: "/")
         }
       }
     }
   }
 }
 
-fn emitted_workspace_merged_edges(graph: EmittedModuleGraph, edges: List<EmittedEdge>) -> EmittedEdgesMerge {
-  match merge_emitted_edges(modules: graph.modules, edges: [], emitted: edges |> filter(e => emitted_workspace_is_source_edge(edge: e))) {
-    EmittedEdgesRefused { cause: c } => EmittedEdgesRefused { cause: c }
-    EmittedEdgesMerged { edges: source_edges } =>
-      merge_emitted_edges(modules: graph.modules, edges: source_edges, emitted: edges |> filter(e => !emitted_workspace_is_source_edge(edge: e)))
+fn emitted_workspace_merged_edges(graph: EmittedModuleGraph, edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>) -> gunbc.crate_partition.EmittedEdgesMerge {
+  match gunbc.crate_partition.merge_emitted_edges(modules: graph.modules, edges: [], emitted: edges |> filter(e => emitted_workspace_is_source_edge(edge: e))) {
+    gunbc.crate_partition.EmittedEdgesRefused { cause: c } => gunbc.crate_partition.EmittedEdgesRefused { cause: c }
+    gunbc.crate_partition.EmittedEdgesMerged { edges: source_edges } =>
+      gunbc.crate_partition.merge_emitted_edges(modules: graph.modules, edges: source_edges, emitted: edges |> filter(e => !emitted_workspace_is_source_edge(edge: e)))
   }
 }
 
 fn emitted_workspace_plan_over_graph(
   graph: EmittedModuleGraph,
-  edges: List<EmittedEdge>,
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
   target_crate_count: Int
 ) -> EmittedWorkspaceOutcome {
   match emitted_workspace_merged_edges(graph: graph, edges: edges) {
-    EmittedEdgesRefused { cause: c } => EmittedWorkspaceRefused { cause: EmittedWorkspaceEdgeMergeRefused { cause: c } }
-    EmittedEdgesMerged { edges: merged_edges } => {
+    gunbc.crate_partition.EmittedEdgesRefused { cause: c } => EmittedWorkspaceRefused { cause: EmittedWorkspaceEdgeMergeRefused { cause: c } }
+    gunbc.crate_partition.EmittedEdgesMerged { edges: merged_edges } => {
       let closure = emitted_workspace_without_runtime(graph: EmittedModuleGraph { modules: graph.modules, edges: merged_edges })
-      match resolve_partition_over(
-        parameter: PolicyPartitionParam { policy: PartitionPolicy { target_crate_count: target_crate_count } },
+      match gunbc.crate_partition.resolve_partition_over(
+        parameter: (gunbc.crate_partition.PolicyPartitionParam { policy: (gunbc.crate_partition.PartitionPolicy { target_crate_count: target_crate_count }) }),
         modules: closure.modules,
         edges: closure.edges
       ) {
-        ResolvePartitionRefused { cause: c } => EmittedWorkspaceRefused { cause: EmittedWorkspacePartitionRefused { cause: c } }
-        ResolvePartitionOk { assignment: assignment, provenance: _ } => {
-          let unit_ids = list_unique_sorted_ids(items: map_values(assignment))
-          let unit_edges = assignment_unit_dep_edges_over(edges: closure.edges, assignment: assignment)
+        gunbc.crate_partition.ResolvePartitionRefused { cause: c } => EmittedWorkspaceRefused { cause: EmittedWorkspacePartitionRefused { cause: c } }
+        gunbc.crate_partition.ResolvePartitionOk { assignment: assignment, provenance: _ } => {
+          let unit_ids = gunbc.crate_partition.list_unique_sorted_ids(items: map_values(assignment))
+          let unit_edges = gunbc.crate_partition.assignment_unit_dep_edges_over(edges: closure.edges, assignment: assignment)
           match emitted_workspace_derived_rows(unit_rows: emitted_workspace_unit_rows(modules: closure.modules, assignment: assignment, unit_ids: unit_ids), unit_edges: unit_edges) {
             DerivedRowsRefused { cause: c } => EmittedWorkspaceRefused { cause: c }
             DerivedRowsOk { rows: rows } =>
@@ -382,24 +325,24 @@ fn emitted_workspace_plan_over_graph(
 }
 
 fn emitted_workspace_build(
-  emitted_basenames: List<String>,
-  edges: List<EmittedEdge>,
+  emitted_basenames: std.types.List<String>,
+  edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>,
   crate_name: String,
   bin_name: String
 ) -> EmittedWorkspaceBuildOutcome {
   emitted_workspace_build_from_emission(
     emitted_basenames: emitted_basenames,
     edges: edges,
-    target_crate_count: crate_partition_declared_core_target,
+    target_crate_count: gunbc.crate_partition.crate_partition_declared_core_target,
     crate_name: crate_name,
     bin_name: bin_name
   )
 }
 
-fn emitted_workspace_edge_refusal_message(cause: EmittedEdgeRefusal) -> String {
+fn emitted_workspace_edge_refusal_message(cause: gunbc.crate_partition.EmittedEdgeRefusal) -> String {
   match cause {
-    EmitterReverseEdge { from: f, to: t, provenance: _ } => concat("EmitterReverseEdge ", f as String, " -> ", t as String)
-    EmittedEdgeEndpointOutsideDag { from: f, to: t } => concat("EmittedEdgeEndpointOutsideDag ", f, " -> ", t)
+    gunbc.crate_partition.EmitterReverseEdge { from: f, to: t, provenance: _ } => concat("EmitterReverseEdge ", f as String, " -> ", t as String)
+    gunbc.crate_partition.EmittedEdgeEndpointOutsideDag { from: f, to: t } => concat("EmittedEdgeEndpointOutsideDag ", f, " -> ", t)
   }
 }
 
@@ -408,11 +351,11 @@ fn emitted_workspace_refusal_message(cause: EmittedWorkspaceRefusal) -> String {
     EmittedWorkspaceEdgeMergeRefused { cause: c } => emitted_workspace_edge_refusal_message(cause: c)
     EmittedWorkspacePartitionRefused { cause: c } =>
       match c {
-        PolicyTargetCountNotPositive { policy: _ } => "PolicyTargetCountNotPositive"
-        AssignmentOmitsModule { module_id: m } => concat("AssignmentOmitsModule ", m as String)
-        AssignmentNamesModuleOutsideDag { module_id: m } => concat("AssignmentNamesModuleOutsideDag ", m as String)
-        PartitionRustAdmissibilityRefused { cause: _ } => "PartitionRustAdmissibilityRefused"
-        PartitionEmittedEdgeRefused { cause: e } => emitted_workspace_edge_refusal_message(cause: e)
+        gunbc.crate_partition.PolicyTargetCountNotPositive { policy: _ } => "PolicyTargetCountNotPositive"
+        gunbc.crate_partition.AssignmentOmitsModule { module_id: m } => concat("AssignmentOmitsModule ", m as String)
+        gunbc.crate_partition.AssignmentNamesModuleOutsideDag { module_id: m } => concat("AssignmentNamesModuleOutsideDag ", m as String)
+        gunbc.crate_partition.PartitionRustAdmissibilityRefused { cause: _ } => "PartitionRustAdmissibilityRefused"
+        gunbc.crate_partition.PartitionEmittedEdgeRefused { cause: e } => emitted_workspace_edge_refusal_message(cause: e)
       }
     EmittedWorkspaceUnitHasNoRow { unit_id: u } => concat("UnitHasNoRow ", u as String)
     EmittedWorkspaceNoDiscriminatingEdge => "NoDiscriminatingEdge"

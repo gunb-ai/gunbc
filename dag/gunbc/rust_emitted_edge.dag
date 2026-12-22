@@ -1,7 +1,5 @@
 module gunbc.rust_emitted_edge
 
-import std.types { List, String }
-import std.algebra { collection_join_shape }
 
 type EmittedEdgeProvenance
   = RuntimePrelude
@@ -32,7 +30,7 @@ fn rust_module_emit_filename(module_name: String) -> String {
 
 data rust_runtime_prelude_module: String = "v1_rt"
 
-fn rust_prelude_emitted_edges(module: String) -> List<EmittedEdge> {
+fn rust_prelude_emitted_edges(module: String) -> std.types.List<EmittedEdge> {
   if module == rust_runtime_prelude_module {
     [
       EmittedEdge { from: module, to: EmittedCrateRootTarget, provenance: ReexportFacade }
@@ -67,7 +65,7 @@ fn service_runtime_surface_edge(from: String) -> EmittedEdge {
   EmittedEdge { from: from, to: EmittedModuleTarget { module: rust_service_runtime_module }, provenance: ServiceRuntimeSurface }
 }
 
-fn emitted_edge_target_module(edge: EmittedEdge) -> List<String> {
+fn emitted_edge_target_module(edge: EmittedEdge) -> std.types.List<String> {
   match edge.to {
     EmittedModuleTarget { module: target } => [target]
     EmittedCrateRootTarget => []

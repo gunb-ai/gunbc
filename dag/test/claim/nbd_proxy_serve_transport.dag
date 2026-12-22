@@ -1,27 +1,8 @@
 module test.claim.nbd_proxy_serve_transport
 
-import extdeps.filesystem.filesystem_io {
-  filesystem_read_outcome,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-}
-import extdeps.exec.command { argv_words }
-import extdeps.systemd { MemoryMax, WorkingDirectoryProperty }
-import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReady, SystemdRunCommandRefused, systemd_run_transient_unit_command }
-import gunbc.host.host_effect_nbd_proxy_serve {
-  BmcwebSessionTokenObservation,
-  BmcwebSessionTokenUsable,
-  BmcwebSessionTokenStartRefused,
-  bmcweb_session_token_observation_of,
-  bmcweb_session_token_start_decision,
-}
-import gunbc.srv3.srv3_nbd_proxy_serve_intent {
-  srv3_nbd_proxy_lease_key,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn words_contain(words: List<String>, word: String) -> Bool {
   fold(words, init: false, f: (acc, w) => acc || w == word)
@@ -55,11 +36,11 @@ test fn nbd_proxy_serve_serve_legs_are_described_commands() -> Bool {
     && words_contain(words: websocat.arguments, word: concat("wss://", concat(intent.bmc_host, intent.ws_path)))
     && words_contain(words: websocat.arguments, word: concat("tcp:127.0.0.1:", to_string(intent.local_nbd_port)))
     && string_contains(
-      s: nbd_proxy_serve_nbdkit_unit_name(lease_key: srv3_nbd_proxy_lease_key) as String,
+      s: nbd_proxy_serve_nbdkit_unit_name(lease_key: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key) as String,
       pattern: "nbd-proxy-",
     )
     && string_contains(
-      s: nbd_proxy_serve_websocat_unit_name(lease_key: srv3_nbd_proxy_lease_key) as String,
+      s: nbd_proxy_serve_websocat_unit_name(lease_key: gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_lease_key) as String,
       pattern: "-ws",
     )
     && nbd_proxy_serve_cited_tool_names_includes_nbdkit()
@@ -197,35 +178,35 @@ test fn nbd_proxy_observe_port_local_shell_is_active_active_wires_through() -> B
 }
 
 test fn witness_systemd_run_transient_operation_argv_matches_authority() -> Bool {
-  match systemd_run_transient_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
     properties: [],
     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
   }
 }
 
 test fn witness_systemd_run_transient_property_reaches_materialized_argv() -> Bool {
-  match systemd_run_transient_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as NonEmptyStr })],
     command_argv: ["nbdkit", "-p", "10809", "file", "/var/lib/gunbc/artifacts/x.iso"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
   }
 }
 
 test fn witness_systemd_run_property_value_with_space_keeps_token_identity() -> Bool {
-  match systemd_run_transient_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "nbd-proxy-srv3-nbd-proxy-10809" as NonEmptyStr,
-    properties: [NamedUnitSetting { property: WorkingDirectoryProperty, value: "/srv/path with space" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/srv/path with space" as NonEmptyStr })],
     command_argv: ["nbdkit", "-p", "10809"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => systemd_run_transient_operation_argv_matches_authority(command: command)
   }
 }
 
@@ -236,14 +217,14 @@ test fn witness_argv_exact_token_equal_separates_split_words() -> Bool {
 }
 
 test fn witness_systemd_run_property_argv_renders_the_wire_name() -> Bool {
-  match systemd_run_transient_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "nbd-proxy-witness.service",
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      join(argv_words(command: command), " ")
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      join(extdeps.exec.command.argv_words(command: command), " ")
         == "systemd-run --unit=nbd-proxy-witness.service --collect --property=MemoryMax=17179869184 -- /bin/true"
   }
 }
@@ -263,9 +244,9 @@ fn token_observation(
   read_success: Bool,
   content: String,
   read_error: String,
-) -> BmcwebSessionTokenObservation {
-  bmcweb_session_token_observation_of(o: filesystem_file_observation(
-    listing: filesystem_listing_observation(
+) -> gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenObservation {
+  gunbc.host.host_effect_nbd_proxy_serve.bmcweb_session_token_observation_of(o: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: "/run/bmcweb",
       success: listing_success,
       entries: entries,
@@ -273,14 +254,14 @@ fn token_observation(
     ),
     name: "srv3_bmcweb_token",
     path: "/run/bmcweb/srv3_bmcweb_token",
-    read: filesystem_read_outcome(content: content, success: read_success, error: read_error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: content, success: read_success, error: read_error),
   ))
 }
 
-fn token_decision_reason(o: BmcwebSessionTokenObservation) -> String {
-  match bmcweb_session_token_start_decision(o: o) {
-    BmcwebSessionTokenUsable { token: _ } => "usable"
-    BmcwebSessionTokenStartRefused { reason: why } => why as String
+fn token_decision_reason(o: gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenObservation) -> String {
+  match gunbc.host.host_effect_nbd_proxy_serve.bmcweb_session_token_start_decision(o: o) {
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenUsable { token: _ } => "usable"
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenStartRefused { reason: why } => why as String
   }
 }
 
@@ -324,7 +305,7 @@ test fn a_token_absent_from_the_listing_still_refuses_as_absent() -> Bool {
 }
 
 test fn a_listed_and_read_token_starts_the_units() -> Bool {
-  match bmcweb_session_token_start_decision(o: token_observation(
+  match gunbc.host.host_effect_nbd_proxy_serve.bmcweb_session_token_start_decision(o: token_observation(
     listing_success: true,
     entries: "srv3_bmcweb_token\n",
     listing_error: "",
@@ -332,8 +313,8 @@ test fn a_listed_and_read_token_starts_the_units() -> Bool {
     content: "tok-123",
     read_error: "",
   )) {
-    BmcwebSessionTokenUsable { token: t } => t as String == "tok-123"
-    BmcwebSessionTokenStartRefused { reason: _ } => false
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenUsable { token: t } => t as String == "tok-123"
+    gunbc.host.host_effect_nbd_proxy_serve.BmcwebSessionTokenStartRefused { reason: _ } => false
   }
 }
 

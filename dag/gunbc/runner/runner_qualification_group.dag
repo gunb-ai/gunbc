@@ -1,20 +1,17 @@
 module gunbc.runner.runner_qualification_group
 
-import std.types { NonEmptyStr, String }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact }
 
-data qualification_branch_prefix: NonEmptyStr = "qualification/"
+data qualification_branch_prefix: std.types.NonEmptyStr = "qualification/"
 
-fn qualification_workflow_path() -> NonEmptyStr {
-  artifact_path(a: FleetConvergeYamlArtifact) as NonEmptyStr
+fn qualification_workflow_path() -> std.types.NonEmptyStr {
+  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.FleetConvergeYamlArtifact) as std.types.NonEmptyStr
 }
 
-fn qualification_selected_workflow(branch: NonEmptyStr) -> NonEmptyStr {
-  join([gunbc_repository.full_name, "/", qualification_workflow_path() as String, "@refs/heads/", branch as String], "") as NonEmptyStr
+fn qualification_selected_workflow(branch: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([gunbc.repository.gunbc_repository.full_name, "/", qualification_workflow_path() as String, "@refs/heads/", branch as String], "") as std.types.NonEmptyStr
 }
 
-fn qualification_selected_workflow_prefix() -> NonEmptyStr {
+fn qualification_selected_workflow_prefix() -> std.types.NonEmptyStr {
   qualification_selected_workflow(branch: qualification_branch_prefix)
 }
-data qualification_runner_group_name: NonEmptyStr = "runner-qualification"
+data qualification_runner_group_name: std.types.NonEmptyStr = "runner-qualification"

@@ -1,19 +1,9 @@
 module extdeps.tcgplayer.store
-import std.types { Bearer }
 
-import std.types { NonEmptyStr, AuthScheme }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, NamedField }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tcgplayer.tcgplayer { production_api_base, TcgplayerErrorEnvelope }
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.tcgplayer.com/reference/stores_updatestoreskuprice-1"
   }
 }
@@ -31,16 +21,16 @@ data structural_coverage_gap_store_operations_residual: List<String> = [
 
 service tcgplayer.Store {
   config {
-    endpoint: production_api_base
-    auth: Bearer
+    endpoint: extdeps.tcgplayer.tcgplayer.production_api_base
+    auth: std.types.Bearer
     auth_input: bearer_token
   }
 
   operation UpdateSkuPrice {
-    requires Network
+    requires std.resources.Network
     input {
       bearer_token: Secret
-      store_key: NonEmptyStr
+      store_key: std.types.NonEmptyStr
       sku_id: Int
       price: Float
       channel_id: Int = 0
@@ -56,18 +46,18 @@ service tcgplayer.Store {
     }
     response {
       200 => StoreInventoryUpdateResponse
-      401 => TcgplayerErrorEnvelope
-      403 => TcgplayerErrorEnvelope
-      404 => TcgplayerErrorEnvelope
-      5xx => TcgplayerErrorEnvelope
+      401 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      403 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      404 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      5xx => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
     }
   }
 
   operation IncrementSkuQuantity {
-    requires Network
+    requires std.resources.Network
     input {
       bearer_token: Secret
-      store_key: NonEmptyStr
+      store_key: std.types.NonEmptyStr
       sku_id: Int
       quantity: Int
       channel_id: Int = 0
@@ -82,19 +72,19 @@ service tcgplayer.Store {
     }
     response {
       200 => StoreInventoryUpdateResponse
-      401 => TcgplayerErrorEnvelope
-      403 => TcgplayerErrorEnvelope
-      404 => TcgplayerErrorEnvelope
-      5xx => TcgplayerErrorEnvelope
+      401 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      403 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      404 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      5xx => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
     }
   }
 }
 
-data tcgplayer_store_money_measure_grounding_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data tcgplayer_store_money_measure_grounding_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.tcgplayer.store",
     decl_name: "UpdateSkuPrice",
-    field: NamedField { field_name: "price" }
+    field: std.decl_ref.NamedField { field_name: "price" }
   }
 }

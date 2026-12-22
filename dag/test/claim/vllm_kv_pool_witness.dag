@@ -1,115 +1,97 @@
 module test.claim.vllm_kv_pool_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { TokenCount, Percent, token_count, percent }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_read }
-import extdeps.vllm.log_lines {
-  VllmStartupReading, vllm_startup_reading,
-  VllmStartupLine, GpuKvCacheSize, MaximumConcurrency, ResolvedKvCacheFormat, MemoryProfileSummary,
-  vllm_startup_line_prefix, vllm_startup_lines
-}
-import extdeps.vllm.kv_cache {
-  VllmObservedKvPool, vllm_observed_kv_pool_from_reading,
-  VllmKvPoolAdmission, KvPoolAdmitted, KvPoolRefused,
-  VllmKvPoolRefusal, ReadingIsNotTheKvCacheSizeLine,
-  VllmPoolReconstruction, BlockCountTimesBlockSize, UtilizationTimesTotalMemory,
-  vllm_pool_reconstruction_is_authoritative,
-  VllmResolvedKvFormat, ResolvedFp8DsMla, ResolvedUnobserved, vllm_resolved_kv_format_is_observed,
-  VllmCapPoolObservation, vllm_cap_pool_observation
-}
 
 test fn w_block_arithmetic_is_not_the_pool() -> Bool {
-  !vllm_pool_reconstruction_is_authoritative(r: BlockCountTimesBlockSize)
+  !extdeps.vllm.kv_cache.vllm_pool_reconstruction_is_authoritative(r: extdeps.vllm.kv_cache.BlockCountTimesBlockSize)
 }
 
 test fn w_the_utilization_product_is_a_budget_not_a_pool() -> Bool {
-  !vllm_pool_reconstruction_is_authoritative(r: UtilizationTimesTotalMemory)
+  !extdeps.vllm.kv_cache.vllm_pool_reconstruction_is_authoritative(r: extdeps.vllm.kv_cache.UtilizationTimesTotalMemory)
 }
 
 test fn w_an_unobserved_format_is_not_an_observation() -> Bool {
-  !vllm_resolved_kv_format_is_observed(f: ResolvedUnobserved)
-    && vllm_resolved_kv_format_is_observed(f: ResolvedFp8DsMla)
+  !extdeps.vllm.kv_cache.vllm_resolved_kv_format_is_observed(f: extdeps.vllm.kv_cache.ResolvedUnobserved)
+    && extdeps.vllm.kv_cache.vllm_resolved_kv_format_is_observed(f: extdeps.vllm.kv_cache.ResolvedFp8DsMla)
 }
 
 test fn w_the_three_startup_prefixes_are_distinct() -> Bool {
-  (vllm_startup_line_prefix(line: GpuKvCacheSize) != vllm_startup_line_prefix(line: MaximumConcurrency))
-    && (vllm_startup_line_prefix(line: GpuKvCacheSize) != vllm_startup_line_prefix(line: ResolvedKvCacheFormat))
-    && (vllm_startup_line_prefix(line: GpuKvCacheSize) != vllm_startup_line_prefix(line: MemoryProfileSummary))
-    && (vllm_startup_line_prefix(line: MaximumConcurrency) != vllm_startup_line_prefix(line: ResolvedKvCacheFormat))
-    && (vllm_startup_line_prefix(line: MaximumConcurrency) != vllm_startup_line_prefix(line: MemoryProfileSummary))
-    && (vllm_startup_line_prefix(line: ResolvedKvCacheFormat) != vllm_startup_line_prefix(line: MemoryProfileSummary))
-    && length(vllm_startup_lines) == 4
+  (extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.GpuKvCacheSize) != extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MaximumConcurrency))
+    && (extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.GpuKvCacheSize) != extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.ResolvedKvCacheFormat))
+    && (extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.GpuKvCacheSize) != extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MemoryProfileSummary))
+    && (extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MaximumConcurrency) != extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.ResolvedKvCacheFormat))
+    && (extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MaximumConcurrency) != extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MemoryProfileSummary))
+    && (extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.ResolvedKvCacheFormat) != extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MemoryProfileSummary))
+    && length(extdeps.vllm.log_lines.vllm_startup_lines) == 4
 }
 
-fn kv_size_reading() -> VllmStartupReading {
-  vllm_startup_reading(
-    line: GpuKvCacheSize,
-    captured_text: "GPU KV cache size: 3,330,000 tokens" as NonEmptyStr,
-    observed_at_revision: vllm_source_revision_read)
+fn kv_size_reading() -> extdeps.vllm.log_lines.VllmStartupReading {
+  extdeps.vllm.log_lines.vllm_startup_reading(
+    line: extdeps.vllm.log_lines.GpuKvCacheSize,
+    captured_text: "GPU KV cache size: 3,330,000 tokens" as std.types.NonEmptyStr,
+    observed_at_revision: extdeps.vllm.server.vllm_source_revision_read)
 }
 
-fn admitted_pool(a: VllmKvPoolAdmission) -> VllmObservedKvPool? {
+fn admitted_pool(a: extdeps.vllm.kv_cache.VllmKvPoolAdmission) -> extdeps.vllm.kv_cache.VllmObservedKvPool? {
   match a {
-    KvPoolAdmitted { pool: p } => Present { value: p }
-    KvPoolRefused { cause: _ } => none
+    extdeps.vllm.kv_cache.KvPoolAdmitted { pool: p } => Present { value: p }
+    extdeps.vllm.kv_cache.KvPoolRefused { cause: _ } => none
   }
 }
 
-fn refused_on_line(a: VllmKvPoolAdmission, wanted: NonEmptyStr) -> Bool {
+fn refused_on_line(a: extdeps.vllm.kv_cache.VllmKvPoolAdmission, wanted: std.types.NonEmptyStr) -> Bool {
   match a {
-    KvPoolAdmitted { pool: _ } => false
-    KvPoolRefused { cause: c } =>
+    extdeps.vllm.kv_cache.KvPoolAdmitted { pool: _ } => false
+    extdeps.vllm.kv_cache.KvPoolRefused { cause: c } =>
       match c {
-        ReadingIsNotTheKvCacheSizeLine { line: l } => vllm_startup_line_prefix(line: l) == wanted
+        extdeps.vllm.kv_cache.ReadingIsNotTheKvCacheSizeLine { line: l } => extdeps.vllm.log_lines.vllm_startup_line_prefix(line: l) == wanted
       }
   }
 }
 
 test fn w_the_pool_is_read_from_the_kv_cache_size_line() -> Bool {
-  match admitted_pool(a: vllm_observed_kv_pool_from_reading(
-    tokens: token_count(count: 3330000), reading: kv_size_reading())) {
+  match admitted_pool(a: extdeps.vllm.kv_cache.vllm_observed_kv_pool_from_reading(
+    tokens: std.measure.token_count(count: 3330000), reading: kv_size_reading())) {
     Absent => false
     Present { value: p } =>
-      p.captured_line == ("GPU KV cache size: 3,330,000 tokens" as NonEmptyStr)
-        && p.tokens == token_count(count: 3330000)
+      p.captured_line == ("GPU KV cache size: 3,330,000 tokens" as std.types.NonEmptyStr)
+        && p.tokens == std.measure.token_count(count: 3330000)
   }
 }
 
 test fn w_the_concurrency_line_refuses_rather_than_becoming_a_pool() -> Bool {
   refused_on_line(
-    a: vllm_observed_kv_pool_from_reading(
-      tokens: token_count(count: 3330000),
-      reading: vllm_startup_reading(
-        line: MaximumConcurrency,
-        captured_text: "Maximum concurrency for 262,144 tokens per request: 9.81x" as NonEmptyStr,
-        observed_at_revision: vllm_source_revision_read)),
-    wanted: vllm_startup_line_prefix(line: MaximumConcurrency))
+    a: extdeps.vllm.kv_cache.vllm_observed_kv_pool_from_reading(
+      tokens: std.measure.token_count(count: 3330000),
+      reading: extdeps.vllm.log_lines.vllm_startup_reading(
+        line: extdeps.vllm.log_lines.MaximumConcurrency,
+        captured_text: "Maximum concurrency for 262,144 tokens per request: 9.81x" as std.types.NonEmptyStr,
+        observed_at_revision: extdeps.vllm.server.vllm_source_revision_read)),
+    wanted: extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.MaximumConcurrency))
 }
 
 test fn w_the_resolved_format_line_refuses_rather_than_becoming_a_pool() -> Bool {
   refused_on_line(
-    a: vllm_observed_kv_pool_from_reading(
-      tokens: token_count(count: 3330000),
-      reading: vllm_startup_reading(
-        line: ResolvedKvCacheFormat,
-        captured_text: "Using DeepSeek's fp8_ds_mla KV cache format" as NonEmptyStr,
-        observed_at_revision: vllm_source_revision_read)),
-    wanted: vllm_startup_line_prefix(line: ResolvedKvCacheFormat))
+    a: extdeps.vllm.kv_cache.vllm_observed_kv_pool_from_reading(
+      tokens: std.measure.token_count(count: 3330000),
+      reading: extdeps.vllm.log_lines.vllm_startup_reading(
+        line: extdeps.vllm.log_lines.ResolvedKvCacheFormat,
+        captured_text: "Using DeepSeek's fp8_ds_mla KV cache format" as std.types.NonEmptyStr,
+        observed_at_revision: extdeps.vllm.server.vllm_source_revision_read)),
+    wanted: extdeps.vllm.log_lines.vllm_startup_line_prefix(line: extdeps.vllm.log_lines.ResolvedKvCacheFormat))
 }
 
 test fn w_a_cap_pool_pair_carries_its_utilization_and_its_source_line() -> Bool {
-  match admitted_pool(a: vllm_observed_kv_pool_from_reading(
-    tokens: token_count(count: 3330000), reading: kv_size_reading())) {
+  match admitted_pool(a: extdeps.vllm.kv_cache.vllm_observed_kv_pool_from_reading(
+    tokens: std.measure.token_count(count: 3330000), reading: kv_size_reading())) {
     Absent => false
     Present { value: p } => {
-      let obs = vllm_cap_pool_observation(
-        max_model_len: token_count(count: 524288),
-        utilization: percent(count: 82),
+      let obs = extdeps.vllm.kv_cache.vllm_cap_pool_observation(
+        max_model_len: std.measure.token_count(count: 524288),
+        utilization: std.measure.percent(count: 82),
         pool: p)
-      obs.utilization == percent(count: 82)
-        && obs.max_model_len == token_count(count: 524288)
-        && obs.pool.captured_line == ("GPU KV cache size: 3,330,000 tokens" as NonEmptyStr)
+      obs.utilization == std.measure.percent(count: 82)
+        && obs.max_model_len == std.measure.token_count(count: 524288)
+        && obs.pool.captured_line == ("GPU KV cache size: 3,330,000 tokens" as std.types.NonEmptyStr)
     }
   }
 }

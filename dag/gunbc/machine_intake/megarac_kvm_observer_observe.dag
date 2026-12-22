@@ -1,31 +1,5 @@
 module gunbc.machine_intake.megarac_kvm_observer_observe
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.measure { Second }
-import std.process { ExitSuccess, ExitFailure, ProcessExit, exit_failure }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_browser_toolchain { runner_browser_toolchain_here_wet }
-import gunbc.owned_process { OwnedRelease, OwnedReleased, OwnedAlreadyGone, OwnedReleaseNotOwned, OwnedNotRecorded, OwnedForeign, owned_process_release, owned_release_text }
-import gunbc.host.megarac_managed_host { AdmittedMegaRacHost, admitted_megarac_host_identity }
-import gunbc.host.managed_host_unit_hold {
-  UnitHeld, UnitHoldRefused, kvm_observer_acquire_unit_hold, unit_hold_release,
-  kvm_observer_release_unit_hold, probe_hold_release_outcome_text, probe_hold_release_step_exit,
-}
-import gunbc.host_state_root { host_state_tree }
-import gunbc.machine_intake.megarac_kvm_still {
-  KvmObserverRecord, KvmObserverStart, KvmObserverStarted, KvmObserverNotStarted,
-  KvmHandoffAdmitted, KvmHandoffRefused, kvm_handoff_admission,
-  KvmStillHashed, KvmTeardownRecorded, KvmTeardownNotNeeded, KvmTerminalStillAnswered,
-  KvmSessionRelease, KvmSessionReleased, KvmSessionNoSession, KvmBrowserClose, KvmBrowserClosed, KvmBrowserNotLaunched, kvm_session_release_of, kvm_browser_close_of,
-  KvmJournalRead, KvmJournalText, KvmJournalAbsent, KvmJournalUnread, kvm_journal_read_at, kvm_journal_events_of, kvm_last_result,
-  megarac_kvm_observer_start, megarac_kvm_observer_finish, megarac_kvm_still_allowance,
-  kvm_observer_record_text,
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
 type KvmObserverProbePaths {
   dir_prefix: String
@@ -33,7 +7,7 @@ type KvmObserverProbePaths {
 
 data megarac_kvm_observer_probe_prefix: String = "probe"
 
-fn megarac_kvm_observer_probe_attempt(run_id: NonEmptyStr) -> String {
+fn megarac_kvm_observer_probe_attempt(run_id: std.types.NonEmptyStr) -> String {
   join([megarac_kvm_observer_probe_prefix, "-", run_id as String], "")
 }
 
@@ -49,169 +23,169 @@ fn megarac_kvm_observer_probe_artifact_glob(paths: KvmObserverProbePaths) -> Str
   concat(megarac_kvm_observer_dir(paths: paths, attempt: megarac_kvm_observer_probe_prefix), "-*")
 }
 
-fn megarac_kvm_observer_probe_bound() -> Second {
-  megarac_kvm_still_allowance()
+fn megarac_kvm_observer_probe_bound() -> std.measure.Second {
+  gunbc.machine_intake.megarac_kvm_still.megarac_kvm_still_allowance()
 }
 
 type KvmProbeVerdict
   = KvmProbeHeld
-  | KvmProbeFell { reason: NonEmptyStr }
+  | KvmProbeFell { reason: std.types.NonEmptyStr }
 
-fn kvm_probe_teardown_gap(rec: KvmObserverRecord) -> NonEmptyStr? {
+fn kvm_probe_teardown_gap(rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord) -> std.types.NonEmptyStr? {
   match rec.teardown {
-    KvmTeardownRecorded { terminal: _, snapshot: _, requested_at: _, stopped_seen: st, session_release: sr, browser_close: bc, process: p } =>
-      if !st { Present { value: "the observer's stopped line was not seen" as NonEmptyStr } }
-      else if !(match kvm_session_release_of(result: sr) { KvmSessionReleased => true  _ => false }) { Present { value: concat("the web session was not released: ", sr) as NonEmptyStr } }
-      else if !(match kvm_browser_close_of(result: bc) { KvmBrowserClosed => true  _ => false }) { Present { value: concat("the browser was not closed: ", bc) as NonEmptyStr } }
-      else if !(match p { OwnedReleased { pid: _ } => true  OwnedAlreadyGone { pid: _ } => true  _ => false }) { Present { value: "the observer process was not seen released" as NonEmptyStr } }
+    gunbc.machine_intake.megarac_kvm_still.KvmTeardownRecorded { terminal: _, snapshot: _, requested_at: _, stopped_seen: st, session_release: sr, browser_close: bc, process: p } =>
+      if !st { std.optional.Present { value: "the observer's stopped line was not seen" as std.types.NonEmptyStr } }
+      else if !(match gunbc.machine_intake.megarac_kvm_still.kvm_session_release_of(result: sr) { gunbc.machine_intake.megarac_kvm_still.KvmSessionReleased => true  _ => false }) { std.optional.Present { value: concat("the web session was not released: ", sr) as std.types.NonEmptyStr } }
+      else if !(match gunbc.machine_intake.megarac_kvm_still.kvm_browser_close_of(result: bc) { gunbc.machine_intake.megarac_kvm_still.KvmBrowserClosed => true  _ => false }) { std.optional.Present { value: concat("the browser was not closed: ", bc) as std.types.NonEmptyStr } }
+      else if !(match p { gunbc.owned_process.OwnedReleased { pid: _ } => true  gunbc.owned_process.OwnedAlreadyGone { pid: _ } => true  _ => false }) { std.optional.Present { value: "the observer process was not seen released" as std.types.NonEmptyStr } }
       else { none }
-    KvmTeardownNotNeeded { reason: r } => Present { value: concat("no teardown was recorded: ", r as String) as NonEmptyStr }
+    gunbc.machine_intake.megarac_kvm_still.KvmTeardownNotNeeded { reason: r } => std.optional.Present { value: concat("no teardown was recorded: ", r as String) as std.types.NonEmptyStr }
   }
 }
 
-fn kvm_probe_still_answered(rec: KvmObserverRecord) -> Bool {
+fn kvm_probe_still_answered(rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord) -> Bool {
   match rec.teardown {
-    KvmTeardownRecorded { terminal: t, snapshot: _, requested_at: _, stopped_seen: _, session_release: _, browser_close: _, process: _ } =>
-      match t { KvmTerminalStillAnswered { line: _ } => true  _ => false }
+    gunbc.machine_intake.megarac_kvm_still.KvmTeardownRecorded { terminal: t, snapshot: _, requested_at: _, stopped_seen: _, session_release: _, browser_close: _, process: _ } =>
+      match t { gunbc.machine_intake.megarac_kvm_still.KvmTerminalStillAnswered { line: _ } => true  _ => false }
     _ => false
   }
 }
 
-fn kvm_probe_hashed_stills(rec: KvmObserverRecord) -> Int {
-  count(filter(rec.stills, s => match s { KvmStillHashed { at: _, seq: _, reason: _, path: _, digest: _ } => true  _ => false }))
+fn kvm_probe_hashed_stills(rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord) -> Int {
+  count(filter(rec.stills, s => match s { gunbc.machine_intake.megarac_kvm_still.KvmStillHashed { at: _, seq: _, reason: _, path: _, digest: _ } => true  _ => false }))
 }
 
-fn kvm_probe_verdict(admission: String, established: Bool, rec: KvmObserverRecord) -> KvmProbeVerdict {
-  if !established { KvmProbeFell { reason: concat("the observer was not established: ", admission) as NonEmptyStr } }
+fn kvm_probe_verdict(admission: String, established: Bool, rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord) -> KvmProbeVerdict {
+  if !established { KvmProbeFell { reason: concat("the observer was not established: ", admission) as std.types.NonEmptyStr } }
   else if !kvm_probe_still_answered(rec: rec) { KvmProbeFell { reason: "the terminal still was not answered" } }
   else if kvm_probe_hashed_stills(rec: rec) < 1 { KvmProbeFell { reason: "no still was retained with its digest" } }
   else {
     match kvm_probe_teardown_gap(rec: rec) {
-      Present { value: g } => KvmProbeFell { reason: g }
-      Absent => KvmProbeHeld
+      std.optional.Present { value: g } => KvmProbeFell { reason: g }
+      std.optional.Absent => KvmProbeHeld
     }
   }
 }
 
-fn kvm_probe_receipt_text(subject: NonEmptyStr, verdict: KvmProbeVerdict, rec: KvmObserverRecord) -> String {
+fn kvm_probe_receipt_text(subject: std.types.NonEmptyStr, verdict: KvmProbeVerdict, rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord) -> String {
   let verdict_line = match verdict { KvmProbeHeld => "verdict=held"  KvmProbeFell { reason: r } => concat("verdict=FELL: ", r as String) }
-  join([concat("subject=", subject as String), verdict_line, kvm_observer_record_text(rec: rec)], "\n")
+  join([concat("subject=", subject as String), verdict_line, gunbc.machine_intake.megarac_kvm_still.kvm_observer_record_text(rec: rec)], "\n")
 }
 
-fn kvm_probe_conclude(subject: NonEmptyStr, paths: KvmObserverProbePaths, rec: KvmObserverRecord, verdict: KvmProbeVerdict) -> ProcessExit {
-  let kept = Filesystem.Write(path: megarac_kvm_observer_probe_receipt_path(paths: paths), content: concat(kvm_probe_receipt_text(subject: subject, verdict: verdict, rec: rec), "\n"))
+fn kvm_probe_conclude(subject: std.types.NonEmptyStr, paths: KvmObserverProbePaths, rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord, verdict: KvmProbeVerdict) -> std.process.ProcessExit {
+  let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: megarac_kvm_observer_probe_receipt_path(paths: paths), content: concat(kvm_probe_receipt_text(subject: subject, verdict: verdict, rec: rec), "\n"))
   let outcome = match verdict {
-    KvmProbeHeld => ExitSuccess
-    KvmProbeFell { reason: r } => exit_failure(reason: concat("megarac kvm observer: ", r as String))
+    KvmProbeHeld => std.process.ExitSuccess
+    KvmProbeFell { reason: r } => std.process.exit_failure(reason: concat("megarac kvm observer: ", r as String))
   }
   if kept.success { outcome } else {
     match outcome {
-      ExitSuccess => exit_failure(reason: concat("megarac kvm observer: the probe held and its receipt could not be written: ", kept.error))
+      std.process.ExitSuccess => std.process.exit_failure(reason: concat("megarac kvm observer: the probe held and its receipt could not be written: ", kept.error))
       other => other
     }
   }
 }
 
 type KvmProbeHeldRun {
-  outcome: ProcessExit
-  record: KvmObserverRecord
+  outcome: std.process.ProcessExit
+  record: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord
 }
 
-fn megarac_kvm_observer_observe_held(host: AdmittedMegaRacHost, password_file: NonEmptyStr, run_id: NonEmptyStr, paths: KvmObserverProbePaths) -> KvmProbeHeldRun
+fn megarac_kvm_observer_observe_held(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost, password_file: std.types.NonEmptyStr, run_id: std.types.NonEmptyStr, paths: KvmObserverProbePaths) -> KvmProbeHeldRun
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_kvm_observer_observe", decl_name: "megarac_kvm_observer_observe"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_kvm_observer_observe", decl_name: "megarac_kvm_observer_observe"),
   ]
 {
   let attempt = megarac_kvm_observer_probe_attempt(run_id: run_id)
-  let start = megarac_kvm_observer_start(
+  let start = gunbc.machine_intake.megarac_kvm_still.megarac_kvm_observer_start(
     host: host,
     dir: megarac_kvm_observer_dir(paths: paths, attempt: attempt),
     password_file: password_file as String,
-    toolchain: runner_browser_toolchain_here_wet(),
+    toolchain: gunbc.runner.runner_browser_toolchain.runner_browser_toolchain_here_wet(),
     attempt: attempt,
   )
-  let admission = kvm_handoff_admission(start: start)
-  let established = match admission { KvmHandoffAdmitted { session: _ } => true  KvmHandoffRefused { cause: _ } => false }
-  let admission_text = match admission { KvmHandoffAdmitted { session: s } => concat("established, web session ", s)  KvmHandoffRefused { cause: c } => c }
-  let rec = megarac_kvm_observer_finish(start: start, attempt: attempt, terminal_order: 1)
-  let subject = admitted_megarac_host_identity(host: host)
+  let admission = gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission(start: start)
+  let established = match admission { gunbc.machine_intake.megarac_kvm_still.KvmHandoffAdmitted { session: _ } => true  gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: _ } => false }
+  let admission_text = match admission { gunbc.machine_intake.megarac_kvm_still.KvmHandoffAdmitted { session: s } => concat("established, web session ", s)  gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: c } => c }
+  let rec = gunbc.machine_intake.megarac_kvm_still.megarac_kvm_observer_finish(start: start, attempt: attempt, terminal_order: 1)
+  let subject = gunbc.host.megarac_managed_host.admitted_megarac_host_identity(host: host)
   KvmProbeHeldRun { outcome: kvm_probe_conclude(subject: subject, paths: paths, rec: rec, verdict: kvm_probe_verdict(admission: admission_text, established: established, rec: rec)), record: rec }
 }
 
-fn megarac_kvm_observer_observe(host: AdmittedMegaRacHost, password_file: NonEmptyStr, run_id: NonEmptyStr, paths: KvmObserverProbePaths) -> ProcessExit
+fn megarac_kvm_observer_observe(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost, password_file: std.types.NonEmptyStr, run_id: std.types.NonEmptyStr, paths: KvmObserverProbePaths) -> std.process.ProcessExit
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_kvm_observer_observe", decl_name: "mtcollins1_kvm_observer_observe_wet"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_kvm_observer_observe", decl_name: "mtcollins1_kvm_observer_observe_wet"),
   ]
 {
-  match kvm_observer_acquire_unit_hold(host: admitted_megarac_host_identity(host: host), run_id: run_id, tree: host_state_tree()) {
-    UnitHoldRefused { reason: r } => exit_failure(reason: concat("megarac kvm observer: ", r as String))
-    UnitHeld { proof: proof } => {
+  match gunbc.host.managed_host_unit_hold.kvm_observer_acquire_unit_hold(host: gunbc.host.megarac_managed_host.admitted_megarac_host_identity(host: host), run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: r } => std.process.exit_failure(reason: concat("megarac kvm observer: ", r as String))
+    gunbc.host.managed_host_unit_hold.UnitHeld { proof: proof } => {
       let run = megarac_kvm_observer_observe_held(host: host, password_file: password_file, run_id: run_id, paths: paths)
       match kvm_probe_seat_hold_gap(rec: run.record) {
-        Absent => unit_hold_release(proof: proof, outcome: run.outcome)
-        Present { value: gap } => exit_failure(reason: kvm_probe_hold_kept_text(gap: gap, outcome: run.outcome))
+        std.optional.Absent => gunbc.host.managed_host_unit_hold.unit_hold_release(proof: proof, outcome: run.outcome)
+        std.optional.Present { value: gap } => std.process.exit_failure(reason: kvm_probe_hold_kept_text(gap: gap, outcome: run.outcome))
       }
     }
   }
 }
 
-fn kvm_probe_seat_parts_gap(session: KvmSessionRelease, browser: KvmBrowserClose, process: OwnedRelease, launched: Bool) -> NonEmptyStr? {
-  let session_ended = match session { KvmSessionReleased => true  KvmSessionNoSession => true  KvmSessionReleaseHttp { status: _ } => false  KvmSessionReleaseFailed { detail: _ } => false  KvmSessionLoginUnobserved => false  KvmSessionReleaseUnrecognized { raw: _ } => false }
-  let browser_ended = match browser { KvmBrowserClosed => true  KvmBrowserNotLaunched => true  KvmBrowserCloseFailed { detail: _ } => false  KvmBrowserCloseUnrecognized { raw: _ } => false }
+fn kvm_probe_seat_parts_gap(session: gunbc.machine_intake.megarac_kvm_still.KvmSessionRelease, browser: gunbc.machine_intake.megarac_kvm_still.KvmBrowserClose, process: gunbc.owned_process.OwnedRelease, launched: Bool) -> std.types.NonEmptyStr? {
+  let session_ended = match session { gunbc.machine_intake.megarac_kvm_still.KvmSessionReleased => true  gunbc.machine_intake.megarac_kvm_still.KvmSessionNoSession => true  KvmSessionReleaseHttp { status: _ } => false  KvmSessionReleaseFailed { detail: _ } => false  KvmSessionLoginUnobserved => false  KvmSessionReleaseUnrecognized { raw: _ } => false }
+  let browser_ended = match browser { gunbc.machine_intake.megarac_kvm_still.KvmBrowserClosed => true  gunbc.machine_intake.megarac_kvm_still.KvmBrowserNotLaunched => true  KvmBrowserCloseFailed { detail: _ } => false  KvmBrowserCloseUnrecognized { raw: _ } => false }
   let process_ended = match process {
-    OwnedReleased { pid: _ } => true
-    OwnedAlreadyGone { pid: _ } => true
+    gunbc.owned_process.OwnedReleased { pid: _ } => true
+    gunbc.owned_process.OwnedAlreadyGone { pid: _ } => true
     OwnedReleaseFailed { pid: _, detail: _ } => false
     OwnedReleaseUnresolved { pid: _, standing: _ } => false
-    OwnedReleaseNotOwned { standing: s } => match s { OwnedForeign { pid: _, observed_start: _ } => true  OwnedNotRecorded { detail: _ } => !launched  OwnedRunning { pid: _, start_time: _ } => false  OwnedGone { pid: _ } => false  OwnedUnreadable { pid: _, detail: _ } => false  OwnedUnparseable { pid: _, detail: _ } => false }
+    gunbc.owned_process.OwnedReleaseNotOwned { standing: s } => match s { gunbc.owned_process.OwnedForeign { pid: _, observed_start: _ } => true  gunbc.owned_process.OwnedNotRecorded { detail: _ } => !launched  OwnedRunning { pid: _, start_time: _ } => false  OwnedGone { pid: _ } => false  OwnedUnreadable { pid: _, detail: _ } => false  OwnedUnparseable { pid: _, detail: _ } => false }
   }
-  if !session_ended { Present { value: "the web session was not observed released" as NonEmptyStr } }
-  else if !browser_ended { Present { value: "the browser was not observed closed" as NonEmptyStr } }
-  else if !process_ended { Present { value: concat("the observer process was not observed exited: ", owned_release_text(r: process)) as NonEmptyStr } }
+  if !session_ended { std.optional.Present { value: "the web session was not observed released" as std.types.NonEmptyStr } }
+  else if !browser_ended { std.optional.Present { value: "the browser was not observed closed" as std.types.NonEmptyStr } }
+  else if !process_ended { std.optional.Present { value: concat("the observer process was not observed exited: ", gunbc.owned_process.owned_release_text(r: process)) as std.types.NonEmptyStr } }
   else { none }
 }
 
-fn kvm_probe_seat_hold_gap(rec: KvmObserverRecord) -> NonEmptyStr? {
+fn kvm_probe_seat_hold_gap(rec: gunbc.machine_intake.megarac_kvm_still.KvmObserverRecord) -> std.types.NonEmptyStr? {
   match rec.teardown {
-    KvmTeardownNotNeeded { reason: _ } => none
-    KvmTeardownRecorded { terminal: _, snapshot: _, requested_at: _, stopped_seen: _, session_release: sr, browser_close: bc, process: p } =>
-      kvm_probe_seat_parts_gap(session: kvm_session_release_of(result: sr), browser: kvm_browser_close_of(result: bc), process: p, launched: true)
+    gunbc.machine_intake.megarac_kvm_still.KvmTeardownNotNeeded { reason: _ } => none
+    gunbc.machine_intake.megarac_kvm_still.KvmTeardownRecorded { terminal: _, snapshot: _, requested_at: _, stopped_seen: _, session_release: sr, browser_close: bc, process: p } =>
+      kvm_probe_seat_parts_gap(session: gunbc.machine_intake.megarac_kvm_still.kvm_session_release_of(result: sr), browser: gunbc.machine_intake.megarac_kvm_still.kvm_browser_close_of(result: bc), process: p, launched: true)
   }
 }
 
-fn kvm_probe_hold_kept_text(gap: NonEmptyStr, outcome: ProcessExit) -> String {
-  join(["megarac kvm observer: unit hold KEPT, because ", gap as String, "; the probe's own outcome was: ", match outcome { ExitSuccess => "success"  ExitFailure { code: _, reason: r } => r }], "")
+fn kvm_probe_hold_kept_text(gap: std.types.NonEmptyStr, outcome: std.process.ProcessExit) -> String {
+  join(["megarac kvm observer: unit hold KEPT, because ", gap as String, "; the probe's own outcome was: ", match outcome { std.process.ExitSuccess => "success"  std.process.ExitFailure { code: _, reason: r } => r }], "")
 }
 
-fn kvm_probe_seat_gap_from_journal(journal: KvmJournalRead, process: OwnedRelease) -> NonEmptyStr? {
+fn kvm_probe_seat_gap_from_journal(journal: gunbc.machine_intake.megarac_kvm_still.KvmJournalRead, process: gunbc.owned_process.OwnedRelease) -> std.types.NonEmptyStr? {
   match journal {
-    KvmJournalUnread { cause: c } => Present { value: concat("the observer journal could not be read: ", c) as NonEmptyStr }
-    KvmJournalAbsent => kvm_probe_seat_parts_gap(session: KvmSessionNoSession, browser: KvmBrowserNotLaunched, process: process, launched: false)
-    KvmJournalText { text: _ } => {
-      let events = kvm_journal_events_of(read: journal)
-      kvm_probe_seat_parts_gap(session: kvm_session_release_of(result: kvm_last_result(events: events, session: true)), browser: kvm_browser_close_of(result: kvm_last_result(events: events, session: false)), process: process, launched: true)
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalUnread { cause: c } => std.optional.Present { value: concat("the observer journal could not be read: ", c) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAbsent => kvm_probe_seat_parts_gap(session: gunbc.machine_intake.megarac_kvm_still.KvmSessionNoSession, browser: gunbc.machine_intake.megarac_kvm_still.KvmBrowserNotLaunched, process: process, launched: false)
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalText { text: _ } => {
+      let events = gunbc.machine_intake.megarac_kvm_still.kvm_journal_events_of(read: journal)
+      kvm_probe_seat_parts_gap(session: gunbc.machine_intake.megarac_kvm_still.kvm_session_release_of(result: gunbc.machine_intake.megarac_kvm_still.kvm_last_result(events: events, session: true)), browser: gunbc.machine_intake.megarac_kvm_still.kvm_browser_close_of(result: gunbc.machine_intake.megarac_kvm_still.kvm_last_result(events: events, session: false)), process: process, launched: true)
     }
   }
 }
 
-fn megarac_kvm_observer_release(host: HostIdentity, run_id: NonEmptyStr, paths: KvmObserverProbePaths) -> ProcessExit
+fn megarac_kvm_observer_release(host: product.host_identity.HostIdentity, run_id: std.types.NonEmptyStr, paths: KvmObserverProbePaths) -> std.process.ProcessExit
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_kvm_observer_observe", decl_name: "mtcollins1_kvm_observer_release_wet"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_kvm_observer_observe", decl_name: "mtcollins1_kvm_observer_release_wet"),
   ]
 {
   let dir = megarac_kvm_observer_dir(paths: paths, attempt: megarac_kvm_observer_probe_attempt(run_id: run_id))
-  let process = owned_process_release(pid_path: concat(dir, "/observer.pid"))
-  match kvm_probe_seat_gap_from_journal(journal: kvm_journal_read_at(dir: dir), process: process) {
-    Present { value: gap } => return exit_failure(reason: join(["megarac kvm observer release: process ", owned_release_text(r: process), "; unit hold KEPT, because ", gap as String], ""))
-    Absent => {}
+  let process = gunbc.owned_process.owned_process_release(pid_path: concat(dir, "/observer.pid"))
+  match kvm_probe_seat_gap_from_journal(journal: gunbc.machine_intake.megarac_kvm_still.kvm_journal_read_at(dir: dir), process: process) {
+    std.optional.Present { value: gap } => return std.process.exit_failure(reason: join(["megarac kvm observer release: process ", gunbc.owned_process.owned_release_text(r: process), "; unit hold KEPT, because ", gap as String], ""))
+    std.optional.Absent => {}
   }
-  let hold = kvm_observer_release_unit_hold(host: host, run_id: run_id, tree: host_state_tree())
-  let line = join(["megarac kvm observer release: process ", owned_release_text(r: process), "; unit hold ", probe_hold_release_outcome_text(o: hold)], "")
-  probe_hold_release_step_exit(o: hold, context_line: line)
+  let hold = gunbc.host.managed_host_unit_hold.kvm_observer_release_unit_hold(host: host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree())
+  let line = join(["megarac kvm observer release: process ", gunbc.owned_process.owned_release_text(r: process), "; unit hold ", gunbc.host.managed_host_unit_hold.probe_hold_release_outcome_text(o: hold)], "")
+  gunbc.host.managed_host_unit_hold.probe_hold_release_step_exit(o: hold, context_line: line)
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "kvm_probe_hashed_stills" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_probe_still_answered" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_probe_teardown_gap" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_probe_hashed_stills" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_probe_still_answered" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_probe_teardown_gap" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

@@ -1,102 +1,15 @@
 module test.claim.machine_intake.supermicro_h11ssl_unit3_intake_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.algebra { FreeSemigroup, fold_list, length, string_contains }
-import std.decl_ref { DeclarationRef }
-import extdeps.network.mac { Eui48Address, render_mac_address }
-import extdeps.network.ipv4 { ipv4_address, ipv4_address_eq }
-import extdeps.external_authority { CitedToAuthority, ObservedByReceipt, TranscribedUncited }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_enrollment { fleet_enrollments, AdmittedBeforeReceipts, AdmittedByFleetRead, HostEnrollmentIntent, HostKeyLoginAdmitted, HostKeyLoginRefused, HostReachPolicy }
-import gunbc.runner.runner_connectivity_recovery { host_reach_admission_for_fleet_host }
-import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
-import gunbc.fleet.fleet_fan_tach_expectation { fleet_fan_tach_expectations, HostFanTachExpectation }
-import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, supermicro_h11ssl_unit3_host, ComputeHost }
-import gunbc.fleet.fleet_intent_network { host_lan_address }
-import gunbc.fleet.fleet_host_key_enrollment { fleet_host_key_enrollments }
-import gunbc.integration_concern {
-  ConcernDisposition,
-  ConcernKind,
-  CitesArtifact,
-  CitesDeclaration,
-  CitesHistorical,
-  ConcernSighting,
-  Distinct,
-  Integrated,
-  IntegrationConcern,
-  Open,
-  RequirementEstablished,
-  RequirementUnestablished,
-  SuspectedCapabilityGap,
-  SightingEvidence,
-  SuspectedFork,
-  Triaged,
-  Withdrawn,
-  h11ssl_unit3_edge_gate_refusal_revision,
-  edge_install_residue_fold_integrated_revision,
-  h11ssl_unit3_intake_sighting_revision,
-}
-import gunbc.integration_concern.h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer { h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer }
-import gunbc.integration_concern.h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster { h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster }
-import gunbc.integration_concern.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model { h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model }
-import gunbc.integration_concern.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat { h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat }
-import gunbc.integration_concern.h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture { h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture }
-import gunbc.integration_concern.h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population { h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population }
-import gunbc.integration_concern.site_pxe_edge_pinned_chainloader_member_absent_from_srv4 { site_pxe_edge_pinned_chainloader_member_absent_from_srv4 }
-import extdeps.bmc.ipmi_boot_selection { ipmi_boot_selectable_devices, ipmi_boot_selection_label }
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity {
-  supermicro_h11ssl_unit1_bmc_mac, supermicro_h11ssl_unit2_bmc_mac, supermicro_h11ssl_unit3_bmc_mac,
-}
-import gunbc.machine_intake.supermicro_h11ssl_unit_observation { H11sslReportedFigure }
-import gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation {
-  H11sslBoardPortLabel, h11ssl_board_port_label_text,
-  RotationRouteNotYetRunnable, RotationRouteStandingCommitted,
-  AddressConfirmed,
-  AddressSupersededByTailnetAnchor,
-  BasisObservedDhcp,
-  BasisObservedStatic,
-  BasisUnobserved,
-  BootPathUnobserved,
-  FactoryCredentialInForce,
-  H11sslUnit3InstallNicAddressStanding,
-  IpxeForcedBootObservedOnOtherPort,
-  RotatedCredentialObserved,
-  supermicro_h11ssl_unit3_bmc_address_basis,
-  supermicro_h11ssl_unit3_bmc_credential_standing,
-  supermicro_h11ssl_unit3_bmc_firmware_version,
-  supermicro_h11ssl_unit3_bmc_lan_address,
-  supermicro_h11ssl_unit3_bios_version,
-  supermicro_h11ssl_unit3_cmos_battery_outstanding,
-  supermicro_h11ssl_unit3_baseboard_row_standing,
-  supermicro_h11ssl_unit3_edge_residue_2026_11_19,
-  supermicro_h11ssl_unit3_edge_sighting,
-  supermicro_h11ssl_unit3_install_nic_address_standing,
-  supermicro_h11ssl_unit3_install_nic_mac,
-  supermicro_h11ssl_unit3_gpu_report,
-  supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported,
-  supermicro_h11ssl_unit3_power_cap_setter_prior_life,
-  supermicro_h11ssl_unit3_install_nic_port_label,
-  supermicro_h11ssl_unit3_fan_zone_duty_needed_reported,
-  supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported,
-  supermicro_h11ssl_unit3_lan_name_sighting,
-  supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing,
-  supermicro_h11ssl_unit3_seen_host_key_fingerprint,
-  unit3_bmc_address_is_not_the_install_nic_address,
-  unit3_boot_path_cites_a_selectable_device,
-  unit3_install_nic_is_not_the_bmc_port,
-}
 
-fn any_sighting_account_mentions(sightings: FreeSemigroup<ConcernSighting>, wants: String) -> Bool {
-  fold_list(
+fn any_sighting_account_mentions(sightings: std.algebra.FreeSemigroup<gunbc.integration_concern.ConcernSighting>, wants: String) -> Bool {
+  std.algebra.fold_list(
     xs: sightings.tail,
-    empty: string_contains(s: text(sightings.head.account), pattern: wants),
-    cons: (acc, sighting) => acc || string_contains(s: text(sighting.account), pattern: wants),
+    empty: std.algebra.string_contains(s: text(sightings.head.account), pattern: wants),
+    cons: (acc, sighting) => acc || std.algebra.string_contains(s: text(sighting.account), pattern: wants),
   )
 }
 
-fn decl_ref_names(ref: DeclarationRef, module_path: String, decl_name: String) -> Bool {
+fn decl_ref_names(ref: std.decl_ref.DeclarationRef, module_path: String, decl_name: String) -> Bool {
   (text(ref.module_path) == module_path) && (text(ref.decl_name) == decl_name)
 }
 
@@ -104,47 +17,47 @@ fn text(value: String) -> String {
   value
 }
 
-fn mac_text(mac: Eui48Address) -> String {
-  render_mac_address(addr: mac) as String
+fn mac_text(mac: extdeps.network.mac.Eui48Address) -> String {
+  extdeps.network.mac.render_mac_address(addr: mac) as String
 }
 
 test fn witness_unit3_is_a_third_unit_not_a_reappearance() -> Bool {
-  (mac_text(supermicro_h11ssl_unit3_bmc_mac) != mac_text(supermicro_h11ssl_unit1_bmc_mac)) &&
-    (mac_text(supermicro_h11ssl_unit3_bmc_mac) != mac_text(supermicro_h11ssl_unit2_bmc_mac))
+  (mac_text(gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit3_bmc_mac) != mac_text(gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac)) &&
+    (mac_text(gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit3_bmc_mac) != mac_text(gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit2_bmc_mac))
 }
 
 test fn witness_install_nic_is_not_the_bmc_port() -> Bool {
-  unit3_install_nic_is_not_the_bmc_port(
-    nic: supermicro_h11ssl_unit3_install_nic_mac,
-    bmc_mac: supermicro_h11ssl_unit3_bmc_mac,
+  gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.unit3_install_nic_is_not_the_bmc_port(
+    nic: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_mac,
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit3_bmc_mac,
   )
 }
 
 test fn witness_bmc_address_is_not_the_install_nic_address() -> Bool {
-  unit3_bmc_address_is_not_the_install_nic_address(
-    bmc: supermicro_h11ssl_unit3_bmc_lan_address,
-    nic: supermicro_h11ssl_unit3_install_nic_address_standing,
+  gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.unit3_bmc_address_is_not_the_install_nic_address(
+    bmc: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_bmc_lan_address,
+    nic: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_address_standing,
   )
 }
 
 test fn witness_install_nic_address_is_superseded_by_the_tailnet_anchor() -> Bool {
-  match supermicro_h11ssl_unit3_install_nic_address_standing {
-    AddressSupersededByTailnetAnchor { address: seen, superseded_by: anchor, account: _ } =>
-      ipv4_address_eq(a: seen, b: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236))
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_address_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.AddressSupersededByTailnetAnchor { address: seen, superseded_by: anchor, account: _ } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: seen, b: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 236))
         && decl_ref_names(ref: anchor, module_path: "gunbc.fleet.fleet_host_key_enrollment", decl_name: "fleet_host_key_enrollments")
-        && length(filter(fleet_host_key_enrollments, r => host_identity_eq(a: r.host, b: operator_host_e2d4b7))) == 1
-        && host_lan_address(host: operator_host_e2d4b7) == none
-    AddressConfirmed { address: _, confirmed_at: _ } => false
+        && std.algebra.length(filter(gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_enrollments, r => product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7))) == 1
+        && gunbc.fleet.fleet_intent_network.host_lan_address(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == none
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.AddressConfirmed { address: _, confirmed_at: _ } => false
   }
 }
 
 test fn witness_boot_path_cites_a_device_the_authority_selects() -> Bool {
-  unit3_boot_path_cites_a_selectable_device(devices: ipmi_boot_selectable_devices)
+  gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.unit3_boot_path_cites_a_selectable_device(devices: extdeps.bmc.ipmi_boot_selection.ipmi_boot_selectable_devices)
 }
 
 test fn witness_boot_path_renders_the_selection_as_the_authority_renders_it() -> Bool {
-  match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
-    IpxeForcedBootObservedOnOtherPort {
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.IpxeForcedBootObservedOnOtherPort {
       selection_the_flag_asked_for: selection,
       selection_as_the_authority_renders_it: rendered,
       board_port_the_pxe_attempt_landed_on: landed_label,
@@ -154,17 +67,17 @@ test fn witness_boot_path_renders_the_selection_as_the_authority_renders_it() ->
       confounder_row: _,
       read_obligation: _,
     } =>
-      (text(rendered) == text(ipmi_boot_selection_label(selection: selection)))
-        && (mac_text(install_port) == mac_text(supermicro_h11ssl_unit3_install_nic_mac))
-        && (h11ssl_board_port_label_text(label: install_label) == text(supermicro_h11ssl_unit3_install_nic_port_label.value))
+      (text(rendered) == text(extdeps.bmc.ipmi_boot_selection.ipmi_boot_selection_label(selection: selection)))
+        && (mac_text(install_port) == mac_text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_mac))
+        && (gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: install_label) == text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_port_label.value))
         && (text(route_figure.value) != "")
-    BootPathUnobserved { read_obligation: _ } => false
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BootPathUnobserved { read_obligation: _ } => false
   }
 }
 
 test fn witness_the_port_that_pxe_landed_on_is_not_the_install_port() -> Bool {
-  match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
-    IpxeForcedBootObservedOnOtherPort {
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.IpxeForcedBootObservedOnOtherPort {
       selection_the_flag_asked_for: _,
       selection_as_the_authority_renders_it: _,
       board_port_the_pxe_attempt_landed_on: landed_label,
@@ -174,15 +87,15 @@ test fn witness_the_port_that_pxe_landed_on_is_not_the_install_port() -> Bool {
       confounder_row: _,
       read_obligation: _,
     } =>
-      (h11ssl_board_port_label_text(label: landed_label) != h11ssl_board_port_label_text(label: install_label))
-        && (h11ssl_board_port_label_text(label: landed_label) != text(supermicro_h11ssl_unit3_install_nic_port_label.value))
-    BootPathUnobserved { read_obligation: _ } => false
+      (gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: landed_label) != gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: install_label))
+        && (gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: landed_label) != text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_port_label.value))
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BootPathUnobserved { read_obligation: _ } => false
   }
 }
 
 test fn witness_boot_path_keeps_the_cmos_confounder_open() -> Bool {
-  match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
-    IpxeForcedBootObservedOnOtherPort {
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.IpxeForcedBootObservedOnOtherPort {
       selection_the_flag_asked_for: _,
       selection_as_the_authority_renders_it: _,
       board_port_the_pxe_attempt_landed_on: _,
@@ -192,13 +105,13 @@ test fn witness_boot_path_keeps_the_cmos_confounder_open() -> Bool {
       confounder_row: confounder,
       read_obligation: _,
     } => decl_ref_names(ref: confounder, module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_cmos_battery_outstanding")
-    BootPathUnobserved { read_obligation: _ } => false
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BootPathUnobserved { read_obligation: _ } => false
   }
 }
 
 test fn witness_bmc_credential_stands_as_factory_in_force() -> Bool {
-  match supermicro_h11ssl_unit3_bmc_credential_standing {
-    FactoryCredentialInForce {
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_bmc_credential_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.FactoryCredentialInForce {
       attested_by: attested_by,
       attested_at: _,
       rotation_route_standing: route,
@@ -206,92 +119,92 @@ test fn witness_bmc_credential_stands_as_factory_in_force() -> Bool {
     } =>
       (text(attested_by) != "")
         && (match route {
-            RotationRouteNotYetRunnable {
+            gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.RotationRouteNotYetRunnable {
               secret_name: _, secret_name_allocated_by: _, route_blocked_on: _, route_authority: _,
               secret_ref_precedent: _, gate_precedent: _, secret_placement: _, who_owes_which_step: _,
             } => true
-            RotationRouteStandingCommitted { standing: _ } => false
+            gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.RotationRouteStandingCommitted { standing: _ } => false
           })
         && (text(owed) != "")
-    RotatedCredentialObserved { observed_at: _ } => false
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.RotatedCredentialObserved { observed_at: _ } => false
   }
 }
 
 test fn witness_bmc_address_basis_is_unobserved() -> Bool {
-  match supermicro_h11ssl_unit3_bmc_address_basis {
-    BasisUnobserved { read_obligation: owed } => text(owed) != ""
-    BasisObservedStatic => false
-    BasisObservedDhcp => false
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_bmc_address_basis {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BasisUnobserved { read_obligation: owed } => text(owed) != ""
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BasisObservedStatic => false
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BasisObservedDhcp => false
   }
 }
 
-fn figure_owes_a_read(figure: H11sslReportedFigure) -> Bool {
+fn figure_owes_a_read(figure: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure) -> Bool {
   match figure.standing {
-    TranscribedUncited { read_obligation: owed } => text(owed) != ""
-    CitedToAuthority { authority: _ } => false
-    ObservedByReceipt { observed: _ } => false
+    extdeps.external_authority.TranscribedUncited { read_obligation: owed } => text(owed) != ""
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }
 }
 
 test fn witness_every_reported_figure_owes_its_read() -> Bool {
-  let figures: List<H11sslReportedFigure> = [
-    supermicro_h11ssl_unit3_bios_version,
-    supermicro_h11ssl_unit3_bmc_firmware_version,
-    supermicro_h11ssl_unit3_install_nic_port_label,
-    supermicro_h11ssl_unit3_seen_host_key_fingerprint,
-    supermicro_h11ssl_unit3_gpu_report,
+  let figures: std.types.List<gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure> = [
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_bios_version,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_bmc_firmware_version,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_port_label,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_seen_host_key_fingerprint,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_gpu_report,
     supermicro_h11ssl_unit3_gpu_count_restated_by_operator_2026_11_19,
-    supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported,
-    supermicro_h11ssl_unit3_fan_zone_duty_needed_reported,
-    supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_fan_zone_duty_needed_reported,
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported,
   ]
   all(figures, figure_owes_a_read)
 }
 
 test fn witness_power_cap_setter_names_the_figure_it_bears_on() -> Bool {
   decl_ref_names(
-    ref: supermicro_h11ssl_unit3_power_cap_setter_prior_life.bears_on_row,
+    ref: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_power_cap_setter_prior_life.bears_on_row,
     module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation",
     decl_name: "supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported"
   )
-    && figure_owes_a_read(supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported)
-    && (text(supermicro_h11ssl_unit3_power_cap_setter_prior_life.standing) != "")
+    && figure_owes_a_read(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_gpu_idle_temperature_and_power_cap_reported)
+    && (text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_power_cap_setter_prior_life.standing) != "")
 }
 
 test fn witness_cmos_battery_row_names_what_it_bears_on() -> Bool {
-  decl_ref_names(ref: supermicro_h11ssl_unit3_cmos_battery_outstanding.bears_on_row, module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing")
-    && (text(supermicro_h11ssl_unit3_cmos_battery_outstanding.account) != "")
+  decl_ref_names(ref: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_cmos_battery_outstanding.bears_on_row, module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing")
+    && (text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_cmos_battery_outstanding.account) != "")
 }
 
 
-fn gap_stands_open(row: IntegrationConcern) -> Bool {
+fn gap_stands_open(row: gunbc.integration_concern.IntegrationConcern) -> Bool {
   match row.kind {
-    SuspectedCapabilityGap { model: _, requirement: owed_requirement, standing: _ } =>
+    gunbc.integration_concern.SuspectedCapabilityGap { model: _, requirement: owed_requirement, standing: _ } =>
       (text(owed_requirement) != "") && matches_open(row.disposition)
-    SuspectedFork { authorities: _ } => false
+    gunbc.integration_concern.SuspectedFork { authorities: _ } => false
   }
 }
 
 
 fn edge_path_names_the_install_nic(path: String) -> Bool {
-  string_contains(s: text(path), pattern: "ac-1f-6b-e6-75-eb")
+  std.algebra.string_contains(s: text(path), pattern: "ac-1f-6b-e6-75-eb")
 }
 
-fn matches_open(disposition: ConcernDisposition) -> Bool {
+fn matches_open(disposition: gunbc.integration_concern.ConcernDisposition) -> Bool {
   match disposition {
-    Open => true
-    Triaged { home: _, preserve: _, next: _ } => false
-    Distinct { reason: _, scope_examined: _ } => false
-    Withdrawn { reason: _ } => false
-    Integrated { evidence: _ } => false
+    gunbc.integration_concern.Open => true
+    gunbc.integration_concern.Triaged { home: _, preserve: _, next: _ } => false
+    gunbc.integration_concern.Distinct { reason: _, scope_examined: _ } => false
+    gunbc.integration_concern.Withdrawn { reason: _ } => false
+    gunbc.integration_concern.Integrated { evidence: _ } => false
   }
 }
 
 test fn witness_the_register_carries_the_hand_work_as_two_open_gaps_and_one_closed() -> Bool {
   all(
     [
-      h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster,
-      h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture,
+      gunbc.integration_concern.h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster.h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster,
+      gunbc.integration_concern.h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture.h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture,
     ],
     gap_stands_open,
   )
@@ -299,10 +212,10 @@ test fn witness_the_register_carries_the_hand_work_as_two_open_gaps_and_one_clos
 }
 
 fn edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for() -> Bool {
-  match h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.disposition {
-    Integrated { evidence: evidence } =>
-      ((evidence.integrated_at as String) == (edge_install_residue_fold_integrated_revision as String))
-        && ((edge_install_residue_fold_integrated_revision as String) == "6f1e4de1eac8ee3db1a307ec616980229fc74fd4")
+  match gunbc.integration_concern.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.disposition {
+    gunbc.integration_concern.Integrated { evidence: evidence } =>
+      ((evidence.integrated_at as String) == (gunbc.integration_concern.edge_install_residue_fold_integrated_revision as String))
+        && ((gunbc.integration_concern.edge_install_residue_fold_integrated_revision as String) == "6f1e4de1eac8ee3db1a307ec616980229fc74fd4")
         && decl_ref_names(
              ref: evidence.replacement.head,
              module_path: "gunbc.fleet.site_pxe_edge_converge",
@@ -310,56 +223,56 @@ fn edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for() -> Bool {
            )
         && any(evidence.replacement.tail, d => decl_ref_names(ref: d, module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_served_root"))
         && any(evidence.replacement.tail, d => decl_ref_names(ref: d, module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_empty_owned_install_dirs"))
-        && (length(evidence.executions.tail) == 2)
-    Open => false
-    Triaged { home: _, preserve: _, next: _ } => false
-    Distinct { reason: _, scope_examined: _ } => false
-    Withdrawn { reason: _ } => false
+        && (std.algebra.length(evidence.executions.tail) == 2)
+    gunbc.integration_concern.Open => false
+    gunbc.integration_concern.Triaged { home: _, preserve: _, next: _ } => false
+    gunbc.integration_concern.Distinct { reason: _, scope_examined: _ } => false
+    gunbc.integration_concern.Withdrawn { reason: _ } => false
   }
 }
 
 test fn witness_the_edge_gap_grew_sightings_rather_than_rows() -> Bool {
-  (length(h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.sightings.tail) == 4)
+  (std.algebra.length(gunbc.integration_concern.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.sightings.tail) == 4)
     && edge_artifacts_gap_closed_by_the_prune_fold_it_asked_for()
 }
 
 test fn witness_the_disk_capture_gap_names_the_install_admission_it_cannot_satisfy() -> Bool {
-  match h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture.kind {
-    SuspectedCapabilityGap { model: model, requirement: _, standing: _ } =>
+  match gunbc.integration_concern.h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture.h11ssl_unit3_install_ran_without_a_pre_install_disk_contents_capture.kind {
+    gunbc.integration_concern.SuspectedCapabilityGap { model: model, requirement: _, standing: _ } =>
       (text(model.module_path) == "gunbc.host.network_install") && (text(model.decl_name) == "TargetDiskContents")
-    SuspectedFork { authorities: _ } => false
+    gunbc.integration_concern.SuspectedFork { authorities: _ } => false
   }
 }
 
 test fn witness_the_lan_name_sighting_and_the_address_standing_name_one_address() -> Bool {
-  match supermicro_h11ssl_unit3_install_nic_address_standing {
-    AddressSupersededByTailnetAnchor { address: seen, superseded_by: _, account: _ } =>
-      ipv4_address_eq(a: supermicro_h11ssl_unit3_lan_name_sighting.answered_with, b: seen)
-    AddressConfirmed { address: _, confirmed_at: _ } => false
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_address_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.AddressSupersededByTailnetAnchor { address: seen, superseded_by: _, account: _ } =>
+      extdeps.network.ipv4.ipv4_address_eq(a: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_lan_name_sighting.answered_with, b: seen)
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.AddressConfirmed { address: _, confirmed_at: _ } => false
   }
 }
 
 test fn witness_the_gpu_figure_reads_ids_by_sysfs_and_leaves_the_pairing_unread() -> Bool {
-  match supermicro_h11ssl_unit3_gpu_report.standing {
-    TranscribedUncited { read_obligation: owed } =>
-      string_contains(s: text(owed), pattern: "vendor=0x10de")
-        && string_contains(s: text(owed), pattern: "device=0x1e37")
-        && string_contains(s: text(owed), pattern: "stays UNREAD")
-    CitedToAuthority { authority: _ } => false
-    ObservedByReceipt { observed: _ } => false
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_gpu_report.standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: owed } =>
+      std.algebra.string_contains(s: text(owed), pattern: "vendor=0x10de")
+        && std.algebra.string_contains(s: text(owed), pattern: "device=0x1e37")
+        && std.algebra.string_contains(s: text(owed), pattern: "stays UNREAD")
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }
 }
 
 test fn witness_bmc_rotation_is_planned_and_its_secret_id_follows_the_allocation() -> Bool {
-  match supermicro_h11ssl_unit3_bmc_credential_standing {
-    FactoryCredentialInForce {
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_bmc_credential_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.FactoryCredentialInForce {
       attested_by: _,
       attested_at: _,
       rotation_route_standing: route,
       read_obligation: _,
     } =>
       match route {
-        RotationRouteNotYetRunnable {
+        gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.RotationRouteNotYetRunnable {
           secret_name: secret_name,
           secret_name_allocated_by: name_allocation,
           route_blocked_on: route_blocker,
@@ -371,51 +284,51 @@ test fn witness_bmc_rotation_is_planned_and_its_secret_id_follows_the_allocation
         } =>
           decl_ref_names(ref: name_allocation, module_path: "gunbc.hostname_allocation", decl_name: "fleet_machine_registry")
             && decl_ref_names(ref: route_blocker, module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "rotation_route_is_grounded")
-            && (match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_e2d4b7) {
+            && (match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
                 Present { value: allocated } => text(secret_name) == join(["bmc-", allocated as String, "-admin"], "")
                 Absent => false
               })
             && decl_ref_names(ref: route_authority, module_path: "gunbc.machine_intake.bmc_rotation_route", decl_name: "BmcRotationRouteStanding")
             && decl_ref_names(ref: secret_precedent, module_path: "gunbc.secret_provision", decl_name: "host_021171_bmc_gunbc_secret_ref")
-            && decl_ref_names(ref: gate_precedent, module_path: "gunbc.auth.arrival_federation_provision", decl_name: "arrival_environment_creation_frontier")
-            && string_contains(s: text(secret_name), pattern: "-admin")
-            && string_contains(s: text(placement), pattern: "stdin")
-        RotationRouteStandingCommitted { standing: _ } => false
+            && decl_ref_names(ref: gate_precedent, module_path: "gunbc.auth.github_environment_provision", decl_name: "provision_arrival_environment_wet")
+            && std.algebra.string_contains(s: text(secret_name), pattern: "-admin")
+            && std.algebra.string_contains(s: text(placement), pattern: "stdin")
+        gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.RotationRouteStandingCommitted { standing: _ } => false
       }
-    RotatedCredentialObserved { observed_at: _ } => false
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.RotatedCredentialObserved { observed_at: _ } => false
   }
 }
 
 test fn witness_the_chainloader_concern_was_closed_as_distinct_by_a_code_read() -> Bool {
-  match site_pxe_edge_pinned_chainloader_member_absent_from_srv4.disposition {
-    Distinct { reason: why, scope_examined: scope } =>
-      string_contains(s: text(why), pattern: "an apply is not blocked")
-        && string_contains(s: text(scope), pattern: "site_pxe_edge_run_succeeded")
-    Open => false
-    Triaged { home: _, preserve: _, next: _ } => false
-    Withdrawn { reason: _ } => false
-    Integrated { evidence: _ } => false
+  match gunbc.integration_concern.site_pxe_edge_pinned_chainloader_member_absent_from_srv4.site_pxe_edge_pinned_chainloader_member_absent_from_srv4.disposition {
+    gunbc.integration_concern.Distinct { reason: why, scope_examined: scope } =>
+      std.algebra.string_contains(s: text(why), pattern: "an apply is not blocked")
+        && std.algebra.string_contains(s: text(scope), pattern: "site_pxe_edge_run_succeeded")
+    gunbc.integration_concern.Open => false
+    gunbc.integration_concern.Triaged { home: _, preserve: _, next: _ } => false
+    gunbc.integration_concern.Withdrawn { reason: _ } => false
+    gunbc.integration_concern.Integrated { evidence: _ } => false
   }
 }
 
 test fn witness_the_chainloader_concern_keeps_the_sighting_it_refuted() -> Bool {
-  length(site_pxe_edge_pinned_chainloader_member_absent_from_srv4.sightings.tail) == 1
+  std.algebra.length(gunbc.integration_concern.site_pxe_edge_pinned_chainloader_member_absent_from_srv4.site_pxe_edge_pinned_chainloader_member_absent_from_srv4.sightings.tail) == 1
 }
 
 test fn witness_the_edge_sighting_binds_the_install_port_and_keeps_the_caveats() -> Bool {
-  unit3_install_nic_is_not_the_bmc_port(
-    nic: supermicro_h11ssl_unit3_edge_sighting.mac,
-    bmc_mac: supermicro_h11ssl_unit3_bmc_mac,
+  gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.unit3_install_nic_is_not_the_bmc_port(
+    nic: gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_sighting.mac,
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit3_bmc_mac,
   )
-    && (mac_text(supermicro_h11ssl_unit3_edge_sighting.mac) == mac_text(supermicro_h11ssl_unit3_install_nic_mac))
-    && all(supermicro_h11ssl_unit3_edge_sighting.served_paths_named_for_this_mac, edge_path_names_the_install_nic)
-    && string_contains(s: text(supermicro_h11ssl_unit3_edge_sighting.account), pattern: "host attribution")
-    && string_contains(s: text(supermicro_h11ssl_unit3_edge_sighting.account), pattern: "readings=0")
-    && string_contains(s: text(supermicro_h11ssl_unit3_edge_sighting.read_obligation), pattern: "ip -o link")
+    && (mac_text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_sighting.mac) == mac_text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_install_nic_mac))
+    && all(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_sighting.served_paths_named_for_this_mac, edge_path_names_the_install_nic)
+    && std.algebra.string_contains(s: text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_sighting.account), pattern: "host attribution")
+    && std.algebra.string_contains(s: text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_sighting.account), pattern: "readings=0")
+    && std.algebra.string_contains(s: text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_sighting.read_obligation), pattern: "ip -o link")
 }
 
-fn baseboard_obligation_named(needle: NonEmptyStr) -> Bool {
-  supermicro_h11ssl_unit3_baseboard_row_standing.owed_reads.any(r => string_contains(s: r, pattern: needle))
+fn baseboard_obligation_named(needle: std.types.NonEmptyStr) -> Bool {
+  gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_baseboard_row_standing.owed_reads.any(r => std.algebra.string_contains(s: r, pattern: needle))
 }
 
 test fn witness_the_baseboard_row_names_every_obligation_it_owes() -> Bool {
@@ -426,104 +339,104 @@ test fn witness_the_baseboard_row_names_every_obligation_it_owes() -> Bool {
 }
 
 test fn witness_the_closed_name_obligation_has_left_the_owed_list() -> Bool {
-  !supermicro_h11ssl_unit3_baseboard_row_standing.owed_reads.any(r =>
-    string_contains(s: r, pattern: "hostname_allocation"))
+  !gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_baseboard_row_standing.owed_reads.any(r =>
+    std.algebra.string_contains(s: r, pattern: "hostname_allocation"))
 }
 
 test fn witness_the_baseboard_row_is_held_in_the_right_home() -> Bool {
-  string_contains(s: text(supermicro_h11ssl_unit3_baseboard_row_standing.home), pattern: "gunbc.fleet.fleet_intent")
+  std.algebra.string_contains(s: text(gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_baseboard_row_standing.home), pattern: "gunbc.fleet.fleet_intent")
 }
 
 test fn witness_the_edge_hold_is_attributed_without_ruling_authority() -> Bool {
-  match h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.kind {
-    SuspectedCapabilityGap { model: _, requirement: owed, standing: _ } =>
-      string_contains(s: text(owed), pattern: "lane instruction")
-        && string_contains(s: text(owed), pattern: "smart-crane-730")
-        && string_contains(s: text(owed), pattern: "srv15_host_nic_observation")
-        && string_contains(s: text(owed), pattern: "bring-up plan")
-        && !(string_contains(s: text(owed), pattern: "design_ruling::srv4_edge_apply_held"))
-    SuspectedFork { authorities: _ } => false
+  match gunbc.integration_concern.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.kind {
+    gunbc.integration_concern.SuspectedCapabilityGap { model: _, requirement: owed, standing: _ } =>
+      std.algebra.string_contains(s: text(owed), pattern: "lane instruction")
+        && std.algebra.string_contains(s: text(owed), pattern: "smart-crane-730")
+        && std.algebra.string_contains(s: text(owed), pattern: "srv15_host_nic_observation")
+        && std.algebra.string_contains(s: text(owed), pattern: "bring-up plan")
+        && !(std.algebra.string_contains(s: text(owed), pattern: "design_ruling::srv4_edge_apply_held"))
+    gunbc.integration_concern.SuspectedFork { authorities: _ } => false
   }
 }
 
 test fn witness_a_sighting_records_the_hold_as_a_lane_instruction() -> Bool {
-  let concern = h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model
-  length(concern.sightings.tail) == 4
+  let concern = gunbc.integration_concern.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model.h11ssl_unit3_hand_staged_edge_artifacts_have_no_place_in_the_edge_model
+  std.algebra.length(concern.sightings.tail) == 4
     && any_sighting_account_mentions(sightings: concern.sightings, wants: "NOT entered in gunbc.design_ruling")
     && any_sighting_account_mentions(sightings: concern.sightings, wants: "smart-crane-730")
 }
 
 test fn witness_the_edge_residue_row_splits_three_artifacts_by_state() -> Bool {
-  let row = supermicro_h11ssl_unit3_edge_residue_2026_11_19
-  any(row.paths_named, p => string_contains(s: text(p), pattern: "staging/withdrawn-h11new"))
-    && any(row.paths_named, p => string_contains(s: text(p), pattern: "http/seed/"))
-    && string_contains(s: text(row.account), pattern: "stale-install-files=removed")
-    && string_contains(s: text(row.account), pattern: "THE INSTALL ENTRY SURVIVES")
-    && string_contains(s: text(row.account), pattern: "never contains the strings h11new or withdrawn")
-    && string_contains(s: text(row.receipt_label), pattern: "fleet-converge run 44249605412")
-    && string_contains(s: text(row.read_obligation), pattern: "no file under staging/")
-    && string_contains(s: text(row.read_obligation), pattern: "the operator's to authorize")
+  let row = gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_edge_residue_2026_11_19
+  any(row.paths_named, p => std.algebra.string_contains(s: text(p), pattern: "staging/withdrawn-h11new"))
+    && any(row.paths_named, p => std.algebra.string_contains(s: text(p), pattern: "http/seed/"))
+    && std.algebra.string_contains(s: text(row.account), pattern: "stale-install-files=removed")
+    && std.algebra.string_contains(s: text(row.account), pattern: "THE INSTALL ENTRY SURVIVES")
+    && std.algebra.string_contains(s: text(row.account), pattern: "never contains the strings h11new or withdrawn")
+    && std.algebra.string_contains(s: text(row.receipt_label), pattern: "fleet-converge run 44249605412")
+    && std.algebra.string_contains(s: text(row.read_obligation), pattern: "no file under staging/")
+    && std.algebra.string_contains(s: text(row.read_obligation), pattern: "the operator's to authorize")
 }
 
 fn this_unit_is_enrolled() -> Bool {
-  fleet_enrollments.any(e => host_identity_eq(a: e.host, b: operator_host_e2d4b7))
+  gunbc.fleet.fleet_enrollment.fleet_enrollments.any(e => product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7))
 }
 
 fn this_unit_reaches_as_refused() -> Bool {
-  fleet_enrollments.any(e =>
-    host_identity_eq(a: e.host, b: operator_host_e2d4b7)
+  gunbc.fleet.fleet_enrollment.fleet_enrollments.any(e =>
+    product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
       && match e.reach_policy {
-           HostKeyLoginRefused { reason: _ } => true
-           HostKeyLoginAdmitted { evidence: _ } => false
+           gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: _ } => true
+           gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: _ } => false
          })
 }
 
 fn reach_gate_is_open_for_this_unit() -> Bool {
-  match host_reach_admission_for_fleet_host(host: operator_host_e2d4b7) {
-    HostReachAdmitted => true
-    HostReachRefused { host: _, reason: _ } => false
+  match gunbc.runner.runner_connectivity_recovery.host_reach_admission_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+    gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => true
+    gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: _, reason: _ } => false
   }
 }
 
 fn the_no_read_row_stands_open() -> Bool {
-  match h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.disposition {
-    Open => true
+  match gunbc.integration_concern.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.disposition {
+    gunbc.integration_concern.Open => true
     _ => false
   }
 }
 
 fn the_no_read_row_is_integrated() -> Bool {
-  match h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.disposition {
-    Integrated { evidence: _ } => true
+  match gunbc.integration_concern.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.disposition {
+    gunbc.integration_concern.Integrated { evidence: _ } => true
     _ => false
   }
 }
 
-fn evidence_cites_digest(e: SightingEvidence, hex: String) -> Bool {
+fn evidence_cites_digest(e: gunbc.integration_concern.SightingEvidence, hex: String) -> Bool {
   match e {
-    CitesArtifact { label: _, sha256: d } => (d.hex as String) == hex
-    CitesDeclaration { declaration: _ } => false
-    CitesHistorical { declaration: _ } => false
+    gunbc.integration_concern.CitesArtifact { label: _, sha256: d } => (d.hex as String) == hex
+    gunbc.integration_concern.CitesDeclaration { declaration: _ } => false
+    gunbc.integration_concern.CitesHistorical { declaration: _ } => false
   }
 }
 
-fn sighting_cites_digest(s: ConcernSighting, hex: String) -> Bool {
+fn sighting_cites_digest(s: gunbc.integration_concern.ConcernSighting, hex: String) -> Bool {
   evidence_cites_digest(e: s.evidence.head, hex: hex) || s.evidence.tail.any(e => evidence_cites_digest(e: e, hex: hex))
 }
 
 fn register_cites_receipt_digest(hex: String) -> Bool {
-  let concern = h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat
+  let concern = gunbc.integration_concern.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat.h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat
   sighting_cites_digest(s: concern.sightings.head, hex: hex) || concern.sightings.tail.any(s => sighting_cites_digest(s: s, hex: hex))
 }
 
 fn this_unit_is_on_the_receipt_arm_the_register_cites() -> Bool {
-  fleet_enrollments.any(e =>
-    host_identity_eq(a: e.host, b: operator_host_e2d4b7)
+  gunbc.fleet.fleet_enrollment.fleet_enrollments.any(e =>
+    product.host_identity.host_identity_eq(a: e.host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
       && match e.reach_policy {
-           HostKeyLoginRefused { reason: _ } => false
-           HostKeyLoginAdmitted { evidence: ev } => match ev {
-             AdmittedByFleetRead { receipt: r } => register_cites_receipt_digest(hex: r.artifact_sha256 as String)
-             AdmittedBeforeReceipts { row: _ } => false
+           gunbc.fleet.fleet_enrollment.HostKeyLoginRefused { reason: _ } => false
+           gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: ev } => match ev {
+             gunbc.fleet.fleet_enrollment.AdmittedByFleetRead { receipt: r } => register_cites_receipt_digest(hex: r.artifact_sha256 as String)
+             gunbc.fleet.fleet_enrollment.AdmittedBeforeReceipts { row: _ } => false
            }
          })
 }
@@ -543,56 +456,56 @@ test fn an_opened_gate_dissolves_the_no_read_row_or_reds() -> Bool {
 }
 
 test fn the_roster_concern_carries_the_hand_placement_and_stays_open() -> Bool {
-  let concern = h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster
-  length(concern.sightings.tail) > 0
+  let concern = gunbc.integration_concern.h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster.h11ssl_unit3_hand_install_route_seeded_no_fleet_authorized_keys_roster
+  std.algebra.length(concern.sightings.tail) > 0
     && concern.affected.tail.any(d =>
       (d.module_path as String) == "gunbc.integration_concern"
         && (d.decl_name as String) == "h11ssl_unit3_host_key_login_admits_on_no_read_the_fleet_can_repeat")
-    && match concern.disposition { Open => true _ => false }
+    && match concern.disposition { gunbc.integration_concern.Open => true _ => false }
 }
 
-fn fan_row_belongs_to_this_unit(row: HostFanTachExpectation) -> Bool {
-  host_identity_eq(a: row.host, b: operator_host_e2d4b7)
+fn fan_row_belongs_to_this_unit(row: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation) -> Bool {
+  product.host_identity.host_identity_eq(a: row.host, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
 }
 
 test fn the_fan_duty_stays_reported_and_the_fleet_holds_no_fan_row_for_this_host() -> Bool {
-  match supermicro_h11ssl_unit3_fan_zone_duty_needed_reported.standing {
-    TranscribedUncited { read_obligation: _ } => true
-    ObservedByReceipt { observed: _ } => true
-    CitedToAuthority { authority: _ } => false
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_fan_zone_duty_needed_reported.standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => true
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
   }
-    && match supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported.standing {
-         TranscribedUncited { read_obligation: _ } => true
-         ObservedByReceipt { observed: _ } => true
-         CitedToAuthority { authority: _ } => false
+    && match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_fan_zone_duty_after_power_off_reported.standing {
+         extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
+         extdeps.external_authority.ObservedByReceipt { observed: _ } => true
+         extdeps.external_authority.CitedToAuthority { authority: _ } => false
        }
-    && !fleet_fan_tach_expectations.any(fan_row_belongs_to_this_unit)
+    && !gunbc.fleet.fleet_fan_tach_expectation.fleet_fan_tach_expectations.any(fan_row_belongs_to_this_unit)
 }
 
 test fn the_fan_requirement_is_registered_against_the_fan_layer() -> Bool {
-  let gap = h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer
+  let gap = gunbc.integration_concern.h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer.h11ssl_unit3_fan_duty_floor_has_no_home_in_the_fan_layer
   match gap.kind {
-    SuspectedCapabilityGap { model: model, requirement: _, standing: standing } =>
+    gunbc.integration_concern.SuspectedCapabilityGap { model: model, requirement: _, standing: standing } =>
       (model.module_path as String) == "gunbc.fleet.fleet_fan_tach_expectation"
         && (model.decl_name as String) == "fleet_fan_tach_expectations"
         && match standing {
-             RequirementUnestablished { decided_by: _ } => true
-             RequirementEstablished { by: _ } => false
+             gunbc.integration_concern.RequirementUnestablished { decided_by: _ } => true
+             gunbc.integration_concern.RequirementEstablished { by: _ } => false
            }
-    SuspectedFork { authorities: _ } => false
+    gunbc.integration_concern.SuspectedFork { authorities: _ } => false
   }
-    && match gap.disposition { Open => true _ => false }
+    && match gap.disposition { gunbc.integration_concern.Open => true _ => false }
 }
 
-fn known_hosts_holds_this_host(host: ComputeHost) -> Bool {
-  (host.identity as String) == (operator_host_e2d4b7 as String)
+fn known_hosts_holds_this_host(host: gunbc.fleet.fleet_intent.ComputeHost) -> Bool {
+  (host.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String)
 }
 
 test fn the_supply_row_is_stated_while_the_join_to_fleet_work_is_held_open() -> Bool {
-  (supermicro_h11ssl_unit3_host.identity as String) == (operator_host_e2d4b7 as String)
-    && !fleet_intent_known_hosts.any(known_hosts_holds_this_host)
-    && match h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population.disposition {
-         Open => true
+  (gunbc.fleet.fleet_intent.supermicro_h11ssl_unit3_host.identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String)
+    && !gunbc.fleet.fleet_intent.fleet_intent_known_hosts.any(known_hosts_holds_this_host)
+    && match gunbc.integration_concern.h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population.h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population.disposition {
+         gunbc.integration_concern.Open => true
          _ => false
        }
 }

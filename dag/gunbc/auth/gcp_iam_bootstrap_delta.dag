@@ -1,59 +1,39 @@
 module gunbc.auth.gcp_iam_bootstrap_delta
 
-import std.types { String, NonEmptyStr, List, Bool, Secret }
-import std.list { distinct_by_key }
-import std.optional { Present, Absent }
-import extdeps.cloud.gcp.iam { GcpPolicy, GcpBinding, GcpIamBindingCell, gcp_cell_in, gcp_policy_cells, gcp_policy_from_wire }
-import extdeps.cloud.gcp.errors {
-  GcpParentReadStanding, GcpCallerReadsParentChildren, GcpCallerCannotReadParent,
-  GcpAbsentResourceAnswer, GcpAbsentAnswersPermissionDenied, GcpAbsentAnswersNotFound, gcp_absent_resource_answer,
-}
-import extdeps.transports.rest { RestRefusal, RestAnswered, RestRefused }
-import extdeps.cloud.gcp.iam_admin
-import extdeps.cloud.gcp.secret_manager
-import extdeps.cloud.gcp.storage
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_id }
-import gunbc.auth.dedicated_federation_provision { outcome_is_not_found, outcome_is_forbidden, rest_refusal_text }
-import gunbc.auth.gcp_iam_converge { same_key_set }
-import gunbc.auth.gcp_iam_bootstrap_model {
-  IamBootstrapRole, BootstrapObservePool, BootstrapObserveAccount, BootstrapObserveSecret, BootstrapObserveBucket, BootstrapBucket, iam_bootstrap_role_permissions,
-  IamBootstrapResource, BootstrapProject, BootstrapPool, BootstrapAccount, BootstrapSecret, IamBootstrapBinding,
-  iam_bootstrap_capability_bindings, iam_bootstrap_resource_key, delta_owned,
-}
 
 type ObserverReach
   = ObserverReadsPolicy
   | ObserverReadsSubjectOnly
   | ObserverHoldsNothing
 
-fn observer_role_for(subject: IamBootstrapResource) -> IamBootstrapRole? {
+fn observer_role_for(subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource) -> gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapRole? {
   match subject {
-    BootstrapProject => none
-    BootstrapPool { pool: _ } => Present { value: BootstrapObservePool }
-    BootstrapAccount { account: _ } => Present { value: BootstrapObserveAccount }
-    BootstrapSecret { secret: _ } => Present { value: BootstrapObserveSecret }
-    BootstrapBucket { bucket: _ } => Present { value: BootstrapObserveBucket }
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => none
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => std.optional.Present { value: gunbc.auth.gcp_iam_bootstrap_model.BootstrapObservePool }
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => std.optional.Present { value: gunbc.auth.gcp_iam_bootstrap_model.BootstrapObserveAccount }
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: _ } => std.optional.Present { value: gunbc.auth.gcp_iam_bootstrap_model.BootstrapObserveSecret }
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapBucket { bucket: _ } => std.optional.Present { value: gunbc.auth.gcp_iam_bootstrap_model.BootstrapObserveBucket }
   }
 }
 
-fn observer_reach(subject: IamBootstrapResource) -> ObserverReach {
+fn observer_reach(subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource) -> ObserverReach {
   match observer_role_for(subject: subject) {
-    Absent => ObserverHoldsNothing
-    Present { value: role } =>
-      if any(iam_bootstrap_role_permissions(role: role), p => ends_with(s: p, suffix: ".getIamPolicy")) { ObserverReadsPolicy } else { ObserverReadsSubjectOnly }
+    std.optional.Absent => ObserverHoldsNothing
+    std.optional.Present { value: role } =>
+      if any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_role_permissions(role: role), p => ends_with(s: p, suffix: ".getIamPolicy")) { ObserverReadsPolicy } else { ObserverReadsSubjectOnly }
   }
 }
 
-fn observer_project_standing() -> GcpParentReadStanding {
-  match observer_reach(subject: BootstrapProject) {
-    ObserverHoldsNothing => GcpCallerCannotReadParent
-    ObserverReadsSubjectOnly => GcpCallerReadsParentChildren
-    ObserverReadsPolicy => GcpCallerReadsParentChildren
+fn observer_project_standing() -> extdeps.cloud.gcp.errors.GcpParentReadStanding {
+  match observer_reach(subject: gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject) {
+    ObserverHoldsNothing => extdeps.cloud.gcp.errors.GcpCallerCannotReadParent
+    ObserverReadsSubjectOnly => extdeps.cloud.gcp.errors.GcpCallerReadsParentChildren
+    ObserverReadsPolicy => extdeps.cloud.gcp.errors.GcpCallerReadsParentChildren
   }
 }
 
 type BootstrapSubjectReading
-  = SubjectPolicyRead { policy: GcpPolicy }
+  = SubjectPolicyRead { policy: extdeps.cloud.gcp.iam.GcpPolicy }
   | SubjectPolicyUnpublished
   | SubjectAnswered
   | SubjectPermissionDenied { cause: String }
@@ -62,7 +42,7 @@ type BootstrapSubjectReading
   | SubjectUnobservable
 
 type BootstrapSubjectObservation {
-  subject: IamBootstrapResource
+  subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource
   reading: BootstrapSubjectReading
 }
 
@@ -73,65 +53,65 @@ type BootstrapSubjectStanding
   | SubjectAbsentOrUnboundCannotTell { cause: String }
 
 type SubjectNotBootstrapped {
-  subject: IamBootstrapResource
+  subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource
   standing: BootstrapSubjectStanding
-  missing: List<IamBootstrapBinding>
+  missing: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding>
 }
 
 type BootstrapDelta
-  = BootstrapObserved { root_residual: List<IamBootstrapBinding> }
-  | BootstrapDeltaRequired { subjects: List<SubjectNotBootstrapped>, root_residual: List<IamBootstrapBinding> }
-  | BootstrapDeltaRefused { reasons: List<String> }
+  = BootstrapObserved { root_residual: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding> }
+  | BootstrapDeltaRequired { subjects: std.types.List<SubjectNotBootstrapped>, root_residual: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding> }
+  | BootstrapDeltaRefused { reasons: std.types.List<String> }
 
-fn binding_subject_key(b: IamBootstrapBinding) -> String {
-  iam_bootstrap_resource_key(resource: b.resource)
+fn binding_subject_key(b: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding) -> String {
+  gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: b.resource)
 }
 
-fn roster_subjects(roster: List<IamBootstrapBinding>) -> List<IamBootstrapResource> {
-  map(distinct_by_key(xs: roster, key: b => binding_subject_key(b: b)), b => b.resource)
+fn roster_subjects(roster: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding>) -> std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource> {
+  map(std.list.distinct_by_key(xs: roster, key: b => binding_subject_key(b: b)), b => b.resource)
 }
 
-fn subject_cells(roster: List<IamBootstrapBinding>, subject: IamBootstrapResource) -> List<IamBootstrapBinding> {
-  let k = iam_bootstrap_resource_key(resource: subject)
+fn subject_cells(roster: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding>, subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource) -> std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding> {
+  let k = gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: subject)
   filter(roster, b => binding_subject_key(b: b) == k)
 }
 
 type SubjectClassification
   = SubjectEstablished
-  | SubjectRootResidual { cells: List<IamBootstrapBinding> }
+  | SubjectRootResidual { cells: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding> }
   | SubjectMissing { classified: SubjectNotBootstrapped }
   | SubjectRefused { reason: String }
 
-fn classify_bootstrap_subject(roster: List<IamBootstrapBinding>, o: BootstrapSubjectObservation) -> SubjectClassification {
+fn classify_bootstrap_subject(roster: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding>, o: BootstrapSubjectObservation) -> SubjectClassification {
   let cells = subject_cells(roster: roster, subject: o.subject)
-  let key = iam_bootstrap_resource_key(resource: o.subject)
+  let key = gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: o.subject)
   match o.reading {
     SubjectPolicyRead { policy } => {
-      let missing = filter(cells, b => !gcp_cell_in(c: b.cell, xs: gcp_policy_cells(p: policy)))
+      let missing = filter(cells, b => !extdeps.cloud.gcp.iam.gcp_cell_in(c: b.cell, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: policy)))
       if count(missing) == 0 { SubjectEstablished }
       else { SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectUnbound, missing: missing } } }
     }
     SubjectAnswered => SubjectRefused { reason: concat(key, ": answered without its policy, so its cells are unverifiable; refusing rather than counting them converged") }
     SubjectUnobservable => match observer_reach(subject: o.subject) {
-      ObserverHoldsNothing => if all(cells, b => !delta_owned(b: b)) { SubjectRootResidual { cells: cells } }
+      ObserverHoldsNothing => if all(cells, b => !gunbc.auth.gcp_iam_bootstrap_model.delta_owned(b: b)) { SubjectRootResidual { cells: cells } }
         else { SubjectRefused { reason: concat(key, ": unobservable, yet it carries a delta cell; refusing rather than dropping it") } }
       ObserverReadsSubjectOnly => SubjectRefused { reason: concat(key, ": not observed, though the observer is bound on it") }
       ObserverReadsPolicy => SubjectRefused { reason: concat(key, ": not observed, though the observer is bound on it") }
     }
     SubjectPolicyUnpublished => SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectUnpublished, missing: cells } }
     SubjectNotFound => SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectAbsent, missing: cells } }
-    SubjectPermissionDenied { cause } => match gcp_absent_resource_answer(parent: observer_project_standing()) {
-      GcpAbsentAnswersNotFound => SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectUnbound, missing: cells } }
-      GcpAbsentAnswersPermissionDenied => SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectAbsentOrUnboundCannotTell { cause: cause }, missing: cells } }
+    SubjectPermissionDenied { cause } => match extdeps.cloud.gcp.errors.gcp_absent_resource_answer(parent: observer_project_standing()) {
+      extdeps.cloud.gcp.errors.GcpAbsentAnswersNotFound => SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectUnbound, missing: cells } }
+      extdeps.cloud.gcp.errors.GcpAbsentAnswersPermissionDenied => SubjectMissing { classified: SubjectNotBootstrapped { subject: o.subject, standing: SubjectAbsentOrUnboundCannotTell { cause: cause }, missing: cells } }
     }
     SubjectUnreadable { cause } => SubjectRefused { reason: join([key, ": unreadable: ", cause], "") }
   }
 }
 
-fn bootstrap_delta_over(roster: List<IamBootstrapBinding>, observations: List<BootstrapSubjectObservation>) -> BootstrapDelta {
-  let declared = map(roster_subjects(roster: roster), s => iam_bootstrap_resource_key(resource: s))
-  let observed = map(observations, o => iam_bootstrap_resource_key(resource: o.subject))
-  if !same_key_set(a: declared, b: observed) {
+fn bootstrap_delta_over(roster: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding>, observations: std.types.List<BootstrapSubjectObservation>) -> BootstrapDelta {
+  let declared = map(roster_subjects(roster: roster), s => gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: s))
+  let observed = map(observations, o => gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: o.subject))
+  if !gunbc.auth.gcp_iam_converge.same_key_set(a: declared, b: observed) {
     BootstrapDeltaRefused { reasons: ["the subject observations are not exactly the bootstrap roster's subjects"] }
   } else {
     let classes = map(observations, o => classify_bootstrap_subject(roster: roster, o: o))
@@ -144,8 +124,8 @@ fn bootstrap_delta_over(roster: List<IamBootstrapBinding>, observations: List<Bo
   }
 }
 
-fn bootstrap_delta(observations: List<BootstrapSubjectObservation>) -> BootstrapDelta {
-  bootstrap_delta_over(roster: iam_bootstrap_capability_bindings(), observations: observations)
+fn bootstrap_delta(observations: std.types.List<BootstrapSubjectObservation>) -> BootstrapDelta {
+  bootstrap_delta_over(roster: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_capability_bindings(), observations: observations)
 }
 
 fn subject_standing_text(s: BootstrapSubjectStanding) -> String {
@@ -158,58 +138,58 @@ fn subject_standing_text(s: BootstrapSubjectStanding) -> String {
 }
 
 fn subject_not_bootstrapped_text(s: SubjectNotBootstrapped) -> String {
-  join(["SubjectNotBootstrapped ", iam_bootstrap_resource_key(resource: s.subject), " (", subject_standing_text(s: s.standing), "): ",
+  join(["SubjectNotBootstrapped ", gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: s.subject), " (", subject_standing_text(s: s.standing), "): ",
     to_string(count(s.missing)), " missing cell(s): ", join(map(s.missing, b => concat(b.cell.role, concat(" to ", b.cell.member))), "; ")], "")
 }
 
-fn pool_policy_reading(bindings: List<GcpBinding>?, etag: String?) -> BootstrapSubjectReading {
+fn pool_policy_reading(bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String?) -> BootstrapSubjectReading {
   match etag {
-    Present { value: e } => if e != "" { SubjectPolicyRead { policy: gcp_policy_from_wire(bindings: bindings, etag: e, version: none) } }
+    std.optional.Present { value: e } => if e != "" { SubjectPolicyRead { policy: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: bindings, etag: e, version: none) } }
       else { unpublished_or_unreadable(bindings: bindings) }
-    Absent => unpublished_or_unreadable(bindings: bindings)
+    std.optional.Absent => unpublished_or_unreadable(bindings: bindings)
   }
 }
 
-fn unpublished_or_unreadable(bindings: List<GcpBinding>?) -> BootstrapSubjectReading {
+fn unpublished_or_unreadable(bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?) -> BootstrapSubjectReading {
   match bindings {
-    Absent => SubjectPolicyUnpublished
-    Present { value: rows } => if count(rows) == 0 { SubjectPolicyUnpublished } else { SubjectUnreadable { cause: "the pool policy carries bindings but no etag; no unfenced write is admitted over them" } }
+    std.optional.Absent => SubjectPolicyUnpublished
+    std.optional.Present { value: rows } => if count(rows) == 0 { SubjectPolicyUnpublished } else { SubjectUnreadable { cause: "the pool policy carries bindings but no etag; no unfenced write is admitted over them" } }
   }
 }
 
-fn subject_reading_of_refusal(refusal: RestRefusal) -> BootstrapSubjectReading {
-  if outcome_is_not_found(o: refusal) { SubjectNotFound }
-  else if outcome_is_forbidden(o: refusal) { SubjectPermissionDenied { cause: rest_refusal_text(o: refusal) } }
-  else { SubjectUnreadable { cause: rest_refusal_text(o: refusal) } }
+fn subject_reading_of_refusal(refusal: extdeps.transports.rest.RestRefusal) -> BootstrapSubjectReading {
+  if gunbc.auth.dedicated_federation_provision.outcome_is_not_found(o: refusal) { SubjectNotFound }
+  else if gunbc.auth.dedicated_federation_provision.outcome_is_forbidden(o: refusal) { SubjectPermissionDenied { cause: gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal) } }
+  else { SubjectUnreadable { cause: gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal) } }
 }
 
-fn observe_bootstrap_subject(subject: IamBootstrapResource, token: Secret) -> BootstrapSubjectObservation {
+fn observe_bootstrap_subject(subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource, token: Secret) -> BootstrapSubjectObservation {
   let reading = match subject {
-    BootstrapProject => SubjectUnobservable
-    BootstrapPool { pool } =>
-      match gcp.IamAdmin.GetWorkloadIdentityPoolIamPolicy(access_token: token, project_id: fleet_secrets_project_id, pool_id: pool) {
-        RestAnswered { answer: r } => pool_policy_reading(bindings: r.bindings, etag: r.etag)
-        RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => SubjectUnobservable
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool } =>
+      match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.GetWorkloadIdentityPoolIamPolicy(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_id, pool_id: pool) {
+        extdeps.transports.rest.RestAnswered { answer: r } => pool_policy_reading(bindings: r.bindings, etag: r.etag)
+        extdeps.transports.rest.RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
       }
-    BootstrapAccount { account } =>
-      match gcp.IamAdmin.GetServiceAccountIamPolicy(access_token: token, project_id: fleet_secrets_project_id, service_account: account) {
-        RestAnswered { answer: r } => SubjectPolicyRead { policy: gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
-        RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account } =>
+      match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.GetServiceAccountIamPolicy(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_id, service_account: account) {
+        extdeps.transports.rest.RestAnswered { answer: r } => SubjectPolicyRead { policy: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
+        extdeps.transports.rest.RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
       }
-    BootstrapSecret { secret } =>
-      match gcp.SecretManager.GetSecretIamPolicy(access_token: token, project_id: fleet_secrets_project_id, secret: secret) {
-        RestAnswered { answer: r } => SubjectPolicyRead { policy: gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
-        RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret } =>
+      match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.GetSecretIamPolicy(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_id, secret: secret) {
+        extdeps.transports.rest.RestAnswered { answer: r } => SubjectPolicyRead { policy: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
+        extdeps.transports.rest.RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
       }
-    BootstrapBucket { bucket } =>
-      match gcp.Storage.GetBucketIamPolicy(access_token: token, bucket: bucket) {
-        RestAnswered { answer: r } => SubjectPolicyRead { policy: gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
-        RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapBucket { bucket } =>
+      match extdeps.cloud.gcp.storage.gcp.Storage.GetBucketIamPolicy(access_token: token, bucket: bucket) {
+        extdeps.transports.rest.RestAnswered { answer: r } => SubjectPolicyRead { policy: extdeps.cloud.gcp.iam.gcp_policy_from_wire(bindings: r.bindings, etag: r.etag, version: r.version) }
+        extdeps.transports.rest.RestRefused { refusal } => subject_reading_of_refusal(refusal: refusal)
       }
   }
   BootstrapSubjectObservation { subject: subject, reading: reading }
 }
 
 fn observe_bootstrap_delta(token: Secret) -> BootstrapDelta {
-  bootstrap_delta(observations: map(roster_subjects(roster: iam_bootstrap_capability_bindings()), s => observe_bootstrap_subject(subject: s, token: token)))
+  bootstrap_delta(observations: map(roster_subjects(roster: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_capability_bindings()), s => observe_bootstrap_subject(subject: s, token: token)))
 }

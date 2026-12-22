@@ -1,111 +1,68 @@
 module test.claim.review_sheet_format_target_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.decl_ref { decl_ref }
-import extdeps.google.sheets {
-  SpreadsheetRead,
-  SheetsSheetRead,
-  SheetsSheetPropertiesRead,
-  sheets_field_sheet_id,
-  sheets_sheet_id_read,
-}
-import gunbc.review_sheet_tab_locator {
-  ReviewTabStanding,
-  TabLocated,
-  TabAbsent,
-  TabAmbiguous,
-  TabUnreadable,
-  LocatedReviewTab,
-  review_tab_standing_from_classification,
-  ReviewTabCandidate,
-  ClassifiedExactlyOne,
-}
-import gunbc.review_sheet_format_actuator {
-  FormatRequestPlan,
-  FormatRule,
-  FormatPlanned,
-  FormatPlanRefused,
-  standing_admitted_color,
-  RuleTextContains,
-  format_request_plan,
-  review_sheet_format_grid_field_mask,
-  review_sheet_format_meta_field_mask,
-  located_sheet,
-  HeaderRangeStanding,
-  HeaderRangeWire,
-  HeaderRangeUnqualifiable,
-  review_sheet_header_range,
-}
-import gunbc.review_sheet_projection {
-  ci_prospect_sheet_schema,
-  validate_header_schema,
-  ValidatedHeaderSchema,
-  HeaderSchemaValidated,
-  HeaderSchemaRefused,
-}
 
-fn located_tab_for_witness(sheet_id: Int, title: String) -> ReviewTabStanding admit_callers: [
-  decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "plan_sheet_ids_with"),
-  decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "the_header_read_range_is_qualified_by_the_located_tab_title"),
-  decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "a_title_with_a_space_is_quoted_by_the_codec_rather_than_declined"),
-  decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "a_title_with_an_apostrophe_declines_the_range_rather_than_guessing_an_escape")
+fn located_tab_for_witness(sheet_id: Int, title: String) -> gunbc.review_sheet_tab_locator.ReviewTabStanding admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "plan_sheet_ids_with"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "the_header_read_range_is_qualified_by_the_located_tab_title"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "a_title_with_a_space_is_quoted_by_the_codec_rather_than_declined"),
+  std.decl_ref.decl_ref(module_path: "test.claim.review_sheet_format_target_witness", decl_name: "a_title_with_an_apostrophe_declines_the_range_rather_than_guessing_an_escape")
 ] {
-  review_tab_standing_from_classification(
-    spreadsheet_id: "1ciProspectSheetFileId" as NonEmptyStr,
-    classified: ClassifiedExactlyOne {
-      candidate: ReviewTabCandidate { sheet_id: sheet_id, title: title as NonEmptyStr, index: 0 }
+  gunbc.review_sheet_tab_locator.review_tab_standing_from_classification(
+    spreadsheet_id: "1ciProspectSheetFileId" as std.types.NonEmptyStr,
+    classified: gunbc.review_sheet_tab_locator.ClassifiedExactlyOne {
+      candidate: gunbc.review_sheet_tab_locator.ReviewTabCandidate { sheet_id: sheet_id, title: title as std.types.NonEmptyStr, index: 0 }
     },
   )
 }
 
 data witness_located_sheet_id: Int = 1836271154
 
-fn plan_sheet_ids(plan: FormatRequestPlan) -> List<Int> {
+fn plan_sheet_ids(plan: gunbc.review_sheet_format_actuator.FormatRequestPlan) -> std.types.List<Int> {
   [
     plan.freeze.sheet_id, plan.header.sheet_id,
   ] + map(plan.rules, r => r.sheet_id)
 }
 
-fn witness_rules() -> List<FormatRule> {
+fn witness_rules() -> std.types.List<gunbc.review_sheet_format_actuator.FormatRule> {
   map(
     ["Opportunity", "Arbitrage", "Incompatible", "Required", "Replay"],
-    f => FormatRule {
-      column: "Standing" as NonEmptyStr, condition: RuleTextContains { fragment: f }, color: standing_admitted_color()
+    f => gunbc.review_sheet_format_actuator.FormatRule {
+      column: "Standing" as std.types.NonEmptyStr, condition: gunbc.review_sheet_format_actuator.RuleTextContains { fragment: f }, color: gunbc.review_sheet_format_actuator.standing_admitted_color()
     }
   )
 }
 
-fn review_sheet_header_range_for_witness(tab: LocatedReviewTab) -> HeaderRangeStanding {
+fn review_sheet_header_range_for_witness(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab) -> gunbc.review_sheet_format_actuator.HeaderRangeStanding {
   match validated_for_witness() {
-    Present { value: v } => review_sheet_header_range(tab: tab, validated: v)
-    Absent => HeaderRangeUnqualifiable { cause: "the witness schema did not validate" as NonEmptyStr }
+    Present { value: v } => gunbc.review_sheet_format_actuator.review_sheet_header_range(tab: tab, validated: v)
+    Absent => gunbc.review_sheet_format_actuator.HeaderRangeUnqualifiable { cause: "the witness schema did not validate" as std.types.NonEmptyStr }
   }
 }
 
-fn validated_for_witness() -> ValidatedHeaderSchema? {
-  match validate_header_schema(schema: ci_prospect_sheet_schema()) {
-    HeaderSchemaValidated { validated: v } => Present { value: v }
-    HeaderSchemaRefused { refusal: _, reason: _ } => none
+fn validated_for_witness() -> gunbc.review_sheet_projection.ValidatedHeaderSchema? {
+  match gunbc.review_sheet_projection.validate_header_schema(schema: gunbc.review_sheet_projection.ci_prospect_sheet_schema()) {
+    gunbc.review_sheet_projection.HeaderSchemaValidated { validated: v } => Present { value: v }
+    gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: _ } => none
   }
 }
 
-fn plan_sheet_ids_for(sheet_id: Int, title: String) -> List<Int> {
+fn plan_sheet_ids_for(sheet_id: Int, title: String) -> std.types.List<Int> {
   match validated_for_witness() {
     Absent => []
     Present { value: v } => plan_sheet_ids_with(sheet_id: sheet_id, title: title, validated: v)
   }
 }
 
-fn plan_sheet_ids_with(sheet_id: Int, title: String, validated: ValidatedHeaderSchema) -> List<Int> {
+fn plan_sheet_ids_with(sheet_id: Int, title: String, validated: gunbc.review_sheet_projection.ValidatedHeaderSchema) -> std.types.List<Int> {
   match located_tab_for_witness(sheet_id: sheet_id, title: title) {
-    TabLocated { tab: t } =>
-      match format_request_plan(tab: t, validated: validated, rules: witness_rules(), widths: []) {
-        FormatPlanned { plan: p } => plan_sheet_ids(plan: p)
-        FormatPlanRefused { cause: _ } => []
+    gunbc.review_sheet_tab_locator.TabLocated { tab: t } =>
+      match gunbc.review_sheet_format_actuator.format_request_plan(tab: t, validated: validated, rules: witness_rules(), widths: []) {
+        gunbc.review_sheet_format_actuator.FormatPlanned { plan: p } => plan_sheet_ids(plan: p)
+        gunbc.review_sheet_format_actuator.FormatPlanRefused { cause: _ } => []
       }
-    TabAbsent => []
-    TabAmbiguous { candidates: _ } => []
-    TabUnreadable { cause: _ } => []
+    gunbc.review_sheet_tab_locator.TabAbsent => []
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => []
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: _ } => []
   }
 }
 
@@ -124,47 +81,47 @@ test fn the_witness_sheet_id_is_not_the_first_sheet_index_the_formatter_used_to_
 
 test fn the_header_read_range_is_qualified_by_the_located_tab_title() -> Bool {
   match located_tab_for_witness(sheet_id: witness_located_sheet_id, title: "Prospects2026") {
-    TabLocated { tab: t } =>
+    gunbc.review_sheet_tab_locator.TabLocated { tab: t } =>
       match review_sheet_header_range_for_witness(tab: t) {
-        HeaderRangeWire { range: r } => r == "'Prospects2026'!A1:Q1"
-        HeaderRangeUnqualifiable { cause: _ } => false
+        gunbc.review_sheet_format_actuator.HeaderRangeWire { range: r } => r == "'Prospects2026'!A1:Q1"
+        gunbc.review_sheet_format_actuator.HeaderRangeUnqualifiable { cause: _ } => false
       }
-    TabAbsent => false
-    TabAmbiguous { candidates: _ } => false
-    TabUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.TabAbsent => false
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: _ } => false
   }
 }
 
 test fn a_title_with_a_space_is_quoted_by_the_codec_rather_than_declined() -> Bool {
   match located_tab_for_witness(sheet_id: witness_located_sheet_id, title: "Prospects 2026") {
-    TabLocated { tab: t } =>
+    gunbc.review_sheet_tab_locator.TabLocated { tab: t } =>
       match review_sheet_header_range_for_witness(tab: t) {
-        HeaderRangeWire { range: r } => r == "'Prospects 2026'!A1:Q1"
-        HeaderRangeUnqualifiable { cause: _ } => false
+        gunbc.review_sheet_format_actuator.HeaderRangeWire { range: r } => r == "'Prospects 2026'!A1:Q1"
+        gunbc.review_sheet_format_actuator.HeaderRangeUnqualifiable { cause: _ } => false
       }
-    TabAbsent => false
-    TabAmbiguous { candidates: _ } => false
-    TabUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.TabAbsent => false
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: _ } => false
   }
 }
 
 test fn a_title_with_an_apostrophe_declines_the_range_rather_than_guessing_an_escape() -> Bool {
   match located_tab_for_witness(sheet_id: witness_located_sheet_id, title: "Jon's Data") {
-    TabLocated { tab: t } =>
+    gunbc.review_sheet_tab_locator.TabLocated { tab: t } =>
       match review_sheet_header_range_for_witness(tab: t) {
-        HeaderRangeUnqualifiable { cause: c } => string_contains(s: c as String, pattern: "apostrophe")
-        HeaderRangeWire { range: _ } => false
+        gunbc.review_sheet_format_actuator.HeaderRangeUnqualifiable { cause: c } => string_contains(s: c as String, pattern: "apostrophe")
+        gunbc.review_sheet_format_actuator.HeaderRangeWire { range: _ } => false
       }
-    TabAbsent => false
-    TabAmbiguous { candidates: _ } => false
-    TabUnreadable { cause: _ } => false
+    gunbc.review_sheet_tab_locator.TabAbsent => false
+    gunbc.review_sheet_tab_locator.TabAmbiguous { candidates: _ } => false
+    gunbc.review_sheet_tab_locator.TabUnreadable { cause: _ } => false
   }
 }
 
-fn sheet_with_properties(sheet_id: Int) -> SheetsSheetRead {
-  SheetsSheetRead {
+fn sheet_with_properties(sheet_id: Int) -> extdeps.google.sheets.SheetsSheetRead {
+  extdeps.google.sheets.SheetsSheetRead {
     properties: Present {
-      value: SheetsSheetPropertiesRead {
+      value: extdeps.google.sheets.SheetsSheetPropertiesRead {
         sheetId: Present { value: sheet_id },
         title: none,
         index: none,
@@ -176,12 +133,12 @@ fn sheet_with_properties(sheet_id: Int) -> SheetsSheetRead {
   }
 }
 
-fn read_of(sheets_read: List<SheetsSheetRead>) -> SpreadsheetRead {
-  SpreadsheetRead { spreadsheetId: none, sheets: Present { value: sheets_read } }
+fn read_of(sheets_read: std.types.List<extdeps.google.sheets.SheetsSheetRead>) -> extdeps.google.sheets.SpreadsheetRead {
+  extdeps.google.sheets.SpreadsheetRead { spreadsheetId: none, sheets: Present { value: sheets_read } }
 }
 
 test fn the_readback_selects_the_sheet_carrying_the_located_id_not_the_first_one() -> Bool {
-  match located_sheet(
+  match gunbc.review_sheet_format_actuator.located_sheet(
     read: read_of(sheets_read: [sheet_with_properties(sheet_id: 0), sheet_with_properties(sheet_id: 918273645)]),
     sheet_id: 918273645,
   ) {
@@ -199,8 +156,8 @@ test fn the_readback_selects_the_sheet_carrying_the_located_id_not_the_first_one
 }
 
 test fn a_response_with_no_properties_locates_no_sheet_rather_than_defaulting_to_the_first() -> Bool {
-  match located_sheet(
-    read: read_of(sheets_read: [SheetsSheetRead { properties: none, data: none, conditionalFormats: none }]),
+  match gunbc.review_sheet_format_actuator.located_sheet(
+    read: read_of(sheets_read: [(extdeps.google.sheets.SheetsSheetRead { properties: none, data: none, conditionalFormats: none })]),
     sheet_id: 918273645,
   ) {
     Absent => true
@@ -209,14 +166,14 @@ test fn a_response_with_no_properties_locates_no_sheet_rather_than_defaulting_to
 }
 
 test fn both_readback_masks_request_the_sheet_id_the_selector_keys_on() -> Bool {
-  string_contains(s: review_sheet_format_grid_field_mask, pattern: sheets_field_sheet_id)
-    && string_contains(s: review_sheet_format_meta_field_mask, pattern: sheets_field_sheet_id)
+  string_contains(s: gunbc.review_sheet_format_actuator.review_sheet_format_grid_field_mask, pattern: extdeps.google.sheets.sheets_field_sheet_id)
+    && string_contains(s: gunbc.review_sheet_format_actuator.review_sheet_format_meta_field_mask, pattern: extdeps.google.sheets.sheets_field_sheet_id)
 }
 
-fn sheet_with_omitted_id() -> SheetsSheetRead {
-  SheetsSheetRead {
+fn sheet_with_omitted_id() -> extdeps.google.sheets.SheetsSheetRead {
+  extdeps.google.sheets.SheetsSheetRead {
     properties: Present {
-      value: SheetsSheetPropertiesRead { sheetId: none, title: none, index: none, gridProperties: none }
+      value: extdeps.google.sheets.SheetsSheetPropertiesRead { sheetId: none, title: none, index: none, gridProperties: none }
     },
     data: none,
     conditionalFormats: none,
@@ -224,18 +181,18 @@ fn sheet_with_omitted_id() -> SheetsSheetRead {
 }
 
 test fn a_tab_zero_workbook_whose_response_omits_the_sheet_id_is_still_located() -> Bool {
-  match located_sheet(read: read_of(sheets_read: [sheet_with_omitted_id()]), sheet_id: 0) {
+  match gunbc.review_sheet_format_actuator.located_sheet(read: read_of(sheets_read: [sheet_with_omitted_id()]), sheet_id: 0) {
     Absent => false
     Present { value: sheet } =>
       match sheet.properties {
         Absent => false
-        Present { value: props } => sheets_sheet_id_read(id: props.sheetId) == 0
+        Present { value: props } => extdeps.google.sheets.sheets_sheet_id_read(id: props.sheetId) == 0
       }
   }
 }
 
 test fn an_omitted_sheet_id_does_not_match_a_non_zero_located_tab() -> Bool {
-  match located_sheet(read: read_of(sheets_read: [sheet_with_omitted_id()]), sheet_id: 918273645) {
+  match gunbc.review_sheet_format_actuator.located_sheet(read: read_of(sheets_read: [sheet_with_omitted_id()]), sheet_id: 918273645) {
     Absent => true
     Present { value: _ } => false
   }

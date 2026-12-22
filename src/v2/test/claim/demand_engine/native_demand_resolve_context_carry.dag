@@ -1,103 +1,74 @@
 module v2.test.claim.demand_engine.native_demand_resolve_context_carry
 
-import v2.compiler.source_root_eval {
-  NativeDemandRun,
-  NativeDemandStepResult,
-  NativeLaneModuleContextRowsDecided,
-  NativeLaneModuleResolution,
-  NativeLaneModuleResolveRowsDecided,
-  NativeLaneModuleResolved,
-  NativeLaneUniverseModule,
-  NativeTestContext,
-  native_demand_prepare_ok,
-  native_demand_prepare_refused,
-  native_demand_resolved_tree,
-  native_demand_run_transition_count,
-  native_demand_schedule_universe_step,
-  native_demand_tested_tree_input,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.judgment_contract { DeclaredInput }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { List }
-import v2.std.text { String }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ndc_a_source: String = "module v2.ndc.a\n\nimport std.types { Bool }\n\nfn a_value(p: Bool) -> Bool { p }\n"
 
 data ndc_b_source: String = "module v2.ndc.b\n\nimport std.types { Bool }\n\nfn b_value(p: Bool) -> Bool { p }\n"
 
-fn ndc_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn ndc_read(source: String, id: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: id,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data ndc_ingest: SourceRootIngest = [
+data ndc_ingest: v2.compiler.source_authority.SourceRootIngest = [
   ndc_read(source: ndc_a_source, id: ^ndc_a_cu, path: "dag/ndc_a.dag"),
   ndc_read(source: ndc_b_source, id: ^ndc_b_cu, path: "dag/ndc_b.dag")
 ]
 
-fn ndc_compiler() -> DeclaredInput {
-  native_demand_tested_tree_input(tree: "ndc-probe")
+fn ndc_compiler() -> std.judgment_contract.DeclaredInput {
+  v2.compiler.source_root_eval.native_demand_tested_tree_input(tree: "ndc-probe")
 }
 
-fn ndc_modules() -> List<NativeLaneUniverseModule> {
+fn ndc_modules() -> std.types.List<v2.compiler.source_root_eval.NativeLaneUniverseModule> {
   [
-    NativeLaneUniverseModule { module: "v2.ndc.a", path: ^ndc_a_cu, declarations: [] },
-    NativeLaneUniverseModule { module: "v2.ndc.b", path: ^ndc_b_cu, declarations: [] }
+    v2.compiler.source_root_eval.NativeLaneUniverseModule { module: "v2.ndc.a", path: ^ndc_a_cu, declarations: [] },
+    v2.compiler.source_root_eval.NativeLaneUniverseModule { module: "v2.ndc.b", path: ^ndc_b_cu, declarations: [] }
   ]
 }
 
-fn ndc_resolved(resolution: NativeLaneModuleResolution) -> Bool {
+fn ndc_resolved(resolution: v2.compiler.source_root_eval.NativeLaneModuleResolution) -> Bool {
   match resolution {
-    NativeLaneModuleResolved { resolved: _ } => true
-    NativeLaneModuleContextRowsDecided { rows: _ } => false
-    NativeLaneModuleResolveRowsDecided { rows: _ } => false
+    v2.compiler.source_root_eval.NativeLaneModuleResolved { resolved: _ } => true
+    v2.compiler.source_root_eval.NativeLaneModuleContextRowsDecided { rows: _ } => false
+    v2.compiler.source_root_eval.NativeLaneModuleResolveRowsDecided { rows: _ } => false
   }
 }
 
-fn ndc_engine_resolved(run: NativeDemandRun, module: String) -> Bool {
-  match native_demand_resolved_tree(engine: run.engine, module: module, compiler: ndc_compiler()) {
-    Absent => false
-    Present { value: resolution } => ndc_resolved(resolution: resolution)
+fn ndc_engine_resolved(run: v2.compiler.source_root_eval.NativeDemandRun, module: String) -> Bool {
+  match v2.compiler.source_root_eval.native_demand_resolved_tree(engine: run.engine, module: module, compiler: ndc_compiler()) {
+    std.optional.Absent => false
+    std.optional.Present { value: resolution } => ndc_resolved(resolution: resolution)
   }
 }
 
-fn ndc_closure_index_present(context: NativeTestContext) -> Bool {
+fn ndc_closure_index_present(context: v2.compiler.source_root_eval.NativeTestContext) -> Bool {
   match context.resolution {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: shared, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: shared, diagnostics: _ } =>
       match shared.closure_declarations {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
-fn ndc_schedule_step() -> Optional<NativeDemandStepResult> {
-  match native_test_context_from_ingest(ingest: ndc_ingest) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: context, diagnostics: _ } =>
+fn ndc_schedule_step() -> std.optional.Optional<v2.compiler.source_root_eval.NativeDemandStepResult> {
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ndc_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       if ndc_closure_index_present(context: context) {
-        optional_absent()
+        std.optional.optional_absent()
       } else {
-        optional_present(value: native_demand_schedule_universe_step(
+        std.optional.optional_present(value: v2.compiler.source_root_eval.native_demand_schedule_universe_step(
           modules: ndc_modules(),
           context: context,
-          refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+          refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
           compiler: ndc_compiler()
         ))
       }
@@ -106,15 +77,15 @@ fn ndc_schedule_step() -> Optional<NativeDemandStepResult> {
 
 test fn two_module_drain_leaves_the_closure_index_present_holds() -> Bool {
   match ndc_schedule_step() {
-    Absent => false
-    Present { value: step } => ndc_closure_index_present(context: step.context)
+    std.optional.Absent => false
+    std.optional.Present { value: step } => ndc_closure_index_present(context: step.context)
   }
 }
 
 test fn two_module_drain_resolves_both_modules_holds() -> Bool {
   match ndc_schedule_step() {
-    Absent => false
-    Present { value: step } =>
+    std.optional.Absent => false
+    std.optional.Present { value: step } =>
       ndc_engine_resolved(run: step.run, module: "v2.ndc.a")
         && ndc_engine_resolved(run: step.run, module: "v2.ndc.b")
   }
@@ -122,10 +93,10 @@ test fn two_module_drain_resolves_both_modules_holds() -> Bool {
 
 test fn two_module_drain_prepare_counts_are_two_ok_zero_refused_holds() -> Bool {
   match ndc_schedule_step() {
-    Absent => false
-    Present { value: step } =>
-      (native_demand_prepare_ok(run: step.run) == 2)
-        && (native_demand_prepare_refused(run: step.run) == 0)
-        && (native_demand_run_transition_count(run: step.run) == 6)
+    std.optional.Absent => false
+    std.optional.Present { value: step } =>
+      (v2.compiler.source_root_eval.native_demand_prepare_ok(run: step.run) == 2)
+        && (v2.compiler.source_root_eval.native_demand_prepare_refused(run: step.run) == 0)
+        && (v2.compiler.source_root_eval.native_demand_run_transition_count(run: step.run) == 6)
   }
 }

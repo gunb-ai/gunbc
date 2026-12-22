@@ -1,48 +1,26 @@
 module gunbc.merge_queue_admission
 
-import std.types { Bool, Int, CommitSha, String, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.github.checks { CheckConclusion, check_conclusion_is_success }
-import extdeps.github.actions { workflow_triggers_admit_merge_group }
-import extdeps.github.rulesets {
-  MergeQueueStanding,
-  NoMergeQueueRule,
-  MergeQueueConfigured,
-  MultipleMergeQueueRules,
-  MergeQueueParametersIncomplete,
-  MergeQueueGroupingStrategy,
-  AllGreenGrouping,
-  HeadGreenGrouping,
-  UnrecognizedGroupingStrategy,
-  BypassActorRosterObservation,
-  BypassRosterObserved,
-  BypassRosterUnavailable,
-  RulesetBypassActor,
-  merge_queue_grouping_strategy_wire_label,
-}
-import gunbc.witness.witness_floor_workflow { witness_floor_triggers }
-import std.optional { Absent, Present }
 
-data merge_queue_admission_rebind: DissolutionCondition = unbound_dissolution(description: "REBIND-OR-DELETE-ON: MAIN-6 lands the BusinessMain source-publication bridge and ordinary publication stops going through GitHub's merge queue. The exact-subject and ordering laws here are about a publication rendezvous, not about GitHub, so they rebind to the bridge's rendezvous; the GitHub-shaped observations (MergeQueueStanding, the merge_group trigger enrolment) delete with the publication path they read. Whichever happens, this module does not survive MAIN-6 unexamined.")
+data merge_queue_admission_rebind: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "REBIND-OR-DELETE-ON: MAIN-6 lands the BusinessMain source-publication bridge and ordinary publication stops going through GitHub's merge queue. The exact-subject and ordering laws here are about a publication rendezvous, not about GitHub, so they rebind to the bridge's rendezvous; the GitHub-shaped observations (MergeQueueStanding, the merge_group trigger enrolment) delete with the publication path they read. Whichever happens, this module does not survive MAIN-6 unexamined.")
 
-data merge_queue_world_half_gap: DissolutionCondition = unbound_dissolution(description: "DISSOLVE-ON: the merge queue is enabled on gunb-ai/gunbc after operator sign-off (gunbc.repo.repo_ruleset desired_merge_queue moves to MergeQueueSignedOff), and one merge_group run of the required aggregate is observed on a queue-built composition -- the run's subject commit equal to the composition GitHub fast-forwards. Until that observation exists, the exact-subject and ordering laws below are established over authored inputs only, and the terminal for this repository is MergeQueueUnconfigured. This gap is why merge_queue_terminal reports a terminal rather than this module asserting one.")
+data merge_queue_world_half_gap: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLVE-ON: the merge queue is enabled on gunb-ai/gunbc after operator sign-off (gunbc.repo.repo_ruleset desired_merge_queue moves to MergeQueueSignedOff), and one merge_group run of the required aggregate is observed on a queue-built composition -- the run's subject commit equal to the composition GitHub fast-forwards. Until that observation exists, the exact-subject and ordering laws below are established over authored inputs only, and the terminal for this repository is MergeQueueUnconfigured. This gap is why merge_queue_terminal reports a terminal rather than this module asserting one.")
 
 type MergeQueueEntry {
   position: Int
   pr_number: Int
-  branch_head_sha: CommitSha
-  composed_commit_sha: CommitSha
-  composed_parent_sha: CommitSha
-  conclusion: CheckConclusion
+  branch_head_sha: std.types.CommitSha
+  composed_commit_sha: std.types.CommitSha
+  composed_parent_sha: std.types.CommitSha
+  conclusion: extdeps.github.checks.CheckConclusion
 }
 
 type ExactSubjectVerdict
   = ExactSubject
-  | SubjectSubstituted { tested: CommitSha, admitted: CommitSha }
+  | SubjectSubstituted { tested: std.types.CommitSha, admitted: std.types.CommitSha }
 
 fn merge_group_exact_subject_verdict(
   entry: MergeQueueEntry,
-  admitted_commit_sha: CommitSha,
+  admitted_commit_sha: std.types.CommitSha,
 ) -> ExactSubjectVerdict {
   if entry.composed_commit_sha == admitted_commit_sha {
     ExactSubject
@@ -52,21 +30,21 @@ fn merge_group_exact_subject_verdict(
 }
 
 type QueueOrderingBreak
-  = QueueHeadNotOnTarget { position: Int, expected_parent: CommitSha, observed_parent: CommitSha }
-  | QueueEntryNotChained { position: Int, expected_parent: CommitSha, observed_parent: CommitSha }
+  = QueueHeadNotOnTarget { position: Int, expected_parent: std.types.CommitSha, observed_parent: std.types.CommitSha }
+  | QueueEntryNotChained { position: Int, expected_parent: std.types.CommitSha, observed_parent: std.types.CommitSha }
   | QueuePositionsNotConsecutive { position: Int, expected: Int }
 
 type QueueChainState {
   index: Int
-  expected_parent: CommitSha
+  expected_parent: std.types.CommitSha
   refusal: QueueOrderingBreak?
 }
 
 fn parent_break(
   index: Int,
   position: Int,
-  expected_parent: CommitSha,
-  observed_parent: CommitSha,
+  expected_parent: std.types.CommitSha,
+  observed_parent: std.types.CommitSha,
 ) -> QueueOrderingBreak {
   if index == 0 {
     QueueHeadNotOnTarget {
@@ -85,13 +63,13 @@ fn parent_break(
 
 fn queue_chain_step(state: QueueChainState, entry: MergeQueueEntry) -> QueueChainState {
   match state.refusal {
-    Present { value: _ } => state
-    Absent =>
+    std.optional.Present { value: _ } => state
+    std.optional.Absent =>
       if entry.position != state.index {
         QueueChainState {
           index: state.index,
           expected_parent: state.expected_parent,
-          refusal: Present { value: QueuePositionsNotConsecutive {
+          refusal: std.optional.Present { value: QueuePositionsNotConsecutive {
             position: entry.position,
             expected: state.index,
           } },
@@ -100,7 +78,7 @@ fn queue_chain_step(state: QueueChainState, entry: MergeQueueEntry) -> QueueChai
         QueueChainState {
           index: state.index,
           expected_parent: state.expected_parent,
-          refusal: Present { value: parent_break(
+          refusal: std.optional.Present { value: parent_break(
             index: state.index,
             position: entry.position,
             expected_parent: state.expected_parent,
@@ -118,7 +96,7 @@ fn queue_chain_step(state: QueueChainState, entry: MergeQueueEntry) -> QueueChai
 }
 
 fn queue_ordering_break(
-  target_tip_sha: CommitSha,
+  target_tip_sha: std.types.CommitSha,
   entries: List<MergeQueueEntry>,
 ) -> QueueOrderingBreak? {
   let walked = fold(
@@ -138,35 +116,35 @@ type GroupingAdmission
 fn first_non_success_position(entries: List<MergeQueueEntry>) -> Int? {
   fold(entries, init: none, f: fn(acc, entry) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        if check_conclusion_is_success(c: entry.conclusion) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if extdeps.github.checks.check_conclusion_is_success(c: entry.conclusion) {
           none
         } else {
-          Present { value: entry.position }
+          std.optional.Present { value: entry.position }
         }
     }
   })
 }
 
 fn grouping_admission(
-  strategy: MergeQueueGroupingStrategy,
+  strategy: extdeps.github.rulesets.MergeQueueGroupingStrategy,
   entries: List<MergeQueueEntry>,
   entry: MergeQueueEntry,
 ) -> GroupingAdmission {
   match strategy {
-    UnrecognizedGroupingStrategy { raw: r } => GroupDeniedStrategyUnrecognized { raw: r }
-    HeadGreenGrouping =>
-      if check_conclusion_is_success(c: entry.conclusion) {
+    extdeps.github.rulesets.UnrecognizedGroupingStrategy { raw: r } => GroupDeniedStrategyUnrecognized { raw: r }
+    extdeps.github.rulesets.HeadGreenGrouping =>
+      if extdeps.github.checks.check_conclusion_is_success(c: entry.conclusion) {
         GroupAdmits
       } else {
         GroupDeniedEntrySelfNotSuccess { position: entry.position }
       }
-    AllGreenGrouping => {
+    extdeps.github.rulesets.AllGreenGrouping => {
       let ahead = filter(entries, e => e.position <= entry.position)
       match first_non_success_position(entries: ahead) {
-        Absent => GroupAdmits
-        Present { value: p } =>
+        std.optional.Absent => GroupAdmits
+        std.optional.Present { value: p } =>
           if p == entry.position {
             GroupDeniedEntrySelfNotSuccess { position: p }
           } else {
@@ -180,19 +158,19 @@ fn grouping_admission(
 type QueueAdmissionVerdict
   = QueueAdmitted
   | QueueDeniedOrderBroken { cause: QueueOrderingBreak }
-  | QueueDeniedSubjectSubstituted { tested: CommitSha, admitted: CommitSha }
+  | QueueDeniedSubjectSubstituted { tested: std.types.CommitSha, admitted: std.types.CommitSha }
   | QueueDeniedGrouping { cause: GroupingAdmission }
 
 fn classify_queue_admission(
-  strategy: MergeQueueGroupingStrategy,
-  target_tip_sha: CommitSha,
+  strategy: extdeps.github.rulesets.MergeQueueGroupingStrategy,
+  target_tip_sha: std.types.CommitSha,
   entries: List<MergeQueueEntry>,
   entry: MergeQueueEntry,
-  admitted_commit_sha: CommitSha,
+  admitted_commit_sha: std.types.CommitSha,
 ) -> QueueAdmissionVerdict {
   match queue_ordering_break(target_tip_sha: target_tip_sha, entries: entries) {
-    Present { value: b } => QueueDeniedOrderBroken { cause: b }
-    Absent =>
+    std.optional.Present { value: b } => QueueDeniedOrderBroken { cause: b }
+    std.optional.Absent =>
       match merge_group_exact_subject_verdict(entry: entry, admitted_commit_sha: admitted_commit_sha) {
         SubjectSubstituted { tested: t, admitted: a } =>
           QueueDeniedSubjectSubstituted { tested: t, admitted: a }
@@ -222,18 +200,18 @@ fn queue_admission_admits(v: QueueAdmissionVerdict) -> Bool {
 type QueueNonexclusiveCause
   = AlwaysBypassActorObserved { actor_type: String, actor_id: Int }
   | PullRequestBypassActorObserved { actor_type: String, actor_id: Int }
-  | BypassRosterNotObserved { reader: NonEmptyStr, cause: NonEmptyStr }
+  | BypassRosterNotObserved { reader: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type MergeQueueTerminal
-  = MergeQueueUnconfigured { reason: NonEmptyStr }
+  = MergeQueueUnconfigured { reason: std.types.NonEmptyStr }
   | MergeQueueOperational { grouping_strategy: String, nonexclusive: QueueNonexclusiveCause }
   | MergeQueueExclusive { grouping_strategy: String }
 
 fn floor_workflow_admits_merge_group() -> Bool {
-  workflow_triggers_admit_merge_group(triggers: witness_floor_triggers())
+  extdeps.github.actions.workflow_triggers_admit_merge_group(triggers: gunbc.witness.witness_floor_workflow.witness_floor_triggers())
 }
 
-fn bypass_actor_cause(actor: RulesetBypassActor) -> QueueNonexclusiveCause {
+fn bypass_actor_cause(actor: extdeps.github.rulesets.RulesetBypassActor) -> QueueNonexclusiveCause {
   if actor.bypass_mode == "pull_request" {
     PullRequestBypassActorObserved { actor_type: actor.actor_type, actor_id: actor.actor_id }
   } else {
@@ -241,32 +219,32 @@ fn bypass_actor_cause(actor: RulesetBypassActor) -> QueueNonexclusiveCause {
   }
 }
 
-fn first_bypass_route(roster: BypassActorRosterObservation) -> QueueNonexclusiveCause? {
+fn first_bypass_route(roster: extdeps.github.rulesets.BypassActorRosterObservation) -> QueueNonexclusiveCause? {
   match roster {
-    BypassRosterUnavailable { reader: rd, cause: c } =>
-      Present { value: BypassRosterNotObserved { reader: rd, cause: c } }
-    BypassRosterObserved { actors: xs } =>
+    extdeps.github.rulesets.BypassRosterUnavailable { reader: rd, cause: c } =>
+      std.optional.Present { value: BypassRosterNotObserved { reader: rd, cause: c } }
+    extdeps.github.rulesets.BypassRosterObserved { actors: xs } =>
       fold(xs, init: none, f: fn(acc, actor) {
         match acc {
-          Present { value: _ } => acc
-          Absent => Present { value: bypass_actor_cause(actor: actor) }
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => std.optional.Present { value: bypass_actor_cause(actor: actor) }
         }
       })
   }
 }
 
 fn merge_queue_terminal(
-  standing: MergeQueueStanding,
-  bypass_roster: BypassActorRosterObservation,
+  standing: extdeps.github.rulesets.MergeQueueStanding,
+  bypass_roster: extdeps.github.rulesets.BypassActorRosterObservation,
 ) -> MergeQueueTerminal {
   match standing {
-    NoMergeQueueRule =>
+    extdeps.github.rulesets.NoMergeQueueRule =>
       MergeQueueUnconfigured { reason: "no merge_queue rule in the live ruleset" }
-    MultipleMergeQueueRules { count: _ } =>
+    extdeps.github.rulesets.MultipleMergeQueueRules { count: _ } =>
       MergeQueueUnconfigured { reason: "more than one merge_queue rule: the live queue configuration is not established" }
-    MergeQueueParametersIncomplete { missing: _ } =>
+    extdeps.github.rulesets.MergeQueueParametersIncomplete { missing: _ } =>
       MergeQueueUnconfigured { reason: "a merge_queue rule is present but its parameters did not arrive complete, so what the queue does is not established" }
-    MergeQueueConfigured {
+    extdeps.github.rulesets.MergeQueueConfigured {
       grouping_strategy: g,
       merge_method: _,
       check_response_timeout: _,
@@ -279,12 +257,12 @@ fn merge_queue_terminal(
         MergeQueueUnconfigured { reason: "the required workflow does not list the merge_group trigger, so its check can never schedule for a queue composition" }
       } else {
         match first_bypass_route(roster: bypass_roster) {
-          Present { value: cause } => MergeQueueOperational {
-            grouping_strategy: merge_queue_grouping_strategy_wire_label(g: g),
+          std.optional.Present { value: cause } => MergeQueueOperational {
+            grouping_strategy: extdeps.github.rulesets.merge_queue_grouping_strategy_wire_label(g: g),
             nonexclusive: cause,
           }
-          Absent =>
-            MergeQueueExclusive { grouping_strategy: merge_queue_grouping_strategy_wire_label(g: g) }
+          std.optional.Absent =>
+            MergeQueueExclusive { grouping_strategy: extdeps.github.rulesets.merge_queue_grouping_strategy_wire_label(g: g) }
         }
       }
   }

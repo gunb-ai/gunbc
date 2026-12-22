@@ -16,6 +16,10 @@ use crate::std_syntax::LiteralValue::LitInt;
 use crate::std_syntax::LiteralValue::*;
 pub use crate::std_types::{container_param_name, SourceSpan};
 pub use crate::std_types::{is_container_type, is_kernel_type};
+use crate::v1_compiler_infer_env::BareOccurrenceBinding::{
+    BareOccurrenceDeclaredInItsFile, BareOccurrenceImportedByName, BareOccurrenceIsKernelName,
+    BareOccurrenceUnbound, BareOccurrenceUndecided,
+};
 use crate::v1_compiler_infer_env::TypeRefMeasureBinding::{
     TypeRefMeasureBound, TypeRefMeasureDisagreesWithProduction, TypeRefMeasureUnbound,
 };
@@ -23,13 +27,13 @@ use crate::v1_compiler_infer_env::UnitVariantPhantomLookup::{
     UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable, UnitVariantPhantomPresent,
 };
 pub use crate::v1_compiler_infer_env::{
-    authored_name, bare_name_miss_diagnostic, declaration_ref_of_declaration_node,
-    env_with_type_variable_bindings, is_recursive_type, is_recursive_type_by_name,
-    is_recursive_type_for, lookup_binding_by_name, lookup_type, lookup_type_by_name,
-    lookup_type_for, lookup_unit_variant_phantom_type, substitute_type_slots,
+    authored_name, bare_name_miss_diagnostic, bare_occurrence_binding,
+    declaration_ref_of_declaration_node, env_with_type_variable_bindings, is_recursive_type,
+    is_recursive_type_by_name, is_recursive_type_for, lookup_binding_by_name, lookup_type,
+    lookup_type_by_name, lookup_type_for, lookup_unit_variant_phantom_type, substitute_type_slots,
     substitute_type_slots_scoped, symbol_index_lookup, type_ref_measure_binding_authority,
-    width_resolution_declaration, TypeBinding, TypeEnv, TypeRefMeasureBinding,
-    UnitVariantContribution, UnitVariantPhantomLookup,
+    width_resolution_declaration, BareOccurrenceBinding, TypeBinding, TypeEnv,
+    TypeRefMeasureBinding, UnitVariantContribution, UnitVariantPhantomLookup,
 };
 pub use crate::v1_compiler_infer_types::{
     child_type_node, is_declared_container_alias_spelling, is_type_expr_annotation,
@@ -187,6 +191,33 @@ pub enum KindInhabitance {
     KindScopeUnavailable,
 }
 
+pub fn parameter_kind_declaration(kind_node: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<Node>> {
+    {
+        let name = crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone());
+        match v1_rt::map_get(
+            &env.symbol_index.file_modules.clone(),
+            kind_node.span.file.clone(),
+        ) {
+            std::option::Option::None => {
+                crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name.clone())
+            }
+            Some(owner) => {
+                if (owner.clone() == env.module_path.clone()) {
+                    crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name.clone())
+                } else {
+                    match (*crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), name.clone(), kind_node.clone())).clone() {
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: d, .. } => Some(d.clone()),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { declaration: d, .. } => Some(d.clone()),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name.clone()),
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUnbound => std::option::Option::None,
+    crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceUndecided => std::option::Option::None,
+}
+                }
+            }
+        }
+    }
+}
+
 pub fn type_arg_kind_inhabitance(
     arg: Rc<Node>,
     kind_node: Rc<Node>,
@@ -207,10 +238,7 @@ pub fn type_arg_kind_inhabitance(
             {
                 KindInhabitance::KindInhabited
             } else {
-                match crate::v1_compiler_infer_env::lookup_type_by_name(
-                    env.clone(),
-                    crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone()),
-                ) {
+                match parameter_kind_declaration(kind_node.clone(), env.clone()) {
                     std::option::Option::None => KindInhabitance::KindDeclarationUnresolved,
                     Some(kind_decl) => {
                         let kind_name = crate::v1_compiler_infer_env::authored_name(
@@ -219,53 +247,89 @@ pub fn type_arg_kind_inhabitance(
                         );
                         let arg_name =
                             crate::v1_compiler_infer_env::authored_name(env.clone(), arg.clone());
-                        if {
-                            let mut __found = false;
-                            for c in kind_decl.children.clone().iter().cloned() {
-                                if (node_authored_or_own_name(c.clone(), env.clone())
-                                    == arg_name.clone())
-                                {
-                                    __found = true;
-                                    break;
+                        if ((kind_decl.connective.clone() == Connective::Disj)
+                            && (crate::v1_std_core::qualified_last_segment(arg_name.clone())
+                                != arg_name.clone()))
+                        {
+                            match v1_rt::map_get(
+                                &env.symbol_index.file_modules.clone(),
+                                kind_decl.span.file.clone(),
+                            ) {
+                                Some(owner) => {
+                                    if {
+                                        let mut __found = false;
+                                        for c in kind_decl.children.clone().iter().cloned() {
+                                            if (v1_rt::concat(
+                                                v1_rt::concat(owner.clone(), ".".to_string()),
+                                                node_authored_or_own_name(c.clone(), env.clone()),
+                                            ) == arg_name.clone())
+                                            {
+                                                __found = true;
+                                                break;
+                                            }
+                                        }
+                                        __found
+                                    } {
+                                        KindInhabitance::KindInhabited
+                                    } else {
+                                        KindInhabitance::KindNotInhabited
+                                    }
+                                }
+                                std::option::Option::None => {
+                                    KindInhabitance::KindDeclarationUnresolved
                                 }
                             }
-                            __found
-                        } {
-                            KindInhabitance::KindInhabited
                         } else {
-                            if kind_names_admissible_inhabitant(
-                                kind_decl.clone(),
-                                arg_name.clone(),
-                                env.clone(),
-                            ) {
+                            if {
+                                let mut __found = false;
+                                for c in kind_decl.children.clone().iter().cloned() {
+                                    if (node_authored_or_own_name(c.clone(), env.clone())
+                                        == arg_name.clone())
+                                    {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            } {
                                 KindInhabitance::KindInhabited
                             } else {
-                                if kind_inhabitant_matches_resolved(
-                                    kind_node.clone(),
-                                    arg.clone(),
+                                if kind_names_admissible_inhabitant(
+                                    kind_decl.clone(),
+                                    arg_name.clone(),
                                     env.clone(),
-                                    module_name,
                                 ) {
                                     KindInhabitance::KindInhabited
                                 } else {
-                                    if forwarded_type_parameter_inhabits_kind(
-                                        arg_name.clone(),
-                                        kind_name,
-                                        env.clone(),
-                                        binders.clone(),
-                                    ) {
+                                    if ((kind_decl.connective.clone() != Connective::Disj)
+                                        && kind_inhabitant_matches_resolved(
+                                            kind_node.clone(),
+                                            arg.clone(),
+                                            env.clone(),
+                                            module_name,
+                                        ))
+                                    {
                                         KindInhabitance::KindInhabited
                                     } else {
-                                        if (((binders.clone().len() as i64) == 0)
-                                            && (node_is_type_parameter_reference(arg.clone())
-                                                || arg_is_env_bound_type_parameter(
-                                                    arg.clone(),
-                                                    env.clone(),
-                                                )))
-                                        {
-                                            KindInhabitance::KindScopeUnavailable
+                                        if forwarded_type_parameter_inhabits_kind(
+                                            arg_name.clone(),
+                                            kind_name,
+                                            env.clone(),
+                                            binders.clone(),
+                                        ) {
+                                            KindInhabitance::KindInhabited
                                         } else {
-                                            KindInhabitance::KindNotInhabited
+                                            if (((binders.clone().len() as i64) == 0)
+                                                && (node_is_type_parameter_reference(arg.clone())
+                                                    || arg_is_env_bound_type_parameter(
+                                                        arg.clone(),
+                                                        env.clone(),
+                                                    )))
+                                            {
+                                                KindInhabitance::KindScopeUnavailable
+                                            } else {
+                                                KindInhabitance::KindNotInhabited
+                                            }
                                         }
                                     }
                                 }
@@ -357,10 +421,7 @@ pub fn kind_lookup_trace(kind_decl: Rc<Node>, env: Rc<TypeEnv>) -> String {
 }
 
 pub fn kind_decl_for_message(kind_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
-    match crate::v1_compiler_infer_env::lookup_type_by_name(
-        env.clone(),
-        crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone()),
-    ) {
+    match parameter_kind_declaration(kind_node.clone(), env) {
         Some(d) => d.clone(),
         std::option::Option::None => kind_node.clone(),
     }
@@ -1182,6 +1243,36 @@ pub fn unresolved_type_application(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     }
 }
 
+pub fn type_reference_ident_span_spells_name(
+    env: Rc<TypeEnv>,
+    name: String,
+    span: Rc<SourceSpan>,
+) -> bool {
+    if (span.end.clone() <= span.start.clone()) {
+        false
+    } else {
+        match v1_rt::map_get(&env.source_indices.clone(), span.file.clone()) {
+            Some(index) => {
+                (crate::v1_std_core::source_text_at(index.clone(), span.clone()) == name.clone())
+            }
+            std::option::Option::None => false,
+        }
+    }
+}
+
+pub fn type_reference_report_span(env: Rc<TypeEnv>, n: Rc<Node>, name: String) -> Rc<SourceSpan> {
+    match n.ident_span.clone() {
+        Some(span) => {
+            if type_reference_ident_span_spells_name(env, name, span.clone()) {
+                span.clone()
+            } else {
+                n.span.clone()
+            }
+        }
+        std::option::Option::None => n.span.clone(),
+    }
+}
+
 pub fn resolve_node_bounded(
     n: Rc<Node>,
     env: Rc<TypeEnv>,
@@ -1778,10 +1869,7 @@ Rc::new(NodeResolveResult {
                                 }
                             },
                         );
-                        let is_parameterized_alias = (((decl.inferred.clone()
-                            != std::option::Option::None)
-                            && ((decl.children.clone().len() as i64) == 0))
-                            && (decl.connective.clone() == Connective::NoConnective));
+                        let is_parameterized_alias = ((((decl.inferred.clone() != std::option::Option::None) && ((decl.children.clone().len() as i64) == 0)) && (decl.connective.clone() == Connective::NoConnective)) && !crate::v1_compiler_infer_env::type_declaration_has_implicit_self_leaf(decl.clone()));
                         if is_parameterized_alias.clone() {
                             {
                                 let alias_target = match decl.inferred.clone().as_deref().cloned() {
@@ -1903,7 +1991,14 @@ Rc::new(NodeResolveResult {
                                         env.clone(),
                                         n.clone(),
                                     ),
-                                    n.span.clone(),
+                                    type_reference_report_span(
+                                        env.clone(),
+                                        n.clone(),
+                                        crate::v1_compiler_infer_env::authored_name(
+                                            env.clone(),
+                                            n.clone(),
+                                        ),
+                                    ),
                                 ),
                                 module_name.clone(),
                             )]),
@@ -2278,7 +2373,7 @@ let final_resolved = qualified_reference_with_declaration(if is_optional.clone()
 let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::v1_std_core::resolved_reference_is_kernel_name(final_resolved.clone(), crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                             match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
     crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureBound => Rc::new(vec![]),
-    crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), n.span.clone()), module_name.clone())]),
+    crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), type_reference_report_span(env.clone(), n.clone(), type_name.clone())), module_name.clone())]),
     crate::v1_compiler_infer_env::TypeRefMeasureBinding::TypeRefMeasureDisagreesWithProduction => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeRefMeasureBindingDisagreement {
     name: type_name.clone(),
     production_route: "v1.compiler.infer_env lookup_qualified_module_projection (exact symbol_index hit on the qualified name)".to_string(),
@@ -2334,7 +2429,7 @@ if (((is_width_nat_type_literal(n.clone()) || crate::std_types::is_kernel_type(c
 }),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => Rc::new(NodeResolveResult {
     resolved: n.clone(),
-    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), n.span.clone()), module_name.clone())]),
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()), type_reference_report_span(env.clone(), n.clone(), crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()))), module_name.clone())]),
 }),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Rc::new(NodeResolveResult {
     resolved: n.clone(),
