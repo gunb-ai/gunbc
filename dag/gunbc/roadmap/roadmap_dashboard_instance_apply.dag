@@ -569,12 +569,13 @@ fn dashboard_reuse_seed(instance: HostDashboardInstance, build: ServeBinaryBuild
     prepared
   } else {
     match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
-      DashboardExecResult { success: false, stdout: _, stderr: _ } =>
-        dashboard_exec_refused(detail: "could not move the installed receipt to its slot — the reused pair is left whole (fail-closed)")
-      DashboardExecResult { success: true, stdout: _, stderr: _ } =>
+      HoldRefused { detail: detail } =>
+        dashboard_exec_refused(detail: concat("could not move the installed receipt to its slot — the reused pair is left whole (fail-closed); ", detail))
+      held =>
         dashboard_publish_pair_receipt(
           instance: instance, build: build, built_sum: previous.artifact_digest as String,
-          renamed: dashboard_exec_ok(stdout: concat("reused verified compiler for ", build.revision)), had_previous: false,
+          renamed: dashboard_exec_ok(stdout: concat("reused verified compiler for ", build.revision)),
+          held: held, binary: NoBinaryAtInstall,
         )
     }
   }
@@ -688,37 +689,79 @@ fn dashboard_prepare_staged_binary(instance: HostDashboardInstance, build: Serve
   }
 }
 
+// What THIS run moved, recorded TYPED at the step that moved it. The failure disposition admits
+// only these records: it never infers from host state what it may remove or restore, because a slot
+// or a locus entry a PREVIOUS run left behind is not this run's to move.
+type DashboardPairHold
+  = ReceiptMovedAside { slot: String, displaced_slot_entry: Bool }
+  | NoReceiptAtDestination
+  | HoldRefused { detail: String }
+
+type DashboardBinaryAside
+  = BinaryMovedAside { previous: String }
+  | NoBinaryAtInstall
+  | KeepRefused { detail: String }
+
+type DashboardLocusWrite
+  = WroteReceiptAtLocus
+  | NothingWrittenAtLocus
+
 fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build: ServeBinaryBuild, built_sum: String) -> DashboardExecResult {
-  let had_previous = dashboard_target_exec(instance: instance, program: instance.toolchain.path_test, args: ["-f", build.install_path])
   match dashboard_hold_previous_pair_receipt(instance: instance, build: build) {
-    DashboardExecResult { success: false, stdout: _, stderr: _ } =>
+    HoldRefused { detail: detail } =>
+      // The receipt was NOT displaced (or the observation refused): this run moved nothing, so the
+      // disposition removes nothing and restores nothing — the installed pair is left whole.
       dashboard_restore_previous_after_refused_install(
-        instance: instance, build: build, had_previous: had_previous.success,
-        refusal: ServeBinaryRefusedReceiptSwap { detail: "the current sibling receipt could not be kept in its slot — no replacement is installed (fail-closed)" },
+        instance: instance,
+        build: build,
+        held: NoReceiptAtDestination,
+        binary: NoBinaryAtInstall,
+        published: NothingWrittenAtLocus,
+        refusal: ServeBinaryRefusedReceiptSwap { detail: concat("the current sibling receipt could not be kept in its slot — no replacement is installed (fail-closed); ", detail) },
       )
-    DashboardExecResult { success: true, stdout: _, stderr: _ } => {
-      let kept = if had_previous.success {
-        dashboard_target_exec(instance: instance, program: "/usr/bin/ln" as FilePath, args: serve_binary_keep_previous_argv(build: build))
-      } else {
-        had_previous
-      }
-      if had_previous.success && !kept.success {
-        dashboard_restore_previous_after_refused_install(
-          instance: instance, build: build, had_previous: false,
-          refusal: ServeBinaryRefusedBinaryMove { detail: trim(kept.stderr) },
-        )
-      } else {
-        let renamed = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: serve_binary_rename_argv(build: build))
-        if !renamed.success {
+    held => {
+      match dashboard_keep_previous_serve_binary(instance: instance, build: build) {
+        KeepRefused { detail: detail } =>
           dashboard_restore_previous_after_refused_install(
-            instance: instance, build: build, had_previous: false,
-            refusal: ServeBinaryRefusedBinaryMove { detail: trim(renamed.stderr) },
+            instance: instance,
+            build: build,
+            held: held,
+            binary: NoBinaryAtInstall,
+            published: NothingWrittenAtLocus,
+            refusal: ServeBinaryRefusedBinaryMove { detail: detail },
           )
-        } else {
-          let installed_sum = dashboard_target_digest(instance: instance, path: build.install_path)
-          match serve_binary_digest_check(built_sha256: built_sum, installed_sha256: installed_sum) {
-            ServeBinaryDigestsAgree => dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, had_previous: had_previous.success)
-            ServeBinaryDigestFaulted { fault: f } => dashboard_restore_previous_after_refused_install(instance: instance, build: build, had_previous: had_previous.success, refusal: serve_binary_digest_refusal(fault: f))
+        binary_aside => {
+          let renamed = dashboard_target_exec(
+            instance: instance,
+            program: "/usr/bin/mv" as FilePath,
+            args: serve_binary_rename_argv(build: build),
+          )
+          if !renamed.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance,
+              build: build,
+              held: held,
+              binary: binary_aside,
+              published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedBinaryMove { detail: trim(renamed.stderr) },
+            )
+          } else {
+            match serve_binary_digest_check(
+              built_sha256: built_sum,
+              installed_sha256: dashboard_target_digest(instance: instance, path: build.install_path),
+            ) {
+              ServeBinaryDigestsAgree =>
+                dashboard_publish_pair_receipt(instance: instance, build: build, built_sum: built_sum, renamed: renamed, held: held, binary: binary_aside)
+              ServeBinaryDigestFaulted { fault: fault } =>
+                dashboard_restore_previous_after_refused_install(
+                  instance: instance,
+                  build: build,
+                  held: held,
+                  binary: binary_aside,
+                  published: NothingWrittenAtLocus,
+                  refusal: serve_binary_digest_refusal(fault: fault),
+                )
+            }
           }
         }
       }
@@ -728,72 +771,176 @@ fn dashboard_rename_verified_serve_binary(instance: HostDashboardInstance, build
 
 fn dashboard_hold_previous_pair_receipt(
   instance: HostDashboardInstance,
-  build: ServeBinaryBuild
-) -> DashboardExecResult {
+  build: ServeBinaryBuild,
+) -> DashboardPairHold {
   let destination = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
-  let slot = serve_binary_previous_receipt_slot(build: build)
+  let previous_slot = serve_binary_previous_receipt_slot(build: build)
   if destination == "" {
-    dashboard_exec_refused(detail: "the declared serve binary has no parent for the pair receipt")
+    HoldRefused { detail: "the declared serve binary has no parent for the pair receipt" }
   } else if dashboard_target_path_observe(instance: instance, flag: "-L", path: destination as FilePath) != PathObservedAbsent {
-    dashboard_exec_refused(detail: "the receipt destination is a link or could not be observed — the pair receipt must live on a fixed path (fail-closed)")
+    HoldRefused { detail: "the receipt destination is a link, or could not be observed — the pair receipt must live on a fixed path (fail-closed)" }
   } else if dashboard_target_path_observe(instance: instance, flag: "-d", path: destination as FilePath) == PathObservedPresent {
-    dashboard_exec_refused(detail: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)")
-  } else if dashboard_target_path_observe(instance: instance, flag: "-d", path: slot as FilePath) != PathObservedAbsent {
-    dashboard_exec_refused(detail: "the receipt slot is a directory or could not be observed — refusing to move a receipt where it could be buried (fail-closed)")
-  } else if dashboard_target_path_observe(instance: instance, flag: "-L", path: slot as FilePath) != PathObservedAbsent {
-    dashboard_exec_refused(detail: "the receipt slot is a link or could not be observed — an operator step is required before the swap (fail-closed)")
-  } else if dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) == PathObservedAbsent {
-    dashboard_exec_ok(stdout: "")
+    HoldRefused { detail: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)" }
+  } else if dashboard_target_path_observe(instance: instance, flag: "-d", path: previous_slot as FilePath) != PathObservedAbsent {
+    HoldRefused { detail: "the previous-receipt slot is a directory, or could not be observed — refusing to move a receipt where it could be buried (fail-closed)" }
+  } else if dashboard_target_path_observe(instance: instance, flag: "-L", path: previous_slot as FilePath) != PathObservedAbsent {
+    HoldRefused { detail: "the previous-receipt slot is a link, or could not be observed — an operator step is required before the swap (fail-closed)" }
   } else {
-    dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: [destination, slot])
+    // A regular entry already standing in the slot belongs to an EARLIER run and was refused by the
+    // belt then; this run may overwrite it (that is what forward convergence needs), but it REPORTS it.
+    let slot_held_an_entry = dashboard_target_path_observe(instance: instance, flag: "-f", path: previous_slot as FilePath) == PathObservedPresent
+    match dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) {
+      PathObservedAbsent => NoReceiptAtDestination
+      PathObservationRefused { reason: reason } =>
+        HoldRefused { detail: concat("the receipt destination could not be observed — this run refuses to move or overwrite what it cannot read (fail-closed); ", reason) }
+      PathObservedPresent => {
+        let moved = dashboard_target_exec(
+          instance: instance,
+          program: "/usr/bin/mv" as FilePath,
+          args: ["-f", destination, previous_slot],
+        )
+        if !moved.success {
+          HoldRefused { detail: trim(moved.stderr) }
+        } else {
+          ReceiptMovedAside { slot: previous_slot, displaced_slot_entry: slot_held_an_entry }
+        }
+      }
+    }
+  }
+}
+
+fn dashboard_keep_previous_serve_binary(
+  instance: HostDashboardInstance,
+  build: ServeBinaryBuild,
+) -> DashboardBinaryAside {
+  let previous_binary = serve_binary_previous_path(build: build)
+  match dashboard_target_path_observe(instance: instance, flag: "-f", path: build.install_path as FilePath) {
+    PathObservedAbsent => NoBinaryAtInstall
+    PathObservationRefused { reason: reason } =>
+      KeepRefused { detail: concat("the installed binary could not be observed — this run refuses to move what it cannot read (fail-closed); ", reason) }
+    PathObservedPresent => if previous_binary == "" {
+    KeepRefused { detail: "the declared serve binary has no parent for the previous slot" }
+  } else {
+      let kept = dashboard_target_exec(
+        instance: instance,
+        program: "/usr/bin/ln" as FilePath,
+        args: serve_binary_keep_previous_argv(build: build),
+      )
+      if !kept.success {
+        KeepRefused { detail: trim(kept.stderr) }
+      } else {
+        BinaryMovedAside { previous: previous_binary }
+      }
+    }
   }
 }
 
 fn dashboard_restore_previous_after_refused_install(
   instance: HostDashboardInstance,
   build: ServeBinaryBuild,
-  had_previous: Bool,
-  refusal: ServeBinaryBuildVerdict
+  held: DashboardPairHold,
+  binary: DashboardBinaryAside,
+  published: DashboardLocusWrite,
+  refusal: ServeBinaryBuildVerdict,
 ) -> DashboardExecResult {
   let destination = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
-  let slot = serve_binary_previous_receipt_slot(build: build)
-  let slot_holds = destination != "" && dashboard_target_path_observe(instance: instance, flag: "-f", path: slot as FilePath) == PathObservedPresent
-  let displaced = destination != "" && slot_holds && dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) == PathObservedPresent
-  let cleared = if displaced {
+  let slot = match held {
+    ReceiptMovedAside { slot: slot, displaced_slot_entry: _ } => slot
+    _ => ""
+  }
+  let moved_previous = match binary {
+    BinaryMovedAside { previous: previous } => previous
+    _ => ""
+  }
+  let overwrote_a_stale_slot_entry = match held {
+    ReceiptMovedAside { slot: _, displaced_slot_entry: displaced } => displaced
+    _ => false
+  }
+  // (1) The LOCUS: remove an entry only when THIS run wrote it, and only while it stands there.
+  let wrote_here = match published {
+    WroteReceiptAtLocus =>
+      destination != "" && dashboard_target_path_observe(instance: instance, flag: "-e", path: destination as FilePath) == PathObservedPresent
+    NothingWrittenAtLocus => false
+  }
+  let cleared = if wrote_here {
     dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as FilePath, args: ["-f", destination])
   } else {
-    dashboard_exec_ok(stdout: "")
+    dashboard_exec_ok(stdout: "nothing of this run to clear at the receipt locus")
   }
-  let restored = if had_previous {
-    dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", serve_binary_previous_path(build: build), build.install_path])
+  // (2) The BINARY: restore ONLY what THIS run moved aside; never a slot entry it did not move.
+  let binary_restored = if moved_previous == "" {
+    dashboard_exec_ok(stdout: "no previous binary was moved aside by this run")
   } else {
-    dashboard_exec_ok(stdout: "")
+    dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", moved_previous, build.install_path])
   }
-  let pair_record = if !slot_holds {
-    Absent
-  } else {
-    dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: slot)
+  // (3) The RECEIPT: restore the held-aside entry only when the belt's own read admits it against the
+  // binary that now stands at the locus; otherwise leave the locus empty so the belt reads unreadable.
+  // The belt's own read IS the digest comparison: dashboard_pair_receipt_record_at digests the binary
+  // standing at the locus and instance_release_record refuses any body whose declared digest differs
+  // (release_locus.dag:278). One read, taken AFTER any binary restore, so a receipt naming another
+  // binary can never be restored beside the binary it does not name.
+  let record = if slot != "" && cleared.success { dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: slot) } else { Absent }
+  let admitted = match record {
+    Present { value: _ } => true
+    Absent => false
   }
-  let receipt_step = if !slot_holds {
-    if displaced { "; the destination receipt stands untrusted — RESTORING it requires operator review" }
-    else { "; the sibling receipt was never displaced; it stands where it was" }
+  let receipt_restored = if slot != "" && cleared.success && admitted {
+    dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", slot, destination])
   } else {
-    match pair_record {
-      Present { value: _ } => {
-        let back = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as FilePath, args: ["-f", slot, destination])
-        if back.success { "; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together" }
-        else { "; RESTORING the receipt FAILED — operator step required" }
-      }
-      Absent => "; the previous receipt is unreadable, malformed, or names another binary than the one standing at the locus — the belt's own read refuses to credit it, so it is never restored beside that binary; the destination is left empty, the belt reads unreadable, and the next run converges forward"
+    dashboard_exec_ok(stdout: "the slot receipt is not restored beside a binary it does not name")
+  }
+  let restored_together = slot != "" && cleared.success && admitted && receipt_restored.success
+  let pair_record = dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: "")
+  let pair_detail = match pair_record {
+    Present { value } => if restored_together {
+      concat("; the restored sibling receipt names the binary standing at the locus (the belt's own read admits it): ", value.artifact_digest as String)
+    } else {
+      concat("; the sibling receipt standing at the locus was left untouched by this run and names the binary there: ", value.artifact_digest as String)
     }
+    Absent => "; the receipt locus is left with NO receipt — the belt reads it as unreadable rather than naming a release it cannot prove, and the next run converges forward"
   }
-  dashboard_exec_refused(detail: join([
-    serve_binary_refusal_detail(verdict: refusal),
-    if displaced && !cleared.success { "; clearing the untrusted destination receipt FAILED" } else { "" },
-    if had_previous { if restored.success { "; the previous binary was restored" } else { "; RESTORING the previous binary FAILED, the refused binary is live" } }
-    else { "; there was no previous binary to restore" },
-    receipt_step,
-  ], ""))
+  let binary_detail = if moved_previous == "" {
+    "; there was no previous binary to restore"
+  } else if !binary_restored.success {
+    concat("; RESTORING the previous binary FAILED, the refused binary is live: ", trim(binary_restored.stderr))
+  } else {
+    "; the previous binary was restored"
+  }
+  let receipt_detail = if slot != "" {
+    if !cleared.success {
+      concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", trim(cleared.stderr))
+    } else if admitted && receipt_restored.success {
+      if overwrote_a_stale_slot_entry {
+        "; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together — an entry an earlier run left in the slot was overwritten by this run's held-aside receipt"
+      } else {
+        "; the previous receipt names the binary standing at the locus (the belt's own read admits it); the pair was restored together"
+      }
+    } else if admitted && !receipt_restored.success {
+      concat("; RESTORING the sibling receipt FAILED: ", trim(receipt_restored.stderr))
+    } else {
+      "; the previous receipt is unreadable, malformed, or names ANOTHER binary than the one standing at the locus — the belt's own read refuses to credit it, so it is never restored beside that binary; the receipt locus is left EMPTY and the belt reads unreadable, and the next run converges forward"
+    }
+  } else {
+    concat(
+      "; the sibling receipt was never displaced; it stands where it was",
+      if wrote_here && cleared.success { "; the untrusted receipt this run wrote at the locus was cleared" } else { "" },
+      if slot == "" && destination != "" && dashboard_target_path_observe(instance: instance, flag: "-f", path: serve_binary_previous_receipt_slot(build: build) as FilePath) == PathObservedPresent {
+        "; an entry stands in the previous-receipt slot from an EARLIER run — this run never moved it and leaves it for the next run"
+      } else { "" },
+    )
+  }
+  dashboard_exec_refused(
+    detail: concat(
+      serve_binary_refusal_detail(verdict: refusal),
+      "; ",
+      if wrote_here && destination != "" {
+        if cleared.success { "the untrusted receipt was cleared from the locus" } else { "clearing the untrusted receipt FAILED, the refused receipt is LIVE" }
+      } else { "nothing of this run was written at the receipt locus; nothing was removed from it" },
+      binary_detail,
+      receipt_detail,
+      pair_detail,
+    ),
+  )
 }
 
 fn dashboard_publish_pair_receipt(
@@ -801,55 +948,56 @@ fn dashboard_publish_pair_receipt(
   build: ServeBinaryBuild,
   built_sum: String,
   renamed: DashboardExecResult,
-  had_previous: Bool
+  held: DashboardPairHold,
+  binary: DashboardBinaryAside,
 ) -> DashboardExecResult {
   let destination = release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   if destination == "" || !dashboard_fixed_install_paths(instance: instance, binary: build.install_path as FilePath) {
     dashboard_restore_previous_after_refused_install(
-      instance: instance, build: build, had_previous: had_previous,
+      instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
       refusal: ServeBinaryRefusedReceiptSwap { detail: "the binary and its receipt need fixed paths without selector links" },
     )
   } else {
     match release_locus_tree_receipt_mint(revision_hex: build.revision, installed_digest: built_sum, metadata_digest: "") {
       ReleaseReceiptMintRefused { cause } =>
         dashboard_restore_previous_after_refused_install(
-          instance: instance, build: build, had_previous: had_previous,
+          instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
           refusal: ServeBinaryRefusedReceiptSwap { detail: cause as String },
         )
       ReleaseReceiptMinted { body } => {
         match dashboard_target_write_create_new(instance: instance, path: destination as FilePath, content: body) {
-              CreateNewWritten => {
-                let readback = dashboard_target_run(
-                  instance: instance,
-                  program: "/usr/bin/cmp" as FilePath,
-                  args: ["-", destination],
-                  mode: TargetExecWithStdin { payload: body },
-                )
-                if dashboard_exec_result_of_ran(ran: readback).success {
-                  renamed
-                } else {
-                  dashboard_restore_previous_after_refused_install(
-                    instance: instance, build: build, had_previous: had_previous,
-                    refusal: ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
-                  )
-                }
-              }
-              CreateNewRefused { exit_code, stderr } =>
-                dashboard_restore_previous_after_refused_install(
-                  instance: instance, build: build, had_previous: had_previous,
-                  refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish refused (exit ", to_string(exit_code), "): ", trim(stderr)], "") },
-                )
-              CreateNewNotDispatched { reason } =>
-                dashboard_restore_previous_after_refused_install(
-                  instance: instance, build: build, had_previous: had_previous,
-                  refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish could not be dispatched: ", reason], "") },
-                )
-              CreateNewStagingResidue { stage, landed, stderr } =>
-                dashboard_restore_previous_after_refused_install(
-                  instance: instance, build: build, had_previous: had_previous,
-                  refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive receipt publish left staging residue at ", stage, " (landed: ", if landed { "yes" } else { "no" }, "): ", trim(stderr), " — an operator step is required"], "") },
-                )
+          CreateNewWritten => {
+            let readback = dashboard_target_run(
+              instance: instance,
+              program: "/usr/bin/cmp" as FilePath,
+              args: ["-", destination],
+              mode: TargetExecWithStdin { payload: body },
+            )
+            if dashboard_exec_result_of_ran(ran: readback).success {
+              renamed
+            } else {
+              dashboard_restore_previous_after_refused_install(
+                instance: instance, build: build, held: held, binary: binary, published: WroteReceiptAtLocus,
+                refusal: ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
+              )
             }
+          }
+          CreateNewRefused { exit_code, stderr } =>
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish refused (exit ", to_string(exit_code), "): ", trim(stderr)], "") },
+            )
+          CreateNewNotDispatched { reason } =>
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish could not be dispatched: ", reason], "") },
+            )
+          CreateNewStagingResidue { stage, landed, stderr } =>
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive receipt publish left staging residue at ", stage, " (landed: ", if landed { "yes" } else { "no" }, "): ", trim(stderr), " — an operator step is required"], "") },
+            )
+        }
       }
     }
   }
