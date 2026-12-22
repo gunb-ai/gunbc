@@ -8135,7 +8135,10 @@ fn qualified_or_service_projection(texpr: Node, scope: InferScope, expected: Nod
             env: scope.type_env, excluded: empty_map(), keep_existing_occurrence: false
           )
           let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
-          Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: FunctionValueBinding, value_type: value_type) }
+          let qv_generic_names = callable_generic_names(arrow: value_type, source_indices: scope.type_env.source_indices)
+          let qv_inst_subst = instantiate_subst(generic_names: qv_generic_names, occurrence_identity: texpr.occurrence_identity, span: texpr.span)
+          let value_type_fresh = substitute_generics(n: value_type, subst: qv_inst_subst, source_indices: scope.type_env.source_indices)
+          Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: FunctionValueBinding, value_type: value_type_fresh) }
         Absent =>
           match service_spine_projection(spine: spine, scope: scope) {
             Present { value: svc_type } =>
@@ -8662,11 +8665,14 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                         name_span: span
                       ))
                     false =>
+                      let fv_arrow = resolved_callable_type(func_params: fsig.params, ret: fsig.inferred)
+                      let fv_generic_names = callable_generic_names(arrow: fv_arrow, source_indices: scope.type_env.source_indices)
+                      let fv_inst_subst = instantiate_subst(generic_names: fv_generic_names, occurrence_identity: texpr.occurrence_identity, span: span)
                       ok_infer(texpr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                         name: name,
                         expr_data: ExprVar { binding_kind: Present { value: FunctionValueBinding } },
                         children: [],
-                        inferred: Present { value: Resolved { node: resolved_callable_type(func_params: fsig.params, ret: fsig.inferred) } },
+                        inferred: Present { value: Resolved { node: substitute_generics(n: fv_arrow, subst: fv_inst_subst, source_indices: scope.type_env.source_indices) } },
                         span: span,
                         name_span: span
                       ))
