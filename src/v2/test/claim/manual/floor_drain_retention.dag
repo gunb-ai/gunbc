@@ -1,12 +1,9 @@
 module v2.test.claim.manual.floor_drain_retention
 
+import std.retention { ReleasedAtOwnerScopeExit, CapacityBounded, EntryCountCapacity, RuntimeDerivedLimit }
 import std.types { String }
 import std.cache_interface {
   InProcess,
-  ReleasedAtProviderScopeExit,
-  CapacityBounded,
-  EntryCountCapacity,
-  RuntimeDerivedLimit,
   NativeInternalHash,
 }
 import std.materialization_ladder { empty_frame_path, CoversAllComputations }
@@ -29,7 +26,7 @@ test fn witness_typed_module_cache_is_scope_released_with_entry_ceiling() -> Boo
   let row = cache_interface_facts_from_catalog(row: typed_module_cache_facts)
   let retention = typed_module_cache_facts.placement.retention
   let released_at_scope_exit = match retention.release_policy {
-    ReleasedAtProviderScopeExit => true
+    ReleasedAtOwnerScopeExit => true
     _ => false
   }
   let entry_ceiling_is_runtime_derived = match retention.capacity {

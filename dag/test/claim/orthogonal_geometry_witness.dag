@@ -38,7 +38,7 @@ import std.orthogonal_geometry {
   Plane3, plane3, plane3_contains_point, plane3_normal_axis,
   AxisAlignedBox3, axis_aligned_box3, box3_contains_point, box3_overlaps,
   BoundingBox3, bounding_box3, bounding_box3_min, bounding_box3_max,
-  OrthogonalLoop2, orthogonal_loop2, loop2_vertices,
+  OrthogonalLoop2, orthogonal_loop2, loop2_vertices, loop2_contains_point, loop2_contains_box,
   AxisAlignedSurface3, axis_aligned_surface3, surface3_plane, surface3_frame, surface3_extent,
   OrthogonalPrism3, orthogonal_prism3, prism3_height,
 }
@@ -354,5 +354,41 @@ test fn an_unregistered_frame_refuses_rather_than_measuring() -> Bool {
         ExtentInFrame { length: _ } => false
         ExtentFrameUnregistered { identity: _ } => true
       }
+  }
+}
+
+test fn loop_contains_point_separates_inside_notch_outside_and_frame() -> Bool {
+  let l_shape = [
+    p2(x: 0, y: 0), p2(x: 6000, y: 0), p2(x: 6000, y: 2000),
+    p2(x: 3000, y: 2000), p2(x: 3000, y: 4000), p2(x: 0, y: 4000)
+  ]
+  match orthogonal_loop2(vertices: l_shape) {
+    OrthogonalRefused { cause: _ } => false
+    OrthogonalReady { value: l } =>
+      loop2_contains_point(l: l, p: p2(x: 1000, y: 1000))
+        && loop2_contains_point(l: l, p: p2(x: 5000, y: 1000))
+        && loop2_contains_point(l: l, p: p2(x: 1000, y: 3000))
+        && !loop2_contains_point(l: l, p: p2(x: 5000, y: 3000))
+        && !loop2_contains_point(l: l, p: p2(x: 7000, y: 1000))
+        && !loop2_contains_point(l: l, p: p2(x: -1, y: 1000))
+        && !loop2_contains_point(l: l, p: point2(frame: building(), x: 1000, y: 1000))
+  }
+}
+
+test fn a_box_whose_corners_sit_in_two_arms_is_not_contained() -> Bool {
+  let u_shape = [
+    p2(x: 0, y: 0), p2(x: 6000, y: 0), p2(x: 6000, y: 4000), p2(x: 4000, y: 4000),
+    p2(x: 4000, y: 1000), p2(x: 2000, y: 1000), p2(x: 2000, y: 4000), p2(x: 0, y: 4000)
+  ]
+  match orthogonal_loop2(vertices: u_shape) {
+    OrthogonalRefused { cause: _ } => false
+    OrthogonalReady { value: l } =>
+      loop2_contains_point(l: l, p: p2(x: 1000, y: 2000)) && loop2_contains_point(l: l, p: p2(x: 5000, y: 3000))
+        && !loop2_contains_box(l: l, min: p2(x: 1000, y: 2000), max: p2(x: 5000, y: 3000))
+        && !loop2_contains_box(l: l, min: p2(x: 5000, y: 2000), max: p2(x: 1000, y: 3000))
+        && !loop2_contains_box(l: l, min: p2(x: 500, y: 3500), max: p2(x: 1500, y: 1500))
+        && loop2_contains_box(l: l, min: p2(x: 1000, y: 2000), max: p2(x: 1000, y: 2000))
+        && loop2_contains_box(l: l, min: p2(x: 500, y: 1500), max: p2(x: 1500, y: 3500))
+        && loop2_contains_box(l: l, min: p2(x: 1000, y: 200), max: p2(x: 5000, y: 800))
   }
 }

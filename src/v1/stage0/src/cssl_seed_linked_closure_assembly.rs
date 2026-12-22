@@ -7,8 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use v1_compiler::gunbc_stage0_stage0_emitted_population_manifest::{
-    emitted_population_manifest_basename, emitted_population_manifest_line_prefix,
-    emitted_population_manifest_line_separator,
+    emitted_population_manifest_basename, emitted_population_paths_from_manifest,
 };
 
 #[derive(Debug)]
@@ -108,20 +107,18 @@ fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {
 /// `emit_emitted_population_manifest` renders one line per produced path into
 /// `src/emitted_population.rs` in the same `out_dir`, under one authority
 /// (`gunbc.stage0.stage0_emitted_population_manifest`): `line_prefix ++ path`, joined by the separator.
-/// Reading it is a split and a strip; no Rust grammar on either side, which is why the artifact
-/// is a file of `//` lines.
+/// The split and the strip are not written here: the fold is
+/// `gunbc.stage0.stage0_emitted_population_manifest` `emitted_population_paths_from_manifest`, the
+/// same emitted reader `required_regen_host::generated_basenames_from_emit` calls, so the grammar of
+/// the artifact has ONE reader in the seed and a change to it moves the writer and every reader
+/// together or none of them (gunbc.design_argument::closed_grounded_substrate).
 ///
-/// A line without the prefix is DROPPED, not guessed at, matching the modeled reader
-/// `gunbc.stage0.stage0_rust_host_observation` `emitted_population_paths_from_manifest`: one grammar
-/// read in both directions (gunbc.design_argument::closed_grounded_substrate), never a second parser.
+/// A line without the prefix is DROPPED by that fold, not guessed at.
 fn declared_emitted_paths(manifest: &Path) -> Result<Vec<String>, AssemblyError> {
     let content = fs::read_to_string(manifest)?;
-    let prefix = emitted_population_manifest_line_prefix();
-    let separator = emitted_population_manifest_line_separator();
-    Ok(content
-        .split(separator.as_str())
-        .filter_map(|line| line.strip_prefix(prefix.as_str()))
-        .map(|path| path.to_string())
+    Ok(emitted_population_paths_from_manifest(content)
+        .iter()
+        .cloned()
         .collect())
 }
 
@@ -229,19 +226,12 @@ mod tests {
     /// the manifest naming itself, sorted -- not hand-spelled `// ` and `\n`, so a grammar change
     /// moves both ends at once.
     fn write_population_manifest(out: &Path, paths: &[String]) -> Result<(), AssemblyError> {
-        let prefix = emitted_population_manifest_line_prefix();
-        let separator = emitted_population_manifest_line_separator();
-        let mut declared: std::vec::Vec<String> = paths.to_vec();
-        declared.push(format!("src/{}", emitted_population_manifest_basename()));
-        declared.sort();
-        let body = declared
-            .iter()
-            .map(|path| format!("{prefix}{path}"))
-            .collect::<std::vec::Vec<_>>()
-            .join(separator.as_str());
+        let text = v1_compiler::v1_compiler_emit_rust::emit_emitted_population_manifest(
+            std::rc::Rc::new(paths.iter().cloned().collect::<im::Vector<String>>()),
+        );
         fs::write(
             out.join("src").join(emitted_population_manifest_basename()),
-            format!("{body}{separator}"),
+            text.content.as_str(),
         )?;
         Ok(())
     }

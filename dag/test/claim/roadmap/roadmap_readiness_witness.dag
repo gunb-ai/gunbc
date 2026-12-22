@@ -6,7 +6,7 @@ import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapEdge, No
 import gunbc.roadmap.roadmap_status { TicketFields }
 import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
 import gunbc.roadmap.roadmap_authority {
-  roadmap_node, ticket, dispatchable, bound, in_project, admitted_root, fields, carrier,
+  roadmap_node, ticket, dispatchable, bound, admitted_root, fields, carrier,
   closing_contract_candidates, closing_contract_task_for,
 }
 import gunbc.roadmap.roadmap_launch_canary { roadmap_launch_canary_execution_contract }
@@ -36,10 +36,10 @@ fn rw_root() -> RoadmapNode {
     line: ticket(t: rw_fields(headline: "root")), parent: admitted_root())
 }
 
-fn rw_project() -> RoadmapNode {
-  roadmap_node(identity: "rnfx_READINESSPROJECT000000", id: "rw-project", owner: "fixture", carriers: [],
-    line: ticket(t: rw_fields(headline: "project")),
-    parent: in_project(project: "rw-root", contribution: "the planted project serves the planted root"))
+fn rw_stub() -> RoadmapNode {
+  roadmap_node(identity: "rnfx_READINESSPROJECT000000", id: "rw-stub", owner: "fixture", carriers: [],
+    line: ticket(t: rw_fields(headline: "stub")),
+    parent: admitted_root())
 }
 
 fn rw_task(id: String, parent: NodeParent?, with_contract: Bool) -> RoadmapNode {
@@ -57,19 +57,15 @@ fn rw_task(id: String, parent: NodeParent?, with_contract: Bool) -> RoadmapNode 
   }
 }
 
-fn member() -> NodeParent? {
-  in_project(project: "rw-project", contribution: "the planted task serves the planted project")
-}
-
-fn rw_ready() -> RoadmapNode { rw_task(id: "rw-ready", parent: member(), with_contract: true) }
-fn rw_only_contract() -> RoadmapNode { rw_task(id: "rw-only-contract", parent: member(), with_contract: false) }
+fn rw_ready() -> RoadmapNode { rw_task(id: "rw-ready", parent: admitted_root(), with_contract: true) }
+fn rw_only_contract() -> RoadmapNode { rw_task(id: "rw-only-contract", parent: admitted_root(), with_contract: false) }
 fn rw_orphan() -> RoadmapNode { rw_task(id: "rw-orphan", parent: none, with_contract: true) }
 fn rw_unrooted() -> RoadmapNode {
-  rw_task(id: "rw-unrooted", parent: in_project(project: "rw-undeclared", contribution: "names a project nobody declared"), with_contract: true)
+  rw_task(id: "rw-unrooted", parent: Present { value: Closes { target: "rw-undeclared" } }, with_contract: true)
 }
 
 fn rw_nodes() -> List<RoadmapNode> {
-  [rw_root(), rw_project(), rw_ready(), rw_only_contract(), rw_orphan(), rw_unrooted()]
+  [rw_root(), rw_stub(), rw_ready(), rw_only_contract(), rw_orphan(), rw_unrooted()]
 }
 
 fn rw_node(id: String) -> RoadmapNode {
@@ -143,8 +139,8 @@ test fn a_missing_contract_is_named_at_admission_and_on_the_page() -> Bool {
     && page_missing_exactly(id: "rw-only-contract", gap: "contract")
 }
 
-test fn a_stubbed_project_is_not_ready_on_its_missing_facts() -> Bool {
-  match page(id: "rw-project") {
+test fn a_stubbed_node_is_not_ready_on_its_missing_facts() -> Bool {
+  match page(id: "rw-stub") {
     SchedulingNotReady { missing } => labels(missing: missing) == ["dispatch binding", "contract"]
     SchedulingReady => false
   }
@@ -154,7 +150,7 @@ test fn only_a_node_missing_just_its_contract_mints_a_closing_check_task() -> Bo
   let minted = closing_contract_candidates(nodes: rw_nodes(), edges: [], accepted: [], withheld: [])
   count(minted) == 1
     && all(minted, n => (n.node as String) == "rw-only-contract")
-    && !any(minted, n => (n.node as String) == "rw-root" || (n.node as String) == "rw-project")
+    && !any(minted, n => (n.node as String) == "rw-root" || (n.node as String) == "rw-stub")
 }
 
 test fn the_minted_task_resolves_through_its_target() -> Bool {
@@ -165,7 +161,7 @@ test fn the_minted_task_resolves_through_its_target() -> Bool {
     Absent => false
   })
     && (match lineage_walk(node_id: task.node as String, nodes: universe) {
-      LineageRooted { ids } => ids == ["rw-only-contract-closing-contract", "rw-project", "rw-root"]
+      LineageRooted { ids } => ids == ["rw-only-contract-closing-contract"]
       LineageNoParent { walked: _, at: _ } => false
       LineageUndeclared { walked: _, node_id: _ } => false
       LineageCyclic { node_id: _ } => false
