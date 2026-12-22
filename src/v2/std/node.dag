@@ -2787,15 +2787,21 @@ fn pending_owner_reference_site_optional(node: Node) -> std.optional.Optional<Pe
         match std.algebra.list_at_optional(xs: marker.children, index: 0) {
           std.optional.Present { value: Edge { label: _, target: site_atom, declaration: _ } } =>
             match site_atom.kind {
-              TypeNode { connective: Atom { identity: ^pending_owner_arm_name_site } } =>
-                match pending_owner_reference_authored(node: node) {
-                  std.optional.Present { value: _ } => std.optional.optional_present(value: ArmNameSite)
-                  std.optional.Absent => std.optional.optional_absent()
-                }
-              TypeNode { connective: Atom { identity: ^pending_owner_nested_constructor_site } } =>
-                match pending_owner_reference_authored(node: node) {
-                  std.optional.Present { value: _ } => std.optional.optional_present(value: NestedConstructorSite)
-                  std.optional.Absent => std.optional.optional_absent()
+              TypeNode { connective: Atom { identity: site_sym } } =>
+                if site_sym == ^pending_owner_arm_name_site {
+                  match pending_owner_reference_authored(node: node) {
+                    std.optional.Present { value: _ } => std.optional.optional_present(value: ArmNameSite)
+                    std.optional.Absent => std.optional.optional_absent()
+                  }
+                } else {
+                  if site_sym == ^pending_owner_nested_constructor_site {
+                    match pending_owner_reference_authored(node: node) {
+                      std.optional.Present { value: _ } => std.optional.optional_present(value: NestedConstructorSite)
+                      std.optional.Absent => std.optional.optional_absent()
+                    }
+                  } else {
+                    std.optional.optional_absent()
+                  }
                 }
               TypeNode { connective: _ } => std.optional.optional_absent()
               ComputationNode { behavior: _ } => std.optional.optional_absent()
