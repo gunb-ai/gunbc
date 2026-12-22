@@ -3336,11 +3336,11 @@ mod tests {
 
     /// THE SHARED-VECTOR WRAPPERS for the emitted records' `Rc<Vec<..>>` fields: the emitter renders a
     /// `.dag` `List` that way, so a test states a plain `Vec` and hands it over.
-    fn rc_vec<T: Clone>(xs: Vec<T>) -> Rc<Vec<T>> {
+    fn rc_vec<T: Clone>(xs: Vec<T>) -> Rc<im::Vector<T>> {
         Rc::new(im::Vector::from(xs))
     }
 
-    fn rc_modules(xs: Vec<RunnerFixtureModule>) -> Rc<Vec<Rc<RunnerFixtureModule>>> {
+    fn rc_modules(xs: Vec<RunnerFixtureModule>) -> Rc<im::Vector<Rc<RunnerFixtureModule>>> {
         Rc::new(im::Vector::from(
             xs.into_iter()
                 .map(Rc::new)
@@ -3348,7 +3348,7 @@ mod tests {
         ))
     }
 
-    fn rc_rows(xs: Vec<ExpectedCensusRow>) -> Rc<Vec<Rc<ExpectedCensusRow>>> {
+    fn rc_rows(xs: Vec<ExpectedCensusRow>) -> Rc<im::Vector<Rc<ExpectedCensusRow>>> {
         Rc::new(im::Vector::from(
             xs.into_iter()
                 .map(Rc::new)
@@ -3358,7 +3358,7 @@ mod tests {
 
     fn rc_diagnostics(
         xs: Vec<ExpectedBlockingDiagnostic>,
-    ) -> Rc<Vec<Rc<ExpectedBlockingDiagnostic>>> {
+    ) -> Rc<im::Vector<Rc<ExpectedBlockingDiagnostic>>> {
         Rc::new(im::Vector::from(
             xs.into_iter()
                 .map(Rc::new)
