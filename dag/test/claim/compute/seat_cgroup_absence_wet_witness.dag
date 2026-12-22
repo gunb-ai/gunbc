@@ -1,0 +1,22 @@
+module test.claim.compute.seat_cgroup_absence_wet_witness
+
+import std.types { Bool, NonEmptyStr }
+import std.algebra { string_contains }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
+import gunbc.compute.seat_cgroup_absence {
+  SeatCgroupEnded, SeatCgroupPreserve, SeatCgroupUnobservable, observe_seat_cgroup, seat_user_service_dir,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+test fn the_live_route_refuses_a_missing_manager_directory() -> Bool {
+  let root = seat_user_service_dir(mount: cgroup_v2_mount_point, uid: 65534) as String
+  match observe_seat_cgroup(
+    mount: cgroup_v2_mount_point, uid: 65534, unit: "gunbc-compute-absent-claim" as NonEmptyStr) {
+    SeatCgroupUnobservable { detail: d } =>
+      string_contains(s: d, pattern: "could not be listed")
+        && string_contains(s: d, pattern: root)
+    _ => false
+  }
+}

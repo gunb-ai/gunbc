@@ -1,13 +1,13 @@
 module test.claim.compute.seat_cgroup_absence_witness
 
-import std.types { Bool, String, NonEmptyStr }
+import std.types { Bool, String, NonEmptyStr, FilePath }
 import std.nat { Nat }
 import std.algebra { string_contains }
 import std.list { first_where }
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.filesystem.filesystem_io {
   FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemListingObservation, filesystem_listing_observation,
+  FilesystemListingObservation, FilesystemDirectoryListingRefused, filesystem_listing_observation,
 }
 import gunbc.compute.user_work_standing {
   user_work_scope_service_unit_suffix,
@@ -17,7 +17,7 @@ import gunbc.compute.seat_cgroup_absence {
   SeatCgroupParentStanding, SeatCgroupEndProof,
   ParentUnobservable, ParentNotContainingUnit, ParentHasUnitEventsUnreadable, ParentHasUnitPopulated, ParentHasUnitEmpty,
   SeatCgroupEnded, SeatCgroupPreserve, SeatCgroupUnobservable,
-  seat_cgroup_end_proof_from_parents, observe_seat_cgroup, seat_unit_cgroup_prefix, seat_unit_cgroup_dir,
+  seat_cgroup_end_proof_from_parents, seat_unit_cgroup_prefix, seat_unit_cgroup_dir,
   seat_user_service_dir, seat_cgroup_candidate_parents, seat_unit_kinds, seat_unit_dir_name,
   SeatCgroupParentObservation, ParentObserved, seat_cgroup_end_proof_from_observations, seat_cgroup_candidate_dir,
 }
@@ -31,6 +31,8 @@ import gunbc.compute.work_provider_local {
   SeatStopRecord, SeatStopRecordFound, SeatStopRecordNone,
 }
 
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 fn mount_of() -> String { "/x" }
 
@@ -237,9 +239,18 @@ test fn a_drained_scope_seat_is_seen_ended() -> Bool {
 }
 
 test fn a_missing_manager_directory_is_unobservable_not_absent() -> Bool {
-  match observe_seat_cgroup(
-    mount: cgroup_v2_mount_point, uid: 65534, unit: "gunbc-compute-absent-claim" as NonEmptyStr) {
-    SeatCgroupUnobservable { detail: d } => string_contains(s: d, pattern: "could not be listed")
+  let root = usrd(mount_of())
+  match seat_cgroup_end_proof_from_observations(
+    mount: mount_of() as NonEmptyStr, uid: uid_of(), unit: "gunbc-compute-absent-claim" as NonEmptyStr,
+    root: root,
+    root_listing: FilesystemDirectoryListingRefused {
+      directory: root as FilePath, error: "No such file or directory (os error 2)"
+    },
+    observations: []) {
+    SeatCgroupUnobservable { detail: d } =>
+      string_contains(s: d, pattern: "could not be listed")
+        && string_contains(s: d, pattern: root)
+        && string_contains(s: d, pattern: "No such file or directory")
     _ => false
   }
 }
