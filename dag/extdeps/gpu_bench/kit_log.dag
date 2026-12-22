@@ -1,50 +1,42 @@
 module extdeps.gpu_bench.kit_log
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count, token_count_value }
-import std.prefixed_line { prefixed_line_last_space_nat, PrefixedLineMiss, PrefixedLineNatUnreadable, PrefixedLineNat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.gpu_bench.request_v2 { extdeps_external_authority_anchor }
 
-data gpu_bench_capacity_ok_marker: NonEmptyStr = "CAPACITY_OK" as NonEmptyStr
+data gpu_bench_capacity_ok_marker: std.types.NonEmptyStr = "CAPACITY_OK" as std.types.NonEmptyStr
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.gpu_bench.kit_log",
       decl_name: "gpu_bench_capacity_ok_marker",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.gpu_bench.request_v2.extdeps_external_authority_anchor,
   further_citations: [],
 }
 
-data gpu_bench_capacity_ok_standing: CitedFigureStanding = CitedToAuthority {
+data gpu_bench_capacity_ok_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps.gpu_bench.request_v2.extdeps_external_authority_anchor,
 }
 
 type GpuBenchCapacityOkRead
-  = CapacityOkRead { tokens: TokenCount }
+  = CapacityOkRead { tokens: std.measure.TokenCount }
   | CapacityOkAbsent
-  | CapacityOkMalformed { cause: NonEmptyStr }
+  | CapacityOkMalformed { cause: std.types.NonEmptyStr }
 
 fn gpu_bench_capacity_ok_line_prefix() -> String {
   join([gpu_bench_capacity_ok_marker as String, " "], "")
 }
 
 fn gpu_bench_capacity_ok_from_line(line: String) -> GpuBenchCapacityOkRead? {
-  match prefixed_line_last_space_nat(line: line, prefix: gpu_bench_capacity_ok_line_prefix()) {
-    PrefixedLineMiss => none
-    PrefixedLineNatUnreadable => Present {
+  match std.prefixed_line.prefixed_line_last_space_nat(line: line, prefix: gpu_bench_capacity_ok_line_prefix()) {
+    std.prefixed_line.PrefixedLineMiss => none
+    std.prefixed_line.PrefixedLineNatUnreadable => std.optional.Present {
       value: CapacityOkMalformed {
-        cause: join([gpu_bench_capacity_ok_marker as String, " last token is not a natural"], "") as NonEmptyStr
+        cause: join([gpu_bench_capacity_ok_marker as String, " last token is not a natural"], "") as std.types.NonEmptyStr
       }
     }
-    PrefixedLineNat { value: cap } => Present { value: CapacityOkRead { tokens: token_count(count: cap) } }
+    std.prefixed_line.PrefixedLineNat { value: cap } => std.optional.Present { value: CapacityOkRead { tokens: std.measure.token_count(count: cap) } }
   }
 }
 
@@ -57,22 +49,22 @@ fn gpu_bench_capacity_ok_tokens(log: String) -> GpuBenchCapacityOkRead {
         CapacityOkMalformed { cause: c } => CapacityOkMalformed { cause: c }
         CapacityOkAbsent =>
           match gpu_bench_capacity_ok_from_line(line: line) {
-            Absent => CapacityOkAbsent
-            Present { value: next } => next
+            std.optional.Absent => CapacityOkAbsent
+            std.optional.Present { value: next } => next
           }
         CapacityOkRead { tokens: t } =>
           match gpu_bench_capacity_ok_from_line(line: line) {
-            Absent => CapacityOkRead { tokens: t }
-            Present { value: next } =>
+            std.optional.Absent => CapacityOkRead { tokens: t }
+            std.optional.Present { value: next } =>
               match next {
                 CapacityOkMalformed { cause: c } => CapacityOkMalformed { cause: c }
                 CapacityOkAbsent => CapacityOkRead { tokens: t }
                 CapacityOkRead { tokens: n } =>
-                  if token_count_value(t: t) == token_count_value(t: n) {
+                  if std.measure.token_count_value(t: t) == std.measure.token_count_value(t: n) {
                     CapacityOkRead { tokens: t }
                   } else {
                     CapacityOkMalformed {
-                      cause: join([gpu_bench_capacity_ok_marker as String, " snapshots disagree"], "") as NonEmptyStr
+                      cause: join([gpu_bench_capacity_ok_marker as String, " snapshots disagree"], "") as std.types.NonEmptyStr
                     }
                   }
               }

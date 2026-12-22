@@ -1,10 +1,5 @@
 module std.source_annotation
-import std.optional { Absent, Present }
-import std.algebra { empty_map, map_insert, map_lookup, map_support_keys, list_snoc_item, list_sort_by_key, int_total_order, list_at_optional, length, collection_concat_shape, list_push, list_head }
 
-import std.coercion { unicode_scalar_unfold }
-import std.types { String, SourceSpan, List, Bool, Map }
-import std.occurrence_identity { OccurrenceId }
 
 type AnnotationPlacement
   = LeadingAfterLineIndent
@@ -12,7 +7,7 @@ type AnnotationPlacement
 
 type UnboundAnnotationCapture {
   lexeme: String
-  origin: SourceSpan
+  origin: std.types.SourceSpan
   placement: AnnotationPlacement
   preceded_by_blank_line: Bool
   preceded_by_annotation_line: Bool
@@ -20,8 +15,8 @@ type UnboundAnnotationCapture {
 
 type AnnotationScope
   = FileScope
-  | OccurrenceScope { occurrence: OccurrenceId }
-  | ErasedSourceRegion { extent: SourceSpan }
+  | OccurrenceScope { occurrence: std.occurrence_identity.OccurrenceId }
+  | ErasedSourceRegion { extent: std.types.SourceSpan }
 
 type AnnotationGap {
   scope: AnnotationScope
@@ -31,26 +26,26 @@ type AnnotationGap {
 
 type AnnotationRegion {
   scope: AnnotationScope
-  extent: SourceSpan
+  extent: std.types.SourceSpan
   parent: AnnotationScope
 }
 
 type SourceAnnotationDebt {
   gap: AnnotationGap
   text: String
-  origin: SourceSpan
+  origin: std.types.SourceSpan
   placement: AnnotationPlacement
 }
 
 type SourceAnnotationGraph {
-  rows: List<SourceAnnotationDebt>
+  rows: std.types.List<SourceAnnotationDebt>
 }
 
 fn source_annotation_graph_empty() -> SourceAnnotationGraph {
   SourceAnnotationGraph { rows: [] }
 }
 
-fn source_annotation_graph_rows(graph: SourceAnnotationGraph) -> List<SourceAnnotationDebt> {
+fn source_annotation_graph_rows(graph: SourceAnnotationGraph) -> std.types.List<SourceAnnotationDebt> {
   graph.rows
 }
 
@@ -69,7 +64,7 @@ fn code_point_is_indent(cp: Int) -> Bool {
   cp == 32 || cp == 9
 }
 
-fn advance_line_prefix_indent_only(previous: Bool, code_points: List<Int>) -> Bool {
+fn advance_line_prefix_indent_only(previous: Bool, code_points: std.types.List<Int>) -> Bool {
   fold(
     code_points,
     init: previous,
@@ -79,7 +74,7 @@ fn advance_line_prefix_indent_only(previous: Bool, code_points: List<Int>) -> Bo
 }
 
 fn advance_line_prefix_indent_only_text(previous: Bool, lexeme: String) -> Bool {
-  advance_line_prefix_indent_only(previous: previous, code_points: unicode_scalar_unfold(s: lexeme))
+  advance_line_prefix_indent_only(previous: previous, code_points: std.coercion.unicode_scalar_unfold(s: lexeme))
 }
 
 fn placement_from_line_prefix(indent_only: Bool) -> AnnotationPlacement {
@@ -100,7 +95,7 @@ fn annotation_line_state_initial() -> AnnotationLineState {
   AnnotationLineState { previous: CodeLine, current: BlankLine }
 }
 
-fn advance_annotation_line_state(state: AnnotationLineState, code_points: List<Int>, is_annotation: Bool) -> AnnotationLineState {
+fn advance_annotation_line_state(state: AnnotationLineState, code_points: std.types.List<Int>, is_annotation: Bool) -> AnnotationLineState {
   fold(
     code_points,
     init: state,
@@ -122,61 +117,61 @@ fn advance_annotation_line_state(state: AnnotationLineState, code_points: List<I
 
 type NormalizedAnnotationCapture {
   text: String
-  origin: SourceSpan
+  origin: std.types.SourceSpan
   placement: AnnotationPlacement
   preceded_by_blank_line: Bool
   preceded_by_annotation_line: Bool
 }
 
-fn region_contains(extent: SourceSpan, origin: SourceSpan) -> Bool {
+fn region_contains(extent: std.types.SourceSpan, origin: std.types.SourceSpan) -> Bool {
   extent.start <= origin.start && origin.end <= extent.end
 }
 
 type AnnotationRegionIndex {
-  children: Map<AnnotationScope, List<AnnotationRegion>>
+  children: std.types.Map<AnnotationScope, std.types.List<AnnotationRegion>>
 }
 
 fn region_extent_start(r: AnnotationRegion) -> Int {
   r.extent.start
 }
 
-fn annotation_region_index(regions: List<AnnotationRegion>) -> AnnotationRegionIndex {
-  let grouped_seed: Map<AnnotationScope, List<AnnotationRegion>> = empty_map()
+fn annotation_region_index(regions: std.types.List<AnnotationRegion>) -> AnnotationRegionIndex {
+  let grouped_seed: std.types.Map<AnnotationScope, std.types.List<AnnotationRegion>> = std.algebra.empty_map()
   let grouped = fold(regions, init: grouped_seed, f: (acc, region) =>
     let key = region.parent
-    match map_lookup(m: acc, key: key) {
-      Present { value: siblings } => map_insert(m: acc, key: key, value: list_snoc_item(xs: siblings, item: region))
-      Absent => map_insert(m: acc, key: key, value: [region])
+    match std.algebra.map_lookup(m: acc, key: key) {
+      std.optional.Present { value: siblings } => std.algebra.map_insert(m: acc, key: key, value: std.algebra.list_snoc_item(xs: siblings, item: region))
+      std.optional.Absent => std.algebra.map_insert(m: acc, key: key, value: [region])
     })
-  let children_seed: Map<AnnotationScope, List<AnnotationRegion>> = empty_map()
+  let children_seed: std.types.Map<AnnotationScope, std.types.List<AnnotationRegion>> = std.algebra.empty_map()
   AnnotationRegionIndex {
-    children: fold(map_support_keys(m: grouped), init: children_seed, f: (acc, key) =>
-      match map_lookup(m: grouped, key: key) {
-        Present { value: siblings } => map_insert(m: acc, key: key, value: list_sort_by_key(xs: siblings, key: region_extent_start, order: int_total_order()))
-        Absent => acc
+    children: fold(std.algebra.map_support_keys(m: grouped), init: children_seed, f: (acc, key) =>
+      match std.algebra.map_lookup(m: grouped, key: key) {
+        std.optional.Present { value: siblings } => std.algebra.map_insert(m: acc, key: key, value: std.algebra.list_sort_by_key(xs: siblings, key: region_extent_start, order: std.algebra.int_total_order()))
+        std.optional.Absent => acc
       }),
   }
 }
 
-fn annotation_children(index: AnnotationRegionIndex, scope: AnnotationScope) -> List<AnnotationRegion> {
-  match map_lookup(m: index.children, key: scope) {
-    Present { value: siblings } => siblings
-    Absent => []
+fn annotation_children(index: AnnotationRegionIndex, scope: AnnotationScope) -> std.types.List<AnnotationRegion> {
+  match std.algebra.map_lookup(m: index.children, key: scope) {
+    std.optional.Present { value: siblings } => siblings
+    std.optional.Absent => []
   }
 }
 
-fn siblings_starting_at_or_before(siblings: List<AnnotationRegion>, at: Int, lo: Int, hi: Int) -> Int {
+fn siblings_starting_at_or_before(siblings: std.types.List<AnnotationRegion>, at: Int, lo: Int, hi: Int) -> Int {
   if lo >= hi { lo } else {
     let mid = (lo + hi) / 2
-    let item: AnnotationRegion? = list_at_optional(xs: siblings, index: mid)
+    let item: AnnotationRegion? = std.algebra.list_at_optional(xs: siblings, index: mid)
     match item {
-      Present { value: r } =>
+      std.optional.Present { value: r } =>
         if r.extent.start <= at {
           siblings_starting_at_or_before(siblings: siblings, at: at, lo: mid + 1, hi: hi)
         } else {
           siblings_starting_at_or_before(siblings: siblings, at: at, lo: lo, hi: mid)
         }
-      Absent => lo
+      std.optional.Absent => lo
     }
   }
 }
@@ -184,46 +179,46 @@ fn siblings_starting_at_or_before(siblings: List<AnnotationRegion>, at: Int, lo:
 fn region_when(keep: Bool, region: AnnotationRegion?) -> AnnotationRegion? {
   match keep {
     true => region
-    false => Absent
+    false => std.optional.Absent
   }
 }
 
 fn region_scope(region: AnnotationRegion?) -> AnnotationScope? {
   match region {
-    Present { value: r } => Present { value: r.scope }
-    Absent => Absent
+    std.optional.Present { value: r } => std.optional.Present { value: r.scope }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn annotation_gap_in(index: AnnotationRegionIndex, scope: AnnotationScope, origin: SourceSpan, depth: Int) -> AnnotationGap {
+fn annotation_gap_in(index: AnnotationRegionIndex, scope: AnnotationScope, origin: std.types.SourceSpan, depth: Int) -> AnnotationGap {
   let siblings = annotation_children(index: index, scope: scope)
-  let n = siblings_starting_at_or_before(siblings: siblings, at: origin.start, lo: 0, hi: length(xs: siblings))
-  let candidate: AnnotationRegion? = if n == 0 { Absent } else { list_at_optional(xs: siblings, index: n - 1) }
+  let n = siblings_starting_at_or_before(siblings: siblings, at: origin.start, lo: 0, hi: std.algebra.length(xs: siblings))
+  let candidate: AnnotationRegion? = if n == 0 { std.optional.Absent } else { std.algebra.list_at_optional(xs: siblings, index: n - 1) }
   let inside = match candidate {
-    Present { value: c } => region_contains(extent: c.extent, origin: origin) && depth > 0
-    Absent => false
+    std.optional.Present { value: c } => region_contains(extent: c.extent, origin: origin) && depth > 0
+    std.optional.Absent => false
   }
   let containing = region_when(keep: inside, region: candidate)
   match containing {
-    Present { value: inner } => annotation_gap_in(index: index, scope: inner.scope, origin: origin, depth: depth - 1)
-    Absent => AnnotationGap { scope: scope, before: region_scope(region: candidate), after: region_scope(region: list_at_optional(xs: siblings, index: n)) }
+    std.optional.Present { value: inner } => annotation_gap_in(index: index, scope: inner.scope, origin: origin, depth: depth - 1)
+    std.optional.Absent => AnnotationGap { scope: scope, before: region_scope(region: candidate), after: region_scope(region: std.algebra.list_at_optional(xs: siblings, index: n)) }
   }
 }
 
-fn annotation_gap_of(index: AnnotationRegionIndex, origin: SourceSpan, depth: Int) -> AnnotationGap {
+fn annotation_gap_of(index: AnnotationRegionIndex, origin: std.types.SourceSpan, depth: Int) -> AnnotationGap {
   annotation_gap_in(index: index, scope: FileScope, origin: origin, depth: depth)
 }
 
 type AnnotationAttachAcc {
-  rows: List<SourceAnnotationDebt>
+  rows: std.types.List<SourceAnnotationDebt>
   pending: SourceAnnotationDebt?
   pending_adjacent: Bool
 }
 
-fn annotation_attach_flush(acc: AnnotationAttachAcc) -> List<SourceAnnotationDebt> {
+fn annotation_attach_flush(acc: AnnotationAttachAcc) -> std.types.List<SourceAnnotationDebt> {
   match acc.pending {
-    Absent => acc.rows
-    Present { value: row } => list_push(acc.rows, row)
+    std.optional.Absent => acc.rows
+    std.optional.Present { value: row } => std.algebra.list_push(acc.rows, row)
   }
 }
 
@@ -236,15 +231,15 @@ fn annotation_attach_step(
   let gap = annotation_gap_of(index: index, origin: capture.origin, depth: depth)
   let continues = capture.preceded_by_annotation_line && !capture.preceded_by_blank_line && acc.pending_adjacent
   match acc.pending {
-    Present { value: open } =>
+    std.optional.Present { value: open } =>
       if continues && open.gap == gap {
         AnnotationAttachAcc {
           rows: acc.rows,
-          pending: Present {
+          pending: std.optional.Present {
             value: SourceAnnotationDebt {
               gap: open.gap,
               text: concat(open.text, concat("\n", capture.text)),
-              origin: SourceSpan { file: open.origin.file, start: open.origin.start, end: capture.origin.end },
+              origin: std.types.SourceSpan { file: open.origin.file, start: open.origin.start, end: capture.origin.end },
               placement: open.placement,
             },
           },
@@ -252,29 +247,29 @@ fn annotation_attach_step(
         }
       } else {
         AnnotationAttachAcc {
-          rows: list_push(acc.rows, open),
-          pending: Present { value: SourceAnnotationDebt { gap: gap, text: capture.text, origin: capture.origin, placement: capture.placement } },
+          rows: std.algebra.list_push(acc.rows, open),
+          pending: std.optional.Present { value: SourceAnnotationDebt { gap: gap, text: capture.text, origin: capture.origin, placement: capture.placement } },
           pending_adjacent: true,
         }
       }
-    Absent =>
+    std.optional.Absent =>
       AnnotationAttachAcc {
         rows: acc.rows,
-        pending: Present { value: SourceAnnotationDebt { gap: gap, text: capture.text, origin: capture.origin, placement: capture.placement } },
+        pending: std.optional.Present { value: SourceAnnotationDebt { gap: gap, text: capture.text, origin: capture.origin, placement: capture.placement } },
         pending_adjacent: true,
       }
   }
 }
 
 fn attach_annotations(
-  captures: List<NormalizedAnnotationCapture>,
-  regions: List<AnnotationRegion>
+  captures: std.types.List<NormalizedAnnotationCapture>,
+  regions: std.types.List<AnnotationRegion>
 ) -> SourceAnnotationGraph {
   let index = annotation_region_index(regions: regions)
-  let depth = length(xs: regions) + 1
+  let depth = std.algebra.length(xs: regions) + 1
   let acc = fold(
     captures,
-    init: AnnotationAttachAcc { rows: [], pending: Absent, pending_adjacent: false },
+    init: AnnotationAttachAcc { rows: [], pending: std.optional.Absent, pending_adjacent: false },
     f: (acc, capture) => annotation_attach_step(acc: acc, capture: capture, index: index, depth: depth)
   )
   SourceAnnotationGraph { rows: annotation_attach_flush(acc: acc) }
@@ -288,21 +283,21 @@ type KeyedAnnotationRow {
 }
 
 type KeyedAnnotationRowWalk {
-  rest: List<KeyedAnnotationRow>
+  rest: std.types.List<KeyedAnnotationRow>
   agreed: Bool
 }
 
 fn keyed_annotation_rows_agree(
-  left: List<KeyedAnnotationRow>,
-  right: List<KeyedAnnotationRow>
+  left: std.types.List<KeyedAnnotationRow>,
+  right: std.types.List<KeyedAnnotationRow>
 ) -> Bool {
   let walk = fold(
     left,
     init: KeyedAnnotationRowWalk { rest: right, agreed: true },
     f: (acc, row) =>
-      match list_head(xs: acc.rest) {
-        Absent => KeyedAnnotationRowWalk { rest: [], agreed: false }
-        Present { value: other } =>
+      match std.algebra.list_head(xs: acc.rest) {
+        std.optional.Absent => KeyedAnnotationRowWalk { rest: [], agreed: false }
+        std.optional.Present { value: other } =>
           KeyedAnnotationRowWalk {
             rest: skip(acc.rest, 1),
             agreed: acc.agreed
@@ -313,5 +308,5 @@ fn keyed_annotation_rows_agree(
           }
       }
   )
-  walk.agreed && length(xs: walk.rest) == 0
+  walk.agreed && std.algebra.length(xs: walk.rest) == 0
 }

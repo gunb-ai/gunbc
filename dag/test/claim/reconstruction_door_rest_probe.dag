@@ -1,8 +1,5 @@
 module test.claim.reconstruction_door_rest_probe
 
-import extdeps.ietf.http_semantics { GET }
-import std.types { NonEmptyStr }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused }
 
 service DoorProbeRest {
   config {
@@ -10,10 +7,10 @@ service DoorProbeRest {
   }
 
   operation Fetch {
-    output { id: NonEmptyStr from "id" }
+    output { id: std.types.NonEmptyStr from "id" }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/fetch"
     }
     response {
@@ -24,14 +21,14 @@ service DoorProbeRest {
 
 fn witness_rest_id_equals_valid() -> Bool {
   match DoorProbeRest.Fetch() {
-    RestAnswered { answer } => answer.id == "valid-value"
-    RestRefused { refusal: _ } => false
+    extdeps.transports.rest.RestAnswered { answer } => answer.id == "valid-value"
+    extdeps.transports.rest.RestRefused { refusal: _ } => false
   }
 }
 
 fn witness_rest_id_equals_empty() -> Bool {
   match DoorProbeRest.Fetch() {
-    RestAnswered { answer } => answer.id == ""
-    RestRefused { refusal: _ } => false
+    extdeps.transports.rest.RestAnswered { answer } => answer.id == ""
+    extdeps.transports.rest.RestRefused { refusal: _ } => false
   }
 }

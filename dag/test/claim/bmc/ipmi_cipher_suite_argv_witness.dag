@@ -1,112 +1,95 @@
 module test.claim.bmc.ipmi_cipher_suite_argv_witness
 
-import std.types { Bool, Int, List, String }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census { shell_transport_operation_rows }
-import std.operation_argv { ArgvMaterialization, ArgvMaterialized, ArgvMaterializationRefused, OperationInputBinding, operation_argv_refusal_label, ShellTransportOperationRow, operation_argv_bind_text, operation_argv_bind_text_list, operation_argv_tokens_or_refusal_label, shell_materialize_operation_argv }
-import std.optional { Absent, Present }
-import std.algebra { fold_list, length, list_map }
-import extdeps.bmc.ipmi { IpmiCipherSuite, RakpHmacSha1, HmacSha1_96, AesCbc128, RakpHmacSha256, HmacSha256_128, ipmi_cipher_suite_argv, ipmi_cipher_suite_of_id, ipmi_cipher_suite_table, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import std.measure { Second, second }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_policy_retries, bmc_ipmi_policy_response_timeout, bmc_ipmi_retry_bound, bmc_ipmi_watch_poll_retry_bound }
-import extdeps.bmc.ipmi { IpmiRetryBound }
-import extdeps.bmc.ipmi { ipmi_retry_bound }
-import extdeps.bmc.ipmi_session { ipmitool_verbosity_argv, IpmitoolDefaultVerbosity, IpmitoolVerboseOnce }
-import extdeps.bmc.access_profile { BmcAccessObservation, BmcBootControlRouteObservation, IpmiLanplusRoute, bmc_access_route_ipmi_cipher_suite, bmc_observation_ipmi_cipher_suite }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_endpoint, mtcollins1_boot_control_route, mtcollins1_access_observation }
-import gunbc.machine_intake.mtcollins1_boot_row { mtcollins1_boot_row_value }
-import gunbc.machine_intake.sol_hold { mtcollins1_sol_hold_activate_script, mtcollins1_sol_hold_supervisor_script, sol_hold_activate_script }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data ipmi_path: String = "dag/extdeps/bmc/ipmi.dag"
 data ipmi_service: String = "diagnostic.ipmi.Tool"
 
-fn suite_3() -> IpmiCipherSuite? {
-  ipmi_cipher_suite_of_id(id: 3)
+fn suite_3() -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  extdeps.bmc.ipmi.ipmi_cipher_suite_of_id(id: 3)
 }
 
-fn mtcollins1_observation_suite() -> IpmiCipherSuite? {
-  bmc_observation_ipmi_cipher_suite(observation: mtcollins1_access_observation)
+fn mtcollins1_observation_suite() -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation)
 }
 
-fn mtcollins1_row_suite() -> IpmiCipherSuite? {
-  mtcollins1_boot_row_value.ipmi_cipher_suite
+fn mtcollins1_row_suite() -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.ipmi_cipher_suite
 }
 
-fn materialize(operation: String, bindings: List<OperationInputBinding>, suite: IpmiCipherSuite?) -> List<String> {
-  materialize_with_bound(operation: operation, bindings: bindings, suite: suite, bound: bmc_ipmi_retry_bound())
+fn materialize(operation: String, bindings: std.types.List<std.operation_argv.OperationInputBinding>, suite: extdeps.bmc.ipmi.IpmiCipherSuite?) -> std.types.List<String> {
+  materialize_with_bound(operation: operation, bindings: bindings, suite: suite, bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound())
 }
 
-fn materialize_with_bound(operation: String, bindings: List<OperationInputBinding>, suite: IpmiCipherSuite?, bound: IpmiRetryBound) -> List<String> {
-  let row_opt = first(filter(xs: shell_transport_operation_rows(), predicate: fn(row) { ipmi_row_at(row: row, path: ipmi_path, service: ipmi_service, operation: operation) }))
+fn materialize_with_bound(operation: String, bindings: std.types.List<std.operation_argv.OperationInputBinding>, suite: extdeps.bmc.ipmi.IpmiCipherSuite?, bound: extdeps.bmc.ipmi.IpmiRetryBound) -> std.types.List<String> {
+  let row_opt = first(filter(xs: gunbc.compile_diagnostic_census.shell_transport_operation_rows(), predicate: fn(row) { ipmi_row_at(row: row, path: ipmi_path, service: ipmi_service, operation: operation) }))
   let retries_bind = match row_opt {
-    Present { value: row } => if ipmi_row_declares(row: row, name: "retry_bound_retries") { [operation_argv_bind_text(name: "retry_bound_retries", text: ipmi_retry_bound_retries_word(bound: bound) as String)] } else { [] }
-    Absent => []
+    std.optional.Present { value: row } => if ipmi_row_declares(row: row, name: "retry_bound_retries") { [std.operation_argv.operation_argv_bind_text(name: "retry_bound_retries", text: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: bound) as String)] } else { [] }
+    std.optional.Absent => []
   }
   let timeout_bind = match row_opt {
-    Present { value: row } => if ipmi_row_declares(row: row, name: "retry_bound_timeout") { [operation_argv_bind_text(name: "retry_bound_timeout", text: ipmi_retry_bound_timeout_word(bound: bound) as String)] } else { [] }
-    Absent => []
+    std.optional.Present { value: row } => if ipmi_row_declares(row: row, name: "retry_bound_timeout") { [std.operation_argv.operation_argv_bind_text(name: "retry_bound_timeout", text: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: bound) as String)] } else { [] }
+    std.optional.Absent => []
   }
   let retry_binds = retries_bind + timeout_bind
-  operation_argv_tokens_or_refusal_label(m: shell_materialize_operation_argv(
+  std.operation_argv.operation_argv_tokens_or_refusal_label(m: std.operation_argv.shell_materialize_operation_argv(
     ipmi_path,
     ipmi_service,
     operation,
-    bindings + [operation_argv_bind_text_list(name: "cipher_suite_argv", items: ipmi_cipher_suite_argv(suite: suite))] + retry_binds
+    bindings + [std.operation_argv.operation_argv_bind_text_list(name: "cipher_suite_argv", items: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: suite))] + retry_binds
   ))
 }
 
-fn host() -> OperationInputBinding {
-  operation_argv_bind_text(name: "bmc_host", text: mtcollins1_endpoint.host as String)
+fn host() -> std.operation_argv.OperationInputBinding {
+  std.operation_argv.operation_argv_bind_text(name: "bmc_host", text: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint.host as String)
 }
 
-fn bindings_sensor_list() -> List<OperationInputBinding> {
+fn bindings_sensor_list() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
   ]
 }
 
-data main_argv_sensor_list: List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "sensor"]
+data main_argv_sensor_list: std.types.List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "sensor"]
 
 test fn sensor_list_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SensorList", bindings: bindings_sensor_list(), suite: mtcollins1_observation_suite()) == main_argv_sensor_list
     && materialize(operation: "SensorList", bindings: bindings_sensor_list(), suite: mtcollins1_row_suite()) == main_argv_sensor_list
 }
 
-fn bindings_sdr_list() -> List<OperationInputBinding> {
+fn bindings_sdr_list() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
   ]
 }
 
-data main_argv_sdr_list: List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "sdr", "elist"]
+data main_argv_sdr_list: std.types.List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "sdr", "elist"]
 
 test fn sdr_list_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SdrList", bindings: bindings_sdr_list(), suite: mtcollins1_observation_suite()) == main_argv_sdr_list
     && materialize(operation: "SdrList", bindings: bindings_sdr_list(), suite: mtcollins1_row_suite()) == main_argv_sdr_list
 }
 
-fn bindings_sdr_type_list() -> List<OperationInputBinding> {
+fn bindings_sdr_type_list() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "sensor_type", text: "Fan"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "sensor_type", text: "Fan"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-fn ipmi_row_splices(row: ShellTransportOperationRow, name: String) -> Bool {
+fn ipmi_row_splices(row: std.operation_argv.ShellTransportOperationRow, name: String) -> Bool {
   any(xs: row.argv_input_refs, predicate: fn(n) { (n as String) == name })
 }
 
 test fn omitting_a_retry_word_refuses_the_authenticated_materialization() -> Bool {
   match ipmi_probe_row_of(rows: ipmi_retry_bound_rows_for(path: ipmi_retry_bound_probe_path), name: "AuthenticatedPinned") {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       ipmi_row_declares(row: row, name: "retry_bound_retries")
         && ipmi_row_declares(row: row, name: "retry_bound_timeout")
         && ipmi_row_splices(row: row, name: "retry_bound_retries")
@@ -114,354 +97,354 @@ test fn omitting_a_retry_word_refuses_the_authenticated_materialization() -> Boo
   }
 }
 test fn a_zero_retries_or_timeout_mints_no_bound() -> Bool {
-  match ipmi_retry_bound(retries: 0, response_timeout: second(count: 1)) {
-    Present { value: minted } => false
-    Absent {} => true
-  } && match ipmi_retry_bound(retries: 1, response_timeout: second(count: 0)) {
-    Present { value: minted } => false
-    Absent {} => true
+  match extdeps.bmc.ipmi.ipmi_retry_bound(retries: 0, response_timeout: std.measure.second(count: 1)) {
+    std.optional.Present { value: minted } => false
+    std.optional.Absent {} => true
+  } && match extdeps.bmc.ipmi.ipmi_retry_bound(retries: 1, response_timeout: std.measure.second(count: 0)) {
+    std.optional.Present { value: minted } => false
+    std.optional.Absent {} => true
   }
 }
 
-data main_argv_sdr_type_list: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sdr", "type", "Fan"]
+data main_argv_sdr_type_list: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sdr", "type", "Fan"]
 
 test fn sdr_type_list_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SdrTypeList", bindings: bindings_sdr_type_list(), suite: mtcollins1_observation_suite()) == main_argv_sdr_type_list
     && materialize(operation: "SdrTypeList", bindings: bindings_sdr_type_list(), suite: mtcollins1_row_suite()) == main_argv_sdr_type_list
 }
 
-fn bindings_sel_list() -> List<OperationInputBinding> {
+fn bindings_sel_list() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
   ]
 }
 
-data main_argv_sel_list: List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "sel", "elist"]
+data main_argv_sel_list: std.types.List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "sel", "elist"]
 
 test fn sel_list_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SelList", bindings: bindings_sel_list(), suite: mtcollins1_observation_suite()) == main_argv_sel_list
     && materialize(operation: "SelList", bindings: bindings_sel_list(), suite: mtcollins1_row_suite()) == main_argv_sel_list
 }
 
-fn bindings_sel_list_authenticated() -> List<OperationInputBinding> {
+fn bindings_sel_list_authenticated() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_sel_list_authenticated: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sel", "elist"]
+data main_argv_sel_list_authenticated: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sel", "elist"]
 
 test fn sel_list_authenticated_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SelListAuthenticated", bindings: bindings_sel_list_authenticated(), suite: mtcollins1_observation_suite()) == main_argv_sel_list_authenticated
     && materialize(operation: "SelListAuthenticated", bindings: bindings_sel_list_authenticated(), suite: mtcollins1_row_suite()) == main_argv_sel_list_authenticated
 }
 
-fn bindings_sdr_dump_authenticated() -> List<OperationInputBinding> {
+fn bindings_sdr_dump_authenticated() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "sdr_cache_file", text: "/run/gunbc/mtcollins1-bmc-password.sdr"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "sdr_cache_file", text: "/run/gunbc/mtcollins1-bmc-password.sdr"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_sdr_dump_authenticated: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sdr", "dump", "/run/gunbc/mtcollins1-bmc-password.sdr"]
+data main_argv_sdr_dump_authenticated: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sdr", "dump", "/run/gunbc/mtcollins1-bmc-password.sdr"]
 
 test fn sdr_dump_authenticated_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SdrDumpAuthenticated", bindings: bindings_sdr_dump_authenticated(), suite: mtcollins1_observation_suite()) == main_argv_sdr_dump_authenticated
     && materialize(operation: "SdrDumpAuthenticated", bindings: bindings_sdr_dump_authenticated(), suite: mtcollins1_row_suite()) == main_argv_sdr_dump_authenticated
 }
 
-fn bindings_sel_list_authenticated_cached() -> List<OperationInputBinding> {
+fn bindings_sel_list_authenticated_cached() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "sdr_cache_file", text: "/run/gunbc/mtcollins1-bmc-password.sdr"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "sdr_cache_file", text: "/run/gunbc/mtcollins1-bmc-password.sdr"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_sel_list_authenticated_cached: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "-S", "/run/gunbc/mtcollins1-bmc-password.sdr", "sel", "elist"]
+data main_argv_sel_list_authenticated_cached: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "-S", "/run/gunbc/mtcollins1-bmc-password.sdr", "sel", "elist"]
 
 test fn sel_list_authenticated_cached_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SelListAuthenticatedCached", bindings: bindings_sel_list_authenticated_cached(), suite: mtcollins1_observation_suite()) == main_argv_sel_list_authenticated_cached
     && materialize(operation: "SelListAuthenticatedCached", bindings: bindings_sel_list_authenticated_cached(), suite: mtcollins1_row_suite()) == main_argv_sel_list_authenticated_cached
 }
 
-fn bindings_sdr_elist_authenticated_cached() -> List<OperationInputBinding> {
+fn bindings_sdr_elist_authenticated_cached() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "sdr_cache_file", text: "/run/gunbc/mtcollins1-bmc-password.sdr"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "sdr_cache_file", text: "/run/gunbc/mtcollins1-bmc-password.sdr"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_sdr_elist_authenticated_cached: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "-S", "/run/gunbc/mtcollins1-bmc-password.sdr", "sdr", "elist"]
+data main_argv_sdr_elist_authenticated_cached: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "-S", "/run/gunbc/mtcollins1-bmc-password.sdr", "sdr", "elist"]
 
 test fn sdr_elist_authenticated_cached_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SdrElistAuthenticatedCached", bindings: bindings_sdr_elist_authenticated_cached(), suite: mtcollins1_observation_suite()) == main_argv_sdr_elist_authenticated_cached
     && materialize(operation: "SdrElistAuthenticatedCached", bindings: bindings_sdr_elist_authenticated_cached(), suite: mtcollins1_row_suite()) == main_argv_sdr_elist_authenticated_cached
 }
 
-fn bindings_master_write_read_authenticated() -> List<OperationInputBinding> {
+fn bindings_master_write_read_authenticated() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "bus", text: "0x0b"),
-    operation_argv_bind_text(name: "slave_address", text: "0x9e"),
-    operation_argv_bind_text(name: "read_count", text: "0x01"),
-    operation_argv_bind_text(name: "write_first", text: "0x00"),
-    operation_argv_bind_text(name: "write_second", text: "0x01"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "bus", text: "0x0b"),
+    std.operation_argv.operation_argv_bind_text(name: "slave_address", text: "0x9e"),
+    std.operation_argv.operation_argv_bind_text(name: "read_count", text: "0x01"),
+    std.operation_argv.operation_argv_bind_text(name: "write_first", text: "0x00"),
+    std.operation_argv.operation_argv_bind_text(name: "write_second", text: "0x01"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_master_write_read_authenticated: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "raw", "0x06", "0x52", "0x0b", "0x9e", "0x01", "0x00", "0x01"]
+data main_argv_master_write_read_authenticated: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "raw", "0x06", "0x52", "0x0b", "0x9e", "0x01", "0x00", "0x01"]
 
 test fn master_write_read_authenticated_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "MasterWriteReadAuthenticated", bindings: bindings_master_write_read_authenticated(), suite: mtcollins1_observation_suite()) == main_argv_master_write_read_authenticated
     && materialize(operation: "MasterWriteReadAuthenticated", bindings: bindings_master_write_read_authenticated(), suite: mtcollins1_row_suite()) == main_argv_master_write_read_authenticated
 }
 
-fn bindings_chassis_boot_options_clear() -> List<OperationInputBinding> {
+fn bindings_chassis_boot_options_clear() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "boot_flag_data_1", text: "0x00"),
-    operation_argv_bind_text(name: "boot_flag_data_2", text: "0x00"),
-    operation_argv_bind_text(name: "boot_flag_data_3", text: "0x00"),
-    operation_argv_bind_text(name: "boot_flag_data_4", text: "0x00"),
-    operation_argv_bind_text(name: "boot_flag_data_5", text: "0x00"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_1", text: "0x00"),
+    std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_2", text: "0x00"),
+    std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_3", text: "0x00"),
+    std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_4", text: "0x00"),
+    std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_5", text: "0x00"),
   ]
 }
 
-data main_argv_chassis_boot_options_clear: List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "raw", "0x00", "0x08", "0x05", "0x00", "0x00", "0x00", "0x00", "0x00"]
+data main_argv_chassis_boot_options_clear: std.types.List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "raw", "0x00", "0x08", "0x05", "0x00", "0x00", "0x00", "0x00", "0x00"]
 
 test fn chassis_boot_options_clear_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "ChassisBootOptionsClear", bindings: bindings_chassis_boot_options_clear(), suite: mtcollins1_observation_suite()) == main_argv_chassis_boot_options_clear
     && materialize(operation: "ChassisBootOptionsClear", bindings: bindings_chassis_boot_options_clear(), suite: mtcollins1_row_suite()) == main_argv_chassis_boot_options_clear
 }
 
-fn bindings_chassis_boot_dev_with_options() -> List<OperationInputBinding> {
+fn bindings_chassis_boot_dev_with_options() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "device", text: "cdrom"),
-    operation_argv_bind_text(name: "options", text: "efiboot"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "device", text: "cdrom"),
+    std.operation_argv.operation_argv_bind_text(name: "options", text: "efiboot"),
   ]
 }
 
-data main_argv_chassis_boot_dev_with_options: List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "bootdev", "cdrom", "options=efiboot"]
+data main_argv_chassis_boot_dev_with_options: std.types.List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "bootdev", "cdrom", "options=efiboot"]
 
 test fn chassis_boot_dev_with_options_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "ChassisBootDevWithOptions", bindings: bindings_chassis_boot_dev_with_options(), suite: mtcollins1_observation_suite()) == main_argv_chassis_boot_dev_with_options
     && materialize(operation: "ChassisBootDevWithOptions", bindings: bindings_chassis_boot_dev_with_options(), suite: mtcollins1_row_suite()) == main_argv_chassis_boot_dev_with_options
 }
 
-fn bindings_sol_deactivate() -> List<OperationInputBinding> {
+fn bindings_sol_deactivate() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
   ]
 }
 
-data main_argv_sol_deactivate: List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sol", "deactivate"]
+data main_argv_sol_deactivate: std.types.List<String> = ["ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "sol", "deactivate"]
 
 test fn sol_deactivate_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "SolDeactivate", bindings: bindings_sol_deactivate(), suite: mtcollins1_observation_suite()) == main_argv_sol_deactivate
     && materialize(operation: "SolDeactivate", bindings: bindings_sol_deactivate(), suite: mtcollins1_row_suite()) == main_argv_sol_deactivate
 }
 
-fn bindings_chassis_boot_param_get() -> List<OperationInputBinding> {
+fn bindings_chassis_boot_param_get() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "parameter", text: "5"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "parameter", text: "5"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_chassis_boot_param_get: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "bootparam", "get", "5"]
+data main_argv_chassis_boot_param_get: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "bootparam", "get", "5"]
 
 test fn chassis_boot_param_get_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "ChassisBootParamGet", bindings: bindings_chassis_boot_param_get(), suite: mtcollins1_observation_suite()) == main_argv_chassis_boot_param_get
     && materialize(operation: "ChassisBootParamGet", bindings: bindings_chassis_boot_param_get(), suite: mtcollins1_row_suite()) == main_argv_chassis_boot_param_get
 }
 
-fn bindings_chassis_power_control() -> List<OperationInputBinding> {
+fn bindings_chassis_power_control() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "action", text: "on"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "action", text: "on"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_chassis_power_control: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "power", "on"]
+data main_argv_chassis_power_control: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "power", "on"]
 
 test fn chassis_power_control_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "ChassisPowerControl", bindings: bindings_chassis_power_control(), suite: mtcollins1_observation_suite()) == main_argv_chassis_power_control
     && materialize(operation: "ChassisPowerControl", bindings: bindings_chassis_power_control(), suite: mtcollins1_row_suite()) == main_argv_chassis_power_control
 }
 
-fn bindings_chassis_status() -> List<OperationInputBinding> {
+fn bindings_chassis_status() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_chassis_status: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "status"]
+data main_argv_chassis_status: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "chassis", "status"]
 
 test fn chassis_status_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "ChassisStatus", bindings: bindings_chassis_status(), suite: mtcollins1_observation_suite()) == main_argv_chassis_status
     && materialize(operation: "ChassisStatus", bindings: bindings_chassis_status(), suite: mtcollins1_row_suite()) == main_argv_chassis_status
 }
 
-fn bindings_fru_print() -> List<OperationInputBinding> {
+fn bindings_fru_print() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "fru_id", text: "0"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "fru_id", text: "0"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_fru_print: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "fru", "print", "0"]
+data main_argv_fru_print: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "fru", "print", "0"]
 
 test fn fru_print_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "FruPrint", bindings: bindings_fru_print(), suite: mtcollins1_observation_suite()) == main_argv_fru_print
     && materialize(operation: "FruPrint", bindings: bindings_fru_print(), suite: mtcollins1_row_suite()) == main_argv_fru_print
 }
 
-fn bindings_hpm_check() -> List<OperationInputBinding> {
+fn bindings_hpm_check() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_hpm_check: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "hpm", "check"]
+data main_argv_hpm_check: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "hpm", "check"]
 
 test fn hpm_check_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "HpmCheck", bindings: bindings_hpm_check(), suite: mtcollins1_observation_suite()) == main_argv_hpm_check
     && materialize(operation: "HpmCheck", bindings: bindings_hpm_check(), suite: mtcollins1_row_suite()) == main_argv_hpm_check
 }
 
-fn bindings_mc_info() -> List<OperationInputBinding> {
+fn bindings_mc_info() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
-    operation_argv_bind_text_list(name: "verbosity_argv", items: ipmitool_verbosity_argv(verbosity: IpmitoolDefaultVerbosity)),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text_list(name: "verbosity_argv", items: extdeps.bmc.ipmi_session.ipmitool_verbosity_argv(verbosity: extdeps.bmc.ipmi_session.IpmitoolDefaultVerbosity)),
   ]
 }
 
-data main_argv_mc_info: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "mc", "info"]
+data main_argv_mc_info: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "mc", "info"]
 
 test fn mc_info_argv_is_mains_on_both_mtcollins1_routes() -> Bool {
   materialize(operation: "McInfo", bindings: bindings_mc_info(), suite: mtcollins1_observation_suite()) == main_argv_mc_info
     && materialize(operation: "McInfo", bindings: bindings_mc_info(), suite: mtcollins1_row_suite()) == main_argv_mc_info
 }
 
-fn bindings_mc_info_verbose() -> List<OperationInputBinding> {
-  filter(bindings_mc_info(), b => b.name != "verbosity_argv") + [operation_argv_bind_text_list(name: "verbosity_argv", items: ipmitool_verbosity_argv(verbosity: IpmitoolVerboseOnce))]
+fn bindings_mc_info_verbose() -> std.types.List<std.operation_argv.OperationInputBinding> {
+  filter(bindings_mc_info(), b => b.name != "verbosity_argv") + [std.operation_argv.operation_argv_bind_text_list(name: "verbosity_argv", items: extdeps.bmc.ipmi_session.ipmitool_verbosity_argv(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerboseOnce))]
 }
 
 test fn the_cold_reset_watch_poll_argv_is_mains_with_one_verbose_flag() -> Bool {
-  materialize_with_bound(operation: "McInfo", bindings: bindings_mc_info_verbose(), suite: none, bound: bmc_ipmi_watch_poll_retry_bound())
+  materialize_with_bound(operation: "McInfo", bindings: bindings_mc_info_verbose(), suite: none, bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_watch_poll_retry_bound())
     == ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-v", "-H", "192.168.1.228", "-I", "lanplus", "-R", "2", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "mc", "info"]
 }
 
-fn bindings_mc_reset_cold() -> List<OperationInputBinding> {
+fn bindings_mc_reset_cold() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [
     host(),
-    operation_argv_bind_text(name: "username", text: "admin"),
-    operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
-    operation_argv_bind_text(name: "deadline", text: "20s"),
-    operation_argv_bind_text(name: "kill_after", text: "5s"),
+    std.operation_argv.operation_argv_bind_text(name: "username", text: "admin"),
+    std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/run/gunbc/mtcollins1-bmc-password"),
+    std.operation_argv.operation_argv_bind_text(name: "deadline", text: "20s"),
+    std.operation_argv.operation_argv_bind_text(name: "kill_after", text: "5s"),
   ]
 }
 
-data main_argv_mc_reset_cold: List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "mc", "reset", "cold"]
+data main_argv_mc_reset_cold: std.types.List<String> = ["timeout", "--kill-after", "5s", "20s", "ipmitool", "-H", "192.168.1.228", "-I", "lanplus", "-R", "1", "-N", "1", "-U", "admin", "-f", "/run/gunbc/mtcollins1-bmc-password", "mc", "reset", "cold"]
 
 test fn the_cold_reset_argv_pins_one_attempt_per_request_whatever_bound_the_caller_holds() -> Bool {
   let with_policy = materialize(operation: "McResetCold", bindings: bindings_mc_reset_cold(), suite: none)
-  let with_watch = materialize_with_bound(operation: "McResetCold", bindings: bindings_mc_reset_cold(), suite: none, bound: bmc_ipmi_watch_poll_retry_bound())
-  let attempts_bound = operation_argv_tokens_or_refusal_label(m: shell_materialize_operation_argv(ipmi_path, ipmi_service, "McResetCold",
-    bindings_mc_reset_cold() + [operation_argv_bind_text_list(name: "cipher_suite_argv", items: []), operation_argv_bind_text(name: "retry_bound_timeout", text: "1"), operation_argv_bind_text(name: "retry_bound_retries", text: "2")]))
+  let with_watch = materialize_with_bound(operation: "McResetCold", bindings: bindings_mc_reset_cold(), suite: none, bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_watch_poll_retry_bound())
+  let attempts_bound = std.operation_argv.operation_argv_tokens_or_refusal_label(m: std.operation_argv.shell_materialize_operation_argv(ipmi_path, ipmi_service, "McResetCold",
+    bindings_mc_reset_cold() + [std.operation_argv.operation_argv_bind_text_list(name: "cipher_suite_argv", items: []), std.operation_argv.operation_argv_bind_text(name: "retry_bound_timeout", text: "1"), std.operation_argv.operation_argv_bind_text(name: "retry_bound_retries", text: "2")]))
   with_policy == main_argv_mc_reset_cold
     && with_watch == main_argv_mc_reset_cold
-    && length(xs: filter(xs: with_policy, predicate: fn(w) { w == "-R" })) == 1
+    && std.algebra.length(xs: filter(xs: with_policy, predicate: fn(w) { w == "-R" })) == 1
     && attempts_bound != main_argv_mc_reset_cold
     && !any(xs: attempts_bound, predicate: fn(w) { w == "2" })
 }
 
 test fn absent_renders_no_option_and_a_suite_renders_dash_c() -> Bool {
-  ipmi_cipher_suite_argv(suite: Absent) == [] && ipmi_cipher_suite_argv(suite: suite_3()) == ["-C", "3"]
+  extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent) == [] && extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: suite_3()) == ["-C", "3"]
 }
 
 test fn both_mtcollins1_routes_supply_no_suite_and_agree() -> Bool {
-  mtcollins1_boot_control_route.route == IpmiLanplusRoute { cipher_suite: Absent }
-    && mtcollins1_observation_suite() == Absent
-    && mtcollins1_row_suite() == bmc_access_route_ipmi_cipher_suite(route: mtcollins1_boot_control_route.route)
+  gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_control_route.route == extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: std.optional.Absent }
+    && mtcollins1_observation_suite() == std.optional.Absent
+    && mtcollins1_row_suite() == extdeps.bmc.access_profile.bmc_access_route_ipmi_cipher_suite(route: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_control_route.route)
 }
 
 test fn the_table_lists_ids_0_to_17_each_once_in_order() -> Bool {
-  map(ipmi_cipher_suite_table, s => s.id) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+  map(extdeps.bmc.ipmi.ipmi_cipher_suite_table, s => s.id) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
 }
 
 test fn suite_3_is_sha1_with_aes_and_suite_17_is_sha256_with_aes() -> Bool {
-  match ipmi_cipher_suite_of_id(id: 3) {
-    Absent => false
-    Present { value: s } => s.authentication == RakpHmacSha1 && s.integrity == HmacSha1_96 && s.confidentiality == AesCbc128
+  match extdeps.bmc.ipmi.ipmi_cipher_suite_of_id(id: 3) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => s.authentication == extdeps.bmc.ipmi.RakpHmacSha1 && s.integrity == extdeps.bmc.ipmi.HmacSha1_96 && s.confidentiality == extdeps.bmc.ipmi.AesCbc128
   }
-    && match ipmi_cipher_suite_of_id(id: 17) {
-      Absent => false
-      Present { value: s } => s.authentication == RakpHmacSha256 && s.integrity == HmacSha256_128 && s.confidentiality == AesCbc128
+    && match extdeps.bmc.ipmi.ipmi_cipher_suite_of_id(id: 17) {
+      std.optional.Absent => false
+      std.optional.Present { value: s } => s.authentication == extdeps.bmc.ipmi.RakpHmacSha256 && s.integrity == extdeps.bmc.ipmi.HmacSha256_128 && s.confidentiality == extdeps.bmc.ipmi.AesCbc128
     }
 }
 
 test fn an_id_outside_the_table_has_no_suite() -> Bool {
-  all([18, 19, 128, 255], id => match ipmi_cipher_suite_of_id(id: id) {
-    Absent => true
-    Present { value: minted } => false
+  all([18, 19, 128, 255], id => match extdeps.bmc.ipmi.ipmi_cipher_suite_of_id(id: id) {
+    std.optional.Absent => true
+    std.optional.Present { value: minted } => false
   })
 }
 
-type IpmiArgvRow { operation: String, bindings: List<OperationInputBinding>, main: List<String> }
+type IpmiArgvRow { operation: String, bindings: std.types.List<std.operation_argv.OperationInputBinding>, main: std.types.List<String> }
 
-fn ipmi_argv_rows() -> List<IpmiArgvRow> {
+fn ipmi_argv_rows() -> std.types.List<IpmiArgvRow> {
   [
   IpmiArgvRow { operation: "SensorList", bindings: bindings_sensor_list(), main: main_argv_sensor_list },
   IpmiArgvRow { operation: "SdrList", bindings: bindings_sdr_list(), main: main_argv_sdr_list },
@@ -484,7 +467,7 @@ fn ipmi_argv_rows() -> List<IpmiArgvRow> {
   ]
 }
 
-fn with_suite_after_lanplus(xs: List<String>, suite: String) -> List<String> {
+fn with_suite_after_lanplus(xs: std.types.List<String>, suite: String) -> std.types.List<String> {
   flat_map(xs, w => if w == "lanplus" { [w, "-C", suite] } else { [w] })
 }
 
@@ -496,30 +479,30 @@ test fn every_operation_renders_the_suite_after_lanplus_and_differs_from_main() 
     })
 }
 
-fn injected_route() -> BmcBootControlRouteObservation {
-  BmcBootControlRouteObservation {
-    route: IpmiLanplusRoute { cipher_suite: suite_3() },
-    raw_response: mtcollins1_boot_control_route.raw_response,
-    observed_at: mtcollins1_boot_control_route.observed_at,
+fn injected_route() -> extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+  extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+    route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: suite_3() },
+    raw_response: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_control_route.raw_response,
+    observed_at: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_control_route.observed_at,
   }
 }
 
-fn injected_observation() -> BmcAccessObservation {
-  BmcAccessObservation {
-    endpoint: mtcollins1_access_observation.endpoint,
-    identity: mtcollins1_access_observation.identity,
-    discovered_surfaces: mtcollins1_access_observation.discovered_surfaces,
+fn injected_observation() -> extdeps.bmc.access_profile.BmcAccessObservation {
+  extdeps.bmc.access_profile.BmcAccessObservation {
+    endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.endpoint,
+    identity: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.identity,
+    discovered_surfaces: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.discovered_surfaces,
     boot_control_routes: [injected_route()],
-    redfish_virtual_media_probe: mtcollins1_access_observation.redfish_virtual_media_probe,
-    successful_read_surfaces: mtcollins1_access_observation.successful_read_surfaces,
-    successful_write_surfaces: mtcollins1_access_observation.successful_write_surfaces,
-    raw_response: mtcollins1_access_observation.raw_response,
-    observed_at: mtcollins1_access_observation.observed_at,
+    redfish_virtual_media_probe: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.redfish_virtual_media_probe,
+    successful_read_surfaces: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.successful_read_surfaces,
+    successful_write_surfaces: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.successful_write_surfaces,
+    raw_response: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.raw_response,
+    observed_at: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation.observed_at,
   }
 }
 
 test fn a_suite_injected_on_mtcollins1s_route_changes_its_boot_power_and_sol_argv() -> Bool {
-  let suite = bmc_observation_ipmi_cipher_suite(observation: injected_observation())
+  let suite = extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: injected_observation())
   suite == suite_3()
     && materialize(operation: "ChassisBootDevWithOptions", bindings: bindings_chassis_boot_dev_with_options(), suite: suite) != main_argv_chassis_boot_dev_with_options
     && materialize(operation: "ChassisPowerControl", bindings: bindings_chassis_power_control(), suite: suite) != main_argv_chassis_power_control
@@ -527,66 +510,66 @@ test fn a_suite_injected_on_mtcollins1s_route_changes_its_boot_power_and_sol_arg
 }
 
 fn expected_sol_hold_activate_script() -> String {
-  join(["h=\"$1\"; u=\"$2\"; pw=\"$3\"; cap=\"$4\"; pf=\"$5\"; bin=\"$6\"; diag=\"$7\"; in=$(mktemp -u \"$pf.stdin.XXXXXX\") && mkfifo -m 600 \"$in\" && exec 3<>\"$in\" && rm -f \"$in\" || exit 1; ( stdbuf -oL \"$bin\" -H \"$h\" -I lanplus -R 1 -N 1 -U \"$u\" -f \"$pw\" sol activate >> \"$cap\" 2>> \"$diag\" <&3 3<&- & p=$!; exec 3<&-\n", mtcollins1_sol_hold_supervisor_script, "\n) < /dev/null > /dev/null 2>&1 & exec 3<&-"], "")
+  join(["h=\"$1\"; u=\"$2\"; pw=\"$3\"; cap=\"$4\"; pf=\"$5\"; bin=\"$6\"; diag=\"$7\"; in=$(mktemp -u \"$pf.stdin.XXXXXX\") && mkfifo -m 600 \"$in\" && exec 3<>\"$in\" && rm -f \"$in\" || exit 1; ( stdbuf -oL \"$bin\" -H \"$h\" -I lanplus -R 1 -N 1 -U \"$u\" -f \"$pw\" sol activate >> \"$cap\" 2>> \"$diag\" <&3 3<&- & p=$!; exec 3<&-\n", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_supervisor_script, "\n) < /dev/null > /dev/null 2>&1 & exec 3<&-"], "")
 }
 
 test fn the_sol_hold_script_is_mains_on_mtcollins1s_route() -> Bool {
-  mtcollins1_sol_hold_activate_script == expected_sol_hold_activate_script()
-    && sol_hold_activate_script(suite: mtcollins1_observation_suite(), retry_bound: bmc_ipmi_retry_bound()) == expected_sol_hold_activate_script()
+  gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_activate_script == expected_sol_hold_activate_script()
+    && gunbc.machine_intake.sol_hold.sol_hold_activate_script(suite: mtcollins1_observation_suite(), retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()) == expected_sol_hold_activate_script()
 }
 
 test fn a_suite_changes_the_sol_hold_script_after_lanplus_only() -> Bool {
-  let with_suite = sol_hold_activate_script(suite: bmc_observation_ipmi_cipher_suite(observation: injected_observation()), retry_bound: bmc_ipmi_retry_bound())
+  let with_suite = gunbc.machine_intake.sol_hold.sol_hold_activate_script(suite: extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: injected_observation()), retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound())
   with_suite != expected_sol_hold_activate_script()
     && with_suite == join(split(s: expected_sol_hold_activate_script(), delimiter: " -I lanplus -R 1 -N 1 -U "), " -I lanplus -C 3 -R 1 -N 1 -U ")
 }
 
 data ipmi_retry_bound_probe_path: String = "dag/test/fixture/ipmi_retry_bound_probe.dag"
 
-fn ipmi_row_at(row: ShellTransportOperationRow, path: String, service: String, operation: String) -> Bool {
+fn ipmi_row_at(row: std.operation_argv.ShellTransportOperationRow, path: String, service: String, operation: String) -> Bool {
   row.at.path == path && row.at.service == service && row.at.operation == operation
 }
 
-fn ipmi_row_declares(row: ShellTransportOperationRow, name: String) -> Bool {
+fn ipmi_row_declares(row: std.operation_argv.ShellTransportOperationRow, name: String) -> Bool {
   any(xs: row.declared_inputs, predicate: fn(n) { (n as String) == name })
 }
 
-fn ipmi_row_operation_name(row: ShellTransportOperationRow) -> String {
+fn ipmi_row_operation_name(row: std.operation_argv.ShellTransportOperationRow) -> String {
   row.at.operation
 }
 
-fn ipmi_row_path(row: ShellTransportOperationRow) -> String {
+fn ipmi_row_path(row: std.operation_argv.ShellTransportOperationRow) -> String {
   row.at.path
 }
 
-fn ipmi_retry_bound_rows_for(path: String) -> List<ShellTransportOperationRow> {
-  fold_list(
-    xs: shell_transport_operation_rows(),
+fn ipmi_retry_bound_rows_for(path: String) -> std.types.List<std.operation_argv.ShellTransportOperationRow> {
+  std.algebra.fold_list(
+    xs: gunbc.compile_diagnostic_census.shell_transport_operation_rows(),
     empty: [],
     cons: fn(acc, row) { if ipmi_row_path(row: row) == path { concat(acc, [row]) } else { acc } }
   )
 }
 
-fn ipmi_retry_bound_bindings(row: ShellTransportOperationRow) -> List<OperationInputBinding> {
-  list_map(
+fn ipmi_retry_bound_bindings(row: std.operation_argv.ShellTransportOperationRow) -> std.types.List<std.operation_argv.OperationInputBinding> {
+  std.algebra.list_map(
     xs: row.declared_inputs,
     f: fn(n) {
-      if (n as String) == "cipher_suite_argv" { operation_argv_bind_text_list(name: n, items: ["-C", "3"]) }
-        else if (n as String) == "retry_bound_retries" { operation_argv_bind_text(name: n, text: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()) as String) }
-        else if (n as String) == "retry_bound_timeout" { operation_argv_bind_text(name: n, text: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()) as String) }
-        else { operation_argv_bind_text(name: n, text: "bound-value") }
+      if (n as String) == "cipher_suite_argv" { std.operation_argv.operation_argv_bind_text_list(name: n, items: ["-C", "3"]) }
+        else if (n as String) == "retry_bound_retries" { std.operation_argv.operation_argv_bind_text(name: n, text: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()) as String) }
+        else if (n as String) == "retry_bound_timeout" { std.operation_argv.operation_argv_bind_text(name: n, text: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()) as String) }
+        else { std.operation_argv.operation_argv_bind_text(name: n, text: "bound-value") }
     }
   )
 }
 
-fn ipmi_retry_bound_tokens(row: ShellTransportOperationRow) -> List<String> {
-  match shell_materialize_operation_argv(row.at.path, row.at.service, row.at.operation, ipmi_retry_bound_bindings(row)) {
-    ArgvMaterialized { argv } => argv
-    ArgvMaterializationRefused { at, cause } => []
+fn ipmi_retry_bound_tokens(row: std.operation_argv.ShellTransportOperationRow) -> std.types.List<String> {
+  match std.operation_argv.shell_materialize_operation_argv(row.at.path, row.at.service, row.at.operation, ipmi_retry_bound_bindings(row)) {
+    std.operation_argv.ArgvMaterialized { argv } => argv
+    std.operation_argv.ArgvMaterializationRefused { at, cause } => []
   }
 }
 
-fn ipmi_retry_bound_row_label(row: ShellTransportOperationRow) -> String {
+fn ipmi_retry_bound_row_label(row: std.operation_argv.ShellTransportOperationRow) -> String {
   join([row.at.service, ".", row.at.operation], "")
 }
 
@@ -604,36 +587,36 @@ fn ipmi_retry_pin_scan_step(acc: IpmiRetryPinScan, t: String) -> IpmiRetryPinSca
   }
 }
 
-fn ipmi_retry_bound_holds(argv: List<String>) -> Bool {
-  fold_list(
+fn ipmi_retry_bound_holds(argv: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(
     xs: argv,
     empty: IpmiRetryPinScan { l4: "", l3: "", l2: "", l1: "", seen_dash_u: false, every_u_bound: true },
     cons: ipmi_retry_pin_scan_step
   ).every_u_bound
 }
 
-fn ipmi_argv_has_dash_u(argv: List<String>) -> Bool {
+fn ipmi_argv_has_dash_u(argv: std.types.List<String>) -> Bool {
   any(xs: argv, predicate: fn(w) { w == "-U" })
 }
 
-fn ipmi_argv_has_retry_flag(argv: List<String>) -> Bool {
+fn ipmi_argv_has_retry_flag(argv: std.types.List<String>) -> Bool {
   any(xs: argv, predicate: fn(w) { w == "-R" || w == "-N" })
 }
 
-fn ipmi_row_is_credential_bearing(row: ShellTransportOperationRow) -> Bool {
+fn ipmi_row_is_credential_bearing(row: std.operation_argv.ShellTransportOperationRow) -> Bool {
   ipmi_row_declares(row: row, name: "username") || ipmi_row_declares(row: row, name: "password_file")
 }
 
-fn ipmi_row_declares_retry_parameter(row: ShellTransportOperationRow) -> Bool {
+fn ipmi_row_declares_retry_parameter(row: std.operation_argv.ShellTransportOperationRow) -> Bool {
   ipmi_row_declares(row: row, name: "retry_bound_retries")
 }
 
-fn ipmi_row_declares_a_retry_bound(row: ShellTransportOperationRow) -> Bool {
+fn ipmi_row_declares_a_retry_bound(row: std.operation_argv.ShellTransportOperationRow) -> Bool {
   ipmi_row_declares_retry_parameter(row: row) || ipmi_row_declares(row: row, name: "retry_bound_timeout")
 }
 
-fn ipmi_retry_bound_violations() -> List<String> {
-  fold_list(
+fn ipmi_retry_bound_violations() -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: ipmi_retry_bound_rows_for(path: ipmi_path),
     empty: [],
     cons: fn(acc, row) {
@@ -642,7 +625,7 @@ fn ipmi_retry_bound_violations() -> List<String> {
           concat(acc, [join([ipmi_retry_bound_row_label(row), " => credential-bearing row declares no retry bound"], "")])
         } else {
           let argv = ipmi_retry_bound_tokens(row)
-          if length(xs: argv) == 0 {
+          if std.algebra.length(xs: argv) == 0 {
             concat(acc, [join([ipmi_retry_bound_row_label(row), " => refused"], "")])
           } else if ipmi_argv_has_dash_u(argv) {
             if ipmi_retry_bound_holds(argv) { acc } else { concat(acc, [join([ipmi_retry_bound_row_label(row), " => -U without the bound spliced before it"], "")]) }
@@ -654,7 +637,7 @@ fn ipmi_retry_bound_violations() -> List<String> {
         let argv = ipmi_retry_bound_tokens(row)
         if ipmi_row_declares_a_retry_bound(row) {
           concat(acc, [join([ipmi_retry_bound_row_label(row), " => unauthenticated row carries the retry parameter"], "")])
-        } else if length(xs: argv) > 0 && ipmi_argv_has_retry_flag(argv) {
+        } else if std.algebra.length(xs: argv) > 0 && ipmi_argv_has_retry_flag(argv) {
           concat(acc, [join([ipmi_retry_bound_row_label(row), " => unauthenticated row carries -R/-N"], "")])
         } else { acc }
       }
@@ -664,28 +647,28 @@ fn ipmi_retry_bound_violations() -> List<String> {
 
 test fn every_authenticated_ipmi_operation_pins_the_retry_bound() -> Bool {
   let rows = ipmi_retry_bound_rows_for(path: ipmi_path)
-  let authenticated = fold_list(
+  let authenticated = std.algebra.fold_list(
     xs: rows,
     empty: 0,
     cons: fn(acc, row) { if ipmi_row_is_credential_bearing(row) { acc + 1 } else { acc } }
   )
-  let unauthenticated = length(xs: rows) - authenticated
-  length(xs: rows) >= 23 && authenticated >= 20 && unauthenticated >= 3 && length(xs: ipmi_retry_bound_violations()) == 0
+  let unauthenticated = std.algebra.length(xs: rows) - authenticated
+  std.algebra.length(xs: rows) >= 23 && authenticated >= 20 && unauthenticated >= 3 && std.algebra.length(xs: ipmi_retry_bound_violations()) == 0
 }
 
-fn ipmi_row_named(row: ShellTransportOperationRow, name: String) -> Bool {
+fn ipmi_row_named(row: std.operation_argv.ShellTransportOperationRow, name: String) -> Bool {
   row.at.operation == name
 }
 
-fn ipmi_probe_argv_of(rows: List<ShellTransportOperationRow>, name: String) -> List<String> {
-  fold_list(
+fn ipmi_probe_argv_of(rows: std.types.List<std.operation_argv.ShellTransportOperationRow>, name: String) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: rows,
     empty: [],
     cons: fn(acc, row) { if ipmi_row_named(row: row, name: name) { ipmi_retry_bound_tokens(row: row) } else { acc } }
   )
 }
 
-fn ipmi_probe_row_of(rows: List<ShellTransportOperationRow>, name: String) -> Optional<ShellTransportOperationRow> {
+fn ipmi_probe_row_of(rows: std.types.List<std.operation_argv.ShellTransportOperationRow>, name: String) -> Optional<std.operation_argv.ShellTransportOperationRow> {
   first(filter(xs: rows, predicate: fn(row) { ipmi_row_named(row: row, name: name) }))
 }
 
@@ -694,8 +677,8 @@ test fn the_retry_bound_claim_rejects_an_unpinned_authenticated_template() -> Bo
   let pinned_argv = ipmi_probe_argv_of(rows: probe_rows, name: "AuthenticatedPinned")
   let unspliced_argv = ipmi_probe_argv_of(rows: probe_rows, name: "AuthenticatedUnspliced")
   let unparameterized_is_red = match ipmi_probe_row_of(rows: probe_rows, name: "AuthenticatedUnparameterized") {
-    Present { value: row } => ipmi_row_is_credential_bearing(row: row) && !ipmi_row_declares_a_retry_bound(row: row)
-    Absent => false
+    std.optional.Present { value: row } => ipmi_row_is_credential_bearing(row: row) && !ipmi_row_declares_a_retry_bound(row: row)
+    std.optional.Absent => false
   }
   ipmi_argv_has_dash_u(pinned_argv) && ipmi_argv_has_dash_u(unspliced_argv)
     && ipmi_retry_bound_holds(pinned_argv) && !ipmi_retry_bound_holds(unspliced_argv)
@@ -703,5 +686,5 @@ test fn the_retry_bound_claim_rejects_an_unpinned_authenticated_template() -> Bo
 }
 
 fn the_retry_bound_row_is_one_shot_one_short_wait() -> Bool {
-  (ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()) as String) == "1" && (ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()) as String) == "1" && bmc_ipmi_policy_retries == 1 && bmc_ipmi_policy_response_timeout == second(count: 1)
+  (extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()) as String) == "1" && (extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()) as String) == "1" && gunbc.machine_intake.bmc_read_policy.bmc_ipmi_policy_retries == 1 && gunbc.machine_intake.bmc_read_policy.bmc_ipmi_policy_response_timeout == std.measure.second(count: 1)
 }

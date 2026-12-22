@@ -1,25 +1,19 @@
 module extdeps.posix.signal
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.posix.process { ProcessGroupLeader, SignalTargetPid }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/kill.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.signal",
       decl_name: "posix.Signal",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -29,7 +23,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 service posix.Signal {
   operation TerminateProcess {
     requires none
-    input { target: SignalTargetPid }
+    input { target: extdeps.posix.process.SignalTargetPid }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -46,7 +40,7 @@ service posix.Signal {
 
   operation TerminateProcessGroup {
     requires none
-    input { group: ProcessGroupLeader }
+    input { group: extdeps.posix.process.ProcessGroupLeader }
     output {
       success: Bool from "exit_success"
       stderr: String from "stderr"
@@ -60,7 +54,7 @@ service posix.Signal {
 
   operation KillProcessGroup {
     requires none
-    input { group: ProcessGroupLeader }
+    input { group: extdeps.posix.process.ProcessGroupLeader }
     output {
       delivered: Bool from "exit_success"
       stderr: String from "stderr"
@@ -73,9 +67,9 @@ service posix.Signal {
   }
 }
 
-data linux_signal_numbers_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data linux_signal_numbers_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man7/signal.7.html"
   }
 }
@@ -113,7 +107,7 @@ type LinuxStandardSignal
   | SignalPwr
   | SignalSys
 
-data linux_standard_signals: List<LinuxStandardSignal> = [
+data linux_standard_signals: std.types.List<LinuxStandardSignal> = [
   SignalHup, SignalInt, SignalQuit, SignalIll, SignalTrap, SignalAbrt, SignalBus, SignalFpe,
   SignalKill, SignalUsr1, SignalSegv, SignalUsr2, SignalPipe, SignalAlrm, SignalTerm, SignalStkflt,
   SignalChld, SignalCont, SignalStop, SignalTstp, SignalTtin, SignalTtou, SignalUrg, SignalXcpu,
@@ -124,8 +118,8 @@ fn linux_standard_signal_first_where(
   pred: fn(LinuxStandardSignal) -> Bool,
 ) -> LinuxStandardSignal? {
   fold(linux_standard_signals, init: none, f: (acc, s) => match acc {
-    Present { value: found } => Present { value: found }
-    Absent => if pred(s) { Present { value: s } } else { none }
+    std.optional.Present { value: found } => std.optional.Present { value: found }
+    std.optional.Absent => if pred(s) { std.optional.Present { value: s } } else { none }
   })
 }
 
@@ -211,7 +205,7 @@ fn linux_standard_signal_of_number(n: Int) -> LinuxStandardSignal? {
 
 fn linux_standard_signal_render(n: Int) -> String {
   match linux_standard_signal_of_number(n: n) {
-    Present { value: s } => join(["SIG", linux_standard_signal_wire_name(signal: s)], "")
-    Absent => join(["signal ", to_string(n)], "")
+    std.optional.Present { value: s } => join(["SIG", linux_standard_signal_wire_name(signal: s)], "")
+    std.optional.Absent => join(["signal ", to_string(n)], "")
   }
 }

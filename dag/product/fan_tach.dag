@@ -1,16 +1,13 @@
 module product.fan_tach
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure { RevolutionsPerMinute, rpm, rpm_count }
-import product.host_identity { HostIdentity }
 
 type FanTachEndpointIdentity {
-  host: HostIdentity
-  name: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  name: std.types.NonEmptyStr
 }
 
 type FanTachSample
-  = SampleRotating { speed: RevolutionsPerMinute }
+  = SampleRotating { speed: std.measure.RevolutionsPerMinute }
   | SampleZero
   | SampleUnavailable
 
@@ -20,9 +17,9 @@ type FanTachWindow {
   zero_count: Int
   unavailable_count: Int
   rotating_count: Int
-  minimum: RevolutionsPerMinute
-  median: RevolutionsPerMinute
-  maximum: RevolutionsPerMinute
+  minimum: std.measure.RevolutionsPerMinute
+  median: std.measure.RevolutionsPerMinute
+  maximum: std.measure.RevolutionsPerMinute
 }
 
 fn window_ever_rotated(window: FanTachWindow) -> Bool {
@@ -33,17 +30,17 @@ fn window_rotates_at_least(window: FanTachWindow, minimum_rotating: Int) -> Bool
   window.rotating_count >= minimum_rotating
 }
 
-fn endpoint_names(endpoints: List<FanTachEndpointIdentity>) -> List<NonEmptyStr> {
+fn endpoint_names(endpoints: std.types.List<FanTachEndpointIdentity>) -> std.types.List<std.types.NonEmptyStr> {
   map(endpoints, endpoint => endpoint.name)
 }
 
-fn window_endpoint_name(window: FanTachWindow) -> NonEmptyStr {
+fn window_endpoint_name(window: FanTachWindow) -> std.types.NonEmptyStr {
   window.endpoint.name
 }
 
-fn fan_tach_window_of(endpoint: FanTachEndpointIdentity, samples: List<FanTachSample>) -> FanTachWindow? {
+fn fan_tach_window_of(endpoint: FanTachEndpointIdentity, samples: std.types.List<FanTachSample>) -> FanTachWindow? {
   let speeds = sort_by(flat_map(samples, s => match s {
-    SampleRotating { speed } => [rpm_count(speed)]
+    SampleRotating { speed } => [std.measure.rpm_count(speed)]
     SampleZero => []
     SampleUnavailable => []
   }), n => n)
@@ -57,9 +54,9 @@ fn fan_tach_window_of(endpoint: FanTachEndpointIdentity, samples: List<FanTachSa
       zero_count: count(filter(samples, s => match s { SampleZero => true  SampleRotating { speed: _ } => false  SampleUnavailable => false })),
       unavailable_count: count(filter(samples, s => match s { SampleUnavailable => true  SampleRotating { speed: _ } => false  SampleZero => false })),
       rotating_count: rotating,
-      minimum: rpm(match speeds.first() { Present { value: v } => v none => rpm_count(rpm(0)) }),
-      median: rpm(match speeds.skip(n: rotating / 2).first() { Present { value: v } => v none => rpm_count(rpm(0)) }),
-      maximum: rpm(match reverse(speeds).first() { Present { value: v } => v none => rpm_count(rpm(0)) }),
+      minimum: std.measure.rpm(match speeds.first() { Present { value: v } => v none => std.measure.rpm_count(std.measure.rpm(0)) }),
+      median: std.measure.rpm(match speeds.skip(n: rotating / 2).first() { Present { value: v } => v none => std.measure.rpm_count(std.measure.rpm(0)) }),
+      maximum: std.measure.rpm(match reverse(speeds).first() { Present { value: v } => v none => std.measure.rpm_count(std.measure.rpm(0)) }),
     } }
   }
 }

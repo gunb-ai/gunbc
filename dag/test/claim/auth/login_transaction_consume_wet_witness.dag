@@ -1,98 +1,84 @@
 module test.claim.auth.login_transaction_consume_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { String, Bool, FilePath, NonEmptyStr }
-import extdeps.auth.oidc { OidcLoginTransaction, OidcPkceCodeVerifier, RelativeReturnPath }
-import extdeps.shell
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardObserveOnly, DashboardLocalProvision }
-import gunbc.auth.auth_store_key { auth_store_key_of }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.auth.login_transaction_store_root {
-  LoginTransactionStore, LoginTransactionStoreReady, LoginTransactionStoreUnready, login_transaction_store, login_transaction_store_slots_path, login_transaction_store_consume,
-  LoginTransactionConsumeWon, LoginTransactionConsumeAlreadyWon, LoginTransactionConsumeRefused,
-}
-import gunbc.auth.login_transaction_store { login_transaction_store_save, login_transaction_store_delete, login_transaction_store_lookup, LoginTransactionSaved, LoginTransactionSaveRefused, LoginTransactionDeleted, LoginTransactionNothingToDelete, LoginTransactionDeleteRefused, LoginTransactionStoreFound, LoginTransactionStoreUnknown, LoginTransactionStoreUnread, LoginTransactionStoreEntryMalformed }
 
-fn browser_transaction() -> OidcLoginTransaction {
-  OidcLoginTransaction { state: "state-A", nonce: "nonce-A", created_at: "2026-09-28T00:00:00Z", expires_at: "2026-09-28T00:10:00Z",
-    verifier: OidcPkceCodeVerifier { verifier: "verifier-from-jar-A" }, return_path: RelativeReturnPath { path: "/" } }
+fn browser_transaction() -> extdeps.auth.oidc.OidcLoginTransaction {
+  extdeps.auth.oidc.OidcLoginTransaction { state: "state-A", nonce: "nonce-A", created_at: "2026-09-28T00:00:00Z", expires_at: "2026-09-28T00:10:00Z",
+    verifier: extdeps.auth.oidc.OidcPkceCodeVerifier { verifier: "verifier-from-jar-A" }, return_path: extdeps.auth.oidc.RelativeReturnPath { path: "/" } }
 }
 
-fn consume_instance(directory: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(deployment: deployment_id(name: "login-consume-fixture" as NonEmptyStr), instance_id: "login-consume-fixture", stage: Dev, layout: srv1_host_layout(), root: directory as FilePath,
-    serve_function: "unused", listen_port: 18745, source_anchor_ref: "refs/heads/fixture", actuation: DashboardObserveOnly, actuator_host: srv1_host_layout().host_identity)
+fn consume_instance(directory: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(deployment: gunbc.deployment_risk.deployment_id(name: "login-consume-fixture" as std.types.NonEmptyStr), instance_id: "login-consume-fixture", stage: gunbc.roadmap.roadmap_deployment_stage.Dev, layout: gunbc.host.host_layout.srv1_host_layout(), root: directory as std.types.FilePath,
+    serve_function: "unused", listen_port: 18745, source_anchor_ref: "refs/heads/fixture", actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly, actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity)
 }
 
-type ConsumeStoreAt = ConsumeStoreMinted { store: LoginTransactionStore } | ConsumeStoreRefused { reason: String }
+type ConsumeStoreAt = ConsumeStoreMinted { store: gunbc.auth.login_transaction_store_root.LoginTransactionStore } | ConsumeStoreRefused { reason: String }
 
 fn transactions_at(directory: String) -> ConsumeStoreAt {
   let instance = consume_instance(directory: directory)
-  let made = shell.Mkdir.Parents(path: login_transaction_store_slots_path(instance: instance))
+  let made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.auth.login_transaction_store_root.login_transaction_store_slots_path(instance: instance))
   if !made.success { ConsumeStoreRefused { reason: "the login transaction directory could not be created" } } else {
-    match login_transaction_store(instance: instance) {
-      LoginTransactionStoreReady { store: s } => ConsumeStoreMinted { store: s }
-      LoginTransactionStoreUnready { detail: d } => ConsumeStoreRefused { reason: join(["the login transaction store mint refused over the fixture tree: ", d], "") }
+    match gunbc.auth.login_transaction_store_root.login_transaction_store(instance: instance) {
+      gunbc.auth.login_transaction_store_root.LoginTransactionStoreReady { store: s } => ConsumeStoreMinted { store: s }
+      gunbc.auth.login_transaction_store_root.LoginTransactionStoreUnready { detail: d } => ConsumeStoreRefused { reason: join(["the login transaction store mint refused over the fixture tree: ", d], "") }
     }
   }
 }
 
-test fn transaction_consume_has_one_winner_over_real_files() -> ProcessExit {
-  let directory = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-login-consume.XXXXXX").path
-  if directory == "" { exit_failure(reason: "the fixture directory could not be created") } else {
+test fn transaction_consume_has_one_winner_over_real_files() -> std.process.ProcessExit {
+  let directory = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-login-consume.XXXXXX").path
+  if directory == "" { std.process.exit_failure(reason: "the fixture directory could not be created") } else {
     match transactions_at(directory: directory) {
-      ConsumeStoreRefused { reason: r } => exit_failure(reason: r)
+      ConsumeStoreRefused { reason: r } => std.process.exit_failure(reason: r)
       ConsumeStoreMinted { store: store } => {
         let transaction = browser_transaction()
-        match login_transaction_store_save(store: store, transaction: transaction) {
-          LoginTransactionSaved { state: _ } => match login_transaction_store_delete(store: store, state: transaction.state) {
-            LoginTransactionDeleted { state: _ } => match login_transaction_store_delete(store: store, state: transaction.state) {
-              LoginTransactionDeleted { state: _ } => exit_failure(reason: "a second consume of one transaction also deleted it")
-              LoginTransactionNothingToDelete { state: _ } => ExitSuccess
-              LoginTransactionDeleteRefused { state: _, detail: d } => exit_failure(reason: join(["the second consume refused instead of answering nothing to delete: ", d], ""))
+        match gunbc.auth.login_transaction_store.login_transaction_store_save(store: store, transaction: transaction) {
+          gunbc.auth.login_transaction_store.LoginTransactionSaved { state: _ } => match gunbc.auth.login_transaction_store.login_transaction_store_delete(store: store, state: transaction.state) {
+            gunbc.auth.login_transaction_store.LoginTransactionDeleted { state: _ } => match gunbc.auth.login_transaction_store.login_transaction_store_delete(store: store, state: transaction.state) {
+              gunbc.auth.login_transaction_store.LoginTransactionDeleted { state: _ } => std.process.exit_failure(reason: "a second consume of one transaction also deleted it")
+              gunbc.auth.login_transaction_store.LoginTransactionNothingToDelete { state: _ } => std.process.ExitSuccess
+              gunbc.auth.login_transaction_store.LoginTransactionDeleteRefused { state: _, detail: d } => std.process.exit_failure(reason: join(["the second consume refused instead of answering nothing to delete: ", d], ""))
             }
-            LoginTransactionNothingToDelete { state: _ } => exit_failure(reason: "the first consume found nothing to delete")
-            LoginTransactionDeleteRefused { state: _, detail: d } => exit_failure(reason: join(["the first consume refused: ", d], ""))
+            gunbc.auth.login_transaction_store.LoginTransactionNothingToDelete { state: _ } => std.process.exit_failure(reason: "the first consume found nothing to delete")
+            gunbc.auth.login_transaction_store.LoginTransactionDeleteRefused { state: _, detail: d } => std.process.exit_failure(reason: join(["the first consume refused: ", d], ""))
           }
-          LoginTransactionSaveRefused { step: s, reason: r } => exit_failure(reason: join(["the transaction could not be saved at ", s, ": ", r], ""))
+          gunbc.auth.login_transaction_store.LoginTransactionSaveRefused { step: s, reason: r } => std.process.exit_failure(reason: join(["the transaction could not be saved at ", s, ": ", r], ""))
         }
       }
     }
   }
 }
 
-test fn a_consumer_that_loses_the_create_new_claim_refuses_and_deletes_nothing() -> ProcessExit {
-  let directory = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-login-consume.XXXXXX").path
-  if directory == "" { exit_failure(reason: "the fixture directory could not be created") } else {
+test fn a_consumer_that_loses_the_create_new_claim_refuses_and_deletes_nothing() -> std.process.ProcessExit {
+  let directory = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-login-consume.XXXXXX").path
+  if directory == "" { std.process.exit_failure(reason: "the fixture directory could not be created") } else {
     match transactions_at(directory: directory) {
-      ConsumeStoreRefused { reason: r } => exit_failure(reason: r)
+      ConsumeStoreRefused { reason: r } => std.process.exit_failure(reason: r)
       ConsumeStoreMinted { store: store } => {
         let transaction = browser_transaction()
-        match login_transaction_store_save(store: store, transaction: transaction) {
-          LoginTransactionSaveRefused { step: s, reason: r } => exit_failure(reason: join(["the transaction could not be saved at ", s, ": ", r], ""))
-          LoginTransactionSaved { state: _ } =>
-            match auth_store_key_of(raw: transaction.state as String) {
-              Absent => exit_failure(reason: "the fixture state is not a store key")
+        match gunbc.auth.login_transaction_store.login_transaction_store_save(store: store, transaction: transaction) {
+          gunbc.auth.login_transaction_store.LoginTransactionSaveRefused { step: s, reason: r } => std.process.exit_failure(reason: join(["the transaction could not be saved at ", s, ": ", r], ""))
+          gunbc.auth.login_transaction_store.LoginTransactionSaved { state: _ } =>
+            match gunbc.auth.auth_store_key.auth_store_key_of(raw: transaction.state as String) {
+              Absent => std.process.exit_failure(reason: "the fixture state is not a store key")
               Present { value: key } =>
-                match login_transaction_store_consume(store: store, key: key) {
-                  LoginTransactionConsumeAlreadyWon => exit_failure(reason: "the first consume found the hold already taken")
-                  LoginTransactionConsumeRefused { detail: d } => exit_failure(reason: join(["the first consume refused: ", d], ""))
-                  LoginTransactionConsumeWon =>
-                    match login_transaction_store_consume(store: store, key: key) {
-                      LoginTransactionConsumeWon => exit_failure(reason: "a second consume also won the hold")
-                      LoginTransactionConsumeRefused { detail: d } => exit_failure(reason: join(["the second consume refused instead of answering AlreadyWon: ", d], ""))
-                      LoginTransactionConsumeAlreadyWon =>
-                        match login_transaction_store_delete(store: store, state: transaction.state) {
-                          LoginTransactionDeleteRefused { state: _, detail: _ } =>
-                            match login_transaction_store_lookup(store: store, state: transaction.state) {
-                              LoginTransactionStoreFound { transaction: _ } => ExitSuccess
-                              LoginTransactionStoreUnknown { state: _ } => exit_failure(reason: "the losing consumer's refusal still removed the transaction")
-                              LoginTransactionStoreUnread { state: _, detail: d } => exit_failure(reason: join(["the transaction could not be re-read after the loser: ", d], ""))
-                              LoginTransactionStoreEntryMalformed { state: _, detail: d } => exit_failure(reason: join(["the transaction read back malformed after the loser: ", d], ""))
+                match gunbc.auth.login_transaction_store_root.login_transaction_store_consume(store: store, key: key) {
+                  gunbc.auth.login_transaction_store_root.LoginTransactionConsumeAlreadyWon => std.process.exit_failure(reason: "the first consume found the hold already taken")
+                  gunbc.auth.login_transaction_store_root.LoginTransactionConsumeRefused { detail: d } => std.process.exit_failure(reason: join(["the first consume refused: ", d], ""))
+                  gunbc.auth.login_transaction_store_root.LoginTransactionConsumeWon =>
+                    match gunbc.auth.login_transaction_store_root.login_transaction_store_consume(store: store, key: key) {
+                      gunbc.auth.login_transaction_store_root.LoginTransactionConsumeWon => std.process.exit_failure(reason: "a second consume also won the hold")
+                      gunbc.auth.login_transaction_store_root.LoginTransactionConsumeRefused { detail: d } => std.process.exit_failure(reason: join(["the second consume refused instead of answering AlreadyWon: ", d], ""))
+                      gunbc.auth.login_transaction_store_root.LoginTransactionConsumeAlreadyWon =>
+                        match gunbc.auth.login_transaction_store.login_transaction_store_delete(store: store, state: transaction.state) {
+                          gunbc.auth.login_transaction_store.LoginTransactionDeleteRefused { state: _, detail: _ } =>
+                            match gunbc.auth.login_transaction_store.login_transaction_store_lookup(store: store, state: transaction.state) {
+                              gunbc.auth.login_transaction_store.LoginTransactionStoreFound { transaction: _ } => std.process.ExitSuccess
+                              gunbc.auth.login_transaction_store.LoginTransactionStoreUnknown { state: _ } => std.process.exit_failure(reason: "the losing consumer's refusal still removed the transaction")
+                              gunbc.auth.login_transaction_store.LoginTransactionStoreUnread { state: _, detail: d } => std.process.exit_failure(reason: join(["the transaction could not be re-read after the loser: ", d], ""))
+                              gunbc.auth.login_transaction_store.LoginTransactionStoreEntryMalformed { state: _, detail: d } => std.process.exit_failure(reason: join(["the transaction read back malformed after the loser: ", d], ""))
                             }
-                          LoginTransactionDeleted { state: _ } => exit_failure(reason: "the losing consumer deleted the transaction")
-                          LoginTransactionNothingToDelete { state: _ } => exit_failure(reason: "the losing consumer found nothing to delete")
+                          gunbc.auth.login_transaction_store.LoginTransactionDeleted { state: _ } => std.process.exit_failure(reason: "the losing consumer deleted the transaction")
+                          gunbc.auth.login_transaction_store.LoginTransactionNothingToDelete { state: _ } => std.process.exit_failure(reason: "the losing consumer found nothing to delete")
                         }
                     }
                 }

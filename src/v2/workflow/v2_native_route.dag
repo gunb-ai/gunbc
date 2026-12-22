@@ -1,41 +1,10 @@
 module v2.workflow.v2_native_route
 
-import std.algebra { list_append, list_snoc_item, count_where, fold_list, is_empty, length, list_find_first }
-import std.integer { Int }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present }
-import std.types { List }
-import extdeps.bazel.label { LabelParse, LabelParsed, LabelRefused }
-import extdeps.bazel.target_pattern { target_pattern_matches }
-import gunbc.native_route_universe {
-  native_route_default_pattern,
-  native_route_label_in_package,
-  native_route_module_package_text,
-}
-import v2.compiler.native_test_vocabulary {
-  NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
-  NativeTestTyped,
-  NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
-  NativeTestStageExecutionUnavailable,
-  native_test_execution_owner_reason, native_test_execution_class_reason,
-  NativeTestFileRefusal, native_test_file_refusal_fatal_reason, native_test_verdict_text, native_test_stage_eq,
-  NativeRouteTestIdentity, NativeRouteMemberRow, native_route_identity_qualified, native_route_identity_eq,
-  native_route_identity_member, native_route_identities_unique, native_route_member_row_text
-}
-import v2.std.diagnostic { Some, diagnostics_fatal_reason, diagnostics_has_reason }
-import v2.workflow.compile_door_cause_ownership {
-  CauseLane, FrontierRetirement, cause_ownership_lookup,
-  known_frontier_causes, known_frontier_retirements
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import v2.workflow.floor_expected_red { floor_expected_red_roster }
-import v2.workflow.floor_route_gap { floor_route_gap_roster }
-import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
 
 data native_route_job_name: String = "v2-native"
 
 fn native_route_package_text_module(package_text: String) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: split(s: package_text, delimiter: "/"),
     empty: "",
     cons: fn(acc, segment) {
@@ -44,21 +13,21 @@ fn native_route_package_text_module(package_text: String) -> String {
   )
 }
 
-fn native_route_identity_label(module_qn: String, declaration: String) -> LabelParse {
-  native_route_label_in_package(
-    package_text: native_route_module_package_text(module_qn: module_qn),
+fn native_route_identity_label(module_qn: String, declaration: String) -> extdeps.bazel.label.LabelParse {
+  gunbc.native_route_universe.native_route_label_in_package(
+    package_text: gunbc.native_route_universe.native_route_module_package_text(module_qn: module_qn),
     declaration: declaration
   )
 }
 
-fn native_route_label_in_boundary(parse: LabelParse) -> Bool {
+fn native_route_label_in_boundary(parse: extdeps.bazel.label.LabelParse) -> Bool {
   match parse {
-    LabelRefused { cause: _ } => false
-    LabelParsed { label: label } => target_pattern_matches(pattern: native_route_default_pattern(), target: label)
+    extdeps.bazel.label.LabelRefused { cause: _ } => false
+    extdeps.bazel.label.LabelParsed { label: label } => extdeps.bazel.target_pattern.target_pattern_matches(pattern: gunbc.native_route_universe.native_route_default_pattern(), target: label)
   }
 }
 
-fn native_route_identity_in_boundary(identity: NativeRouteTestIdentity) -> Bool {
+fn native_route_identity_in_boundary(identity: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity) -> Bool {
   native_route_label_in_boundary(
     parse: native_route_identity_label(module_qn: identity.module, declaration: identity.declaration)
   )
@@ -71,8 +40,8 @@ type NativeRouteReference
 
 fn native_route_reference_for(
   qualified: String,
-  expected_red: List<String>,
-  route_gap: List<String>
+  expected_red: std.types.List<String>,
+  route_gap: std.types.List<String>
 ) -> NativeRouteReference {
   if any(xs: route_gap, predicate: fn(r) { r == qualified }) {
     FloorRouteGapRefusal
@@ -85,58 +54,58 @@ fn native_route_reference_for(
 
 type NativeRouteModuleSource {
   module: String
-  path: Symbol
+  path: v2.std.node.Symbol
 }
 
 type NativeRouteExclusionCause
-  = CompilerFrontierAttributed { reason: Symbol }
-  | NativeEntryResolutionLimit { reason: Symbol }
-  | NativeEvalBoundary { reason: Symbol }
-  | UnattributedRefusal { reason: Symbol }
+  = CompilerFrontierAttributed { reason: v2.std.node.Symbol }
+  | NativeEntryResolutionLimit { reason: v2.std.node.Symbol }
+  | NativeEvalBoundary { reason: v2.std.node.Symbol }
+  | UnattributedRefusal { reason: v2.std.node.Symbol }
 
-data native_route_entry_limit_reasons: List<Symbol> = [
+data native_route_entry_limit_reasons: std.types.List<v2.std.node.Symbol> = [
   ^native_test_entry_declaration_not_found,
   ^native_test_entry_declaration_not_arrow
 ]
 
-data native_route_effect_boundary_reasons: List<Symbol> = [
+data native_route_effect_boundary_reasons: std.types.List<v2.std.node.Symbol> = [
   ^eval_rejected_effect_io_unbound,
   ^eval_rejected_effect_io_write_payload_mismatch,
   ^eval_rejected_effect_io_roundtrip_arity
 ]
 
-fn native_route_reason_member(reason: Symbol, roster: List<Symbol>) -> Bool {
+fn native_route_reason_member(reason: v2.std.node.Symbol, roster: std.types.List<v2.std.node.Symbol>) -> Bool {
   any(xs: roster, predicate: fn(r) { r == reason })
 }
 
-fn classify_native_refusal(stage: NativeTestStage, reason: Symbol) -> NativeRouteExclusionCause {
+fn classify_native_refusal(stage: v2.compiler.native_test_vocabulary.NativeTestStage, reason: v2.std.node.Symbol) -> NativeRouteExclusionCause {
   match stage {
-    NativeTestStageEntry =>
+    v2.compiler.native_test_vocabulary.NativeTestStageEntry =>
       if native_route_reason_member(reason: reason, roster: native_route_entry_limit_reasons) {
         NativeEntryResolutionLimit { reason: reason }
       } else {
         UnattributedRefusal { reason: reason }
       }
-    NativeTestStageEval =>
+    v2.compiler.native_test_vocabulary.NativeTestStageEval =>
       if native_route_reason_member(reason: reason, roster: native_route_effect_boundary_reasons) {
         NativeEvalBoundary { reason: reason }
       } else {
-        match cause_ownership_lookup(cause: reason) {
-          Present { value: _ } => CompilerFrontierAttributed { reason: reason }
-          Absent => UnattributedRefusal { reason: reason }
+        match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: reason) {
+          std.optional.Present { value: _ } => CompilerFrontierAttributed { reason: reason }
+          std.optional.Absent => UnattributedRefusal { reason: reason }
         }
       }
-    NativeTestStageContext =>
-      match cause_ownership_lookup(cause: reason) {
-        Present { value: _ } => CompilerFrontierAttributed { reason: reason }
-        Absent => UnattributedRefusal { reason: reason }
+    v2.compiler.native_test_vocabulary.NativeTestStageContext =>
+      match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: reason) {
+        std.optional.Present { value: _ } => CompilerFrontierAttributed { reason: reason }
+        std.optional.Absent => UnattributedRefusal { reason: reason }
       }
-    NativeTestStagePrepare =>
-      match cause_ownership_lookup(cause: reason) {
-        Present { value: _ } => CompilerFrontierAttributed { reason: reason }
-        Absent => UnattributedRefusal { reason: reason }
+    v2.compiler.native_test_vocabulary.NativeTestStagePrepare =>
+      match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: reason) {
+        std.optional.Present { value: _ } => CompilerFrontierAttributed { reason: reason }
+        std.optional.Absent => UnattributedRefusal { reason: reason }
       }
-    NativeTestStageExecutionUnavailable => UnattributedRefusal { reason: reason }
+    v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable => UnattributedRefusal { reason: reason }
   }
 }
 
@@ -155,40 +124,40 @@ type NativeRouteDisposition
   | NativeDivergence { cause: NativeRouteDivergenceCause }
 
 fn native_route_disposition(
-  verdict: NativeTestVerdict,
+  verdict: v2.compiler.native_test_vocabulary.NativeTestVerdict,
   reference: NativeRouteReference
 ) -> NativeRouteDisposition {
   match verdict {
-    NativeTestTyped => NativeTypedNotExecuted
-    NativeTestPassed =>
+    v2.compiler.native_test_vocabulary.NativeTestTyped => NativeTypedNotExecuted
+    v2.compiler.native_test_vocabulary.NativeTestPassed =>
       match reference {
         FloorExpectedPass => NativeAgreementPass
         FloorExpectedRed => NativeDivergence { cause: NativePassedExpectedRed }
         FloorRouteGapRefusal => NativeDivergence { cause: NativeReachedRouteGap }
       }
-    NativeTestReturnedFalse =>
+    v2.compiler.native_test_vocabulary.NativeTestReturnedFalse =>
       match reference {
         FloorExpectedPass => NativeDivergence { cause: NativeFalseExpectedPass }
         FloorExpectedRed => NativeAgreementExpectedRed
         FloorRouteGapRefusal => NativeDivergence { cause: NativeReachedRouteGap }
       }
-    NativeTestReturnedOther => NativeDivergence { cause: NativeReturnedOtherVerdict }
-    NativeTestRefused { stage: stage, diagnostics: d } =>
+    v2.compiler.native_test_vocabulary.NativeTestReturnedOther => NativeDivergence { cause: NativeReturnedOtherVerdict }
+    v2.compiler.native_test_vocabulary.NativeTestRefused { stage: stage, diagnostics: d } =>
       {
-        let reason = diagnostics_fatal_reason(d: d)
+        let reason = v2.std.diagnostic.diagnostics_fatal_reason(d: d)
         match reference {
           FloorRouteGapRefusal =>
             match stage {
-              NativeTestStageEval =>
+              v2.compiler.native_test_vocabulary.NativeTestStageEval =>
                 if native_route_reason_member(reason: reason, roster: native_route_effect_boundary_reasons) {
                   NativeAgreementRouteGap
                 } else {
                   NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
                 }
-              NativeTestStageContext => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
-              NativeTestStagePrepare => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
-              NativeTestStageEntry => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
-              NativeTestStageExecutionUnavailable =>
+              v2.compiler.native_test_vocabulary.NativeTestStageContext => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
+              v2.compiler.native_test_vocabulary.NativeTestStagePrepare => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
+              v2.compiler.native_test_vocabulary.NativeTestStageEntry => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
+              v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable =>
                 NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
             }
           FloorExpectedPass => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
@@ -211,11 +180,11 @@ type NativeRouteCensus {
 }
 
 fn native_route_census(
-  rows: List<NativeRouteMemberRow>,
-  expected_red: List<String>,
-  route_gap: List<String>
+  rows: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteMemberRow>,
+  expected_red: std.types.List<String>,
+  route_gap: std.types.List<String>
 ) -> NativeRouteCensus {
-  fold_list(
+  std.algebra.fold_list(
     xs: rows,
     empty: NativeRouteCensus {
       agreement_pass: 0,
@@ -230,7 +199,7 @@ fn native_route_census(
     },
     cons: fn(acc, row) {
       let reference = native_route_reference_for(
-        qualified: native_route_identity_qualified(identity: row.identity),
+        qualified: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: row.identity),
         expected_red: expected_red,
         route_gap: route_gap
       )
@@ -343,10 +312,10 @@ fn native_route_census(
 }
 
 type NativeRouteMalformedControl
-  = MalformedSpecimenRefused { path: String, reason: Symbol }
+  = MalformedSpecimenRefused { path: String, reason: v2.std.node.Symbol }
   | MalformedSpecimenAccepted
 
-data native_route_old_route_not_present_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: OldRouteNotPresentAtWindow — the native ancestry acquisition lane lands a producer that establishes OldRouteAbsentByConstruction (no v1 emitter or interpreter reachable at all, the closure admitted by native ancestry). At that point every consumer of this arm asserts the stronger fact and this arm DELETES rather than being relabelled: the two say different things, and keeping the weaker one beside the stronger would let a receipt claim the window property while the reader assumed the closure property.")
+data native_route_old_route_not_present_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: OldRouteNotPresentAtWindow — the native ancestry acquisition lane lands a producer that establishes OldRouteAbsentByConstruction (no v1 emitter or interpreter reachable at all, the closure admitted by native ancestry). At that point every consumer of this arm asserts the stronger fact and this arm DELETES rather than being relabelled: the two say different things, and keeping the weaker one beside the stronger would let a receipt claim the window property while the reader assumed the closure property.")
 
 type NativeRouteOldRouteControl
   = OldRouteWithdrawn { withdrawn_executable: String }
@@ -355,7 +324,7 @@ type NativeRouteOldRouteControl
   | OldRouteControlAbsent
 
 type NativeRouteEmittedBuild {
-  cargo_argv: List<String>
+  cargo_argv: std.types.List<String>
   rustflags: String
   compiler_path: String
   rustc_identity: String
@@ -370,12 +339,12 @@ type NativeRouteReceipt {
   emitted_closure_identity: String
   executable_path: String
   executable_identity: String
-  universe: List<NativeRouteTestIdentity>
-  module_source_index: List<NativeRouteModuleSource>
-  population: List<NativeRouteMemberRow>
-  file_refusals: List<NativeTestFileRefusal>
-  false_control: Optional<NativeTestVerdict>
-  true_control: Optional<NativeTestVerdict>
+  universe: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity>
+  module_source_index: std.types.List<NativeRouteModuleSource>
+  population: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteMemberRow>
+  file_refusals: std.types.List<v2.compiler.native_test_vocabulary.NativeTestFileRefusal>
+  false_control: std.optional.Optional<v2.compiler.native_test_vocabulary.NativeTestVerdict>
+  true_control: std.optional.Optional<v2.compiler.native_test_vocabulary.NativeTestVerdict>
   malformed_control: NativeRouteMalformedControl
   old_route_control: NativeRouteOldRouteControl
   emitted_build: NativeRouteEmittedBuild
@@ -412,7 +381,7 @@ type NativeRouteAdmissionRefusalCause
 
 type NativeRouteAdmission
   = NativeRouteAdmitted
-  | NativeRouteRefused { causes: List<NativeRouteAdmissionRefusalCause> }
+  | NativeRouteRefused { causes: std.types.List<NativeRouteAdmissionRefusalCause> }
 
 type NativeRouteClauseCheck {
   holds: Bool
@@ -440,11 +409,11 @@ fn native_route_identity_recorded(receipt: NativeRouteReceipt) -> Bool {
 }
 
 fn native_route_universe_derived(receipt: NativeRouteReceipt) -> Bool {
-  !is_empty(xs: receipt.universe)
+  !std.algebra.is_empty(xs: receipt.universe)
 }
 
 fn native_route_universe_unique(receipt: NativeRouteReceipt) -> Bool {
-  native_route_identities_unique(xs: receipt.universe)
+  v2.compiler.native_test_vocabulary.native_route_identities_unique(xs: receipt.universe)
 }
 
 fn native_route_universe_in_boundary(receipt: NativeRouteReceipt) -> Bool {
@@ -453,12 +422,12 @@ fn native_route_universe_in_boundary(receipt: NativeRouteReceipt) -> Bool {
   })
 }
 
-fn native_route_row_identities(rows: List<NativeRouteMemberRow>) -> List<NativeRouteTestIdentity> {
-  fold_list(xs: rows, empty: [], cons: fn(acc, row) { list_snoc_item(xs: acc, item: row.identity) })
+fn native_route_row_identities(rows: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteMemberRow>) -> std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity> {
+  std.algebra.fold_list(xs: rows, empty: [], cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: row.identity) })
 }
 
 fn native_route_population_unique(receipt: NativeRouteReceipt) -> Bool {
-  native_route_identities_unique(
+  v2.compiler.native_test_vocabulary.native_route_identities_unique(
     xs: native_route_row_identities(rows: receipt.population)
   )
 }
@@ -466,14 +435,14 @@ fn native_route_population_unique(receipt: NativeRouteReceipt) -> Bool {
 fn native_route_population_covers_universe(receipt: NativeRouteReceipt) -> Bool {
   !any(xs: receipt.universe, predicate: fn(member) {
     !any(xs: receipt.population, predicate: fn(row) {
-      native_route_identity_eq(a: row.identity, b: member)
+      v2.compiler.native_test_vocabulary.native_route_identity_eq(a: row.identity, b: member)
     })
   })
 }
 
 fn native_route_population_no_foreign(receipt: NativeRouteReceipt) -> Bool {
   !any(xs: receipt.population, predicate: fn(row) {
-    !native_route_identity_member(target: row.identity, xs: receipt.universe)
+    !v2.compiler.native_test_vocabulary.native_route_identity_member(target: row.identity, xs: receipt.universe)
   })
 }
 
@@ -481,25 +450,25 @@ fn native_route_positive_population_present(census: NativeRouteCensus) -> Bool {
   census.agreement_pass > 0
 }
 
-data native_route_required_pass_identities: List<NativeRouteTestIdentity> = [
-  NativeRouteTestIdentity {
+data native_route_required_pass_identities: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity> = [
+  v2.compiler.native_test_vocabulary.NativeRouteTestIdentity {
     module: "v2.test.native_lane_smoke",
     declaration: "native_route_positive_population_smoke"
   }
 ]
 
 fn native_route_required_passes_hold(
-  rows: List<NativeRouteMemberRow>,
-  expected_red: List<String>,
-  route_gap: List<String>
+  rows: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteMemberRow>,
+  expected_red: std.types.List<String>,
+  route_gap: std.types.List<String>
 ) -> Bool {
   !any(xs: native_route_required_pass_identities, predicate: fn(required) {
     !any(xs: rows, predicate: fn(row) {
-      native_route_identity_eq(a: row.identity, b: required)
+      v2.compiler.native_test_vocabulary.native_route_identity_eq(a: row.identity, b: required)
       && match native_route_disposition(
         verdict: row.verdict,
         reference: native_route_reference_for(
-          qualified: native_route_identity_qualified(identity: row.identity),
+          qualified: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: row.identity),
           expected_red: expected_red,
           route_gap: route_gap
         )
@@ -525,29 +494,29 @@ fn native_route_exclusions_all_classified(census: NativeRouteCensus) -> Bool {
 
 fn native_route_file_refusals_attributed(receipt: NativeRouteReceipt) -> Bool {
   !any(xs: receipt.file_refusals, predicate: fn(fr) {
-    match cause_ownership_lookup(cause: native_test_file_refusal_fatal_reason(fr: fr)) {
-      Present { value: _ } => false
-      Absent => true
+    match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: fr)) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     }
   })
 }
 
 type NativeRouteCauseTally {
-  cause: Symbol
-  lane: CauseLane
+  cause: v2.std.node.Symbol
+  lane: v2.workflow.compile_door_cause_ownership.CauseLane
   file_refusals: Int
 }
 
-fn native_route_file_refusal_tally(receipt: NativeRouteReceipt) -> List<NativeRouteCauseTally> {
-  fold_list(
-    xs: known_frontier_causes,
+fn native_route_file_refusal_tally(receipt: NativeRouteReceipt) -> std.types.List<NativeRouteCauseTally> {
+  std.algebra.fold_list(
+    xs: v2.workflow.compile_door_cause_ownership.known_frontier_causes,
     empty: [],
     cons: fn(acc, row) {
-      list_snoc_item(xs: acc, item: NativeRouteCauseTally {
+      std.algebra.list_snoc_item(xs: acc, item: NativeRouteCauseTally {
         cause: row.cause,
         lane: row.lane,
-        file_refusals: count_where(xs: receipt.file_refusals, predicate: fn(fr) {
-          native_test_file_refusal_fatal_reason(fr: fr) == row.cause
+        file_refusals: std.algebra.count_where(xs: receipt.file_refusals, predicate: fn(fr) {
+          v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: fr) == row.cause
         })
       })
     }
@@ -557,48 +526,48 @@ fn native_route_file_refusal_tally(receipt: NativeRouteReceipt) -> List<NativeRo
 type FrontierRetirementStanding
   = FrontierOpen { remaining: Int }
   | FrontierRetired
-  | FrontierRetirementCauseUnowned { cause: Symbol }
+  | FrontierRetirementCauseUnowned { cause: v2.std.node.Symbol }
 
-fn native_route_frontier_cause_member(retirement: FrontierRetirement, reason: Symbol) -> Bool {
+fn native_route_frontier_cause_member(retirement: v2.workflow.compile_door_cause_ownership.FrontierRetirement, reason: v2.std.node.Symbol) -> Bool {
   any(xs: retirement.causes, predicate: fn(c) { c == reason })
 }
 
-fn native_route_frontier_population(retirement: FrontierRetirement, receipt: NativeRouteReceipt) -> Int {
-  count_where(xs: receipt.file_refusals, predicate: fn(fr) {
-    native_route_frontier_cause_member(retirement: retirement, reason: native_test_file_refusal_fatal_reason(fr: fr))
+fn native_route_frontier_population(retirement: v2.workflow.compile_door_cause_ownership.FrontierRetirement, receipt: NativeRouteReceipt) -> Int {
+  std.algebra.count_where(xs: receipt.file_refusals, predicate: fn(fr) {
+    native_route_frontier_cause_member(retirement: retirement, reason: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: fr))
   })
-    + count_where(xs: receipt.population, predicate: fn(row) {
+    + std.algebra.count_where(xs: receipt.population, predicate: fn(row) {
       match row.verdict {
-        NativeTestRefused { stage: _, diagnostics: d } =>
-          native_route_frontier_cause_member(retirement: retirement, reason: diagnostics_fatal_reason(d: d))
-        NativeTestTyped => false
-        NativeTestPassed => false
-        NativeTestReturnedFalse => false
-        NativeTestReturnedOther => false
+        v2.compiler.native_test_vocabulary.NativeTestRefused { stage: _, diagnostics: d } =>
+          native_route_frontier_cause_member(retirement: retirement, reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+        v2.compiler.native_test_vocabulary.NativeTestTyped => false
+        v2.compiler.native_test_vocabulary.NativeTestPassed => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedOther => false
       }
     })
 }
 
 fn native_route_frontier_retirement_standing(
-  retirement: FrontierRetirement,
+  retirement: v2.workflow.compile_door_cause_ownership.FrontierRetirement,
   receipt: NativeRouteReceipt
 ) -> FrontierRetirementStanding {
-  let unowned: Optional<Symbol> = list_find_first(xs: retirement.causes, predicate: fn(c) {
-    match cause_ownership_lookup(cause: c) {
-      Present { value: _ } => false
-      Absent => true
+  let unowned: std.optional.Optional<v2.std.node.Symbol> = std.algebra.list_find_first(xs: retirement.causes, predicate: fn(c) {
+    match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: c) {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     }
   })
   let remaining = native_route_frontier_population(retirement: retirement, receipt: receipt)
   match unowned {
-    Present { value: c } => FrontierRetirementCauseUnowned { cause: c }
-    Absent =>
+    std.optional.Present { value: c } => FrontierRetirementCauseUnowned { cause: c }
+    std.optional.Absent =>
       if remaining == 0 { FrontierRetired } else { FrontierOpen { remaining: remaining } }
   }
 }
 
 fn native_route_frontier_retirements_owned(receipt: NativeRouteReceipt) -> Bool {
-  !any(xs: known_frontier_retirements, predicate: fn(r) {
+  !any(xs: v2.workflow.compile_door_cause_ownership.known_frontier_retirements, predicate: fn(r) {
     match native_route_frontier_retirement_standing(retirement: r, receipt: receipt) {
       FrontierRetirementCauseUnowned { cause: _ } => true
       FrontierOpen { remaining: _ } => false
@@ -610,24 +579,24 @@ fn native_route_frontier_retirements_owned(receipt: NativeRouteReceipt) -> Bool 
 fn native_route_context_refusals_backed(receipt: NativeRouteReceipt) -> Bool {
   !any(xs: receipt.population, predicate: fn(row) {
     match row.verdict {
-      NativeTestRefused { stage: stage, diagnostics: d } =>
+      v2.compiler.native_test_vocabulary.NativeTestRefused { stage: stage, diagnostics: d } =>
         match stage {
-          NativeTestStageContext =>
+          v2.compiler.native_test_vocabulary.NativeTestStageContext =>
             !any(xs: receipt.module_source_index, predicate: fn(ms) {
               ms.module == row.identity.module
               && any(xs: receipt.file_refusals, predicate: fn(fr) {
-                fr.path == ms.path && native_test_file_refusal_fatal_reason(fr: fr) == diagnostics_fatal_reason(d: d)
+                fr.path == ms.path && v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: fr) == v2.std.diagnostic.diagnostics_fatal_reason(d: d)
               })
             })
-          NativeTestStagePrepare => false
-          NativeTestStageEntry => false
-          NativeTestStageEval => false
-          NativeTestStageExecutionUnavailable => false
+          v2.compiler.native_test_vocabulary.NativeTestStagePrepare => false
+          v2.compiler.native_test_vocabulary.NativeTestStageEntry => false
+          v2.compiler.native_test_vocabulary.NativeTestStageEval => false
+          v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable => false
         }
-      NativeTestTyped => false
-      NativeTestPassed => false
-      NativeTestReturnedFalse => false
-      NativeTestReturnedOther => false
+      v2.compiler.native_test_vocabulary.NativeTestTyped => false
+      v2.compiler.native_test_vocabulary.NativeTestPassed => false
+      v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => false
+      v2.compiler.native_test_vocabulary.NativeTestReturnedOther => false
     }
   })
 }
@@ -640,38 +609,38 @@ data native_route_live_control_true_declaration: String = "native_lane_true_cont
 
 type NativeRouteLivePairStanding
   = LivePairRequired
-  | LivePairExpectedRed { stage: NativeTestStage, fatal_reason: Symbol, class_reason: Symbol, trigger: String }
+  | LivePairExpectedRed { stage: v2.compiler.native_test_vocabulary.NativeTestStage, fatal_reason: v2.std.node.Symbol, class_reason: v2.std.node.Symbol, trigger: String }
 
 data native_route_live_pair_standing: NativeRouteLivePairStanding = LivePairExpectedRed {
-  stage: NativeTestStageExecutionUnavailable,
-  fatal_reason: native_test_execution_owner_reason,
-  class_reason: native_test_execution_class_reason,
+  stage: v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable,
+  fatal_reason: v2.compiler.native_test_vocabulary.native_test_execution_owner_reason,
+  class_reason: v2.compiler.native_test_vocabulary.native_test_execution_class_reason,
   trigger: "a false test fails and a true test passes under cargo test over v2-emitted Rust (native-test-verdict-realization's first slice)"
 }
 
 fn native_route_control_is_pinned_red(
-  control: Optional<NativeTestVerdict>,
-  stage: NativeTestStage,
-  fatal_reason: Symbol,
-  class_reason: Symbol
+  control: std.optional.Optional<v2.compiler.native_test_vocabulary.NativeTestVerdict>,
+  stage: v2.compiler.native_test_vocabulary.NativeTestStage,
+  fatal_reason: v2.std.node.Symbol,
+  class_reason: v2.std.node.Symbol
 ) -> Bool {
   match control {
-    Absent => false
-    Present { value: v } =>
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
       match v {
-        NativeTestRefused { stage: s, diagnostics: d } =>
-          native_test_stage_eq(a: s, b: stage)
-            && diagnostics_fatal_reason(d: d) == fatal_reason
-            && diagnostics_has_reason(d: Some { diagnostics: d }, reason: class_reason)
-        NativeTestTyped => false
-        NativeTestPassed => false
-        NativeTestReturnedFalse => false
-        NativeTestReturnedOther => false
+        v2.compiler.native_test_vocabulary.NativeTestRefused { stage: s, diagnostics: d } =>
+          v2.compiler.native_test_vocabulary.native_test_stage_eq(a: s, b: stage)
+            && v2.std.diagnostic.diagnostics_fatal_reason(d: d) == fatal_reason
+            && v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: class_reason)
+        v2.compiler.native_test_vocabulary.NativeTestTyped => false
+        v2.compiler.native_test_vocabulary.NativeTestPassed => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedOther => false
       }
   }
 }
 
-fn native_route_live_pair_checks(receipt: NativeRouteReceipt, live_pair: NativeRouteLivePairStanding) -> List<NativeRouteClauseCheck> {
+fn native_route_live_pair_checks(receipt: NativeRouteReceipt, live_pair: NativeRouteLivePairStanding) -> std.types.List<NativeRouteClauseCheck> {
   match live_pair {
     LivePairRequired => [
       NativeRouteClauseCheck { holds: native_route_false_control_holds(receipt: receipt), cause: FalseControlNotObserved },
@@ -698,29 +667,29 @@ fn native_route_live_pair_checks(receipt: NativeRouteReceipt, live_pair: NativeR
 
 fn native_route_false_control_holds(receipt: NativeRouteReceipt) -> Bool {
   match receipt.false_control {
-    Present { value: v } =>
+    std.optional.Present { value: v } =>
       match v {
-        NativeTestReturnedFalse => true
-        NativeTestTyped => false
-        NativeTestPassed => false
-        NativeTestReturnedOther => false
-        NativeTestRefused { stage: _, diagnostics: _ } => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => true
+        v2.compiler.native_test_vocabulary.NativeTestTyped => false
+        v2.compiler.native_test_vocabulary.NativeTestPassed => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedOther => false
+        v2.compiler.native_test_vocabulary.NativeTestRefused { stage: _, diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn native_route_true_control_holds(receipt: NativeRouteReceipt) -> Bool {
   match receipt.true_control {
-    Present { value: v } =>
+    std.optional.Present { value: v } =>
       match v {
-        NativeTestPassed => true
-        NativeTestTyped => false
-        NativeTestReturnedFalse => false
-        NativeTestReturnedOther => false
-        NativeTestRefused { stage: _, diagnostics: _ } => false
+        v2.compiler.native_test_vocabulary.NativeTestPassed => true
+        v2.compiler.native_test_vocabulary.NativeTestTyped => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => false
+        v2.compiler.native_test_vocabulary.NativeTestReturnedOther => false
+        v2.compiler.native_test_vocabulary.NativeTestRefused { stage: _, diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -749,7 +718,7 @@ fn native_route_emitted_build_compiler_bound(receipt: NativeRouteReceipt) -> Boo
 }
 
 fn native_route_emitted_build_warnings_denied(receipt: NativeRouteReceipt) -> Bool {
-  receipt.emitted_build.rustflags == repo_self_warning_denial_rustflags()
+  receipt.emitted_build.rustflags == gunbc.repo.repo_self_warning_policy.repo_self_warning_denial_rustflags()
 }
 
 fn native_route_emitted_build_clean(receipt: NativeRouteReceipt) -> Bool {
@@ -761,14 +730,14 @@ fn native_route_admission(receipt: NativeRouteReceipt) -> NativeRouteAdmission {
 }
 
 fn native_route_admission_with(receipt: NativeRouteReceipt, live_pair: NativeRouteLivePairStanding) -> NativeRouteAdmission {
-  let expected_red = floor_expected_red_roster()
-  let route_gap = floor_route_gap_roster()
+  let expected_red = v2.workflow.floor_expected_red.floor_expected_red_roster()
+  let route_gap = v2.workflow.floor_route_gap.floor_route_gap_roster()
   let census = native_route_census(
     rows: receipt.population,
     expected_red: expected_red,
     route_gap: route_gap
   )
-  let checks: List<NativeRouteClauseCheck> = [
+  let checks: std.types.List<NativeRouteClauseCheck> = [
     NativeRouteClauseCheck { holds: native_route_job_name_matches(receipt: receipt), cause: JobNameMismatch },
     NativeRouteClauseCheck { holds: native_route_tested_tree_recorded(receipt: receipt), cause: TestedTreeUnrecorded },
     NativeRouteClauseCheck { holds: native_route_preparation_seed_recorded(receipt: receipt), cause: PreparationSeedUnrecorded },
@@ -788,7 +757,7 @@ fn native_route_admission_with(receipt: NativeRouteReceipt, live_pair: NativeRou
     NativeRouteClauseCheck { holds: native_route_context_refusals_backed(receipt: receipt), cause: ContextRefusalsUnbacked },
     NativeRouteClauseCheck { holds: native_route_frontier_retirements_owned(receipt: receipt), cause: FrontierRetirementCausesUnowned }
   ]
-  let after_live_pair: List<NativeRouteClauseCheck> = [
+  let after_live_pair: std.types.List<NativeRouteClauseCheck> = [
     NativeRouteClauseCheck { holds: native_route_malformed_control_holds(receipt: receipt), cause: MalformedControlAcceptedByRoute },
     NativeRouteClauseCheck { holds: native_route_old_route_closed(receipt: receipt), cause: OldRouteControlNeverInstalled },
     NativeRouteClauseCheck { holds: native_route_emitted_build_rustc_recorded(receipt: receipt), cause: EmittedBuildRustcUnrecorded },
@@ -796,9 +765,9 @@ fn native_route_admission_with(receipt: NativeRouteReceipt, live_pair: NativeRou
     NativeRouteClauseCheck { holds: native_route_emitted_build_warnings_denied(receipt: receipt), cause: EmittedBuildWarningsNotDenied },
     NativeRouteClauseCheck { holds: native_route_emitted_build_clean(receipt: receipt), cause: EmittedBuildNotClean }
   ]
-  let causes = fold_list(
-    xs: list_append(
-      left: list_append(left: checks, right: native_route_live_pair_checks(receipt: receipt, live_pair: live_pair)),
+  let causes = std.algebra.fold_list(
+    xs: std.algebra.list_append(
+      left: std.algebra.list_append(left: checks, right: native_route_live_pair_checks(receipt: receipt, live_pair: live_pair)),
       right: after_live_pair
     ),
     empty: [],
@@ -806,7 +775,7 @@ fn native_route_admission_with(receipt: NativeRouteReceipt, live_pair: NativeRou
       if check.holds { acc } else { concat(acc, [check.cause]) }
     }
   )
-  if is_empty(xs: causes) { NativeRouteAdmitted } else { NativeRouteRefused { causes: causes } }
+  if std.algebra.is_empty(xs: causes) { NativeRouteAdmitted } else { NativeRouteRefused { causes: causes } }
 }
 
 fn native_route_admission_refusal_cause_name(cause: NativeRouteAdmissionRefusalCause) -> String {
@@ -866,7 +835,7 @@ fn native_route_admission_summary(admission: NativeRouteAdmission) -> String {
     NativeRouteAdmitted => "admitted"
     NativeRouteRefused { causes: causes } => concat(
       "refused: ",
-      fold_list(
+      std.algebra.fold_list(
         xs: causes,
         empty: "",
         cons: fn(acc, c) {

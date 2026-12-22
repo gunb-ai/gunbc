@@ -1,19 +1,7 @@
 module v2.test.claim.emit.c_semantic_decl_routing
 
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, ConformancesTargetDefault }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl }
-import v2.extdeps.languages.c { c_target_model }
-import v2.extdeps.languages.c_decl { c_stage1_type_decl_frontier_deferred_count }
-import std.algebra { Empty }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import v2.std.node { Atom, Conj, Disj, Edge, Authored, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data c_semantic_point_golden: String = concat("typedef struct ", "{ int x; int y; } Point;")
 
@@ -28,75 +16,75 @@ data c_semantic_answer_golden: String = concat(
   "{ int tag; union { struct { int n; } Yes; struct { int code; } No; } u; } Answer;"
 )
 
-fn cdr_empty_conj() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn cdr_empty_conj() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn cdr_atom_type(name: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn cdr_atom_type(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn cdr_field_edge(name: Symbol, type_name: Symbol) -> Edge {
-  binder_edge(name: name, type_node: cdr_atom_type(name: type_name))
+fn cdr_field_edge(name: v2.std.node.Symbol, type_name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node_query.binder_edge(name: name, type_node: cdr_atom_type(name: type_name))
 }
 
-fn cdr_variant_edge(name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: cdr_empty_conj(), declaration: NotADeclaration }
+fn cdr_variant_edge(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: cdr_empty_conj(), declaration: v2.std.node.NotADeclaration }
 }
 
-fn cdr_variant_edge_payload(name: Symbol, fields: List<Edge>) -> Edge {
-  Edge {
-    label: Authored { name: name },
-    target: Node {
-      kind: TypeNode { connective: Conj },
+fn cdr_variant_edge_payload(name: v2.std.node.Symbol, fields: List<v2.std.node.Edge>) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: name },
+    target: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: fields,
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
-    declaration: NotADeclaration
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn cdr_emit_text(name: Symbol, node: Node) -> Outcome<String> {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: name, params: Empty, node: node, target: c_target_model(), realization_host: c_target_model()) {
-    Accepted { value: medium, diagnostics: _ } => Accepted { value: medium.carried, diagnostics: None }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+fn cdr_emit_text(name: v2.std.node.Symbol, node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: name, params: std.algebra.Empty, node: node, target: v2.extdeps.languages.c.c_target_model(), realization_host: v2.extdeps.languages.c.c_target_model()) {
+    v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } => v2.std.diagnostic.Accepted { value: medium.carried, diagnostics: v2.std.diagnostic.None }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn cdr_matches(name: Symbol, node: Node, golden: String) -> Bool {
+fn cdr_matches(name: v2.std.node.Symbol, node: v2.std.node.Node, golden: String) -> Bool {
   match cdr_emit_text(name: name, node: node) {
-    Accepted { value: text, diagnostics: _ } => text == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cdr_point_record() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn cdr_point_record() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       cdr_field_edge(name: ^x, type_name: ^Int),
       cdr_field_edge(name: ^y, type_name: ^Int)
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cdr_bool_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn cdr_bool_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [ cdr_variant_edge(name: ^True), cdr_variant_edge(name: ^False) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cdr_answer_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn cdr_answer_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [
       cdr_variant_edge_payload(name: ^Yes, fields: [ cdr_field_edge(name: ^n, type_name: ^Int) ]),
       cdr_variant_edge_payload(name: ^No, fields: [ cdr_field_edge(name: ^code, type_name: ^Int) ])
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -114,24 +102,24 @@ test fn c_semantic_answer_coproduct_routes_to_tagged_union_emit() -> Bool {
   cdr_matches(name: ^Answer, node: cdr_answer_coproduct(), golden: c_semantic_answer_golden)
 }
 
-fn cdr_bool_field_record() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn cdr_bool_field_record() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [ cdr_field_edge(name: ^flag, type_name: ^Bool) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn c_semantic_non_int_field_refuses() -> Bool {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], 
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [],
     name: ^Bad,
     params: [],
     node: cdr_bool_field_record(),
-    target: c_target_model(),
-    realization_host: c_target_model()
+    target: v2.extdeps.languages.c.c_target_model(),
+    realization_host: v2.extdeps.languages.c.c_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
@@ -139,44 +127,44 @@ test fn c_semantic_int_field_still_emits() -> Bool {
   cdr_matches(name: ^Point, node: cdr_point_record(), golden: c_semantic_point_golden)
 }
 
-fn cdr_arrow_type() -> Node {
-  anonymous_signature_arrow(domain_types: [cdr_atom_type(name: ^Int)], codomain: cdr_atom_type(name: ^Int), source: cdr_atom_type(name: ^Int))
+fn cdr_arrow_type() -> v2.std.node.Node {
+  v2.std.arrow_signature.anonymous_signature_arrow(domain_types: [cdr_atom_type(name: ^Int)], codomain: cdr_atom_type(name: ^Int), source: cdr_atom_type(name: ^Int))
 }
 
 test fn c_semantic_generic_struct_refuses() -> Bool {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], 
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [],
     name: ^Pair,
     params: [^K, ^V],
     node: cdr_point_record(),
-    target: c_target_model(),
-    realization_host: c_target_model()
+    target: v2.extdeps.languages.c.c_target_model(),
+    realization_host: v2.extdeps.languages.c.c_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn c_semantic_generic_tagged_union_refuses() -> Bool {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], 
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [],
     name: ^Answer,
     params: [^T],
     node: cdr_answer_coproduct(),
-    target: c_target_model(),
-    realization_host: c_target_model()
+    target: v2.extdeps.languages.c.c_target_model(),
+    realization_host: v2.extdeps.languages.c.c_target_model()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn c_semantic_unsupported_shape_refuses() -> Bool {
   match cdr_emit_text(name: ^Bogus, node: cdr_arrow_type()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn c_stage1_type_decl_frontier_deferred_count_holds() -> Bool {
-  c_stage1_type_decl_frontier_deferred_count() == 3
+  v2.extdeps.languages.c_decl.c_stage1_type_decl_frontier_deferred_count() == 3
 }
 

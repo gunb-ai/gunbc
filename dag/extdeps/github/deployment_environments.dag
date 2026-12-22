@@ -1,17 +1,9 @@
 module extdeps.github.deployment_environments
 
-import std.types { String, List, Int, Bool, Secret, Bearer }
-import std.resources { Network }
-import extdeps.github.github { default_api_base }
-import extdeps.github.errors { GitHubErrorShape }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments"
   }
 }
@@ -28,7 +20,7 @@ type DeploymentBranchPolicyRule {
 type EnvironmentDeploymentBranchPolicy
   = AllBranchesAndTags
   | ProtectedBranchesOnly
-  | SelectedBranchesAndTags { rules: List<DeploymentBranchPolicyRule> }
+  | SelectedBranchesAndTags { rules: std.types.List<DeploymentBranchPolicyRule> }
 
 type EnvironmentReviewerRequirement
   = NoRequiredReviewers
@@ -40,38 +32,38 @@ type GitHubEnvironmentProtectionSettings {
   reviewer_requirement: EnvironmentReviewerRequirement
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.deployment_environments",
       decl_name: "GitHubEnvironmentProtectionSettings",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.deployment_environments.extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data deployment_environments_rest_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data deployment_environments_rest_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/deployments/environments?apiVersion=2022-11-28"
   }
 }
 
-data deployment_branch_policies_rest_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data deployment_branch_policies_rest_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/deployments/branch-policies?apiVersion=2022-11-28"
   }
 }
 
-data deployment_environments_operations_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data deployment_environments_operations_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.deployment_environments",
       decl_name: "github.DeploymentEnvironments",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.deployment_environments.deployment_environments_rest_authority,
@@ -105,13 +97,13 @@ type EnvironmentReviewerEntryWire {
 
 type EnvironmentProtectionRuleWire {
   type: String
-  reviewers: List<EnvironmentReviewerEntryWire>?
+  reviewers: std.types.List<EnvironmentReviewerEntryWire>?
 }
 
 type EnvironmentWire {
   id: Int
   name: String
-  protection_rules: List<EnvironmentProtectionRuleWire>?
+  protection_rules: std.types.List<EnvironmentProtectionRuleWire>?
   deployment_branch_policy: DeploymentBranchPolicySettingsWire?
 }
 
@@ -123,30 +115,30 @@ type DeploymentBranchPolicyWire {
 
 type DeploymentBranchPolicyListWire {
   total_count: Int
-  branch_policies: List<DeploymentBranchPolicyWire>
+  branch_policies: std.types.List<DeploymentBranchPolicyWire>
 }
 
 service github.DeploymentEnvironments {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation CreateOrUpdateEnvironment {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       environment_name: String
-      reviewers: List<EnvironmentReviewerWire>
+      reviewers: std.types.List<EnvironmentReviewerWire>
       deployment_branch_policy: DeploymentBranchPolicySettingsWire
     }
     output {
       id: Int
       name: String
-      protection_rules: List<EnvironmentProtectionRuleWire>?
+      protection_rules: std.types.List<EnvironmentProtectionRuleWire>?
       deployment_branch_policy: DeploymentBranchPolicySettingsWire?
     }
     transport rest {
@@ -156,16 +148,16 @@ service github.DeploymentEnvironments {
     }
     response {
       200 => EnvironmentWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation GetEnvironment {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -175,7 +167,7 @@ service github.DeploymentEnvironments {
     output {
       id: Int
       name: String
-      protection_rules: List<EnvironmentProtectionRuleWire>?
+      protection_rules: std.types.List<EnvironmentProtectionRuleWire>?
       deployment_branch_policy: DeploymentBranchPolicySettingsWire?
     }
     readonly
@@ -185,15 +177,15 @@ service github.DeploymentEnvironments {
     }
     response {
       200 => EnvironmentWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateDeploymentBranchPolicy {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -214,16 +206,16 @@ service github.DeploymentEnvironments {
     }
     response {
       200 => DeploymentBranchPolicyWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation ListDeploymentBranchPolicies {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -233,7 +225,7 @@ service github.DeploymentEnvironments {
     }
     output {
       total_count: Int
-      branch_policies: List<DeploymentBranchPolicyWire>
+      branch_policies: std.types.List<DeploymentBranchPolicyWire>
     }
     readonly
     transport rest {
@@ -243,10 +235,10 @@ service github.DeploymentEnvironments {
     }
     response {
       200 => DeploymentBranchPolicyListWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

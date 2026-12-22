@@ -1,156 +1,115 @@
 module test.claim.repo_ruleset_goal_assessment_witness
 
-import std.types { String, Bool, NonEmptyStr }
-import std.goal_assessment {
-  GoalSatisfied,
-  GoalDiverged,
-  GoalIndeterminate,
-}
-import std.algebra { non_empty_to_list }
-import extdeps.github.rulesets {
-  BypassRosterObserved,
-  BypassRosterUnavailable,
-  RulesetBypassActor,
-  RulesetActive,
-  BranchTarget,
-  PullRequestRule,
-  ThisReaderCannotBypass,
-  MergeQueueConfigured,
-  BypassActorRosterObservation,
-}
-import std.optional { Present }
-import gunbc.repo.repo_ruleset {
-  RulesetObservation,
-  RulesetObserved,
-  RulesetUnreadable,
-  RulesetReadTransportRefused,
-  default_branch_ref_alias,
-  desired_ruleset_rule_types,
-  desired_ruleset_rules,
-  desired_merge_queue_policy,
-  desired_merge_queue_standing,
-  desired_bypass_actors,
-  gunbc_passing_ci_ruleset_name,
-  merge_queue_floor_aligned_policy,
-  required_status_check_standing,
-  merge_queue_desire_unknowns,
-  observation_unknowns,
-  render_divergences,
-  render_unknowns,
-  ruleset_assess,
-  desired_repo_ruleset_goal,
-  ruleset_observation_satisfies_goal,
-}
 
 
 fn fixture_observed(
   name: String,
   rule_types_extra: Bool,
-  roster: BypassActorRosterObservation,
-) -> RulesetObservation {
-  RulesetObserved {
+  roster: extdeps.github.rulesets.BypassActorRosterObservation,
+) -> gunbc.repo.repo_ruleset.RulesetObservation {
+  gunbc.repo.repo_ruleset.RulesetObserved {
     name: name,
-    enforcement: RulesetActive,
-    target: BranchTarget,
-    bypass: ThisReaderCannotBypass,
-    include: [default_branch_ref_alias],
+    enforcement: extdeps.github.rulesets.RulesetActive,
+    target: extdeps.github.rulesets.BranchTarget,
+    bypass: extdeps.github.rulesets.ThisReaderCannotBypass,
+    include: [extdeps.github.rulesets.default_branch_ref_alias],
     exclude: [],
     rule_types: if rule_types_extra {
-      append(desired_ruleset_rule_types(), items: [PullRequestRule])
+      append(gunbc.repo.repo_ruleset.desired_ruleset_rule_types(), items: [extdeps.github.rulesets.PullRequestRule])
     } else {
-      desired_ruleset_rule_types()
+      gunbc.repo.repo_ruleset.desired_ruleset_rule_types()
     },
-    standing: required_status_check_standing(rules: desired_ruleset_rules()),
-    merge_queue: desired_merge_queue_standing(),
+    standing: extdeps.github.rulesets.required_status_check_standing(rules: gunbc.repo.repo_ruleset.desired_ruleset_rules()),
+    merge_queue: gunbc.repo.repo_ruleset.desired_merge_queue_standing(),
     bypass_roster: roster,
   }
 }
 
-fn observed_clean(roster: BypassActorRosterObservation) -> RulesetObservation {
-  fixture_observed(name: gunbc_passing_ci_ruleset_name, rule_types_extra: false, roster: roster)
+fn observed_clean(roster: extdeps.github.rulesets.BypassActorRosterObservation) -> gunbc.repo.repo_ruleset.RulesetObservation {
+  fixture_observed(name: gunbc.repo.repo_ruleset.gunbc_passing_ci_ruleset_name, rule_types_extra: false, roster: roster)
 }
 
 test fn an_unreadable_roster_is_indeterminate_and_still_carries_the_proved_drift() -> Bool {
-  match ruleset_assess(
-    goal: desired_repo_ruleset_goal(),
+  match gunbc.repo.repo_ruleset.ruleset_assess(
+    goal: gunbc.repo.repo_ruleset.desired_repo_ruleset_goal(),
     observed: fixture_observed(
       name: "drifted-name",
       rule_types_extra: false,
-      roster: BypassRosterUnavailable {
-        reader: "fixture-credential" as NonEmptyStr,
-        cause: "bypass_actors omitted by the live read" as NonEmptyStr,
-      },
+      roster: (extdeps.github.rulesets.BypassRosterUnavailable {
+        reader: "fixture-credential" as std.types.NonEmptyStr,
+        cause: "bypass_actors omitted by the live read" as std.types.NonEmptyStr,
+      }),
     ),
   ) {
-    GoalIndeterminate { known_deviations: ds, unknowns: us } =>
+    std.goal_assessment.GoalIndeterminate { known_deviations: ds, unknowns: us } =>
       string_contains(
-        s: render_unknowns(us: non_empty_to_list(xs: us)),
+        s: gunbc.repo.repo_ruleset.render_unknowns(us: std.algebra.non_empty_to_list(xs: us)),
         pattern: "fixture-credential",
       )
-      && string_contains(s: render_divergences(ds: ds), pattern: "ruleset name is drifted-name")
+      && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: ds), pattern: "ruleset name is drifted-name")
     _ => false
   }
 }
 
 test fn an_observed_live_bypass_actor_is_a_deviation_and_not_an_unknown() -> Bool {
-  match ruleset_assess(
-    goal: desired_repo_ruleset_goal(),
-    observed: observed_clean(roster: BypassRosterObserved {
-      actors: [RulesetBypassActor { actor_type: "Team", actor_id: 7, bypass_mode: "always" }],
-    }),
+  match gunbc.repo.repo_ruleset.ruleset_assess(
+    goal: gunbc.repo.repo_ruleset.desired_repo_ruleset_goal(),
+    observed: observed_clean(roster: (extdeps.github.rulesets.BypassRosterObserved {
+      actors: [(extdeps.github.rulesets.RulesetBypassActor { actor_type: "Team", actor_id: 7, bypass_mode: "always" })],
+    })),
   ) {
-    GoalDiverged { deviations: ds } =>
-      string_contains(s: render_divergences(ds: non_empty_to_list(xs: ds)), pattern: "Team/7")
+    std.goal_assessment.GoalDiverged { deviations: ds } =>
+      string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: std.algebra.non_empty_to_list(xs: ds)), pattern: "Team/7")
     _ => false
   }
 }
 
 test fn an_undeclared_live_rule_is_a_deviation_that_names_the_rule() -> Bool {
-  match ruleset_assess(
-    goal: desired_repo_ruleset_goal(),
+  match gunbc.repo.repo_ruleset.ruleset_assess(
+    goal: gunbc.repo.repo_ruleset.desired_repo_ruleset_goal(),
     observed: fixture_observed(
-      name: gunbc_passing_ci_ruleset_name,
+      name: gunbc.repo.repo_ruleset.gunbc_passing_ci_ruleset_name,
       rule_types_extra: true,
-      roster: BypassRosterObserved { actors: [] },
+      roster: (extdeps.github.rulesets.BypassRosterObserved { actors: [] }),
     ),
   ) {
-    GoalDiverged { deviations: ds } =>
-      string_contains(s: render_divergences(ds: non_empty_to_list(xs: ds)), pattern: "pull_request")
+    std.goal_assessment.GoalDiverged { deviations: ds } =>
+      string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: std.algebra.non_empty_to_list(xs: ds)), pattern: "pull_request")
     _ => false
   }
 }
 
 test fn a_clean_observed_ruleset_satisfies_the_goal() -> Bool {
-  match ruleset_assess(
-    goal: desired_repo_ruleset_goal(),
-    observed: observed_clean(roster: BypassRosterObserved { actors: desired_bypass_actors() }),
+  match gunbc.repo.repo_ruleset.ruleset_assess(
+    goal: gunbc.repo.repo_ruleset.desired_repo_ruleset_goal(),
+    observed: observed_clean(roster: (extdeps.github.rulesets.BypassRosterObserved { actors: gunbc.repo.repo_ruleset.desired_bypass_actors() })),
   ) {
-    GoalSatisfied { evidence: e } => e.writes_applied == 0 && e.removals_applied == 0
+    std.goal_assessment.GoalSatisfied { evidence: e } => e.writes_applied == 0 && e.removals_applied == 0
     _ => false
   }
 }
 
 test fn an_unreadable_ruleset_refuses_at_the_observation_layer_and_mints_no_unknown() -> Bool {
-  let unreadable = RulesetUnreadable {
-    cause: RulesetReadTransportRefused { cause: "fixture transport refusal" as NonEmptyStr },
+  let unreadable = gunbc.repo.repo_ruleset.RulesetUnreadable {
+    cause: gunbc.repo.repo_ruleset.RulesetReadTransportRefused { cause: "fixture transport refusal" as std.types.NonEmptyStr },
   }
-  length(observation_unknowns(observation: unreadable)) == 0
-    && !ruleset_observation_satisfies_goal(observed: unreadable)
+  length(gunbc.repo.repo_ruleset.observation_unknowns(observation: unreadable)) == 0
+    && !gunbc.repo.repo_ruleset.ruleset_observation_satisfies_goal(observed: unreadable)
 }
 
 test fn a_self_consistent_merge_queue_desire_contributes_no_unknown() -> Bool {
-  length(merge_queue_desire_unknowns(
-    policy: desired_merge_queue_policy(),
-    rules: desired_ruleset_rules(),
+  length(gunbc.repo.repo_ruleset.merge_queue_desire_unknowns(
+    policy: gunbc.repo.repo_ruleset.desired_merge_queue_policy(),
+    rules: gunbc.repo.repo_ruleset.desired_ruleset_rules(),
   )) == 0
 }
 
 test fn RED_a_signed_policy_the_projection_does_not_carry_is_an_unknown_on_that_dimension() -> Bool {
-  let us = merge_queue_desire_unknowns(
-    policy: Present { value: merge_queue_floor_aligned_policy() },
-    rules: filter(desired_ruleset_rules(), r => r.type != "merge_queue"),
+  let us = gunbc.repo.repo_ruleset.merge_queue_desire_unknowns(
+    policy: std.optional.Present { value: gunbc.repo.repo_ruleset.merge_queue_floor_aligned_policy() },
+    rules: filter(gunbc.repo.repo_ruleset.desired_ruleset_rules(), r => r.type != "merge_queue"),
   )
   length(us) == 1
-    && string_contains(s: render_unknowns(us: us), pattern: "WHICH ONE IS THE DESIRE is undetermined")
-    && string_contains(s: render_unknowns(us: us), pattern: "no merge_queue rule is projected")
+    && string_contains(s: gunbc.repo.repo_ruleset.render_unknowns(us: us), pattern: "WHICH ONE IS THE DESIRE is undetermined")
+    && string_contains(s: gunbc.repo.repo_ruleset.render_unknowns(us: us), pattern: "no merge_queue rule is projected")
 }

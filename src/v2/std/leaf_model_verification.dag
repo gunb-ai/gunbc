@@ -1,15 +1,9 @@
 module v2.std.leaf_model_verification
 
-import std.types { List }
-import v2.std.host_run { ValueDiff }
-import std.nat { Nat }
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
-import v2.std.verdict { Verdict, verdict_combine }
 
 type LeafModelClaim<M, Subject, Expectation> {
   model: M
-  fact_id: Node
+  fact_id: v2.std.node.Node
   subject: Subject
   expectation: Expectation
   falsification_case: FalsificationCase<Subject, Expectation>
@@ -25,25 +19,25 @@ type TargetArtifact {
 }
 
 type TargetInvocation {
-  toolchain: Symbol
-  edition: Symbol
-  build_profile: Symbol
-  overflow_disposition_field: Symbol
+  toolchain: v2.std.node.Symbol
+  edition: v2.std.node.Symbol
+  build_profile: v2.std.node.Symbol
+  overflow_disposition_field: v2.std.node.Symbol
 }
 
 type LeafModelFixture<C> {
   claim: C
   artifact: TargetArtifact
   invocation: TargetInvocation
-  expected_verdict: Verdict<Symbol, Symbol>
+  expected_verdict: v2.std.verdict.Verdict<v2.std.node.Symbol, v2.std.node.Symbol>
   falsification_artifact: TargetArtifact
-  expected_falsification_verdict: Verdict<Symbol, Symbol>
+  expected_falsification_verdict: v2.std.verdict.Verdict<v2.std.node.Symbol, v2.std.node.Symbol>
 }
 
 type LeafModelClaimVerdictRow {
-  claim_id: Symbol
-  verdict: Verdict<Symbol, Symbol>
-  falsification_verdict: Verdict<Symbol, Symbol>
+  claim_id: v2.std.node.Symbol
+  verdict: v2.std.verdict.Verdict<v2.std.node.Symbol, v2.std.node.Symbol>
+  falsification_verdict: v2.std.verdict.Verdict<v2.std.node.Symbol, v2.std.node.Symbol>
 }
 
 type LeafModelVerificationTotals {
@@ -56,36 +50,36 @@ type LeafModelVerificationTotals {
 
 type LeafModelVerificationReport<M> {
   model: M
-  claims: List<LeafModelClaimVerdictRow>
+  claims: std.types.List<LeafModelClaimVerdictRow>
 }
 
 type TargetCompileVerdict
   = TargetCompileAccepted
-  | TargetCompileRejected { diagnostic_code: Symbol }
+  | TargetCompileRejected { diagnostic_code: v2.std.node.Symbol }
 
 type TargetPythonExerciseVerdict
   = TargetPythonExerciseAccepted
-  | TargetPythonCompileRejected { diagnostic_code: Symbol }
-  | TargetPythonExecRejected { diagnostic_code: Symbol }
+  | TargetPythonCompileRejected { diagnostic_code: v2.std.node.Symbol }
+  | TargetPythonExecRejected { diagnostic_code: v2.std.node.Symbol }
 
 type TargetRuntimeExerciseVerdict
   = TargetRuntimeExerciseAccepted
-  | TargetRuntimeExerciseRejected { diagnostic_code: Symbol }
+  | TargetRuntimeExerciseRejected { diagnostic_code: v2.std.node.Symbol }
 
 type TargetStaticAnalysisInvocation {
-  tool_profile_ref: Symbol
+  tool_profile_ref: v2.std.node.Symbol
   input_artifact: TargetArtifact
 }
 
 type TargetStaticAnalysisVerdict
   = StaticAnalysisAccepted
-  | StaticAnalysisRejected { tool_id: Symbol, diagnostic_code: Symbol }
+  | StaticAnalysisRejected { tool_id: v2.std.node.Symbol, diagnostic_code: v2.std.node.Symbol }
 
 type TargetTypeScriptCompileVerdict
   = TargetTypeScriptCompileAccepted
-  | TargetTypeScriptCompileRejected { diagnostic_code: Symbol }
+  | TargetTypeScriptCompileRejected { diagnostic_code: v2.std.node.Symbol }
 
-type LeafModelClaimId = Symbol
+type LeafModelClaimId = v2.std.node.Symbol
 
 data leaf_model_claim_rust_r1_i32_surface_spelling: LeafModelClaimId = leaf_model_claim_rust_r1_i32_surface_spelling
 data leaf_model_claim_python_r1_int_surface_spelling: LeafModelClaimId = leaf_model_claim_python_r1_int_surface_spelling
@@ -114,28 +108,28 @@ data leaf_model_claim_python_l2_cross_target_parity_r3_symbol_projection: LeafMo
 type LeafModelCrossRuntimeDriftProbe {
   claim_id: LeafModelClaimId
 
-  arbitrary_precision_fact: Symbol
-  fixed_width_rust_fact: Symbol
-  fixed_width_go_fact: Symbol
+  arbitrary_precision_fact: v2.std.node.Symbol
+  fixed_width_rust_fact: v2.std.node.Symbol
+  fixed_width_go_fact: v2.std.node.Symbol
   arbitrary_precision_source: String
   fixed_width_rust_source: String
   fixed_width_go_source: String
-  expected_divergence: ValueDiff<String>
+  expected_divergence: v2.std.host_run.ValueDiff<String>
 }
 
 type LeafModelCrossTargetParityProbe {
   claim_id: LeafModelClaimId
 
-  python_fact: Symbol
-  rust_fact: Symbol
-  go_fact: Symbol
+  python_fact: v2.std.node.Symbol
+  rust_fact: v2.std.node.Symbol
+  go_fact: v2.std.node.Symbol
   python_source: String
   rust_source: String
   go_source: String
-  expected_parity: ValueDiff<String>
+  expected_parity: v2.std.host_run.ValueDiff<String>
 }
 
-type LeafModelRustCrateType = Symbol
+type LeafModelRustCrateType = v2.std.node.Symbol
 
 data leaf_model_rust_crate_type_lib: LeafModelRustCrateType = leaf_model_rust_crate_type_lib
 data leaf_model_rust_crate_type_bin: LeafModelRustCrateType = leaf_model_rust_crate_type_bin
@@ -152,8 +146,8 @@ type LeafModelFalsificationCase {
 
 type LeafModelFixturePair {
   claim_id: LeafModelClaimId
-  surface_spelling_fact: Symbol
-  coercion_spelling_fact: Symbol
+  surface_spelling_fact: v2.std.node.Symbol
+  coercion_spelling_fact: v2.std.node.Symbol
   happy: LeafModelRustFixture
   expected_happy_verdict: TargetCompileVerdict
   falsification: LeafModelFalsificationCase
@@ -161,11 +155,11 @@ type LeafModelFixturePair {
 
 type LeafModelEmitCouplingReceipt {
   claim_id: LeafModelClaimId
-  atom_realization_fact: Symbol
-  baseline_type_emit: Symbol
-  mutated_type_emit: Symbol
-  baseline_value_emit_kind: Symbol
-  mutated_value_emit_kind: Symbol
+  atom_realization_fact: v2.std.node.Symbol
+  baseline_type_emit: v2.std.node.Symbol
+  mutated_type_emit: v2.std.node.Symbol
+  baseline_value_emit_kind: v2.std.node.Symbol
+  mutated_value_emit_kind: v2.std.node.Symbol
 }
 
 type LeafModelPythonFixture {
@@ -179,8 +173,8 @@ type LeafModelPythonFalsificationCase {
 
 type LeafModelPythonFixturePair {
   claim_id: LeafModelClaimId
-  surface_spelling_fact: Symbol
-  encoding_spelling_fact: Symbol
+  surface_spelling_fact: v2.std.node.Symbol
+  encoding_spelling_fact: v2.std.node.Symbol
   happy: LeafModelPythonFixture
   expected_happy_verdict: TargetPythonExerciseVerdict
   falsification: LeafModelPythonFalsificationCase
@@ -201,7 +195,7 @@ type LeafModelGoCompileFalsificationCase {
 
 type LeafModelGoCompileFixturePair {
   claim_id: LeafModelClaimId
-  fact_anchor: Node
+  fact_anchor: v2.std.node.Node
   happy: LeafModelGoBuildFixture
   expected_happy_verdict: TargetCompileVerdict
   falsification: LeafModelGoCompileFalsificationCase
@@ -214,7 +208,7 @@ type LeafModelGoRuntimeFalsificationCase {
 
 type LeafModelGoRuntimeFixturePair {
   claim_id: LeafModelClaimId
-  fact_anchor: Node
+  fact_anchor: v2.std.node.Node
   happy: LeafModelGoRunFixture
   expected_happy_verdict: TargetRuntimeExerciseVerdict
   falsification: LeafModelGoRuntimeFalsificationCase
@@ -222,19 +216,19 @@ type LeafModelGoRuntimeFixturePair {
 
 type LeafModelPythonStaticHappyCase {
   artifact: TargetArtifact
-  tool_profile_ref: Symbol
+  tool_profile_ref: v2.std.node.Symbol
 }
 
 type LeafModelPythonStaticFalsificationCase {
   artifact: TargetArtifact
-  tool_profile_ref: Symbol
-  tool_id: Symbol
-  diagnostic_code: Symbol
+  tool_profile_ref: v2.std.node.Symbol
+  tool_id: v2.std.node.Symbol
+  diagnostic_code: v2.std.node.Symbol
 }
 
 type LeafModelPythonStaticFixturePair {
   claim_id: LeafModelClaimId
-  surface_spelling_fact: Symbol
+  surface_spelling_fact: v2.std.node.Symbol
   happy: LeafModelPythonStaticHappyCase
   falsification: LeafModelPythonStaticFalsificationCase
 }
@@ -280,8 +274,8 @@ type LeafModelTypeScriptFalsificationCase {
 
 type LeafModelTypeScriptFixturePair {
   claim_id: LeafModelClaimId
-  surface_spelling_fact: Symbol
-  encoding_spelling_fact: Symbol
+  surface_spelling_fact: v2.std.node.Symbol
+  encoding_spelling_fact: v2.std.node.Symbol
   happy: LeafModelTypeScriptFixture
   expected_happy_verdict: TargetTypeScriptCompileVerdict
   falsification: LeafModelTypeScriptFalsificationCase
@@ -293,8 +287,8 @@ type LeafModelTypeScriptRuntimeFixture {
 
 type LeafModelTypeScriptRuntimeFixturePair {
   claim_id: LeafModelClaimId
-  surface_spelling_fact: Symbol
-  encoding_spelling_fact: Symbol
+  surface_spelling_fact: v2.std.node.Symbol
+  encoding_spelling_fact: v2.std.node.Symbol
   happy: LeafModelTypeScriptRuntimeFixture
   expected_happy_verdict: TargetRuntimeExerciseVerdict
   falsification: LeafModelTypeScriptRuntimeFixture
@@ -303,30 +297,30 @@ type LeafModelTypeScriptRuntimeFixturePair {
 
 type LeafModelVerificationRunReceipt {
   claim_id: LeafModelClaimId
-  happy_verdict: Verdict<LeafModelClaimId, TargetCompileVerdict>
-  falsification_verdict: Verdict<LeafModelClaimId, TargetCompileVerdict>
+  happy_verdict: v2.std.verdict.Verdict<LeafModelClaimId, TargetCompileVerdict>
+  falsification_verdict: v2.std.verdict.Verdict<LeafModelClaimId, TargetCompileVerdict>
 }
 
 type LeafModelRuntimeVerificationRunReceipt {
   claim_id: LeafModelClaimId
-  happy_verdict: Verdict<LeafModelClaimId, TargetRuntimeExerciseVerdict>
-  falsification_verdict: Verdict<LeafModelClaimId, TargetRuntimeExerciseVerdict>
+  happy_verdict: v2.std.verdict.Verdict<LeafModelClaimId, TargetRuntimeExerciseVerdict>
+  falsification_verdict: v2.std.verdict.Verdict<LeafModelClaimId, TargetRuntimeExerciseVerdict>
 }
 
 fn leaf_model_verification_claim_passes(
   receipt: LeafModelVerificationRunReceipt
-) -> Verdict<LeafModelClaimId, TargetCompileVerdict> {
-  verdict_combine(a: receipt.happy_verdict, b: receipt.falsification_verdict)
+) -> v2.std.verdict.Verdict<LeafModelClaimId, TargetCompileVerdict> {
+  v2.std.verdict.verdict_combine(a: receipt.happy_verdict, b: receipt.falsification_verdict)
 }
 
 fn leaf_model_verification_combine_runs(
-  runs: List<LeafModelVerificationRunReceipt>
-) -> Verdict<LeafModelClaimId, TargetCompileVerdict> {
+  runs: std.types.List<LeafModelVerificationRunReceipt>
+) -> v2.std.verdict.Verdict<LeafModelClaimId, TargetCompileVerdict> {
   fold(
     runs,
     init: Pass,
     f: fn(acc, r) {
-      verdict_combine(a: acc, b: leaf_model_verification_claim_passes(receipt: r))
+      v2.std.verdict.verdict_combine(a: acc, b: leaf_model_verification_claim_passes(receipt: r))
     }
   )
 }

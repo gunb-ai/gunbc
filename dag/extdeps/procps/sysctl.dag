@@ -1,36 +1,31 @@
 module extdeps.procps.sysctl
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { NonEmptyStr, List, String }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "gitlab.com/procps-ng/procps/-/blob/master/man/sysctl.8"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.procps.sysctl",
       decl_name: "sysctl_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn sysctl_standing() -> CitedFigureStanding {
-  CitedToAuthority { authority: extdeps_external_authority_anchor }
+fn sysctl_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor }
 }
 
-fn sysctl_program() -> ProgramIdentity = uncataloged_program(invocation: "sysctl")
+fn sysctl_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "sysctl")
 
-fn sysctl_read_value_argv(name: NonEmptyStr) -> List<String> {
+fn sysctl_read_value_argv(name: std.types.NonEmptyStr) -> std.types.List<String> {
   ["sysctl", "-n", name as String]
 }

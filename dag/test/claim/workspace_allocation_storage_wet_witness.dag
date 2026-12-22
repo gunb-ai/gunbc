@@ -1,40 +1,28 @@
 module test.claim.workspace_allocation_storage_wet_witness
 
-import std.types { Bool, NonEmptyStr, String }
-import extdeps.shell
-import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles, FabricStorageBinding }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import test.claim.fabric.fabric_storage_fixture {
-  fabric_wet_scenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_store,
-  FabricWetStoreReady, FabricWetStoreUnready, fabric_fixture_instance,
-}
-import gunbc.workspace_allocation_store {
-  workspace_record_request, workspace_read_owner, workspace_request_release, workspace_settle_unplanned_retirement,
-  WorkspaceStoreWritten, WorkspaceStoreWriteRefused, WorkspaceStoreReadOk, WorkspaceReleased, workspace_allocation_store }
-import test.claim.workspace_allocation_lifecycle_witness { allocation_test_request, allocation_test_owner }
 
 test fn workspace_runtime_intent_replays_releases_and_reuses_one_fabric_head() -> Bool {
-  let directory = shell.Mktemp.Dir()
-  let path = join([directory.path as String, "/fabric"], "") as NonEmptyStr
-  let observed = if !directory.success { false } else { match fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: directory.path as String)) {
-    FabricWetStoreReady { store: ops } => workspace_storage_admission_cycle(
-      first: FabricStorageLocalFiles { operations: ops },
-      second: FabricStorageLocalFiles { operations: ops },
+  let directory = extdeps.shell.shell.Mktemp.Dir()
+  let path = join([directory.path as String, "/fabric"], "") as std.types.NonEmptyStr
+  let observed = if !directory.success { false } else { match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: directory.path as String)) {
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => workspace_storage_admission_cycle(
+      first: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops },
+      second: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops },
     )
     other => false
   } }
-  let cleaned = shell.Remove.RecursiveForce(path: directory.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: directory.path)
   observed && cleaned.success
 }
 
-fn workspace_storage_admission_cycle(first: FabricStorageBinding, second: FabricStorageBinding) -> Bool {
-  let request = allocation_test_request(key: "durable-first" as NonEmptyStr)
-  match workspace_record_request(store: workspace_allocation_store(binding: first), request: request) {
-    WorkspaceStoreWritten { allocation: _ } => match workspace_record_request(store: workspace_allocation_store(binding: second), request: request) {
-      WorkspaceStoreWritten { allocation: replayed } => if replayed.request.idempotency_key != request.idempotency_key { false } else {
-        match workspace_record_request(store: workspace_allocation_store(binding: second), request: allocation_test_request(key: "blocked-second" as NonEmptyStr)) {
-          WorkspaceStoreWriteRefused { reason: _ } => match workspace_read_owner(store: workspace_allocation_store(binding: second), owner: allocation_test_owner(subject: "another-owner" as NonEmptyStr)) {
-            WorkspaceStoreReadOk { snapshot: foreign } => if count(foreign.allocations) != 0 { false } else {
+fn workspace_storage_admission_cycle(first: gunbc.fabric.fabric_storage_client.FabricStorageBinding, second: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> Bool {
+  let request = test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "durable-first" as std.types.NonEmptyStr)
+  match gunbc.workspace_allocation_store.workspace_record_request(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: first), request: request) {
+    gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => match gunbc.workspace_allocation_store.workspace_record_request(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: second), request: request) {
+      gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: replayed } => if replayed.request.idempotency_key != request.idempotency_key { false } else {
+        match gunbc.workspace_allocation_store.workspace_record_request(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: second), request: test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "blocked-second" as std.types.NonEmptyStr)) {
+          gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: second), owner: test.claim.workspace_allocation_lifecycle_witness.allocation_test_owner(subject: "another-owner" as std.types.NonEmptyStr)) {
+            gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: foreign } => if count(foreign.allocations) != 0 { false } else {
               workspace_storage_release_cycle(first: first, second: second)
             }
             other => false
@@ -48,15 +36,15 @@ fn workspace_storage_admission_cycle(first: FabricStorageBinding, second: Fabric
   }
 }
 
-fn workspace_storage_release_cycle(first: FabricStorageBinding, second: FabricStorageBinding) -> Bool {
-  let request = allocation_test_request(key: "durable-first" as NonEmptyStr)
-  match workspace_request_release(store: workspace_allocation_store(binding: second), owner: request.owner, idempotency_key: request.idempotency_key, expected_generation: 0) {
-    WorkspaceStoreWritten { allocation: retired } => if retired.connection != "" { false } else {
-      match workspace_settle_unplanned_retirement(store: workspace_allocation_store(binding: first), owner: request.owner, idempotency_key: request.idempotency_key, observed_at: "2026-09-27T12:30:00Z") {
-        WorkspaceStoreWritten { allocation: released } => if released.phase != WorkspaceReleased { false } else {
-          match workspace_record_request(store: workspace_allocation_store(binding: second), request: allocation_test_request(key: "new-second" as NonEmptyStr)) {
-            WorkspaceStoreWritten { allocation: _ } => match workspace_record_request(store: workspace_allocation_store(binding: first), request: request) {
-              WorkspaceStoreWritten { allocation: historical } => historical.phase == WorkspaceReleased
+fn workspace_storage_release_cycle(first: gunbc.fabric.fabric_storage_client.FabricStorageBinding, second: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> Bool {
+  let request = test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "durable-first" as std.types.NonEmptyStr)
+  match gunbc.workspace_allocation_store.workspace_request_release(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: second), owner: request.owner, idempotency_key: request.idempotency_key, expected_generation: 0) {
+    gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: retired } => if retired.connection != "" { false } else {
+      match gunbc.workspace_allocation_store.workspace_settle_unplanned_retirement(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: first), owner: request.owner, idempotency_key: request.idempotency_key, observed_at: "2026-09-27T12:30:00Z") {
+        gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: released } => if released.phase != gunbc.workspace_allocation_store.WorkspaceReleased { false } else {
+          match gunbc.workspace_allocation_store.workspace_record_request(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: second), request: test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "new-second" as std.types.NonEmptyStr)) {
+            gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => match gunbc.workspace_allocation_store.workspace_record_request(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: first), request: request) {
+              gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: historical } => historical.phase == gunbc.workspace_allocation_store.WorkspaceReleased
               other => false
             }
             other => false

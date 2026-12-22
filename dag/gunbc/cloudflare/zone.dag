@@ -1,214 +1,195 @@
 module gunbc.cloudflare.zone
 
-import std.types { Bool, Duration, Int, List, NonEmptyStr }
-import std.optional { Absent, Optional }
-import std.algebra { FreeSemigroup, non_empty_singleton, non_empty_append, non_empty_to_list }
-import std.human_intervention { HumanInterventionIdentity }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.dns.domain_name { HostName, DomainName, DnsLabel, FullyQualified, host_name_eq }
-import extdeps.external_authority { FactCitation }
-import gunbc.cloudflare.zone_authorization { zone_routes_unrealized }
-import extdeps.cloudflare.zone {
-  CloudflareAccountId, CloudflareZone, ZoneHold,
-  R2CustomDomainZoneStanding, r2_custom_domain_zone_admissible,
-  CloudflareDnsRecord, RecordTypeA, RecordTypeAAAA, RecordTypeCNAME,
-  RecordTypeTXT, RecordTypeMX, RecordTypeNS, RecordTypeSOA,
-  cloudflare_dns_record_key, cloudflare_record_type_admits_proxy, cloudflare_record_type_wire_eq,
-  cloudflare_account_id_from_text,
-  CloudflareR2CustomDomainBinding,
-  cloudflare_r2_custom_domain_is_serving,
-  r2_custom_domain_requires_zone_citation, dns_record_api_citation,
+
+data gunb_ai_bucket_account: std.optional.Optional<extdeps.cloudflare.zone.CloudflareAccountId> =
+  extdeps.cloudflare.zone.cloudflare_account_id_from_text(text: "5f71db675ad3e94c16a3d5c159d16298")
+data boot_origin_bucket: std.types.NonEmptyStr = "gunbai-fabric-boot"
+
+data gunb_ai_apex: extdeps.dns.domain_name.HostName = extdeps.dns.domain_name.HostName {
+  name: extdeps.dns.domain_name.DomainName { labels: ["gunb" as extdeps.dns.domain_name.DnsLabel, "ai" as extdeps.dns.domain_name.DnsLabel] },
+  qualification: extdeps.dns.domain_name.FullyQualified,
+}
+data gunb_ai_www: extdeps.dns.domain_name.HostName = extdeps.dns.domain_name.HostName {
+  name: extdeps.dns.domain_name.DomainName { labels: ["www" as extdeps.dns.domain_name.DnsLabel, "gunb" as extdeps.dns.domain_name.DnsLabel, "ai" as extdeps.dns.domain_name.DnsLabel] },
+  qualification: extdeps.dns.domain_name.FullyQualified,
+}
+data boot_origin_hostname: extdeps.dns.domain_name.HostName = extdeps.dns.domain_name.HostName {
+  name: extdeps.dns.domain_name.DomainName { labels: ["boot" as extdeps.dns.domain_name.DnsLabel, "gunb" as extdeps.dns.domain_name.DnsLabel, "ai" as extdeps.dns.domain_name.DnsLabel] },
+  qualification: extdeps.dns.domain_name.FullyQualified,
 }
 
-data gunb_ai_bucket_account: Optional<CloudflareAccountId> =
-  cloudflare_account_id_from_text(text: "5f71db675ad3e94c16a3d5c159d16298")
-data boot_origin_bucket: NonEmptyStr = "gunbai-fabric-boot"
-
-data gunb_ai_apex: HostName = HostName {
-  name: DomainName { labels: ["gunb" as DnsLabel, "ai" as DnsLabel] },
-  qualification: FullyQualified,
-}
-data gunb_ai_www: HostName = HostName {
-  name: DomainName { labels: ["www" as DnsLabel, "gunb" as DnsLabel, "ai" as DnsLabel] },
-  qualification: FullyQualified,
-}
-data boot_origin_hostname: HostName = HostName {
-  name: DomainName { labels: ["boot" as DnsLabel, "gunb" as DnsLabel, "ai" as DnsLabel] },
-  qualification: FullyQualified,
-}
-
-data namecheap_apex_a_contents: List<NonEmptyStr> = [
+data namecheap_apex_a_contents: std.types.List<std.types.NonEmptyStr> = [
   "185.199.108.153", "185.199.111.153", "185.199.109.153", "185.199.110.153",
 ]
-data namecheap_apex_aaaa_contents: List<NonEmptyStr> = [
+data namecheap_apex_aaaa_contents: std.types.List<std.types.NonEmptyStr> = [
   "2606:50c0:8002:0:0:0:0:153", "2606:50c0:8003:0:0:0:0:153",
   "2606:50c0:8000:0:0:0:0:153", "2606:50c0:8001:0:0:0:0:153",
 ]
-data namecheap_apex_txt: NonEmptyStr = "v=spf1 include:_spf.google.com ~all"
-data namecheap_apex_mx: NonEmptyStr = "1 smtp.google.com"
-data namecheap_www_cname: NonEmptyStr = "gunb-ai.github.io"
-data namecheap_ttl_short: Duration = 1799
+data namecheap_apex_txt: std.types.NonEmptyStr = "v=spf1 include:_spf.google.com ~all"
+data namecheap_apex_mx: std.types.NonEmptyStr = "1 smtp.google.com"
+data namecheap_www_cname: std.types.NonEmptyStr = "gunb-ai.github.io"
+data namecheap_ttl_short: std.types.Duration = 1799
 
-data namecheap_registrar_ns_contents: List<NonEmptyStr> = [
+data namecheap_registrar_ns_contents: std.types.List<std.types.NonEmptyStr> = [
   "dns1.registrar-servers.com", "dns2.registrar-servers.com",
 ]
-data namecheap_registrar_soa: NonEmptyStr = "dns1.registrar-servers.com hostmaster.registrar-servers.com 2020020801 3600 1800 604800 3600"
-data namecheap_ttl_registrar: Duration = 1800
+data namecheap_registrar_soa: std.types.NonEmptyStr = "dns1.registrar-servers.com hostmaster.registrar-servers.com 2020020801 3600 1800 604800 3600"
+data namecheap_ttl_registrar: std.types.Duration = 1800
 
-fn namecheap_observed_records() -> List<CloudflareDnsRecord> {
-  let apex_a = map(namecheap_apex_a_contents, content => CloudflareDnsRecord {
+fn namecheap_observed_records() -> std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord> {
+  let apex_a = map(namecheap_apex_a_contents, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeA,
+    record_type: extdeps.cloudflare.zone.RecordTypeA,
     content: content,
     ttl: namecheap_ttl_short,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeA, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeA, proxied: false),
   })
-  let apex_aaaa = map(namecheap_apex_aaaa_contents, content => CloudflareDnsRecord {
+  let apex_aaaa = map(namecheap_apex_aaaa_contents, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeAAAA,
+    record_type: extdeps.cloudflare.zone.RecordTypeAAAA,
     content: content,
     ttl: namecheap_ttl_short,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeAAAA, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeAAAA, proxied: false),
   })
-  let txt = [CloudflareDnsRecord {
+  let txt = [extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeTXT,
+    record_type: extdeps.cloudflare.zone.RecordTypeTXT,
     content: namecheap_apex_txt,
     ttl: namecheap_ttl_short,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeTXT, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeTXT, proxied: false),
   }]
-  let mx = [CloudflareDnsRecord {
+  let mx = [extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeMX,
+    record_type: extdeps.cloudflare.zone.RecordTypeMX,
     content: namecheap_apex_mx,
     ttl: namecheap_ttl_short,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeMX, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeMX, proxied: false),
   }]
-  let www = [CloudflareDnsRecord {
+  let www = [extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_www,
-    record_type: RecordTypeCNAME,
+    record_type: extdeps.cloudflare.zone.RecordTypeCNAME,
     content: namecheap_www_cname,
     ttl: namecheap_ttl_short,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeCNAME, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeCNAME, proxied: false),
   }]
-  let ns = map(namecheap_registrar_ns_contents, content => CloudflareDnsRecord {
+  let ns = map(namecheap_registrar_ns_contents, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeNS,
+    record_type: extdeps.cloudflare.zone.RecordTypeNS,
     content: content,
     ttl: namecheap_ttl_registrar,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeNS, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeNS, proxied: false),
   })
-  let soa = [CloudflareDnsRecord {
+  let soa = [extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeSOA,
+    record_type: extdeps.cloudflare.zone.RecordTypeSOA,
     content: namecheap_registrar_soa,
     ttl: namecheap_ttl_registrar,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeSOA, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeSOA, proxied: false),
   }]
   concat(apex_a, concat(apex_aaaa, concat(txt, concat(mx, concat(www, concat(ns, soa))))))
 }
 
-fn namecheap_copied_records() -> List<CloudflareDnsRecord> {
+fn namecheap_copied_records() -> std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord> {
   filter(
     namecheap_observed_records(),
     record => match record.record_type {
-      RecordTypeNS => false
-      RecordTypeSOA => false
+      extdeps.cloudflare.zone.RecordTypeNS => false
+      extdeps.cloudflare.zone.RecordTypeSOA => false
       _ => true
     }
   )
 }
 
 
-data cloudflare_apex_a_answers: List<NonEmptyStr> = [
+data cloudflare_apex_a_answers: std.types.List<std.types.NonEmptyStr> = [
   "104.21.59.200", "172.67.183.41",
 ]
-data cloudflare_apex_aaaa_answers: List<NonEmptyStr> = [
+data cloudflare_apex_aaaa_answers: std.types.List<std.types.NonEmptyStr> = [
   "2606:4700:3034:0:0:0:6815:3bc8", "2606:4700:3036:0:0:0:ac43:b729",
 ]
-data cloudflare_apex_txt: NonEmptyStr = "v=spf1 include:_spf.google.com ~all"
-data cloudflare_apex_mx: NonEmptyStr = "1 smtp.google.com"
-data cloudflare_ttl_proxied: Duration = 300
+data cloudflare_apex_txt: std.types.NonEmptyStr = "v=spf1 include:_spf.google.com ~all"
+data cloudflare_apex_mx: std.types.NonEmptyStr = "1 smtp.google.com"
+data cloudflare_ttl_proxied: std.types.Duration = 300
 
-data cloudflare_www_a_answers: List<NonEmptyStr> = ["104.21.59.200", "172.67.183.41"]
-data cloudflare_www_aaaa_answers: List<NonEmptyStr> = [
+data cloudflare_www_a_answers: std.types.List<std.types.NonEmptyStr> = ["104.21.59.200", "172.67.183.41"]
+data cloudflare_www_aaaa_answers: std.types.List<std.types.NonEmptyStr> = [
   "2606:4700:3034:0:0:0:6815:3bc8", "2606:4700:3036:0:0:0:ac43:b729",
 ]
 data cloudflare_www_cname_answer_count: Int = 0
 
-fn cloudflare_served_records() -> List<CloudflareDnsRecord> {
-  let apex_a = map(cloudflare_apex_a_answers, content => CloudflareDnsRecord {
+fn cloudflare_served_records() -> std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord> {
+  let apex_a = map(cloudflare_apex_a_answers, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeA,
+    record_type: extdeps.cloudflare.zone.RecordTypeA,
     content: content,
     ttl: cloudflare_ttl_proxied,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeA, proxied: true),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeA, proxied: true),
   })
-  let apex_aaaa = map(cloudflare_apex_aaaa_answers, content => CloudflareDnsRecord {
+  let apex_aaaa = map(cloudflare_apex_aaaa_answers, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeAAAA,
+    record_type: extdeps.cloudflare.zone.RecordTypeAAAA,
     content: content,
     ttl: cloudflare_ttl_proxied,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeAAAA, proxied: true),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeAAAA, proxied: true),
   })
-  let txt = [CloudflareDnsRecord {
+  let txt = [extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeTXT,
+    record_type: extdeps.cloudflare.zone.RecordTypeTXT,
     content: cloudflare_apex_txt,
     ttl: cloudflare_ttl_proxied,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeTXT, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeTXT, proxied: false),
   }]
-  let mx = [CloudflareDnsRecord {
+  let mx = [extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_apex,
-    record_type: RecordTypeMX,
+    record_type: extdeps.cloudflare.zone.RecordTypeMX,
     content: cloudflare_apex_mx,
     ttl: cloudflare_ttl_proxied,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeMX, proxied: false),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeMX, proxied: false),
   }]
-  let www_a = map(cloudflare_www_a_answers, content => CloudflareDnsRecord {
+  let www_a = map(cloudflare_www_a_answers, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_www,
-    record_type: RecordTypeA,
+    record_type: extdeps.cloudflare.zone.RecordTypeA,
     content: content,
     ttl: cloudflare_ttl_proxied,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeA, proxied: true),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeA, proxied: true),
   })
-  let www_aaaa = map(cloudflare_www_aaaa_answers, content => CloudflareDnsRecord {
+  let www_aaaa = map(cloudflare_www_aaaa_answers, content => extdeps.cloudflare.zone.CloudflareDnsRecord {
     name: gunb_ai_www,
-    record_type: RecordTypeAAAA,
+    record_type: extdeps.cloudflare.zone.RecordTypeAAAA,
     content: content,
     ttl: cloudflare_ttl_proxied,
-    proxy: cloudflare_record_proxy(record_type: RecordTypeAAAA, proxied: true),
+    proxy: cloudflare_record_proxy(record_type: extdeps.cloudflare.zone.RecordTypeAAAA, proxied: true),
   })
   concat(apex_a, concat(apex_aaaa, concat(txt, concat(mx, concat(www_a, www_aaaa)))))
 }
 
-fn copied_record_is_carried(record: CloudflareDnsRecord) -> Bool {
-  let wanted = cloudflare_dns_record_key(record: record)
+fn copied_record_is_carried(record: extdeps.cloudflare.zone.CloudflareDnsRecord) -> Bool {
+  let wanted = extdeps.cloudflare.zone.cloudflare_dns_record_key(record: record)
   fold(
     cloudflare_served_records(),
     init: false,
-    f: (acc, served) => acc || (cloudflare_dns_record_key(record: served) == wanted)
+    f: (acc, served) => acc || (extdeps.cloudflare.zone.cloudflare_dns_record_key(record: served) == wanted)
   )
 }
 
-fn served_set_publishes(record: CloudflareDnsRecord) -> Bool {
+fn served_set_publishes(record: extdeps.cloudflare.zone.CloudflareDnsRecord) -> Bool {
   fold(
     cloudflare_served_records(),
     init: false,
     f: (acc, served) => acc
-      || (host_name_eq(a: served.name, b: record.name) && (cloudflare_record_type_wire_eq(a: served.record_type, b: record.record_type)))
+      || (extdeps.dns.domain_name.host_name_eq(a: served.name, b: record.name) && (extdeps.cloudflare.zone.cloudflare_record_type_wire_eq(a: served.record_type, b: record.record_type)))
   )
 }
 
 
 
-fn unverified_copied_records() -> List<CloudflareDnsRecord> {
+fn unverified_copied_records() -> std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord> {
   fold(
     namecheap_copied_records(),
     init: [],
     f: (acc, record) => if !served_set_publishes(record: record) {
       concat(acc, [record])
-    } else if cloudflare_record_type_admits_proxy(record_type: record.record_type) {
+    } else if extdeps.cloudflare.zone.cloudflare_record_type_admits_proxy(record_type: record.record_type) {
       concat(acc, [record])
     } else {
       acc
@@ -216,45 +197,45 @@ fn unverified_copied_records() -> List<CloudflareDnsRecord> {
   )
 }
 
-fn copied_record_of_type(record_type: CloudflareDnsRecordType) -> Optional<CloudflareDnsRecord> {
+fn copied_record_of_type(record_type: CloudflareDnsRecordType) -> std.optional.Optional<extdeps.cloudflare.zone.CloudflareDnsRecord> {
   fold(
     namecheap_copied_records(),
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, record) => match acc {
       Present { value: found } => Present { value: found }
-      Absent => if cloudflare_record_type_wire_eq(a: record.record_type, b: record_type) {
+      std.optional.Absent => if extdeps.cloudflare.zone.cloudflare_record_type_wire_eq(a: record.record_type, b: record_type) {
         Present { value: record }
       } else {
-        Absent
+        std.optional.Absent
       }
     }
   )
 }
 
 fn unproxied_contents_agree() -> Bool {
-  match copied_record_of_type(record_type: RecordTypeTXT) {
+  match copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeTXT) {
     Present { value: txt } => copied_record_is_carried(record: txt)
-    Absent => false
+    std.optional.Absent => false
   }
-    && match copied_record_of_type(record_type: RecordTypeMX) {
+    && match copied_record_of_type(record_type: extdeps.cloudflare.zone.RecordTypeMX) {
          Present { value: mx } => copied_record_is_carried(record: mx)
-         Absent => false
+         std.optional.Absent => false
        }
 }
 
-data copy_observed_at: Rfc3339Timestamp = "2026-10-27T22:44:54Z" as Rfc3339Timestamp
+data copy_observed_at: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-10-27T22:44:54Z" as extdeps.time.rfc3339.Rfc3339Timestamp
 
 type ZoneRecordCopyStanding
-  = CopyCompleteAgainstRecordList { copied: List<CloudflareDnsRecord>, observed_at: Rfc3339Timestamp, basis: FactCitation }
+  = CopyCompleteAgainstRecordList { copied: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp, basis: extdeps.external_authority.FactCitation }
   | CopyPendingRecordList {
-      copied: List<CloudflareDnsRecord>,
-      outstanding: List<CloudflareDnsRecord>,
+      copied: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>,
+      outstanding: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>,
       unproxied_contents_agree: Bool,
       gap: BootOriginBindEffectGap,
-      observed_at: Rfc3339Timestamp,
-      basis: FactCitation,
+      observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+      basis: extdeps.external_authority.FactCitation,
     }
-  | CopyRefused { outstanding: List<CloudflareDnsRecord>, gap: BootOriginBindEffectGap }
+  | CopyRefused { outstanding: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>, gap: BootOriginBindEffectGap }
 
 fn zone_record_copy_standing() -> ZoneRecordCopyStanding {
   CopyPendingRecordList {
@@ -263,27 +244,27 @@ fn zone_record_copy_standing() -> ZoneRecordCopyStanding {
     unproxied_contents_agree: unproxied_contents_agree(),
     gap: record_list_gap(),
     observed_at: copy_observed_at,
-    basis: dns_record_api_citation,
+    basis: extdeps.cloudflare.zone.dns_record_api_citation,
   }
 }
 
-data gunb_ai_delegated_nameservers: List<NonEmptyStr> = ["alexandra.ns.cloudflare.com", "austin.ns.cloudflare.com"]
-data gunb_ai_served_soa: NonEmptyStr = "alexandra.ns.cloudflare.com dns.cloudflare.com 2418495802 10000 2400 604800 1800"
-data zone_identity_observed_at: Rfc3339Timestamp = "2026-10-27T23:12:19Z" as Rfc3339Timestamp
+data gunb_ai_delegated_nameservers: std.types.List<std.types.NonEmptyStr> = ["alexandra.ns.cloudflare.com", "austin.ns.cloudflare.com"]
+data gunb_ai_served_soa: std.types.NonEmptyStr = "alexandra.ns.cloudflare.com dns.cloudflare.com 2418495802 10000 2400 604800 1800"
+data zone_identity_observed_at: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-10-27T23:12:19Z" as extdeps.time.rfc3339.Rfc3339Timestamp
 
 data boot_origin_nxdomain_answers: Int = 6
 
 type FleetGunbAiZoneStanding
-  = ZoneObservedActive { zone: CloudflareZone, soa: NonEmptyStr, observed_at: Rfc3339Timestamp, basis: FactCitation }
+  = ZoneObservedActive { zone: extdeps.cloudflare.zone.CloudflareZone, soa: std.types.NonEmptyStr, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp, basis: extdeps.external_authority.FactCitation }
   | ZoneLiveButIdentityUnobserved {
-      apex: HostName,
-      nameservers: List<NonEmptyStr>,
-      soa: NonEmptyStr,
+      apex: extdeps.dns.domain_name.HostName,
+      nameservers: std.types.List<std.types.NonEmptyStr>,
+      soa: std.types.NonEmptyStr,
       gap: BootOriginBindEffectGap,
-      observed_at: Rfc3339Timestamp,
-      basis: FactCitation,
+      observed_at: extdeps.time.rfc3339.Rfc3339Timestamp,
+      basis: extdeps.external_authority.FactCitation,
     }
-  | ZoneNotObserved { apex: HostName, gap: BootOriginBindEffectGap }
+  | ZoneNotObserved { apex: extdeps.dns.domain_name.HostName, gap: BootOriginBindEffectGap }
 
 fn fleet_gunb_ai_zone_standing() -> FleetGunbAiZoneStanding {
   ZoneLiveButIdentityUnobserved {
@@ -292,36 +273,36 @@ fn fleet_gunb_ai_zone_standing() -> FleetGunbAiZoneStanding {
     soa: gunb_ai_served_soa,
     gap: zone_route_gap(),
     observed_at: zone_identity_observed_at,
-    basis: r2_custom_domain_requires_zone_citation,
+    basis: extdeps.cloudflare.zone.r2_custom_domain_requires_zone_citation,
   }
 }
 
 type BootOriginBindReadback
   = ReadbackNotTaken { gap: BootOriginBindEffectGap }
-  | ReadbackOf { binding: CloudflareR2CustomDomainBinding, observed_at: Rfc3339Timestamp }
+  | ReadbackOf { binding: extdeps.cloudflare.zone.CloudflareR2CustomDomainBinding, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp }
 
 data boot_origin_bind_readback: BootOriginBindReadback = ReadbackNotTaken { gap: bind_dispatch_gap() }
 
 
-data boot_origin_zone_hold_observation: Optional<ZoneHold> = Absent
+data boot_origin_zone_hold_observation: std.optional.Optional<extdeps.cloudflare.zone.ZoneHold> = std.optional.Absent
 
-data boot_origin_zone_hold_read_citation: FactCitation = zone_hold_api_citation
+data boot_origin_zone_hold_read_citation: extdeps.external_authority.FactCitation = zone_hold_api_citation
 
-fn boot_origin_zone_admissibility() -> Optional<R2CustomDomainZoneStanding> {
+fn boot_origin_zone_admissibility() -> std.optional.Optional<extdeps.cloudflare.zone.R2CustomDomainZoneStanding> {
   match fleet_gunb_ai_zone_standing() {
-    ZoneNotObserved { apex: _, gap: _ } => Absent
-    ZoneLiveButIdentityUnobserved { apex: _, nameservers: _, soa: _, gap: _, observed_at: _, basis: _ } => Absent
+    ZoneNotObserved { apex: _, gap: _ } => std.optional.Absent
+    ZoneLiveButIdentityUnobserved { apex: _, nameservers: _, soa: _, gap: _, observed_at: _, basis: _ } => std.optional.Absent
     ZoneObservedActive { zone, soa: _, observed_at: _, basis: _ } =>
-      Present { value: r2_custom_domain_zone_admissible(zone: zone, bucket_account: gunb_ai_bucket_account, hold: boot_origin_zone_hold_observation) }
+      Present { value: extdeps.cloudflare.zone.r2_custom_domain_zone_admissible(zone: zone, bucket_account: gunb_ai_bucket_account, hold: boot_origin_zone_hold_observation) }
   }
 }
 
 type BootOriginHostnameBindingVerdict
-  = BindingAllocated { binding: CloudflareR2CustomDomainBinding, observed_at: Rfc3339Timestamp }
+  = BindingAllocated { binding: extdeps.cloudflare.zone.CloudflareR2CustomDomainBinding, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp }
   | BindingAwaitingZoneIdentity { gap: BootOriginBindEffectGap }
-  | BindingAwaitingCompleteCopy { outstanding: List<CloudflareDnsRecord>, gap: BootOriginBindEffectGap }
+  | BindingAwaitingCompleteCopy { outstanding: std.types.List<extdeps.cloudflare.zone.CloudflareDnsRecord>, gap: BootOriginBindEffectGap }
   | BindingAwaitingDispatch { gap: BootOriginBindEffectGap }
-  | BindingNotServing { binding: CloudflareR2CustomDomainBinding }
+  | BindingNotServing { binding: extdeps.cloudflare.zone.CloudflareR2CustomDomainBinding }
 
 fn boot_origin_hostname_binding_verdict() -> BootOriginHostnameBindingVerdict {
   match fleet_gunb_ai_zone_standing() {
@@ -331,7 +312,7 @@ fn boot_origin_hostname_binding_verdict() -> BootOriginHostnameBindingVerdict {
   }
 }
 
-fn boot_origin_verdict_for_zone(zone: CloudflareZone, observed_at: Rfc3339Timestamp) -> BootOriginHostnameBindingVerdict {
+fn boot_origin_verdict_for_zone(zone: extdeps.cloudflare.zone.CloudflareZone, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> BootOriginHostnameBindingVerdict {
   match zone_record_copy_standing() {
     CopyRefused { outstanding, gap } => BindingAwaitingCompleteCopy { outstanding: outstanding, gap: gap }
     CopyPendingRecordList { outstanding, gap, copied: _, unproxied_contents_agree: _, observed_at: _, basis: _ } =>
@@ -340,7 +321,7 @@ fn boot_origin_verdict_for_zone(zone: CloudflareZone, observed_at: Rfc3339Timest
       match boot_origin_bind_readback {
         ReadbackNotTaken { gap } => BindingAwaitingDispatch { gap: gap }
         ReadbackOf { binding, observed_at: read_at } =>
-          if cloudflare_r2_custom_domain_is_serving(binding: binding) {
+          if extdeps.cloudflare.zone.cloudflare_r2_custom_domain_is_serving(binding: binding) {
             BindingAllocated { binding: binding, observed_at: read_at }
           } else {
             BindingNotServing { binding: binding }
@@ -350,46 +331,46 @@ fn boot_origin_verdict_for_zone(zone: CloudflareZone, observed_at: Rfc3339Timest
 }
 
 type BootOriginBindEffectGap =
-    SelectedRouteUnrealized { missing: FreeSemigroup<NonEmptyStr>, basis: FactCitation }
-  | CloudflareRecordListUnread { missing: FreeSemigroup<NonEmptyStr>, basis: FactCitation }
-  | BindDispatchUnmodeled { missing: FreeSemigroup<NonEmptyStr>, basis: FactCitation }
+    SelectedRouteUnrealized { missing: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, basis: extdeps.external_authority.FactCitation }
+  | CloudflareRecordListUnread { missing: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, basis: extdeps.external_authority.FactCitation }
+  | BindDispatchUnmodeled { missing: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, basis: extdeps.external_authority.FactCitation }
 
 fn zone_route_gap() -> BootOriginBindEffectGap {
-  match zone_routes_unrealized() {
-    Present { value: missing } => SelectedRouteUnrealized { missing: missing, basis: r2_custom_domain_requires_zone_citation }
-    Absent => record_list_gap()
+  match gunbc.cloudflare.zone_authorization.zone_routes_unrealized() {
+    Present { value: missing } => SelectedRouteUnrealized { missing: missing, basis: extdeps.cloudflare.zone.r2_custom_domain_requires_zone_citation }
+    std.optional.Absent => record_list_gap()
   }
 }
 
 fn record_list_gap() -> BootOriginBindEffectGap {
   CloudflareRecordListUnread {
-    missing: non_empty_singleton(
+    missing: std.algebra.non_empty_singleton(
       item: "the GET /client/v4/dns/records of the zone and its readback, performed under the already-realized federated route (the accessor cell on the zone token has landed); no run has performed or recorded it"
     ),
-    basis: dns_record_api_citation,
+    basis: extdeps.cloudflare.zone.dns_record_api_citation,
   }
 }
 
 fn bind_dispatch_gap() -> BootOriginBindEffectGap {
   BindDispatchUnmodeled {
-    missing: non_empty_singleton(
+    missing: std.algebra.non_empty_singleton(
       item: "the fleet-converge mode and entry module that run the bind: a privileged Cloudflare write has no ad-hoc site, so it belongs behind the authorization pattern as a converge"
     ),
-    basis: r2_custom_domain_requires_zone_citation,
+    basis: extdeps.cloudflare.zone.r2_custom_domain_requires_zone_citation,
   }
 }
 
-fn boot_origin_bind_gap_names(gap: BootOriginBindEffectGap) -> List<NonEmptyStr> {
+fn boot_origin_bind_gap_names(gap: BootOriginBindEffectGap) -> std.types.List<std.types.NonEmptyStr> {
   match gap {
-    SelectedRouteUnrealized { missing } => non_empty_to_list(xs: missing)
-    CloudflareRecordListUnread { missing } => non_empty_to_list(xs: missing)
-    BindDispatchUnmodeled { missing } => non_empty_to_list(xs: missing)
+    SelectedRouteUnrealized { missing } => std.algebra.non_empty_to_list(xs: missing)
+    CloudflareRecordListUnread { missing } => std.algebra.non_empty_to_list(xs: missing)
+    BindDispatchUnmodeled { missing } => std.algebra.non_empty_to_list(xs: missing)
   }
 }
 
 type BootOriginFqdnDecision
-  = PendingFqdnRecommendation { hostname: HostName, recommended_by: NonEmptyStr, at: Rfc3339Timestamp }
-  | FqdnDecided { hostname: HostName, decided_by: HumanInterventionIdentity, citation: FactCitation }
+  = PendingFqdnRecommendation { hostname: extdeps.dns.domain_name.HostName, recommended_by: std.types.NonEmptyStr, at: extdeps.time.rfc3339.Rfc3339Timestamp }
+  | FqdnDecided { hostname: extdeps.dns.domain_name.HostName, decided_by: std.human_intervention.HumanInterventionIdentity, citation: extdeps.external_authority.FactCitation }
 
 data boot_origin_fqdn_decision: BootOriginFqdnDecision = PendingFqdnRecommendation {
   hostname: boot_origin_hostname,
@@ -397,4 +378,4 @@ data boot_origin_fqdn_decision: BootOriginFqdnDecision = PendingFqdnRecommendati
   at: boot_origin_fqdn_recommendation_at,
 }
 
-data boot_origin_fqdn_recommendation_at: Rfc3339Timestamp = "2026-10-28T00:00:00Z" as Rfc3339Timestamp
+data boot_origin_fqdn_recommendation_at: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-10-28T00:00:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp

@@ -1,64 +1,46 @@
 module test.claim.zone_thermal_curve_witness
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Second, celsius, percent, percent_count, second }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  row_count,
-  rows_all,
-  selector_classes,
-  severity_either,
-  single_module_fixture,
-}
-import std.types { String }
-import product.zone_thermal_curve { ZoneCurve, ZoneLoadCurves, ZoneSensorObservation, ZoneSensorRead, ZoneSensorStatus, ZoneSensorUnread, ZoneCurveReady, ZoneCurveRefused, ZoneCurveRefusal, ZoneCurveFloorOverFullDuty, ZoneCurveThresholdsNotAscending, zone_curve, zone_curve_duty, zone_curve_for_load, zone_duty, zone_duty_percent }
 
-fn cpu_curve() -> ZoneCurve? {
+fn cpu_curve() -> product.zone_thermal_curve.ZoneCurve? {
   curve_of(floor: 20, lo: 60, hi: 85)
 }
 
-fn gpu_idle_curve() -> ZoneCurve? {
+fn gpu_idle_curve() -> product.zone_thermal_curve.ZoneCurve? {
   curve_of(floor: 20, lo: 75, hi: 88)
 }
 
-fn sensor_a() -> NonEmptyStr {
-  "a" as NonEmptyStr
+fn sensor_a() -> std.types.NonEmptyStr {
+  "a" as std.types.NonEmptyStr
 }
 
-fn sensor_b() -> NonEmptyStr {
-  "b" as NonEmptyStr
+fn sensor_b() -> std.types.NonEmptyStr {
+  "b" as std.types.NonEmptyStr
 }
 
-fn sensor_n(i: Int) -> NonEmptyStr {
-  ("s" + to_string(i)) as NonEmptyStr
+fn sensor_n(i: Int) -> std.types.NonEmptyStr {
+  ("s" + to_string(i)) as std.types.NonEmptyStr
 }
 
-fn no_obs() -> List<ZoneSensorObservation> {
+fn no_obs() -> std.types.List<product.zone_thermal_curve.ZoneSensorObservation> {
   []
 }
 
-fn duty_with(curve: ZoneCurve?, required: List<NonEmptyStr>, obs: List<ZoneSensorObservation>) -> Int {
+fn duty_with(curve: product.zone_thermal_curve.ZoneCurve?, required: std.types.List<std.types.NonEmptyStr>, obs: std.types.List<product.zone_thermal_curve.ZoneSensorObservation>) -> Int {
   match curve {
-    Absent => 0 - 1
-    Present { value: c } => percent_count(zone_duty_percent(zone_duty(curve: c, required: required, observations: obs))) as Int
+    std.optional.Absent => 0 - 1
+    std.optional.Present { value: c } => std.measure.percent_count(product.zone_thermal_curve.zone_duty_percent(product.zone_thermal_curve.zone_duty(curve: c, required: required, observations: obs))) as Int
   }
 }
 
-fn duty_at(curve: ZoneCurve?, temps: List<Int>) -> Int {
-  let obs = fold(temps, init: no_obs(), f: (acc, t) => concat(acc, [ZoneSensorObservation { sensor: sensor_n(i: length(acc)), status: ZoneSensorRead { temperature: celsius(t) } }]))
+fn duty_at(curve: product.zone_thermal_curve.ZoneCurve?, temps: std.types.List<Int>) -> Int {
+  let obs = fold(temps, init: no_obs(), f: (acc, t) => concat(acc, [product.zone_thermal_curve.ZoneSensorObservation { sensor: sensor_n(i: length(acc)), status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(t) } }]))
   duty_with(curve: curve, required: map(obs, o => o.sensor), obs: obs)
 }
 
-fn curve_of(floor: Nat, lo: Int, hi: Int) -> ZoneCurve? {
-  match zone_curve(floor: percent(floor), flat_until: celsius(lo), full_at: celsius(hi)) {
-    ZoneCurveReady { curve: c } => Present { value: c }
-    ZoneCurveRefused { causes: _ } => Absent
+fn curve_of(floor: std.nat.Nat, lo: Int, hi: Int) -> product.zone_thermal_curve.ZoneCurve? {
+  match product.zone_thermal_curve.zone_curve(floor: std.measure.percent(floor), flat_until: std.measure.celsius(lo), full_at: std.measure.celsius(hi)) {
+    product.zone_thermal_curve.ZoneCurveReady { curve: c } => std.optional.Present { value: c }
+    product.zone_thermal_curve.ZoneCurveRefused { causes: _ } => std.optional.Absent
   }
 }
 
@@ -81,86 +63,86 @@ test fn witness_interior_truncates_like_the_live_script() -> Bool {
   duty_at(curve: cpu_curve(), temps: [70]) == 52 && duty_at(curve: gpu_idle_curve(), temps: [80]) == 50
 }
 
-fn gpu_curves() -> ZoneLoadCurves? {
+fn gpu_curves() -> product.zone_thermal_curve.ZoneLoadCurves? {
   match curve_of(floor: 25, lo: 70, hi: 88) {
-    Absent => Absent
-    Present { value: loaded } => match gpu_idle_curve() {
-      Absent => Absent
-      Present { value: idle } => Present { value: ZoneLoadCurves { loaded: loaded, idle: idle, hold: second(60) } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: loaded } => match gpu_idle_curve() {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: idle } => std.optional.Present { value: product.zone_thermal_curve.ZoneLoadCurves { loaded: loaded, idle: idle, hold: std.measure.second(60) } }
     }
   }
 }
 
-fn load_duty(since: Second?, t: Int) -> Int {
+fn load_duty(since: std.measure.Second?, t: Int) -> Int {
   match gpu_curves() {
-    Absent => 0 - 1
-    Present { value: cs } => duty_at(curve: Present { value: zone_curve_for_load(curves: cs, since_loaded: since) }, temps: [t])
+    std.optional.Absent => 0 - 1
+    std.optional.Present { value: cs } => duty_at(curve: std.optional.Present { value: product.zone_thermal_curve.zone_curve_for_load(curves: cs, since_loaded: since) }, temps: [t])
   }
 }
 
 test fn witness_loaded_steps_down_only_after_the_hold() -> Bool {
-  load_duty(since: Present { value: second(0) }, t: 72) == 33 && load_duty(since: Present { value: second(59) }, t: 72) == 33
-    && load_duty(since: Present { value: second(60) }, t: 72) == 20 && load_duty(since: Absent, t: 72) == 20
+  load_duty(since: std.optional.Present { value: std.measure.second(0) }, t: 72) == 33 && load_duty(since: std.optional.Present { value: std.measure.second(59) }, t: 72) == 33
+    && load_duty(since: std.optional.Present { value: std.measure.second(60) }, t: 72) == 20 && load_duty(since: std.optional.Absent, t: 72) == 20
 }
 
-fn two_sensor_duty(b: ZoneSensorObservation) -> Int {
+fn two_sensor_duty(b: product.zone_thermal_curve.ZoneSensorObservation) -> Int {
   duty_with(
     curve: gpu_idle_curve(),
     required: [sensor_a(), sensor_b()],
-    obs: [ZoneSensorObservation { sensor: sensor_a(), status: ZoneSensorRead { temperature: celsius(40) } }, b],
+    obs: [product.zone_thermal_curve.ZoneSensorObservation { sensor: sensor_a(), status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) } }, b],
   )
 }
 
 test fn witness_partial_sensor_failure_drives_full_duty() -> Bool {
-  two_sensor_duty(b: ZoneSensorObservation { sensor: sensor_b(), status: ZoneSensorUnread }) == 100
-    && two_sensor_duty(b: ZoneSensorObservation { sensor: "c" as NonEmptyStr, status: ZoneSensorRead { temperature: celsius(40) } }) == 100
-    && two_sensor_duty(b: ZoneSensorObservation { sensor: sensor_b(), status: ZoneSensorRead { temperature: celsius(40) } }) == 20
+  two_sensor_duty(b: product.zone_thermal_curve.ZoneSensorObservation { sensor: sensor_b(), status: product.zone_thermal_curve.ZoneSensorUnread }) == 100
+    && two_sensor_duty(b: product.zone_thermal_curve.ZoneSensorObservation { sensor: "c" as std.types.NonEmptyStr, status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) } }) == 100
+    && two_sensor_duty(b: product.zone_thermal_curve.ZoneSensorObservation { sensor: sensor_b(), status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) } }) == 20
 }
 
-fn one_sensor_duty(obs: List<ZoneSensorObservation>) -> Int {
+fn one_sensor_duty(obs: std.types.List<product.zone_thermal_curve.ZoneSensorObservation>) -> Int {
   duty_with(curve: gpu_idle_curve(), required: [sensor_a()], obs: obs)
 }
 
-fn a_obs(status: ZoneSensorStatus) -> ZoneSensorObservation {
-  ZoneSensorObservation { sensor: sensor_a(), status: status }
+fn a_obs(status: product.zone_thermal_curve.ZoneSensorStatus) -> product.zone_thermal_curve.ZoneSensorObservation {
+  product.zone_thermal_curve.ZoneSensorObservation { sensor: sensor_a(), status: status }
 }
 
 test fn witness_duplicate_observation_of_a_required_sensor_drives_full_duty() -> Bool {
-  one_sensor_duty(obs: [a_obs(status: ZoneSensorUnread), a_obs(status: ZoneSensorRead { temperature: celsius(40) })]) == 100
-    && one_sensor_duty(obs: [a_obs(status: ZoneSensorRead { temperature: celsius(40) }), a_obs(status: ZoneSensorUnread)]) == 100
-    && one_sensor_duty(obs: [a_obs(status: ZoneSensorRead { temperature: celsius(40) }), a_obs(status: ZoneSensorRead { temperature: celsius(40) })]) == 100
-    && one_sensor_duty(obs: [a_obs(status: ZoneSensorRead { temperature: celsius(40) })]) == 20
+  one_sensor_duty(obs: [a_obs(status: product.zone_thermal_curve.ZoneSensorUnread), a_obs(status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) })]) == 100
+    && one_sensor_duty(obs: [a_obs(status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) }), a_obs(status: product.zone_thermal_curve.ZoneSensorUnread)]) == 100
+    && one_sensor_duty(obs: [a_obs(status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) }), a_obs(status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) })]) == 100
+    && one_sensor_duty(obs: [a_obs(status: product.zone_thermal_curve.ZoneSensorRead { temperature: std.measure.celsius(40) })]) == 20
 }
 
 
-fn refusal_causes(floor: Nat, lo: Int, hi: Int) -> List<ZoneCurveRefusal> {
-  match zone_curve(floor: percent(floor), flat_until: celsius(lo), full_at: celsius(hi)) {
-    ZoneCurveReady { curve: _ } => []
-    ZoneCurveRefused { causes: cs } => cs
+fn refusal_causes(floor: std.nat.Nat, lo: Int, hi: Int) -> std.types.List<product.zone_thermal_curve.ZoneCurveRefusal> {
+  match product.zone_thermal_curve.zone_curve(floor: std.measure.percent(floor), flat_until: std.measure.celsius(lo), full_at: std.measure.celsius(hi)) {
+    product.zone_thermal_curve.ZoneCurveReady { curve: _ } => []
+    product.zone_thermal_curve.ZoneCurveRefused { causes: cs } => cs
   }
 }
 
-fn builds(floor: Nat, lo: Int, hi: Int) -> Bool {
+fn builds(floor: std.nat.Nat, lo: Int, hi: Int) -> Bool {
   length(refusal_causes(floor: floor, lo: lo, hi: hi)) == 0
 }
 
 test fn witness_invalid_curves_refuse_with_the_failed_constraint() -> Bool {
-  refusal_causes(floor: 120, lo: 60, hi: 85) == [ZoneCurveFloorOverFullDuty]
-    && refusal_causes(floor: 20, lo: 85, hi: 60) == [ZoneCurveThresholdsNotAscending]
-    && refusal_causes(floor: 20, lo: 70, hi: 70) == [ZoneCurveThresholdsNotAscending]
-    && refusal_causes(floor: 120, lo: 85, hi: 60) == [ZoneCurveFloorOverFullDuty, ZoneCurveThresholdsNotAscending]
+  refusal_causes(floor: 120, lo: 60, hi: 85) == [product.zone_thermal_curve.ZoneCurveFloorOverFullDuty]
+    && refusal_causes(floor: 20, lo: 85, hi: 60) == [product.zone_thermal_curve.ZoneCurveThresholdsNotAscending]
+    && refusal_causes(floor: 20, lo: 70, hi: 70) == [product.zone_thermal_curve.ZoneCurveThresholdsNotAscending]
+    && refusal_causes(floor: 120, lo: 85, hi: 60) == [product.zone_thermal_curve.ZoneCurveFloorOverFullDuty, product.zone_thermal_curve.ZoneCurveThresholdsNotAscending]
     && builds(floor: 20, lo: 60, hi: 85) && builds(floor: 100, lo: 60, hi: 61)
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_curve_source: String = "module probe_forged_curve\nimport product.zone_thermal_curve { ZoneCurve }\nimport std.measure { celsius, percent }\nfn forged() -> ZoneCurve { ZoneCurve { floor: percent(120), flat_until: celsius(60), full_at: celsius(85) } }\n"
 
 data checked_curve_source: String = "module probe_checked_curve\nimport product.zone_thermal_curve { ZoneCurveConstruction, zone_curve }\nimport std.measure { celsius, percent }\nfn checked() -> ZoneCurveConstruction { zone_curve(floor: percent(120), flat_until: celsius(60), full_at: celsius(85)) }\n"
 
-test fn witness_external_curve_literal_is_rejected_and_checked_route_is_not() -> CompileFixtureRow {
-  rows_all([
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_curve_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: checked_curve_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+test fn witness_external_curve_literal_is_rejected_and_checked_route_is_not() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_curve_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: checked_curve_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }

@@ -1,47 +1,20 @@
 module gunbc.fleet.origin_main_revision_observe
 
-import std.types { String, Bool, FilePath, GitRef }
-import std.algebra { trim }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.git.object_store {
-  GitObjectId,
-  git_object_id_from_untagged_hex,
-  git_object_id_eq,
-  git_object_id_wire_hex,
-}
-import gunbc.live_deploy.revision { SameRevision }
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.fleet.fleet_main_revision {
-  FleetRevisionRelationObservation,
-  fleet_revision_relation_from_merge_base,
-  fleet_landed_main_ref_name,
-  ObservedRemoteRevision,
-  RemoteRevisionPresent,
-  RemoteRevisionAbsent,
-  RemoteRevisionUndecodable,
-  RemoteRevisionUnobserved,
-  converge_target_revision,
-  classify_landed_on_main,
-  RevisionLandedOnMain,
-  RevisionNotLandedOnMain,
-  RevisionLandedUnobserved,
-}
 
-fn observe_admitted_revision(repo: FilePath, remote: String, ref_name: GitRef) -> ObservedRemoteRevision {
-  let read = git.Core.LsRemoteRefInRepo(repo: repo, remote: remote, ref_name: ref_name)
+fn observe_admitted_revision(repo: std.types.FilePath, remote: String, ref_name: std.types.GitRef) -> gunbc.fleet.fleet_main_revision.ObservedRemoteRevision {
+  let read = extdeps.git.git.Core.LsRemoteRefInRepo(repo: repo, remote: remote, ref_name: ref_name)
   if read.exit_code == 0 {
-    let line = trim(s: read.advertised)
+    let line = std.algebra.trim(s: read.advertised)
     if line == "" {
-      RemoteRevisionAbsent
+      gunbc.fleet.fleet_main_revision.RemoteRevisionAbsent
     } else {
-      match (match split(s: line, delimiter: "\t").first() { Absent => none  Present { value: wire_field } => git_object_id_from_untagged_hex(hex: wire_field) }) {
-        Present { value: oid } => RemoteRevisionPresent { revision: oid }
-        Absent => RemoteRevisionUndecodable { advertised: line }
+      match (match split(s: line, delimiter: "\t").first() { Absent => none  Present { value: wire_field } => extdeps.git.object_store.git_object_id_from_untagged_hex(hex: wire_field) }) {
+        Present { value: oid } => gunbc.fleet.fleet_main_revision.RemoteRevisionPresent { revision: oid }
+        Absent => gunbc.fleet.fleet_main_revision.RemoteRevisionUndecodable { advertised: line }
       }
     }
   } else {
-    RemoteRevisionUnobserved {
+    gunbc.fleet.fleet_main_revision.RemoteRevisionUnobserved {
       cause: join([
         "origin_main_revision_observe: ls-remote of ", ref_name as String, " on remote ", remote,
         " refused: ", read.stderr,
@@ -54,23 +27,23 @@ data origin_main_revision_observe_repository_path: String = "."
 
 fn observe_fleet_revision_relation_in(
   repository_path: String,
-  current: GitObjectId,
-  accepted: GitObjectId,
-) -> FleetRevisionRelationObservation {
-  if git_object_id_eq(left: current, right: accepted) {
-    FleetRevisionRelationObservation {
+  current: extdeps.git.object_store.GitObjectId,
+  accepted: extdeps.git.object_store.GitObjectId,
+) -> gunbc.fleet.fleet_main_revision.FleetRevisionRelationObservation {
+  if extdeps.git.object_store.git_object_id_eq(left: current, right: accepted) {
+    gunbc.fleet.fleet_main_revision.FleetRevisionRelationObservation {
       current: current,
       accepted: accepted,
-      relation: SameRevision,
+      relation: gunbc.live_deploy.revision.SameRevision,
     }
   } else {
-    let probe = git.Inspect.MergeBase(
+    let probe = extdeps.git.inspect.git.Inspect.MergeBase(
       repository_path: repository_path,
-      left: git_object_id_wire_hex(oid: current) as String as GitRef,
-      right: git_object_id_wire_hex(oid: accepted) as String as GitRef,
-      expect: OutcomeIsData,
+      left: extdeps.git.object_store.git_object_id_wire_hex(oid: current) as String as std.types.GitRef,
+      right: extdeps.git.object_store.git_object_id_wire_hex(oid: accepted) as String as std.types.GitRef,
+      expect: gunbc.output_policy.OutcomeIsData,
     )
-    fleet_revision_relation_from_merge_base(
+    gunbc.fleet.fleet_main_revision.fleet_revision_relation_from_merge_base(
       current: current,
       accepted: accepted,
       exit_code: probe.exit_code,
@@ -81,9 +54,9 @@ fn observe_fleet_revision_relation_in(
 }
 
 fn observe_fleet_revision_relation(
-  current: GitObjectId,
-  accepted: GitObjectId,
-) -> FleetRevisionRelationObservation {
+  current: extdeps.git.object_store.GitObjectId,
+  accepted: extdeps.git.object_store.GitObjectId,
+) -> gunbc.fleet.fleet_main_revision.FleetRevisionRelationObservation {
   observe_fleet_revision_relation_in(
     repository_path: origin_main_revision_observe_repository_path,
     current: current,
@@ -92,17 +65,17 @@ fn observe_fleet_revision_relation(
 }
 
 type LocalTreeRevision
-  = LocalTreeRevisionObserved { revision: GitObjectId }
+  = LocalTreeRevisionObserved { revision: extdeps.git.object_store.GitObjectId }
   | LocalTreeRevisionUnobserved { cause: String }
 
-fn local_tree_revision(repo: FilePath) -> LocalTreeRevision {
-  let read = git.Core.RevParseInRepo(repo: repo, target: "HEAD" as GitRef)
+fn local_tree_revision(repo: std.types.FilePath) -> LocalTreeRevision {
+  let read = extdeps.git.git.Core.RevParseInRepo(repo: repo, target: "HEAD" as std.types.GitRef)
   if read.exit_code == 0 {
-    match git_object_id_from_untagged_hex(hex: trim(s: read.revision)) {
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: read.revision)) {
       Present { value: oid } => LocalTreeRevisionObserved { revision: oid }
       Absent =>
         LocalTreeRevisionUnobserved {
-          cause: concat("origin_main_revision_observe: HEAD is not a decodable object id: ", trim(s: read.revision)),
+          cause: concat("origin_main_revision_observe: HEAD is not a decodable object id: ", std.algebra.trim(s: read.revision)),
         }
     }
   } else {
@@ -113,21 +86,21 @@ fn local_tree_revision(repo: FilePath) -> LocalTreeRevision {
 }
 
 type FleetRevisionStanding
-  = RevisionConverged { revision: GitObjectId }
-  | RevisionDrifted { desired: GitObjectId, local: GitObjectId }
+  = RevisionConverged { revision: extdeps.git.object_store.GitObjectId }
+  | RevisionDrifted { desired: extdeps.git.object_store.GitObjectId, local: extdeps.git.object_store.GitObjectId }
   | RevisionUnobserved { cause: String }
 
-fn observe_origin_main_revision(repo: FilePath) -> ObservedRemoteRevision {
-  observe_admitted_revision(repo: repo, remote: "origin", ref_name: fleet_landed_main_ref_name as GitRef)
+fn observe_origin_main_revision(repo: std.types.FilePath) -> gunbc.fleet.fleet_main_revision.ObservedRemoteRevision {
+  observe_admitted_revision(repo: repo, remote: "origin", ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef)
 }
 
-fn admitted_revision_standing(repo: FilePath, remote: String, ref_name: GitRef) -> FleetRevisionStanding {
+fn admitted_revision_standing(repo: std.types.FilePath, remote: String, ref_name: std.types.GitRef) -> FleetRevisionStanding {
   let observed = observe_admitted_revision(repo: repo, remote: remote, ref_name: ref_name)
-  match converge_target_revision(observed: observed) {
+  match gunbc.fleet.fleet_main_revision.converge_target_revision(observed: observed) {
     Present { value: desired } =>
       match local_tree_revision(repo: repo) {
         LocalTreeRevisionObserved { revision: local } =>
-          if git_object_id_eq(left: desired, right: local) {
+          if extdeps.git.object_store.git_object_id_eq(left: desired, right: local) {
             RevisionConverged { revision: desired }
           } else {
             RevisionDrifted { desired: desired, local: local }
@@ -136,18 +109,18 @@ fn admitted_revision_standing(repo: FilePath, remote: String, ref_name: GitRef) 
       }
     Absent =>
       match observed {
-        RemoteRevisionUnobserved { cause: c } => RevisionUnobserved { cause: c }
-        RemoteRevisionAbsent =>
+        gunbc.fleet.fleet_main_revision.RemoteRevisionUnobserved { cause: c } => RevisionUnobserved { cause: c }
+        gunbc.fleet.fleet_main_revision.RemoteRevisionAbsent =>
           RevisionUnobserved {
             cause: join([
               "origin_main_revision_observe: remote ", remote, " advertises no ", ref_name as String,
             ], ""),
           }
-        RemoteRevisionUndecodable { advertised: line } =>
+        gunbc.fleet.fleet_main_revision.RemoteRevisionUndecodable { advertised: line } =>
           RevisionUnobserved {
             cause: concat("origin_main_revision_observe: advertisement is not a decodable object id: ", line),
           }
-        RemoteRevisionPresent { revision: _ } =>
+        gunbc.fleet.fleet_main_revision.RemoteRevisionPresent { revision: _ } =>
           RevisionUnobserved {
             cause: "origin_main_revision_observe: admitted revision projected no target (unreachable by construction)",
           }
@@ -155,44 +128,44 @@ fn admitted_revision_standing(repo: FilePath, remote: String, ref_name: GitRef) 
   }
 }
 
-fn fleet_revision_standing(repo: FilePath) -> FleetRevisionStanding {
-  admitted_revision_standing(repo: repo, remote: "origin", ref_name: fleet_landed_main_ref_name as GitRef)
+fn fleet_revision_standing(repo: std.types.FilePath) -> FleetRevisionStanding {
+  admitted_revision_standing(repo: repo, remote: "origin", ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef)
 }
 
 type LandedOnAdmittedStanding
-  = TreeLandedOnAdmitted { local: GitObjectId, admitted: GitObjectId }
-  | TreeNotLandedOnAdmitted { local: GitObjectId, admitted: GitObjectId }
+  = TreeLandedOnAdmitted { local: extdeps.git.object_store.GitObjectId, admitted: extdeps.git.object_store.GitObjectId }
+  | TreeNotLandedOnAdmitted { local: extdeps.git.object_store.GitObjectId, admitted: extdeps.git.object_store.GitObjectId }
   | TreeLandedUnobserved { cause: String }
 
 fn landed_on_admitted_standing(
-  repo: FilePath,
+  repo: std.types.FilePath,
   remote: String,
-  ref_name: GitRef,
-  local: GitObjectId,
+  ref_name: std.types.GitRef,
+  local: extdeps.git.object_store.GitObjectId,
 ) -> LandedOnAdmittedStanding {
   let observed = observe_admitted_revision(repo: repo, remote: remote, ref_name: ref_name)
   match observed {
-    RemoteRevisionUnobserved { cause: c } => TreeLandedUnobserved { cause: c }
-    RemoteRevisionAbsent =>
+    gunbc.fleet.fleet_main_revision.RemoteRevisionUnobserved { cause: c } => TreeLandedUnobserved { cause: c }
+    gunbc.fleet.fleet_main_revision.RemoteRevisionAbsent =>
       TreeLandedUnobserved {
         cause: join(["origin_main_revision_observe: remote ", remote, " advertises no ", ref_name as String], ""),
       }
-    RemoteRevisionUndecodable { advertised: line } =>
+    gunbc.fleet.fleet_main_revision.RemoteRevisionUndecodable { advertised: line } =>
       TreeLandedUnobserved {
         cause: concat("origin_main_revision_observe: advertisement is not a decodable object id: ", line),
       }
-    RemoteRevisionPresent { revision: admitted } =>
-      match classify_landed_on_main(
+    gunbc.fleet.fleet_main_revision.RemoteRevisionPresent { revision: admitted } =>
+      match gunbc.fleet.fleet_main_revision.classify_landed_on_main(
         relation: observe_fleet_revision_relation_in(
           repository_path: repo as String,
           current: local,
           accepted: admitted,
         ).relation,
       ) {
-        RevisionLandedOnMain => TreeLandedOnAdmitted { local: local, admitted: admitted }
-        RevisionNotLandedOnMain { relation: _ } =>
+        gunbc.fleet.fleet_main_revision.RevisionLandedOnMain => TreeLandedOnAdmitted { local: local, admitted: admitted }
+        gunbc.fleet.fleet_main_revision.RevisionNotLandedOnMain { relation: _ } =>
           TreeNotLandedOnAdmitted { local: local, admitted: admitted }
-        RevisionLandedUnobserved { cause: c } => TreeLandedUnobserved { cause: c }
+        gunbc.fleet.fleet_main_revision.RevisionLandedUnobserved { cause: c } => TreeLandedUnobserved { cause: c }
       }
   }
 }

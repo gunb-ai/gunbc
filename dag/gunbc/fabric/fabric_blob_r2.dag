@@ -1,80 +1,46 @@
 module gunbc.fabric.fabric_blob_r2
 
-import extdeps.tools.curl { ReportStatus }
-import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.delivery { Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain }
-import extdeps.cloudflare.r2 { R2S3Endpoint, R2ObjectLocator }
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountAllocated, CloudflareAccountUnallocated, fleet_cloudflare_account_standing,
-  R2OriginAllocated, R2OriginUnallocated, R2OriginStanding,
-  OriginCredentialStanding, OriginCredentialPinned, OriginCredentialUnminted, OriginCredentialMintEntryUnbuilt,
-  BucketPurpose, FabricCacheBlobs, FabricWorkspace, bucket_purpose_key, bucket_purpose_origin_standing, bucket_purpose_admission, origin_admission_put_precondition,
-}
-import gunbc.cloudflare.r2_staged_transfer {
-  R2TransferTarget,
-  R2Put, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
-  WriteCredentialCustody, WriteCredentialShredded,
-  r2_put_staged_file,
-  R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
-  R2StagingCustody, R2StagingNotCreated, r2_release_staging,
-  r2_fetch_into_staging,
-}
-import std.measure { ByteSize }
-import std.fabric_blob {
-  FabricBlobAddress, FabricBlobReading, FabricBlobPut, FabricBlobGet,
-  FabricBlobAnswer, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected,
-  FabricBlobUnanswered, FabricBlobUnreachable, FabricBlobCredentialAbsent, FabricBlobOverBound, FabricBlobReplyLost,
-  FabricBlobPutVerdict, FabricBlobPutStep, FabricBlobPutPreconditionRefused,
-  fabric_blob_verdict_of_over_bound, fabric_blob_verdict_of_target_refused,
-  FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable,
-  FabricBlobStoreUnreachable, FabricBlobStoreRefused, FabricBlobUnauthorized, FabricBlobStagingFailed,
-  FabricBlobRead, FabricBlobReadRefused,
-  FabricBlobPutPlan, FabricBlobPutAdmitted, FabricBlobPutTooLarge,
-  read_staged_fabric_blob, fabric_blob_reading_path, fabric_blob_put_plan,
-}
-import gunbc.fabric.fabric_blob_placement { fabric_cache_blob_key, fabric_cache_object_bound, fabric_workspace_chunk_key, fabric_workspace_object_bound }
 
 type FabricBlobDirection
   = FabricBlobReadDirection
   | FabricBlobWriteDirection
 
 type FabricBlobTarget
-  = FabricBlobTargetReady { target: R2TransferTarget }
-  | FabricBlobTargetRefused { cause: NonEmptyStr }
+  = FabricBlobTargetReady { target: gunbc.cloudflare.r2_staged_transfer.R2TransferTarget }
+  | FabricBlobTargetRefused { cause: std.types.NonEmptyStr }
 
-fn fabric_blob_credential(direction: FabricBlobDirection, read: OriginCredentialStanding, write: OriginCredentialStanding) -> OriginCredentialStanding {
+fn fabric_blob_credential(direction: FabricBlobDirection, read: gunbc.cloudflare.r2_origin.OriginCredentialStanding, write: gunbc.cloudflare.r2_origin.OriginCredentialStanding) -> gunbc.cloudflare.r2_origin.OriginCredentialStanding {
   match direction {
     FabricBlobReadDirection => read
     FabricBlobWriteDirection => write
   }
 }
 
-fn resolve_fabric_blob_target_under(direction: FabricBlobDirection, key: NonEmptyStr, standing: R2OriginStanding) -> FabricBlobTarget {
-  match fleet_cloudflare_account_standing() {
-    CloudflareAccountUnallocated { company: _, intervention: intervention } =>
-      FabricBlobTargetRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as NonEmptyStr }
-    CloudflareAccountAllocated { company: _, account_id: account_id } =>
+fn resolve_fabric_blob_target_under(direction: FabricBlobDirection, key: std.types.NonEmptyStr, standing: gunbc.cloudflare.r2_origin.R2OriginStanding) -> FabricBlobTarget {
+  match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
+    gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: intervention } =>
+      FabricBlobTargetRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as std.types.NonEmptyStr }
+    gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: _, account_id: account_id } =>
       match standing {
-        R2OriginUnallocated { purpose: p } => FabricBlobTargetRefused { cause: concat("NO BUCKET ALLOCATED FOR PURPOSE ", bucket_purpose_key(purpose: p)) as NonEmptyStr }
-        R2OriginAllocated { bucket: bucket } =>
+        gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: p } => FabricBlobTargetRefused { cause: concat("NO BUCKET ALLOCATED FOR PURPOSE ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: p)) as std.types.NonEmptyStr }
+        gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
           match fabric_blob_credential(direction: direction, read: bucket.read_credential, write: bucket.write_credential) {
-            OriginCredentialUnminted { mint_entry: entry, secret_id: secret_id } =>
-              FabricBlobTargetRefused { cause: join(["THE ", bucket_purpose_key(purpose: bucket.purpose), " CREDENTIAL IS NOT MINTED: run ", entry.module_path as String, " ", entry.decl_name as String, " and pin the version it stores under ", secret_id as String, " in gunbc.cloudflare.r2_origin"], "") as NonEmptyStr }
-            OriginCredentialMintEntryUnbuilt { secret_id: secret_id } =>
-              FabricBlobTargetRefused { cause: join(["THE ", bucket_purpose_key(purpose: bucket.purpose), " CREDENTIAL HAS NO MINT ENTRY: nothing mints ", secret_id as String], "") as NonEmptyStr }
-            OriginCredentialPinned { access_key_id: access_key_id, token_value: token_value } =>
+            gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: entry, secret_id: secret_id } =>
+              FabricBlobTargetRefused { cause: join(["THE ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: bucket.purpose), " CREDENTIAL IS NOT MINTED: run ", entry.module_path as String, " ", entry.decl_name as String, " and pin the version it stores under ", secret_id as String, " in gunbc.cloudflare.r2_origin"], "") as std.types.NonEmptyStr }
+            gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: secret_id } =>
+              FabricBlobTargetRefused { cause: join(["THE ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: bucket.purpose), " CREDENTIAL HAS NO MINT ENTRY: nothing mints ", secret_id as String], "") as std.types.NonEmptyStr }
+            gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: access_key_id, token_value: token_value } =>
               FabricBlobTargetReady {
-                target: R2TransferTarget {
-                  locator: R2ObjectLocator {
-                    endpoint: R2S3Endpoint { account_id: account_id as String, jurisdiction: bucket.jurisdiction },
+                target: gunbc.cloudflare.r2_staged_transfer.R2TransferTarget {
+                  locator: extdeps.cloudflare.r2.R2ObjectLocator {
+                    endpoint: extdeps.cloudflare.r2.R2S3Endpoint { account_id: account_id as String, jurisdiction: bucket.jurisdiction },
                     bucket_name: bucket.bucket_name,
                     key: key,
                   },
                   access_key_id: access_key_id,
                   token_value: token_value,
-                  precondition: origin_admission_put_precondition(admission: bucket_purpose_admission(purpose: bucket.purpose)),
-                  report: ReportStatus,
+                  precondition: gunbc.cloudflare.r2_origin.origin_admission_put_precondition(admission: gunbc.cloudflare.r2_origin.bucket_purpose_admission(purpose: bucket.purpose)),
+                  report: extdeps.tools.curl.ReportStatus,
                 }
               }
           }
@@ -82,90 +48,90 @@ fn resolve_fabric_blob_target_under(direction: FabricBlobDirection, key: NonEmpt
   }
 }
 
-fn resolve_fabric_blob_target(direction: FabricBlobDirection, key: NonEmptyStr, purpose: BucketPurpose) -> FabricBlobTarget {
-  resolve_fabric_blob_target_under(direction: direction, key: key, standing: bucket_purpose_origin_standing(purpose: purpose))
+fn resolve_fabric_blob_target(direction: FabricBlobDirection, key: std.types.NonEmptyStr, purpose: gunbc.cloudflare.r2_origin.BucketPurpose) -> FabricBlobTarget {
+  resolve_fabric_blob_target_under(direction: direction, key: key, standing: gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose))
 }
 
 type FabricBlobPutResult {
-  verdict: FabricBlobPutVerdict
-  credential: WriteCredentialCustody
+  verdict: std.fabric_blob.FabricBlobPutVerdict
+  credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialCustody
 }
 
-fn fabric_blob_put_result_of(address: FabricBlobAddress, put: R2Put) -> FabricBlobPutResult {
+fn fabric_blob_put_result_of(address: std.fabric_blob.FabricBlobAddress, put: gunbc.cloudflare.r2_staged_transfer.R2Put) -> FabricBlobPutResult {
   FabricBlobPutResult {
-    verdict: FabricBlobPutStep { delivery: match put.verdict {
-      Answered { answer: R2ObjectStored { tag: _ }, running: _ } => settled_by_answer(answer: FabricBlobStored { address: address })
-      Answered { answer: R2ObjectAlreadyPresent, running: _ } => settled_by_answer(answer: FabricBlobOccupied { address: address })
-      Answered { answer: R2ObjectTagMoved, running: _ } => settled_by_answer(answer: FabricBlobRejected { address: address, fault: FabricBlobStoreRefused { cause: "the store answered that an If-Match precondition failed; a blob put is create-only and never sends one" } })
-      Answered { answer: R2PutStoreRefused { cause: cause }, running: _ } => settled_by_answer(answer: FabricBlobRejected { address: address, fault: FabricBlobStoreRefused { cause: cause } })
-      ProvenNotSent { cause: cause } => proven_not_sent(cause: FabricBlobUnreachable { address: address, cause: cause })
-      Uncertain { cause: cause } => uncertain(cause: FabricBlobReplyLost { address: address, cause: cause })
+    verdict: std.fabric_blob.FabricBlobPutStep { delivery: match put.verdict {
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectStored { tag: _ }, running: _ } => std.delivery.settled_by_answer(answer: std.fabric_blob.FabricBlobStored { address: address })
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectAlreadyPresent, running: _ } => std.delivery.settled_by_answer(answer: std.fabric_blob.FabricBlobOccupied { address: address })
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2ObjectTagMoved, running: _ } => std.delivery.settled_by_answer(answer: std.fabric_blob.FabricBlobRejected { address: address, fault: std.fabric_blob.FabricBlobStoreRefused { cause: "the store answered that an If-Match precondition failed; a blob put is create-only and never sends one" } })
+      std.delivery.Answered { answer: gunbc.cloudflare.r2_staged_transfer.R2PutStoreRefused { cause: cause }, running: _ } => std.delivery.settled_by_answer(answer: std.fabric_blob.FabricBlobRejected { address: address, fault: std.fabric_blob.FabricBlobStoreRefused { cause: cause } })
+      std.delivery.ProvenNotSent { cause: cause } => std.delivery.proven_not_sent(cause: std.fabric_blob.FabricBlobUnreachable { address: address, cause: cause })
+      std.delivery.Uncertain { cause: cause } => std.delivery.uncertain(cause: std.fabric_blob.FabricBlobReplyLost { address: address, cause: cause })
     } },
     credential: put.credential,
   }
 }
 
-fn put_fabric_blob(address: FabricBlobAddress, reading: FabricBlobReading, key: NonEmptyStr, bound: ByteSize, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricBlobPutResult {
-  match fabric_blob_put_plan(address: address, reading: reading, bound: bound) {
-    FabricBlobPutTooLarge { address: a, size: size, bound: b } =>
-      FabricBlobPutResult { verdict: fabric_blob_verdict_of_over_bound(address: a, size: size, bound: b), credential: WriteCredentialShredded }
-    FabricBlobPutAdmitted { address: a, reading: r } =>
+fn put_fabric_blob(address: std.fabric_blob.FabricBlobAddress, reading: std.fabric_blob.FabricBlobReading, key: std.types.NonEmptyStr, bound: std.measure.ByteSize, purpose: gunbc.cloudflare.r2_origin.BucketPurpose, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricBlobPutResult {
+  match std.fabric_blob.fabric_blob_put_plan(address: address, reading: reading, bound: bound) {
+    std.fabric_blob.FabricBlobPutTooLarge { address: a, size: size, bound: b } =>
+      FabricBlobPutResult { verdict: std.fabric_blob.fabric_blob_verdict_of_over_bound(address: a, size: size, bound: b), credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded }
+    std.fabric_blob.FabricBlobPutAdmitted { address: a, reading: r } =>
       match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: key, purpose: purpose) {
         FabricBlobTargetRefused { cause: cause } =>
-          FabricBlobPutResult { verdict: fabric_blob_verdict_of_target_refused(address: a, cause: cause), credential: WriteCredentialShredded }
+          FabricBlobPutResult { verdict: std.fabric_blob.fabric_blob_verdict_of_target_refused(address: a, cause: cause), credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded }
         FabricBlobTargetReady { target: target } =>
-          fabric_blob_put_result_of(address: a, put: r2_put_staged_file(target: target, local_path: fabric_blob_reading_path(reading: r) as FilePath, token_source: token_source))
+          fabric_blob_put_result_of(address: a, put: gunbc.cloudflare.r2_staged_transfer.r2_put_staged_file(target: target, local_path: std.fabric_blob.fabric_blob_reading_path(reading: r) as std.types.FilePath, token_source: token_source))
       }
   }
 }
 
 type FabricBlobStaging
-  = FabricBlobStagingDischarged { custody: R2StagingCustody }
-  | FabricBlobStagingHeld { dir: NonEmptyStr }
+  = FabricBlobStagingDischarged { custody: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody }
+  | FabricBlobStagingHeld { dir: std.types.NonEmptyStr }
 
 type FabricBlobGetResult {
-  verdict: FabricBlobGet
+  verdict: std.fabric_blob.FabricBlobGet
   staging: FabricBlobStaging
 }
 
-fn release_fabric_blob_staging(staging: FabricBlobStaging) -> R2StagingCustody {
+fn release_fabric_blob_staging(staging: FabricBlobStaging) -> gunbc.cloudflare.r2_staged_transfer.R2StagingCustody {
   match staging {
     FabricBlobStagingDischarged { custody: c } => c
-    FabricBlobStagingHeld { dir: d } => r2_release_staging(dir: d)
+    FabricBlobStagingHeld { dir: d } => gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: d)
   }
 }
 
-fn get_fabric_blob(address: FabricBlobAddress, key: NonEmptyStr, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricBlobGetResult {
+fn get_fabric_blob(address: std.fabric_blob.FabricBlobAddress, key: std.types.NonEmptyStr, purpose: gunbc.cloudflare.r2_origin.BucketPurpose, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricBlobGetResult {
   match resolve_fabric_blob_target(direction: FabricBlobReadDirection, key: key, purpose: purpose) {
     FabricBlobTargetRefused { cause: cause } =>
-      FabricBlobGetResult { verdict: FabricBlobGetUnavailable { address: address, fault: FabricBlobUnauthorized { cause: cause } }, staging: FabricBlobStagingDischarged { custody: R2StagingNotCreated } }
+      FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobGetUnavailable { address: address, fault: std.fabric_blob.FabricBlobUnauthorized { cause: cause } }, staging: FabricBlobStagingDischarged { custody: gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated } }
     FabricBlobTargetReady { target: target } =>
-      match r2_fetch_into_staging(target: target, token_source: token_source) {
-        R2FetchObjectAbsent { staging: c } => FabricBlobGetResult { verdict: FabricBlobAbsent { address: address }, staging: FabricBlobStagingDischarged { custody: c } }
-        R2FetchStoreRefused { cause: cause, staging: c } => FabricBlobGetResult { verdict: FabricBlobGetUnavailable { address: address, fault: FabricBlobStoreRefused { cause: cause } }, staging: FabricBlobStagingDischarged { custody: c } }
-        R2FetchTransportUnanswered { cause: cause, staging: c } => FabricBlobGetResult { verdict: FabricBlobGetUnavailable { address: address, fault: FabricBlobStoreUnreachable { cause: cause } }, staging: FabricBlobStagingDischarged { custody: c } }
-        R2FetchLocalFailure { cause: cause, staging: c } => FabricBlobGetResult { verdict: FabricBlobGetUnavailable { address: address, fault: FabricBlobStagingFailed { cause: cause } }, staging: FabricBlobStagingDischarged { custody: c } }
-        R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } =>
-          match read_staged_fabric_blob(path: p) {
-            FabricBlobReadRefused { fault: fault } => FabricBlobGetResult { verdict: FabricBlobGetUnavailable { address: address, fault: fault }, staging: FabricBlobStagingDischarged { custody: r2_release_staging(dir: d) } }
-            FabricBlobRead { reading: reading } => FabricBlobGetResult { verdict: FabricBlobFetched { address: address, reading: reading }, staging: FabricBlobStagingHeld { dir: d } }
+      match gunbc.cloudflare.r2_staged_transfer.r2_fetch_into_staging(target: target, token_source: token_source) {
+        gunbc.cloudflare.r2_staged_transfer.R2FetchObjectAbsent { staging: c } => FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobAbsent { address: address }, staging: FabricBlobStagingDischarged { custody: c } }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchStoreRefused { cause: cause, staging: c } => FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobGetUnavailable { address: address, fault: std.fabric_blob.FabricBlobStoreRefused { cause: cause } }, staging: FabricBlobStagingDischarged { custody: c } }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchTransportUnanswered { cause: cause, staging: c } => FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobGetUnavailable { address: address, fault: std.fabric_blob.FabricBlobStoreUnreachable { cause: cause } }, staging: FabricBlobStagingDischarged { custody: c } }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: c } => FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobGetUnavailable { address: address, fault: std.fabric_blob.FabricBlobStagingFailed { cause: cause } }, staging: FabricBlobStagingDischarged { custody: c } }
+        gunbc.cloudflare.r2_staged_transfer.R2FetchStaged { staged_path: p, staging_dir: d, tag: _ } =>
+          match std.fabric_blob.read_staged_fabric_blob(path: p) {
+            std.fabric_blob.FabricBlobReadRefused { fault: fault } => FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobGetUnavailable { address: address, fault: fault }, staging: FabricBlobStagingDischarged { custody: gunbc.cloudflare.r2_staged_transfer.r2_release_staging(dir: d) } }
+            std.fabric_blob.FabricBlobRead { reading: reading } => FabricBlobGetResult { verdict: std.fabric_blob.FabricBlobFetched { address: address, reading: reading }, staging: FabricBlobStagingHeld { dir: d } }
           }
       }
   }
 }
 
-fn put_cache_blob(address: FabricBlobAddress, reading: FabricBlobReading, token_source: AccessTokenSource) -> FabricBlobPutResult {
-  put_fabric_blob(address: address, reading: reading, key: fabric_cache_blob_key(address: address), bound: fabric_cache_object_bound(), purpose: FabricCacheBlobs {}, token_source: token_source)
+fn put_cache_blob(address: std.fabric_blob.FabricBlobAddress, reading: std.fabric_blob.FabricBlobReading, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricBlobPutResult {
+  put_fabric_blob(address: address, reading: reading, key: gunbc.fabric.fabric_blob_placement.fabric_cache_blob_key(address: address), bound: gunbc.fabric.fabric_blob_placement.fabric_cache_object_bound(), purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {}, token_source: token_source)
 }
 
-fn get_cache_blob(address: FabricBlobAddress, token_source: AccessTokenSource) -> FabricBlobGetResult {
-  get_fabric_blob(address: address, key: fabric_cache_blob_key(address: address), purpose: FabricCacheBlobs {}, token_source: token_source)
+fn get_cache_blob(address: std.fabric_blob.FabricBlobAddress, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricBlobGetResult {
+  get_fabric_blob(address: address, key: gunbc.fabric.fabric_blob_placement.fabric_cache_blob_key(address: address), purpose: gunbc.cloudflare.r2_origin.FabricCacheBlobs {}, token_source: token_source)
 }
 
-fn put_workspace_chunk(address: FabricBlobAddress, reading: FabricBlobReading, token_source: AccessTokenSource) -> FabricBlobPutResult {
-  put_fabric_blob(address: address, reading: reading, key: fabric_workspace_chunk_key(address: address), bound: fabric_workspace_object_bound(), purpose: FabricWorkspace {}, token_source: token_source)
+fn put_workspace_chunk(address: std.fabric_blob.FabricBlobAddress, reading: std.fabric_blob.FabricBlobReading, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricBlobPutResult {
+  put_fabric_blob(address: address, reading: reading, key: gunbc.fabric.fabric_blob_placement.fabric_workspace_chunk_key(address: address), bound: gunbc.fabric.fabric_blob_placement.fabric_workspace_object_bound(), purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}, token_source: token_source)
 }
 
-fn get_workspace_chunk(address: FabricBlobAddress, token_source: AccessTokenSource) -> FabricBlobGetResult {
-  get_fabric_blob(address: address, key: fabric_workspace_chunk_key(address: address), purpose: FabricWorkspace {}, token_source: token_source)
+fn get_workspace_chunk(address: std.fabric_blob.FabricBlobAddress, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> FabricBlobGetResult {
+  get_fabric_blob(address: address, key: gunbc.fabric.fabric_blob_placement.fabric_workspace_chunk_key(address: address), purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}, token_source: token_source)
 }

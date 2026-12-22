@@ -1,46 +1,27 @@
 module v2.test.claim.execution.dag_emit_interface
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.dag {
-  dag_emit_class_terminal_spelling,
-  dag_emit_parse_tree_with_root,
-  dag_float_literal_node_from_lexeme,
-  dag_int_literal_node_from_lexeme,
-  dag_lex,
-  dag_string_literal_decoded_text,
-  dag_string_literal_encoded_optional,
-  dag_string_literal_node
-}
-import std.optional { Absent, Present }
-import std.types { List }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.grammar { AfterLineBreak, GrammarExpr, Choice, GrammarProduction, GrammarRoot, Nonterminal, RefuseOnMatch, Sequence, grammar_atom, grammar_expr_terminal, grammar_expr_terminal_lexeme }
-import v2.std.parse_refusal_reason { DataValueMissingAfterEq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Conj, Authored, Edge, Node, Symbol, TypeNode, symbol_intern_lexeme, NotADeclaration }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn ei_string_survives(value: String) -> Bool {
-  match dag_string_literal_encoded_optional(value: value) {
-    Present { value: lexeme } =>
-      match dag_string_literal_decoded_text(lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-        Accepted { value: back, diagnostics: _ } => back == value
-        Rejected { diagnostics: _ } => false
+  match v2.extdeps.languages.dag.dag_string_literal_encoded_optional(value: value) {
+    std.optional.Present { value: lexeme } =>
+      match v2.extdeps.languages.dag.dag_string_literal_decoded_text(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+        v2.std.diagnostic.Accepted { value: back, diagnostics: _ } => back == value
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn ei_spelled(token_class: Symbol, captured: Node) -> Outcome<String> {
-  dag_emit_class_terminal_spelling(lex: dag_lex(), token_class: token_class, captured: captured)
+fn ei_spelled(token_class: v2.std.node.Symbol, captured: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.extdeps.languages.dag.dag_emit_class_terminal_spelling(lex: v2.extdeps.languages.dag.dag_lex(), token_class: token_class, captured: captured)
 }
 
-fn ei_spelled_is(token_class: Symbol, captured: Node, expected: String) -> Bool {
+fn ei_spelled_is(token_class: v2.std.node.Symbol, captured: v2.std.node.Node, expected: String) -> Bool {
   match ei_spelled(token_class: token_class, captured: captured) {
-    Accepted { value: s, diagnostics: _ } => s == expected
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -53,107 +34,107 @@ test fn a_string_with_a_non_ascii_scalar_and_a_control_survives_holds() -> Bool 
 }
 
 test fn a_string_literal_node_is_spelled_quoted_and_escaped_holds() -> Bool {
-  ei_spelled_is(token_class: ^dag_token_string_literal, captured: dag_string_literal_node(value: "a\"b", occurrence_id: OccurrenceSynthetic), expected: "\"a\\\"b\"")
+  ei_spelled_is(token_class: ^dag_token_string_literal, captured: v2.extdeps.languages.dag.dag_string_literal_node(value: "a\"b", occurrence_id: std.occurrence_identity.OccurrenceSynthetic), expected: "\"a\\\"b\"")
 }
 
 test fn an_int_literal_is_spelled_by_its_magnitude_holds() -> Bool {
-  match dag_int_literal_node_from_lexeme(lexeme: "4096", occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: n, diagnostics: _ } => ei_spelled_is(token_class: ^dag_token_int_literal, captured: n, expected: "4096")
-    Rejected { diagnostics: _ } => false
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: "4096", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => ei_spelled_is(token_class: ^dag_token_int_literal, captured: n, expected: "4096")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn a_float_literal_is_spelled_by_its_lexeme_holds() -> Bool {
-  ei_spelled_is(token_class: ^dag_token_float_literal, captured: dag_float_literal_node_from_lexeme(lexeme: "2.5", occurrence_id: OccurrenceSynthetic), expected: "2.5")
+  ei_spelled_is(token_class: ^dag_token_float_literal, captured: v2.extdeps.languages.dag.dag_float_literal_node_from_lexeme(lexeme: "2.5", occurrence_id: std.occurrence_identity.OccurrenceSynthetic), expected: "2.5")
 }
 
 test fn the_caret_is_spelled_by_its_lex_rule_holds() -> Bool {
-  ei_spelled_is(token_class: ^dag_token_caret, captured: grammar_atom(identity: ^dag_token_caret), expected: "^")
+  ei_spelled_is(token_class: ^dag_token_caret, captured: v2.std.grammar.grammar_atom(identity: ^dag_token_caret), expected: "^")
 }
 
 test fn a_literal_without_its_payload_refuses_by_name_holds() -> Bool {
-  match ei_spelled(token_class: ^dag_token_string_literal, captured: grammar_atom(identity: ^dag_token_string_literal)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ds } => ds.head.reason == ^dag_emit_string_literal_value_missing
+  match ei_spelled(token_class: ^dag_token_string_literal, captured: v2.std.grammar.grammar_atom(identity: ^dag_token_string_literal)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } => ds.head.reason == ^dag_emit_string_literal_value_missing
   }
 }
 
-fn ei_edge(name: Symbol, target: Node) -> Edge { Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration } }
+fn ei_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge { v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration } }
 
-fn ei_conj(children: List<Edge>) -> Node { Node { kind: TypeNode { connective: Conj }, children: children, occurrence_id: OccurrenceSynthetic } }
+fn ei_conj(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node { v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children, occurrence_id: std.occurrence_identity.OccurrenceSynthetic } }
 
-fn ei_wrap(emitted: Symbol, captured: Node) -> Node {
+fn ei_wrap(emitted: v2.std.node.Symbol, captured: v2.std.node.Node) -> v2.std.node.Node {
   ei_conj(children: [
-    ei_edge(name: ^grammar_production_identity_node_projection, target: grammar_atom(identity: emitted)),
+    ei_edge(name: ^grammar_production_identity_node_projection, target: v2.std.grammar.grammar_atom(identity: emitted)),
     ei_edge(name: ^grammar_production_captured_node_projection, target: captured)
   ])
 }
 
-fn ei_key_root() -> GrammarRoot {
-  GrammarRoot {
+fn ei_key_root() -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^ei_key,
     productions: [
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ^ei_key,
-        expression: Choice { left: Nonterminal { production: ^ei_bare_key }, right: Nonterminal { production: ^ei_quoted_key } },
-        emitted: grammar_atom(identity: ^ei_key_emitted)
+        expression: v2.std.grammar.Choice { left: v2.std.grammar.Nonterminal { production: ^ei_bare_key }, right: v2.std.grammar.Nonterminal { production: ^ei_quoted_key } },
+        emitted: v2.std.grammar.grammar_atom(identity: ^ei_key_emitted)
       },
-      GrammarProduction { name: ^ei_bare_key, expression: grammar_expr_terminal_lexeme(token_class: ^dag_token_ident), emitted: grammar_atom(identity: ^ei_bare_key_emitted) },
-      GrammarProduction { name: ^ei_quoted_key, expression: grammar_expr_terminal(token_class: ^dag_token_string_literal), emitted: grammar_atom(identity: ^ei_quoted_key_emitted) }
+      v2.std.grammar.GrammarProduction { name: ^ei_bare_key, expression: v2.std.grammar.grammar_expr_terminal_lexeme(token_class: ^dag_token_ident), emitted: v2.std.grammar.grammar_atom(identity: ^ei_bare_key_emitted) },
+      v2.std.grammar.GrammarProduction { name: ^ei_quoted_key, expression: v2.std.grammar.grammar_expr_terminal(token_class: ^dag_token_string_literal), emitted: v2.std.grammar.grammar_atom(identity: ^ei_quoted_key_emitted) }
     ],
     sync_tokens: []
   }
 }
 
-fn ei_key_emits(tree: Node, expected: String) -> Bool {
-  match dag_emit_parse_tree_with_root(root: ei_key_root(), tree: tree) {
-    Accepted { value: text, diagnostics: _ } => text == expected
-    Rejected { diagnostics: _ } => false
+fn ei_key_emits(tree: v2.std.node.Node, expected: String) -> Bool {
+  match v2.extdeps.languages.dag.dag_emit_parse_tree_with_root(root: ei_key_root(), tree: tree) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn a_quoted_key_spelled_like_an_identifier_emits_quoted_holds() -> Bool {
   ei_key_emits(
-    tree: ei_wrap(emitted: ^ei_key_emitted, captured: ei_wrap(emitted: ^ei_quoted_key_emitted, captured: dag_string_literal_node(value: "Node", occurrence_id: OccurrenceSynthetic))),
+    tree: ei_wrap(emitted: ^ei_key_emitted, captured: ei_wrap(emitted: ^ei_quoted_key_emitted, captured: v2.extdeps.languages.dag.dag_string_literal_node(value: "Node", occurrence_id: std.occurrence_identity.OccurrenceSynthetic))),
     expected: "\"Node\""
   )
 }
 
 test fn a_bare_key_emits_bare_holds() -> Bool {
   ei_key_emits(
-    tree: ei_wrap(emitted: ^ei_key_emitted, captured: ei_wrap(emitted: ^ei_bare_key_emitted, captured: grammar_atom(identity: symbol_intern_lexeme(lexeme: "Node")))),
+    tree: ei_wrap(emitted: ^ei_key_emitted, captured: ei_wrap(emitted: ^ei_bare_key_emitted, captured: v2.std.grammar.grammar_atom(identity: v2.std.node.symbol_intern_lexeme(lexeme: "Node")))),
     expected: "Node"
   )
 }
 
 test fn an_escaped_quoted_key_emits_escaped_holds() -> Bool {
   ei_key_emits(
-    tree: ei_wrap(emitted: ^ei_key_emitted, captured: ei_wrap(emitted: ^ei_quoted_key_emitted, captured: dag_string_literal_node(value: "a\"b", occurrence_id: OccurrenceSynthetic))),
+    tree: ei_wrap(emitted: ^ei_key_emitted, captured: ei_wrap(emitted: ^ei_quoted_key_emitted, captured: v2.extdeps.languages.dag.dag_string_literal_node(value: "a\"b", occurrence_id: std.occurrence_identity.OccurrenceSynthetic))),
     expected: "\"a\\\"b\""
   )
 }
 
-fn ei_single_production_root(expression: GrammarExpr) -> GrammarRoot {
-  GrammarRoot {
+fn ei_single_production_root(expression: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^ei_layout,
-    productions: [GrammarProduction { name: ^ei_layout, expression: expression, emitted: grammar_atom(identity: ^ei_layout_emitted) }],
+    productions: [v2.std.grammar.GrammarProduction { name: ^ei_layout, expression: expression, emitted: v2.std.grammar.grammar_atom(identity: ^ei_layout_emitted) }],
     sync_tokens: []
   }
 }
 
-fn ei_emits_under(root: GrammarRoot, captured: Node, expected: String) -> Bool {
-  match dag_emit_parse_tree_with_root(root: root, tree: ei_wrap(emitted: ^ei_layout_emitted, captured: captured)) {
-    Accepted { value: text, diagnostics: _ } => text == expected
-    Rejected { diagnostics: _ } => false
+fn ei_emits_under(root: v2.std.grammar.GrammarRoot, captured: v2.std.node.Node, expected: String) -> Bool {
+  match v2.extdeps.languages.dag.dag_emit_parse_tree_with_root(root: root, tree: ei_wrap(emitted: ^ei_layout_emitted, captured: captured)) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn a_required_line_break_is_emitted_as_one_holds() -> Bool {
   ei_emits_under(
-    root: ei_single_production_root(expression: Sequence { left: grammar_expr_terminal_lexeme(token_class: ^dag_token_ident), right: AfterLineBreak { element: grammar_expr_terminal_lexeme(token_class: ^dag_token_ident) } }),
+    root: ei_single_production_root(expression: v2.std.grammar.Sequence { left: v2.std.grammar.grammar_expr_terminal_lexeme(token_class: ^dag_token_ident), right: v2.std.grammar.AfterLineBreak { element: v2.std.grammar.grammar_expr_terminal_lexeme(token_class: ^dag_token_ident) } }),
     captured: ei_conj(children: [
-      ei_edge(name: ^grammar_sequence_left_node_projection, target: grammar_atom(identity: symbol_intern_lexeme(lexeme: "a"))),
-      ei_edge(name: ^grammar_sequence_right_node_projection, target: grammar_atom(identity: symbol_intern_lexeme(lexeme: "b")))
+      ei_edge(name: ^grammar_sequence_left_node_projection, target: v2.std.grammar.grammar_atom(identity: v2.std.node.symbol_intern_lexeme(lexeme: "a"))),
+      ei_edge(name: ^grammar_sequence_right_node_projection, target: v2.std.grammar.grammar_atom(identity: v2.std.node.symbol_intern_lexeme(lexeme: "b")))
     ]),
     expected: "a\nb"
   )
@@ -161,8 +142,8 @@ test fn a_required_line_break_is_emitted_as_one_holds() -> Bool {
 
 test fn a_refusal_row_is_never_selected_backward_holds() -> Bool {
   ei_emits_under(
-    root: ei_single_production_root(expression: Choice { left: RefuseOnMatch { element: grammar_expr_terminal_lexeme(token_class: ^dag_token_ident), reason: DataValueMissingAfterEq }, right: grammar_expr_terminal_lexeme(token_class: ^dag_token_ident) }),
-    captured: grammar_atom(identity: symbol_intern_lexeme(lexeme: "x")),
+    root: ei_single_production_root(expression: v2.std.grammar.Choice { left: v2.std.grammar.RefuseOnMatch { element: v2.std.grammar.grammar_expr_terminal_lexeme(token_class: ^dag_token_ident), reason: v2.std.parse_refusal_reason.DataValueMissingAfterEq }, right: v2.std.grammar.grammar_expr_terminal_lexeme(token_class: ^dag_token_ident) }),
+    captured: v2.std.grammar.grammar_atom(identity: v2.std.node.symbol_intern_lexeme(lexeme: "x")),
     expected: "x"
   )
 }
@@ -177,23 +158,23 @@ fn ei_text_doubled(seed: String, doublings: Int) -> String {
 
 test fn dag_string_scalar_body_read_by_slice_reaches_the_decode_lane() -> Bool {
   let body = ei_text_doubled(seed: "x", doublings: 17)
-  match dag_string_literal_decoded_text(lexeme: concat(concat("\"", body), "\""), occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: value, diagnostics: _ } => value == body
-    Rejected { diagnostics: _ } => false
+  match v2.extdeps.languages.dag.dag_string_literal_decoded_text(lexeme: concat(concat("\"", body), "\""), occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: value, diagnostics: _ } => value == body
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn lexer_framed_is_absent(lexeme: String, open: Int, close: Int) -> Bool {
   match v2.extdeps.languages.dag.dag_string_framed_body_optional(lexeme: lexeme, open: open, close: close) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 fn lexer_framed_body_is(lexeme: String, open: Int, close: Int, want: std.host_text.HostText) -> Bool {
   match v2.extdeps.languages.dag.dag_string_framed_body_optional(lexeme: lexeme, open: open, close: close) {
-    Absent => false
-    Present { value: body } => body == want
+    std.optional.Absent => false
+    std.optional.Present { value: body } => body == want
   }
 }
 

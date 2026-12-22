@@ -1,80 +1,30 @@
 module gunbc.instrument_targets
 
-import gunbc.ci.ci_run_step_target { gunbc_run_step_target }
-import extdeps.bazel.label { Label, PackageName, PackagePath, TargetName, render_label }
-import gunbc.compute.declared_operation_key { DeclaredOperationKey, ClippyAllTargets }
-import gunbc.build_target { BuildTarget, TestRule }
-import gunbc.interpreted_serve_parity_probe_plan { InterpretedServeProbe }
-import gunbc.native_serve_probe_plan {
-  NativeServeProbe, NativeServePhase, NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit, NativeServeUnixSocket,
-  native_serve_phase_names, native_serve_declares_peer, native_serve_declares_refused_launch, native_serve_declares_deadline_exit, native_serve_declares_unix_socket,
-}
-import gunbc.target_binding {
-  TargetBinding,
-  HeadsReadingDifferentialProducer,
-  TypedGraphExclusiveBytesProducer,
-  EmittedCrateWorkspaceProducer,
-  NativeClaimProgramProducer,
-  NativeServeProgramProducer,
-  InterpretedServeProgramProducer,
-  CliWireProgramProducer,
-  DeclaredOperationProducer,
-  native_claim_deadline_if_entry,
-  native_serve_probe_if_entry,
-  interpreted_serve_probe_if_entry,
-  HeadsReadingDifferentialStanding,
-  HeadsReadingDifferentialCompleted,
-  HeadsReadingDifferentialSubjectUnreached,
-  HeadsReadingDifferentialRefused,
-  HeadsReadingDifferentialObservation,
-  HeadsReadingDifferentialSubjectCause,
-  DifferentialSourceRootAbsent, DifferentialSourceRootUnreadable,
-  DifferentialSourcePopulationIndexRefused,
-  HeadsReadingDifferentialRefusalCause,
-  DifferentialReadingExecutionRefused, DifferentialObservationAssemblyRefused,
-  SelfHostBehavioralEquivalenceProducer,
-  SelfHostFrontierProducer,
-  CardinalityRealizationProducer,
-}
-import gunbc.invocation_termination {
-  InvocationTermination,
-  InvocationObservationHeld, InvocationObservationDidNotHold,
-  InvocationSubjectUnreached, InvocationRefused,
-}
-import gunbc.target_invocation {
-  TargetInvocationRoute,
-  route_target_invocation,
-}
-import std.types { String, Bool, NonEmptyStr }
-import std.integer { Int, nat_to_int }
-import std.algebra { list_map }
-import std.measure { Millisecond, millisecond, millisecond_count }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 
-fn instruments_package() -> PackageName {
-  PackagePath { segments: ["gunbc", "instruments"] }
+fn instruments_package() -> extdeps.bazel.label.PackageName {
+  extdeps.bazel.label.PackagePath { segments: ["gunbc", "instruments"] }
 }
 
-fn heads_reading_differential_label() -> Label {
-  Label {
+fn heads_reading_differential_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
     package: instruments_package()
-    target: TargetName { name: "heads-reading-differential" }
+    target: extdeps.bazel.label.TargetName { name: "heads-reading-differential" }
   }
 }
 
-fn typed_graph_exclusive_bytes_label() -> Label {
-  Label {
+fn typed_graph_exclusive_bytes_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
     package: instruments_package()
-    target: TargetName { name: "typed-graph-exclusive-bytes" }
+    target: extdeps.bazel.label.TargetName { name: "typed-graph-exclusive-bytes" }
   }
 }
 
-fn self_host_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "self-host" } }
+fn self_host_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "self-host" } }
 }
 
-fn v2_native_cli_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "v2-native-cli" } }
+fn v2_native_cli_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "v2-native-cli" } }
 }
 
 fn self_host_entry() -> String {
@@ -85,123 +35,123 @@ fn v2_native_cli_entry() -> String {
   "src/v2/cli/compile_cli.dag"
 }
 
-fn v2_native_frontier_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "v2-native-frontier" } }
+fn v2_native_frontier_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "v2-native-frontier" } }
 }
 
-fn emitted_crate_workspace_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "emitted-crate-workspace" } }
+fn emitted_crate_workspace_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "emitted-crate-workspace" } }
 }
 
-fn native_crypto_vectors_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-crypto-vectors" } }
+fn native_crypto_vectors_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-crypto-vectors" } }
 }
 
 fn native_crypto_vectors_entry() -> String {
   "dag/gunbc/instruments/native_crypto_vectors.dag"
 }
 
-fn native_app_attest_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-app-attest" } }
+fn native_app_attest_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-app-attest" } }
 }
 
 fn native_app_attest_entry() -> String {
   "dag/gunbc/instruments/native_app_attest.dag"
 }
 
-fn native_serve_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve" } }
+fn native_serve_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve" } }
 }
 
 fn native_serve_entry() -> String {
   "dag/gunbc/instruments/native_serve_fixture.dag"
 }
 
-fn revision_request_native_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "revision-request-native" } }
+fn revision_request_native_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "revision-request-native" } }
 }
 
-fn revision_request_native_binding() -> TargetBinding {
-  TargetBinding { target: revision_request_native_label() producer: NativeServeProgramProducer {
+fn revision_request_native_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: revision_request_native_label() producer: gunbc.target_binding.NativeServeProgramProducer {
     entry: "dag/gunbc/instruments/revision_request_fixture.dag"
-    probe: NativeServeProbe { reader: "dag/gunbc/instruments/revision_request_probe.dag" phases: [] }
+    probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/revision_request_probe.dag" phases: [] }
   } }
 }
 
-fn native_serve_binding() -> TargetBinding {
-  TargetBinding { target: native_serve_label() producer: NativeServeProgramProducer { entry: native_serve_entry() probe: native_serve_fixture_probe() } }
+fn native_serve_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: native_serve_label() producer: gunbc.target_binding.NativeServeProgramProducer { entry: native_serve_entry() probe: native_serve_fixture_probe() } }
 }
 
-fn native_serve_fixture_probe() -> NativeServeProbe {
-  NativeServeProbe {
+fn native_serve_fixture_probe() -> gunbc.native_serve_probe_plan.NativeServeProbe {
+  gunbc.native_serve_probe_plan.NativeServeProbe {
     reader: "dag/gunbc/native_serve_probe.dag"
-    phases: [NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit]
+    phases: [gunbc.native_serve_probe_plan.NativeServePeerInstance, gunbc.native_serve_probe_plan.NativeServeRefusedLaunch, gunbc.native_serve_probe_plan.NativeServeDeadlineExit]
   }
 }
 
-fn native_serve_device_crypto_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve-device-crypto" } }
+fn native_serve_device_crypto_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve-device-crypto" } }
 }
 
 fn native_serve_device_crypto_entry() -> String {
   "dag/gunbc/auth/approval_device_crypto_ingress.dag"
 }
 
-fn native_serve_device_crypto_binding() -> TargetBinding {
-  TargetBinding {
+fn native_serve_device_crypto_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: native_serve_device_crypto_label()
-    producer: NativeServeProgramProducer {
+    producer: gunbc.target_binding.NativeServeProgramProducer {
       entry: native_serve_device_crypto_entry()
-      probe: NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_device_crypto_probe.dag" phases: [] }
+      probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_device_crypto_probe.dag" phases: [] }
     }
   }
 }
 
-fn native_serve_roadmap_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve-roadmap" } }
+fn native_serve_roadmap_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve-roadmap" } }
 }
 
 fn native_serve_roadmap_entry() -> String {
   "dag/gunbc/roadmap/roadmap_native_ingress.dag"
 }
 
-fn interpreted_serve_parity_roadmap_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-roadmap" } }
+fn interpreted_serve_parity_roadmap_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-roadmap" } }
 }
 
-fn interpreted_serve_parity_seam_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-serve-seam" } }
+fn interpreted_serve_parity_seam_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-serve-seam" } }
 }
 
-fn interpreted_serve_parity_roadmap_binding() -> TargetBinding {
-  TargetBinding {
+fn interpreted_serve_parity_roadmap_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: interpreted_serve_parity_roadmap_label()
-    producer: InterpretedServeProgramProducer {
+    producer: gunbc.target_binding.InterpretedServeProgramProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
-      probe: InterpretedServeProbe {
+      probe: gunbc.interpreted_serve_parity_probe_plan.InterpretedServeProbe {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
-        admit_deadline: millisecond(count: 1800000)
+        admit_deadline: std.measure.millisecond(count: 1800000)
       }
     }
   }
 }
 
-fn interpreted_serve_parity_seam_binding() -> TargetBinding {
-  TargetBinding {
+fn interpreted_serve_parity_seam_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: interpreted_serve_parity_seam_label()
-    producer: InterpretedServeProgramProducer {
+    producer: gunbc.target_binding.InterpretedServeProgramProducer {
       entry: "dag/test/fixture/serve_seam_ingress.dag"
-      probe: InterpretedServeProbe {
+      probe: gunbc.interpreted_serve_parity_probe_plan.InterpretedServeProbe {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
-        admit_deadline: millisecond(count: 900000)
+        admit_deadline: std.measure.millisecond(count: 900000)
       }
     }
   }
 }
 
-fn interpreted_serve_parity_held_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-held" } }
+fn interpreted_serve_parity_held_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-held" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "held"
@@ -209,9 +159,9 @@ fn interpreted_serve_parity_held_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_status_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-status" } }
+fn interpreted_serve_parity_red_status_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-status" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-status"
@@ -219,9 +169,9 @@ fn interpreted_serve_parity_red_status_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_body_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-body" } }
+fn interpreted_serve_parity_red_body_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-body" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-body"
@@ -229,9 +179,9 @@ fn interpreted_serve_parity_red_body_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_no_reuse_line_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-no-reuse-line" } }
+fn interpreted_serve_parity_red_no_reuse_line_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-no-reuse-line" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-no-reuse-line"
@@ -239,9 +189,9 @@ fn interpreted_serve_parity_red_no_reuse_line_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_no_commit_line_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-no-commit-line" } }
+fn interpreted_serve_parity_red_no_commit_line_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-no-commit-line" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-no-commit-line"
@@ -249,9 +199,9 @@ fn interpreted_serve_parity_red_no_commit_line_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-boot-exit" } }
+fn interpreted_serve_parity_red_boot_exit_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-boot-exit" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-boot-exit"
@@ -259,9 +209,9 @@ fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_freshness_fresh_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-freshness-409-fresh" } }
+fn interpreted_serve_parity_freshness_fresh_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-freshness-409-fresh" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "freshness-409-fresh"
@@ -269,9 +219,9 @@ fn interpreted_serve_parity_freshness_fresh_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_freshness_stored_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-freshness-409-stored" } }
+fn interpreted_serve_parity_freshness_stored_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-freshness-409-stored" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "freshness-409-stored"
@@ -279,9 +229,9 @@ fn interpreted_serve_parity_freshness_stored_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_freshness_503_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-freshness-503" } }
+fn interpreted_serve_parity_red_freshness_503_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-freshness-503" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-503"
@@ -289,9 +239,9 @@ fn interpreted_serve_parity_red_freshness_503_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_freshness_410_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-freshness-410" } }
+fn interpreted_serve_parity_red_freshness_410_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-freshness-410" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-410"
@@ -299,9 +249,9 @@ fn interpreted_serve_parity_red_freshness_410_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_clock_only_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-clock-only-differs" } }
+fn interpreted_serve_parity_clock_only_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-clock-only-differs" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "clock-only-differs"
@@ -309,9 +259,9 @@ fn interpreted_serve_parity_clock_only_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_instance_other_member_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-instance-other-member" } }
+fn interpreted_serve_parity_red_instance_other_member_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-instance-other-member" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-instance-other-member"
@@ -319,9 +269,9 @@ fn interpreted_serve_parity_red_instance_other_member_binding() -> TargetBinding
   }
 }
 
-fn interpreted_serve_parity_red_clock_prefixed_member_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-clock-prefixed-member" } }
+fn interpreted_serve_parity_red_clock_prefixed_member_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-clock-prefixed-member" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-prefixed-member"
@@ -329,9 +279,9 @@ fn interpreted_serve_parity_red_clock_prefixed_member_binding() -> TargetBinding
   }
 }
 
-fn interpreted_serve_parity_red_clock_wrong_parent_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-clock-wrong-parent" } }
+fn interpreted_serve_parity_red_clock_wrong_parent_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-clock-wrong-parent" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-wrong-parent"
@@ -339,9 +289,9 @@ fn interpreted_serve_parity_red_clock_wrong_parent_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_clock_nested_member_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-clock-nested-member" } }
+fn interpreted_serve_parity_red_clock_nested_member_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-clock-nested-member" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-nested-member"
@@ -349,9 +299,9 @@ fn interpreted_serve_parity_red_clock_nested_member_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_body_utf8_octet_offset_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-body-utf8-octet-offset" } }
+fn interpreted_serve_parity_red_body_utf8_octet_offset_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-body-utf8-octet-offset" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-body-utf8-octet-offset"
@@ -359,9 +309,9 @@ fn interpreted_serve_parity_red_body_utf8_octet_offset_binding() -> TargetBindin
   }
 }
 
-fn interpreted_serve_parity_red_clock_other_route_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-clock-other-route" } }
+fn interpreted_serve_parity_red_clock_other_route_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-clock-other-route" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-clock-other-route"
@@ -369,9 +319,9 @@ fn interpreted_serve_parity_red_clock_other_route_binding() -> TargetBinding {
   }
 }
 
-fn interpreted_serve_parity_red_freshness_other_route_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-freshness-other-route" } }
+fn interpreted_serve_parity_red_freshness_other_route_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-freshness-other-route" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-freshness-other-route"
@@ -379,9 +329,9 @@ fn interpreted_serve_parity_red_freshness_other_route_binding() -> TargetBinding
   }
 }
 
-fn interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-reuse-receipt-reports-resolving" } }
+fn interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-reuse-receipt-reports-resolving" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-reuse-receipt-reports-resolving"
@@ -389,9 +339,9 @@ fn interpreted_serve_parity_red_reuse_receipt_reports_resolving_binding() -> Tar
   }
 }
 
-fn interpreted_serve_parity_red_transport_truncated_binding() -> TargetBinding {
-  TargetBinding {
-    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-transport-truncated" } }
+fn interpreted_serve_parity_red_transport_truncated_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
+    target: extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "interpreted-serve-parity-red-transport-truncated" } }
     producer: InterpretedServeParityWitnessProducer {
       entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
       fixture: "red-transport-truncated"
@@ -399,142 +349,142 @@ fn interpreted_serve_parity_red_transport_truncated_binding() -> TargetBinding {
   }
 }
 
-fn native_serve_roadmap_binding() -> TargetBinding {
-  TargetBinding {
+fn native_serve_roadmap_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: native_serve_roadmap_label()
-    producer: NativeServeProgramProducer {
+    producer: gunbc.target_binding.NativeServeProgramProducer {
       entry: native_serve_roadmap_entry()
-      probe: NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_roadmap_probe.dag" phases: [] }
+      probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_roadmap_probe.dag" phases: [] }
     }
   }
 }
 
-fn native_serve_startup_refusal_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve-startup-refusal" } }
+fn native_serve_startup_refusal_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve-startup-refusal" } }
 }
 
 fn native_serve_startup_refusal_entry() -> String {
   "dag/gunbc/instruments/native_serve_startup_refusal_fixture.dag"
 }
 
-fn native_serve_startup_refusal_binding() -> TargetBinding {
-  TargetBinding {
+fn native_serve_startup_refusal_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: native_serve_startup_refusal_label()
-    producer: NativeServeProgramProducer {
+    producer: gunbc.target_binding.NativeServeProgramProducer {
       entry: native_serve_startup_refusal_entry()
-      probe: NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_startup_refusal_probe.dag" phases: [NativeServeRefusedLaunch] }
+      probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_startup_refusal_probe.dag" phases: [gunbc.native_serve_probe_plan.NativeServeRefusedLaunch] }
     }
   }
 }
 
-fn native_serve_startup_slow_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve-startup-slow" } }
+fn native_serve_startup_slow_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve-startup-slow" } }
 }
 
 fn native_serve_startup_slow_entry() -> String {
   "dag/gunbc/instruments/native_serve_startup_slow_fixture.dag"
 }
 
-fn native_serve_startup_slow_binding() -> TargetBinding {
-  TargetBinding {
+fn native_serve_startup_slow_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: native_serve_startup_slow_label()
-    producer: NativeServeProgramProducer {
+    producer: gunbc.target_binding.NativeServeProgramProducer {
       entry: native_serve_startup_slow_entry()
-      probe: NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_startup_slow_probe.dag" phases: [] }
+      probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_startup_slow_probe.dag" phases: [] }
     }
   }
 }
 
-fn native_serve_startup_overrun_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve-startup-overrun" } }
+fn native_serve_startup_overrun_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve-startup-overrun" } }
 }
 
 fn native_serve_startup_overrun_entry() -> String {
   "dag/gunbc/instruments/native_serve_startup_overrun_fixture.dag"
 }
 
-fn native_serve_startup_overrun_binding() -> TargetBinding {
-  TargetBinding {
+fn native_serve_startup_overrun_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: native_serve_startup_overrun_label()
-    producer: NativeServeProgramProducer {
+    producer: gunbc.target_binding.NativeServeProgramProducer {
       entry: native_serve_startup_overrun_entry()
-      probe: NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_startup_overrun_probe.dag" phases: [NativeServeRefusedLaunch] }
+      probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_startup_overrun_probe.dag" phases: [gunbc.native_serve_probe_plan.NativeServeRefusedLaunch] }
     }
   }
 }
 
-fn native_serve_unix_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-serve-unix" } }
+fn native_serve_unix_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-serve-unix" } }
 }
 
 fn native_serve_unix_entry() -> String {
   "dag/gunbc/instruments/native_serve_unix_fixture.dag"
 }
 
-fn native_serve_unix_binding() -> TargetBinding {
-  TargetBinding {
+fn native_serve_unix_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: native_serve_unix_label()
-    producer: NativeServeProgramProducer {
+    producer: gunbc.target_binding.NativeServeProgramProducer {
       entry: native_serve_unix_entry()
-      probe: NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_unix_probe.dag" phases: [NativeServeUnixSocket, NativeServeRefusedLaunch] }
+      probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "dag/gunbc/instruments/native_serve_unix_probe.dag" phases: [gunbc.native_serve_probe_plan.NativeServeUnixSocket, gunbc.native_serve_probe_plan.NativeServeRefusedLaunch] }
     }
   }
 }
 
-fn native_serve_probe_for_entry(entry: String) -> NativeServeProbe? {
-  fold(instrument_bindings(), init: optional_absent(), f: (acc, b) =>
+fn native_serve_probe_for_entry(entry: String) -> gunbc.native_serve_probe_plan.NativeServeProbe? {
+  fold(instrument_bindings(), init: std.optional.optional_absent(), f: (acc, b) =>
     match acc {
-      Present { value: p } => optional_present(value: p)
-      Absent => native_serve_probe_if_entry(producer: b.producer, want: entry)
+      std.optional.Present { value: p } => std.optional.optional_present(value: p)
+      std.optional.Absent => gunbc.target_binding.native_serve_probe_if_entry(producer: b.producer, want: entry)
     }
   )
 }
 
-fn interpreted_serve_probe_for_entry(entry: String) -> InterpretedServeProbe? {
-  fold(instrument_bindings(), init: optional_absent(), f: (acc, b) =>
+fn interpreted_serve_probe_for_entry(entry: String) -> gunbc.interpreted_serve_parity_probe_plan.InterpretedServeProbe? {
+  fold(instrument_bindings(), init: std.optional.optional_absent(), f: (acc, b) =>
     match acc {
-      Present { value: p } => optional_present(value: p)
-      Absent => interpreted_serve_probe_if_entry(producer: b.producer, want: entry)
+      std.optional.Present { value: p } => std.optional.optional_present(value: p)
+      std.optional.Absent => gunbc.target_binding.interpreted_serve_probe_if_entry(producer: b.producer, want: entry)
     }
   )
 }
 
 fn interpreted_serve_probe_reader_for_entry(entry: String) -> String? {
   match interpreted_serve_probe_for_entry(entry: entry) {
-    Absent => optional_absent()
-    Present { value: p } => optional_present(value: p.reader)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: p } => std.optional.optional_present(value: p.reader)
   }
 }
 
 fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Int? {
   match interpreted_serve_probe_for_entry(entry: entry) {
-    Absent => optional_absent()
-    Present { value: p } => optional_present(value: nat_to_int(n: millisecond_count(m: p.admit_deadline)))
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: p } => std.optional.optional_present(value: std.integer.nat_to_int(n: std.measure.millisecond_count(m: p.admit_deadline)))
   }
 }
 
-fn dag_emit_real_grammar_round_trips_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "dag-emit-real-grammar-round-trips" } }
+fn dag_emit_real_grammar_round_trips_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "dag-emit-real-grammar-round-trips" } }
 }
 
 fn dag_emit_real_grammar_round_trips_entry() -> String {
   "dag/gunbc/instruments/dag_emit_real_grammar_round_trips.dag"
 }
 
-fn native_materialization_store_closure_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-materialization-store-closure" } }
+fn native_materialization_store_closure_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-materialization-store-closure" } }
 }
 
 fn native_materialization_store_closure_entry() -> String {
   "dag/gunbc/instruments/native_materialization_store_closure.dag"
 }
 
-fn native_emission_controls_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-emission-controls" } }
+fn native_emission_controls_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-emission-controls" } }
 }
 
-fn native_allocation_observation_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "native-allocation-observation" } }
+fn native_allocation_observation_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "native-allocation-observation" } }
 }
 
 fn native_allocation_observation_entry() -> String {
@@ -545,398 +495,398 @@ fn native_emission_controls_entry() -> String {
   "dag/gunbc/instruments/native_emission_controls.dag"
 }
 
-fn fleet_convergence_verdict_route_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "fleet-convergence-verdict-route" } }
+fn fleet_convergence_verdict_route_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "fleet-convergence-verdict-route" } }
 }
 
 
 
-fn self_host_behavioral_equivalence_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "self-host-behavioral-equivalence" } }
+fn self_host_behavioral_equivalence_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "self-host-behavioral-equivalence" } }
 }
 
-fn self_host_frontier_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "self-host-frontier" } }
+fn self_host_frontier_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "self-host-frontier" } }
 }
 
-fn self_host_frontier_binding() -> TargetBinding {
-  TargetBinding { target: self_host_frontier_label() producer: SelfHostFrontierProducer {} }
+fn self_host_frontier_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: self_host_frontier_label() producer: gunbc.target_binding.SelfHostFrontierProducer {} }
 }
 
-fn cardinality_realization_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "cardinality-realization" } }
+fn cardinality_realization_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "cardinality-realization" } }
 }
 
-fn heads_reading_differential_target() -> BuildTarget {
-  BuildTarget {
+fn heads_reading_differential_target() -> gunbc.build_target.BuildTarget {
+  gunbc.build_target.BuildTarget {
     label: heads_reading_differential_label()
-    kind: TestRule {}
+    kind: gunbc.build_target.TestRule {}
     dependencies: []
   }
 }
 
-fn instrument_test_target(label: Label) -> BuildTarget {
-  BuildTarget { label: label kind: TestRule {} dependencies: [] }
+fn instrument_test_target(label: extdeps.bazel.label.Label) -> gunbc.build_target.BuildTarget {
+  gunbc.build_target.BuildTarget { label: label kind: gunbc.build_target.TestRule {} dependencies: [] }
 }
 
-fn self_host_target() -> BuildTarget {
+fn self_host_target() -> gunbc.build_target.BuildTarget {
   instrument_test_target(label: self_host_label())
 }
 
-fn v2_native_cli_target() -> BuildTarget {
+fn v2_native_cli_target() -> gunbc.build_target.BuildTarget {
   instrument_test_target(label: v2_native_cli_label())
 }
 
-fn self_host_behavioral_equivalence_binding() -> TargetBinding {
-  TargetBinding { target: self_host_behavioral_equivalence_label() producer: SelfHostBehavioralEquivalenceProducer {} }
+fn self_host_behavioral_equivalence_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: self_host_behavioral_equivalence_label() producer: gunbc.target_binding.SelfHostBehavioralEquivalenceProducer {} }
 }
 
-fn cardinality_realization_binding() -> TargetBinding {
-  TargetBinding { target: cardinality_realization_label() producer: CardinalityRealizationProducer {} }
+fn cardinality_realization_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: cardinality_realization_label() producer: gunbc.target_binding.CardinalityRealizationProducer {} }
 }
 
-fn credential_acquisition_systemd_rows_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "credential-acquisition-systemd-rows" } }
+fn credential_acquisition_systemd_rows_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "credential-acquisition-systemd-rows" } }
 }
 
-fn credential_acquisition_systemd_rows_binding() -> TargetBinding {
-  TargetBinding {
+fn credential_acquisition_systemd_rows_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: credential_acquisition_systemd_rows_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "test.claim.dispatch_credential_acquisition_witness", function: "credential_acquisition_systemd_rows_wire")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "test.claim.dispatch_credential_acquisition_witness", function: "credential_acquisition_systemd_rows_wire")
     }
   }
 }
 
-fn roster_import_sweep_controls_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "roster-import-sweep-controls" } }
+fn roster_import_sweep_controls_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "roster-import-sweep-controls" } }
 }
 
-fn roster_import_sweep_real_route_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "roster-import-sweep-real-route" } }
+fn roster_import_sweep_real_route_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "roster-import-sweep-real-route" } }
 }
 
-fn roster_import_sweep_real_route_binding() -> TargetBinding {
-  TargetBinding {
+fn roster_import_sweep_real_route_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: roster_import_sweep_real_route_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "v2.workflow.roster_import_sweep", function: "roster_import_sweep_real_route_wire")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "v2.workflow.roster_import_sweep", function: "roster_import_sweep_real_route_wire")
     }
   }
 }
 
-fn roster_import_sweep_controls_binding() -> TargetBinding {
-  TargetBinding {
+fn roster_import_sweep_controls_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: roster_import_sweep_controls_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "v2.workflow.roster_import_sweep", function: "roster_import_sweep_controls_wire")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "v2.workflow.roster_import_sweep", function: "roster_import_sweep_controls_wire")
     }
   }
 }
 
-fn roster_rehome_controls_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "roster-rehome-controls" } }
+fn roster_rehome_controls_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "roster-rehome-controls" } }
 }
 
-fn roster_rehome_controls_binding() -> TargetBinding {
-  TargetBinding {
+fn roster_rehome_controls_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: roster_rehome_controls_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "v2.workflow.roster_rehome", function: "rehome_controls_wire")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "v2.workflow.roster_rehome", function: "rehome_controls_wire")
     }
   }
 }
 
-fn append_chain_ladder_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "append-chain-ladder" } }
+fn append_chain_ladder_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "append-chain-ladder" } }
 }
 
 fn append_chain_ladder_entry() -> String {
   "dag/gunbc/instruments/append_chain_ladder_native.dag"
 }
 
-fn append_chain_ladder_binding() -> TargetBinding {
-  TargetBinding { target: append_chain_ladder_label() producer: NativeClaimProgramProducer { entry: append_chain_ladder_entry() deadline: native_claim_policy_child_deadline() } }
+fn append_chain_ladder_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: append_chain_ladder_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: append_chain_ladder_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn last_use_move_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "last-use-move" } }
+fn last_use_move_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "last-use-move" } }
 }
 
-fn last_use_move_binding() -> TargetBinding {
-  TargetBinding { target: last_use_move_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/last_use_move_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn last_use_move_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: last_use_move_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/last_use_move_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn derived_equality_routes_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "derived-equality-routes" } }
+fn derived_equality_routes_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "derived-equality-routes" } }
 }
 
-fn derived_equality_routes_binding() -> TargetBinding {
-  TargetBinding { target: derived_equality_routes_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/derived_equality_routes_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn derived_equality_routes_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: derived_equality_routes_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/derived_equality_routes_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn constructor_tag_demand_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "constructor-tag-demand" } }
+fn constructor_tag_demand_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "constructor-tag-demand" } }
 }
 
-fn constructor_tag_demand_binding() -> TargetBinding {
-  TargetBinding { target: constructor_tag_demand_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/constructor_tag_demand_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn constructor_tag_demand_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: constructor_tag_demand_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/constructor_tag_demand_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn roster_kind_index_key_realization_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "roster-kind-index-key-realization" } }
+fn roster_kind_index_key_realization_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "roster-kind-index-key-realization" } }
 }
 
-fn roster_kind_index_key_realization_binding() -> TargetBinding {
-  TargetBinding { target: roster_kind_index_key_realization_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/roster_kind_index_key_realization_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn roster_kind_index_key_realization_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: roster_kind_index_key_realization_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/roster_kind_index_key_realization_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn exit_return_ownership_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "exit-return-ownership" } }
+fn exit_return_ownership_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "exit-return-ownership" } }
 }
 
-fn exit_return_ownership_binding() -> TargetBinding {
-  TargetBinding { target: exit_return_ownership_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/exit_return_ownership_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn exit_return_ownership_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: exit_return_ownership_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/exit_return_ownership_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn cons_tail_recursion_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "cons-tail-recursion" } }
+fn cons_tail_recursion_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "cons-tail-recursion" } }
 }
 
-fn cons_tail_recursion_binding() -> TargetBinding {
-  TargetBinding { target: cons_tail_recursion_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/cons_tail_recursion_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn cons_tail_recursion_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: cons_tail_recursion_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/cons_tail_recursion_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn pattern_binder_capture_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "pattern-binder-capture" } }
+fn pattern_binder_capture_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "pattern-binder-capture" } }
 }
 
-fn pattern_binder_capture_binding() -> TargetBinding {
-  TargetBinding { target: pattern_binder_capture_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/pattern_binder_capture_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn pattern_binder_capture_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: pattern_binder_capture_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/pattern_binder_capture_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn member_home_cost_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "member-home-cost" } }
+fn member_home_cost_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "member-home-cost" } }
 }
 
-fn member_home_cost_binding() -> TargetBinding {
-  TargetBinding { target: member_home_cost_label() producer: NativeClaimProgramProducer { entry: "dag/gunbc/instruments/member_home_cost_native.dag" deadline: native_claim_policy_child_deadline() } }
+fn member_home_cost_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: member_home_cost_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: "dag/gunbc/instruments/member_home_cost_native.dag" deadline: native_claim_policy_child_deadline() } }
 }
 
-fn known_red_derivation_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "known-red-derivation" } }
+fn known_red_derivation_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "known-red-derivation" } }
 }
 
-fn known_red_derivation_binding() -> TargetBinding {
-  TargetBinding {
+fn known_red_derivation_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: known_red_derivation_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.known_red_derivation", function: "known_red_derivation_exit")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.known_red_derivation", function: "known_red_derivation_exit")
     }
   }
 }
 
-fn compute_run_unit_cold_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "compute-run-unit-cold" } }
+fn compute_run_unit_cold_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "compute-run-unit-cold" } }
 }
 
-fn compute_run_unit_cold_binding() -> TargetBinding {
-  TargetBinding {
+fn compute_run_unit_cold_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: compute_run_unit_cold_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.compute_run_unit_cold", function: "compute_run_unit_cold_exit")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.compute_run_unit_cold", function: "compute_run_unit_cold_exit")
     }
   }
 }
 
-fn compute_wrong_capture_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "compute-wrong-capture" } }
+fn compute_wrong_capture_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "compute-wrong-capture" } }
 }
 
-fn compute_wrong_capture_binding() -> TargetBinding {
-  TargetBinding {
+fn compute_wrong_capture_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: compute_wrong_capture_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.compute_wrong_capture", function: "compute_wrong_capture_exit")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.compute_wrong_capture", function: "compute_wrong_capture_exit")
     }
   }
 }
 
-fn compute_dependency_wrong_capture_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "compute-dependency-wrong-capture" } }
+fn compute_dependency_wrong_capture_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "compute-dependency-wrong-capture" } }
 }
 
-fn compute_dependency_wrong_capture_binding() -> TargetBinding {
-  TargetBinding {
+fn compute_dependency_wrong_capture_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: compute_dependency_wrong_capture_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.compute_wrong_capture", function: "compute_dependency_wrong_capture_exit")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.compute_wrong_capture", function: "compute_dependency_wrong_capture_exit")
     }
   }
 }
 
-fn compute_run_unit_sccache_probe_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "compute-run-unit-sccache-probe" } }
+fn compute_run_unit_sccache_probe_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "compute-run-unit-sccache-probe" } }
 }
 
-fn compute_run_unit_sccache_probe_binding() -> TargetBinding {
-  TargetBinding {
+fn compute_run_unit_sccache_probe_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: compute_run_unit_sccache_probe_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.compute_run_unit_cold", function: "compute_run_unit_sccache_probe_exit")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.compute_run_unit_cold", function: "compute_run_unit_sccache_probe_exit")
     }
   }
 }
 
-fn compute_run_unit_cold_same_path_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "compute-run-unit-cold-same-path" } }
+fn compute_run_unit_cold_same_path_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "compute-run-unit-cold-same-path" } }
 }
 
-fn compute_run_unit_cold_same_path_binding() -> TargetBinding {
-  TargetBinding {
+fn compute_run_unit_cold_same_path_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: compute_run_unit_cold_same_path_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.compute_run_unit_cold", function: "compute_run_unit_cold_same_path_exit")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.compute_run_unit_cold", function: "compute_run_unit_cold_same_path_exit")
     }
   }
 }
 
-fn emitted_crate_workspace_binding() -> TargetBinding {
-  TargetBinding { target: emitted_crate_workspace_label() producer: EmittedCrateWorkspaceProducer {} }
+fn emitted_crate_workspace_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: emitted_crate_workspace_label() producer: gunbc.target_binding.EmittedCrateWorkspaceProducer {} }
 }
 
-fn native_claim_policy_child_deadline() -> Millisecond {
-  millisecond(count: 600000)
+fn native_claim_policy_child_deadline() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 600000)
 }
 
-fn value_position_block_nests_child_deadline() -> Millisecond {
-  millisecond(count: 15000)
+fn value_position_block_nests_child_deadline() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 15000)
 }
 
-fn native_crypto_vectors_binding() -> TargetBinding {
-  TargetBinding { target: native_crypto_vectors_label() producer: NativeClaimProgramProducer { entry: native_crypto_vectors_entry() deadline: native_claim_policy_child_deadline() } }
+fn native_crypto_vectors_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: native_crypto_vectors_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: native_crypto_vectors_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn v2_native_cli_binding() -> TargetBinding {
-  TargetBinding { target: v2_native_cli_label() producer: V2NativeCliProducer {} }
+fn v2_native_cli_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: v2_native_cli_label() producer: V2NativeCliProducer {} }
 }
 
-fn native_app_attest_binding() -> TargetBinding {
-  TargetBinding { target: native_app_attest_label() producer: NativeClaimProgramProducer { entry: native_app_attest_entry() deadline: native_claim_policy_child_deadline() } }
+fn native_app_attest_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: native_app_attest_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: native_app_attest_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn native_allocation_observation_binding() -> TargetBinding {
-  TargetBinding { target: native_allocation_observation_label() producer: NativeClaimProgramProducer { entry: native_allocation_observation_entry() deadline: native_claim_policy_child_deadline() } }
+fn native_allocation_observation_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: native_allocation_observation_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: native_allocation_observation_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn native_emission_controls_binding() -> TargetBinding {
-  TargetBinding { target: native_emission_controls_label() producer: NativeClaimProgramProducer { entry: native_emission_controls_entry() deadline: native_claim_policy_child_deadline() } }
+fn native_emission_controls_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: native_emission_controls_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: native_emission_controls_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn fleet_convergence_verdict_route_binding() -> TargetBinding {
-  TargetBinding {
+fn fleet_convergence_verdict_route_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: fleet_convergence_verdict_route_label()
-    producer: CliWireProgramProducer {
-      target: gunbc_run_step_target(module: "gunbc.instruments.fleet_convergence_verdict_route", function: "fleet_convergence_verdict_route_wire")
+    producer: gunbc.target_binding.CliWireProgramProducer {
+      target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(module: "gunbc.instruments.fleet_convergence_verdict_route", function: "fleet_convergence_verdict_route_wire")
     }
   }
 }
 
-fn dag_emit_real_grammar_round_trips_binding() -> TargetBinding {
-  TargetBinding { target: dag_emit_real_grammar_round_trips_label() producer: NativeClaimProgramProducer { entry: dag_emit_real_grammar_round_trips_entry() deadline: native_claim_policy_child_deadline() } }
+fn dag_emit_real_grammar_round_trips_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: dag_emit_real_grammar_round_trips_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: dag_emit_real_grammar_round_trips_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn native_materialization_store_closure_binding() -> TargetBinding {
-  TargetBinding { target: native_materialization_store_closure_label() producer: NativeClaimProgramProducer { entry: native_materialization_store_closure_entry() deadline: native_claim_policy_child_deadline() } }
+fn native_materialization_store_closure_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: native_materialization_store_closure_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: native_materialization_store_closure_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn brand_mark_assets_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "brand-mark-assets" } }
+fn brand_mark_assets_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "brand-mark-assets" } }
 }
 
 fn brand_mark_assets_entry() -> String {
   "dag/gunbc/instruments/brand_mark_assets_control.dag"
 }
 
-fn brand_mark_assets_binding() -> TargetBinding {
-  TargetBinding { target: brand_mark_assets_label() producer: NativeClaimProgramProducer { entry: brand_mark_assets_entry() deadline: native_claim_policy_child_deadline() } }
+fn brand_mark_assets_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: brand_mark_assets_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: brand_mark_assets_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn router_proxy_falsifier_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "router-proxy-falsifier" } }
+fn router_proxy_falsifier_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "router-proxy-falsifier" } }
 }
 
 fn router_proxy_falsifier_entry() -> String {
   "dag/gunbc/instruments/router_proxy_falsifier.dag"
 }
 
-fn router_proxy_falsifier_binding() -> TargetBinding {
-  TargetBinding { target: router_proxy_falsifier_label() producer: NativeClaimProgramProducer { entry: router_proxy_falsifier_entry() deadline: native_claim_policy_child_deadline() } }
+fn router_proxy_falsifier_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: router_proxy_falsifier_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: router_proxy_falsifier_entry() deadline: native_claim_policy_child_deadline() } }
 }
 
-fn serving_benchmark_run_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "serving-benchmark-run" } }
+fn serving_benchmark_run_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "serving-benchmark-run" } }
 }
 
 fn serving_benchmark_run_entry() -> String {
   "dag/gunbc/instruments/serving_benchmark_run.dag"
 }
 
-fn serving_benchmark_run_deadline() -> Millisecond {
-  millisecond(count: 3600000)
+fn serving_benchmark_run_deadline() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 3600000)
 }
 
-fn serving_benchmark_run_binding() -> TargetBinding {
-  TargetBinding { target: serving_benchmark_run_label() producer: NativeClaimProgramProducer { entry: serving_benchmark_run_entry() deadline: serving_benchmark_run_deadline() } }
+fn serving_benchmark_run_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: serving_benchmark_run_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: serving_benchmark_run_entry() deadline: serving_benchmark_run_deadline() } }
 }
 
-fn value_position_block_nests_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "value-position-block-nests" } }
+fn value_position_block_nests_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "value-position-block-nests" } }
 }
 
 fn value_position_block_nests_entry() -> String {
   "dag/gunbc/instruments/value_position_block_nests.dag"
 }
 
-fn value_position_block_nests_binding() -> TargetBinding {
-  TargetBinding { target: value_position_block_nests_label() producer: NativeClaimProgramProducer { entry: value_position_block_nests_entry() deadline: value_position_block_nests_child_deadline() } }
+fn value_position_block_nests_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: value_position_block_nests_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: value_position_block_nests_entry() deadline: value_position_block_nests_child_deadline() } }
 }
 
-fn roster_import_sweep_native_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "roster-import-sweep-native" } }
+fn roster_import_sweep_native_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "roster-import-sweep-native" } }
 }
 
 fn roster_import_sweep_native_entry() -> String {
   "dag/gunbc/instruments/roster_import_sweep_native.dag"
 }
 
-fn roster_import_sweep_native_child_deadline() -> Millisecond {
-  millisecond(count: 600000)
+fn roster_import_sweep_native_child_deadline() -> std.measure.Millisecond {
+  std.measure.millisecond(count: 600000)
 }
 
-fn roster_import_sweep_native_binding() -> TargetBinding {
-  TargetBinding { target: roster_import_sweep_native_label() producer: NativeClaimProgramProducer { entry: roster_import_sweep_native_entry() deadline: roster_import_sweep_native_child_deadline() } }
+fn roster_import_sweep_native_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: roster_import_sweep_native_label() producer: gunbc.target_binding.NativeClaimProgramProducer { entry: roster_import_sweep_native_entry() deadline: roster_import_sweep_native_child_deadline() } }
 }
 
-fn v2_native_frontier_binding() -> TargetBinding {
-  TargetBinding { target: v2_native_frontier_label() producer: V2NativeFrontierProducer {} }
+fn v2_native_frontier_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: v2_native_frontier_label() producer: V2NativeFrontierProducer {} }
 }
 
-fn self_host_binding() -> TargetBinding {
-  TargetBinding { target: self_host_label() producer: SelfHostProducer {} }
+fn self_host_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: self_host_label() producer: SelfHostProducer {} }
 }
 
-fn heads_reading_differential_binding() -> TargetBinding {
-  TargetBinding {
+fn heads_reading_differential_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: heads_reading_differential_label()
-    producer: HeadsReadingDifferentialProducer {}
+    producer: gunbc.target_binding.HeadsReadingDifferentialProducer {}
   }
 }
 
-fn typed_graph_exclusive_bytes_binding() -> TargetBinding {
-  TargetBinding {
+fn typed_graph_exclusive_bytes_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding {
     target: typed_graph_exclusive_bytes_label()
-    producer: TypedGraphExclusiveBytesProducer {}
+    producer: gunbc.target_binding.TypedGraphExclusiveBytesProducer {}
   }
 }
 
@@ -972,11 +922,11 @@ fn instrument_source_roots_rows() -> List<InstrumentSourceRootsRow> {
   ]
 }
 
-fn instrument_targets() -> List<Label> {
-  list_map(xs: instrument_bindings(), f: fn(b) { b.target })
+fn instrument_targets() -> List<extdeps.bazel.label.Label> {
+  std.algebra.list_map(xs: instrument_bindings(), f: fn(b) { b.target })
 }
 
-fn instrument_bindings() -> List<TargetBinding> {
+fn instrument_bindings() -> List<gunbc.target_binding.TargetBinding> {
   [
     heads_reading_differential_binding(),
     self_host_binding(), v2_native_cli_binding(), v2_native_frontier_binding(),
@@ -994,85 +944,85 @@ fn instrument_bindings() -> List<TargetBinding> {
   ]
 }
 
-fn clippy_label() -> Label {
-  Label { package: instruments_package() target: TargetName { name: "clippy" } }
+fn clippy_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "clippy" } }
 }
 
-fn clippy_binding() -> TargetBinding {
-  TargetBinding { target: clippy_label() producer: DeclaredOperationProducer { row: ClippyAllTargets {} } }
+fn clippy_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: clippy_label() producer: gunbc.target_binding.DeclaredOperationProducer { row: gunbc.compute.declared_operation_key.ClippyAllTargets {} } }
 }
 
-fn declared_operation_bound_to(operand: String) -> DeclaredOperationKey? {
+fn declared_operation_bound_to(operand: String) -> gunbc.compute.declared_operation_key.DeclaredOperationKey? {
   instrument_bindings()
-    |> filter(b => render_label(l: b.target) == operand)
+    |> filter(b => extdeps.bazel.label.render_label(l: b.target) == operand)
     |> flat_map(b => match b.producer {
-         DeclaredOperationProducer { row } => [row]
+         gunbc.target_binding.DeclaredOperationProducer { row } => [row]
          _ => []
        })
     |> first
 }
 
-fn native_claim_child_deadline_for_entry(entry: String) -> Optional<Millisecond> {
-  fold(instrument_bindings(), init: optional_absent(), f: (acc, b) =>
+fn native_claim_child_deadline_for_entry(entry: String) -> std.optional.Optional<std.measure.Millisecond> {
+  fold(instrument_bindings(), init: std.optional.optional_absent(), f: (acc, b) =>
     match acc {
-      Present { value: d } => optional_present(value: d)
-      Absent => native_claim_deadline_if_entry(producer: b.producer, want: entry)
+      std.optional.Present { value: d } => std.optional.optional_present(value: d)
+      std.optional.Absent => gunbc.target_binding.native_claim_deadline_if_entry(producer: b.producer, want: entry)
     }
   )
 }
 
-fn native_claim_child_deadline_count(entry: String) -> Optional<Int> {
+fn native_claim_child_deadline_count(entry: String) -> std.optional.Optional<Int> {
   match native_claim_child_deadline_for_entry(entry: entry) {
-    Absent => optional_absent()
-    Present { value: d } => optional_present(value: millisecond_count(m: d))
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: d } => std.optional.optional_present(value: std.measure.millisecond_count(m: d))
   }
 }
 
-fn invoke_target(operand: String) -> TargetInvocationRoute {
-  route_target_invocation(
+fn invoke_target(operand: String) -> gunbc.target_invocation.TargetInvocationRoute {
+  gunbc.target_invocation.route_target_invocation(
     operand: operand,
     targets: instrument_targets(),
     bindings: instrument_bindings()
   )
 }
 
-fn heads_reading_differential_holds(o: HeadsReadingDifferentialObservation) -> Bool {
+fn heads_reading_differential_holds(o: gunbc.target_binding.HeadsReadingDifferentialObservation) -> Bool {
   ((o.divergent |> count) == 0) && ((o.regressed |> count) == 0)
 }
 
 fn heads_reading_differential_termination(
-  s: HeadsReadingDifferentialStanding
-) -> InvocationTermination {
+  s: gunbc.target_binding.HeadsReadingDifferentialStanding
+) -> gunbc.invocation_termination.InvocationTermination {
   match s {
-    HeadsReadingDifferentialCompleted { observation: o } =>
+    gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: o } =>
       if heads_reading_differential_holds(o: o) {
-        InvocationObservationHeld {}
+        gunbc.invocation_termination.InvocationObservationHeld {}
       } else {
-        InvocationObservationDidNotHold {}
+        gunbc.invocation_termination.InvocationObservationDidNotHold {}
       }
-    HeadsReadingDifferentialSubjectUnreached { source_roots: _, cause: _ } =>
-      InvocationSubjectUnreached {}
-    HeadsReadingDifferentialRefused { cause: _ } => InvocationRefused {}
+    gunbc.target_binding.HeadsReadingDifferentialSubjectUnreached { source_roots: _, cause: _ } =>
+      gunbc.invocation_termination.InvocationSubjectUnreached {}
+    gunbc.target_binding.HeadsReadingDifferentialRefused { cause: _ } => gunbc.invocation_termination.InvocationRefused {}
   }
 }
 
-fn differential_subject_cause_rendered(c: HeadsReadingDifferentialSubjectCause) -> String {
+fn differential_subject_cause_rendered(c: gunbc.target_binding.HeadsReadingDifferentialSubjectCause) -> String {
   match c {
-    DifferentialSourceRootAbsent => "source root absent"
-    DifferentialSourceRootUnreadable => "source root unreadable"
-    DifferentialSourcePopulationIndexRefused => "source population index refused"
+    gunbc.target_binding.DifferentialSourceRootAbsent => "source root absent"
+    gunbc.target_binding.DifferentialSourceRootUnreadable => "source root unreadable"
+    gunbc.target_binding.DifferentialSourcePopulationIndexRefused => "source population index refused"
   }
 }
 
-fn differential_refusal_cause_rendered(c: HeadsReadingDifferentialRefusalCause) -> String {
+fn differential_refusal_cause_rendered(c: gunbc.target_binding.HeadsReadingDifferentialRefusalCause) -> String {
   match c {
-    DifferentialReadingExecutionRefused => "reading execution refused"
-    DifferentialObservationAssemblyRefused => "observation assembly refused"
+    gunbc.target_binding.DifferentialReadingExecutionRefused => "reading execution refused"
+    gunbc.target_binding.DifferentialObservationAssemblyRefused => "observation assembly refused"
   }
 }
 
 fn heads_reading_differential_observation_rendered(
-  o: HeadsReadingDifferentialObservation
+  o: gunbc.target_binding.HeadsReadingDifferentialObservation
 ) -> String {
   join([
     "heads-reading-differential: compared=", to_string(o.modules_compared),
@@ -1084,19 +1034,19 @@ fn heads_reading_differential_observation_rendered(
 }
 
 fn heads_reading_differential_standing_rendered(
-  s: HeadsReadingDifferentialStanding
+  s: gunbc.target_binding.HeadsReadingDifferentialStanding
 ) -> String {
   match s {
-    HeadsReadingDifferentialCompleted { observation: o } =>
+    gunbc.target_binding.HeadsReadingDifferentialCompleted { observation: o } =>
       heads_reading_differential_observation_rendered(o: o)
-    HeadsReadingDifferentialSubjectUnreached { source_roots: roots, cause: c } =>
+    gunbc.target_binding.HeadsReadingDifferentialSubjectUnreached { source_roots: roots, cause: c } =>
       join([
         "heads-reading-differential: subject unreached (",
         differential_subject_cause_rendered(c: c),
         "): ",
         join(roots, ", ")
       ], "")
-    HeadsReadingDifferentialRefused { cause: c } =>
+    gunbc.target_binding.HeadsReadingDifferentialRefused { cause: c } =>
       concat(
         "heads-reading-differential: refused: ",
         differential_refusal_cause_rendered(c: c)
@@ -1107,42 +1057,42 @@ fn heads_reading_differential_standing_rendered(
 
 fn native_serve_probe_reader_for_entry(entry: String) -> String? {
   match native_serve_probe_for_entry(entry: entry) {
-    Absent => optional_absent()
-    Present { value: p } => optional_present(value: p.reader)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: p } => std.optional.optional_present(value: p.reader)
   }
 }
 
 fn native_serve_probe_declared_names_for_entry(entry: String) -> List<String> {
   match native_serve_probe_for_entry(entry: entry) {
-    Absent => []
-    Present { value: p } => native_serve_phase_names(phases: p.phases)
+    std.optional.Absent => []
+    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_phase_names(phases: p.phases)
   }
 }
 
 fn native_serve_probe_runs_peer(entry: String) -> Bool {
   match native_serve_probe_for_entry(entry: entry) {
-    Absent => false
-    Present { value: p } => native_serve_declares_peer(probe: p)
+    std.optional.Absent => false
+    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_peer(probe: p)
   }
 }
 
 fn native_serve_probe_runs_refused_launch(entry: String) -> Bool {
   match native_serve_probe_for_entry(entry: entry) {
-    Absent => false
-    Present { value: p } => native_serve_declares_refused_launch(probe: p)
+    std.optional.Absent => false
+    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_refused_launch(probe: p)
   }
 }
 
 fn native_serve_probe_runs_deadline_exit(entry: String) -> Bool {
   match native_serve_probe_for_entry(entry: entry) {
-    Absent => false
-    Present { value: p } => native_serve_declares_deadline_exit(probe: p)
+    std.optional.Absent => false
+    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_deadline_exit(probe: p)
   }
 }
 
 fn native_serve_probe_runs_unix_socket(entry: String) -> Bool {
   match native_serve_probe_for_entry(entry: entry) {
-    Absent => false
-    Present { value: p } => native_serve_declares_unix_socket(probe: p)
+    std.optional.Absent => false
+    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_unix_socket(probe: p)
   }
 }

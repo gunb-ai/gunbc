@@ -1,169 +1,137 @@
 module v2.workflow.bash_emit
 
-import std.types { List, char_eq }
-import v2.extdeps.languages.bash {
-  bash_stmt_env_prefixed_emitted,
-  bash_stmt_env_prefixed_source_text,
-  bash_stmt_env_prefixed_target_model,
-  bash_stmt_heredoc_emitted,
-  bash_stmt_heredoc_source_text,
-  bash_stmt_heredoc_target_model,
-  bash_stmt_negation_emitted,
-  bash_stmt_negation_target_model,
-  bash_word_pass_emitted,
-  bash_word_pass_target_model
-}
-import v2.extdeps.languages.bash_build { bash_build_negation }
-import v2.workflow.bash_command_fold_serialize {
-  bash_fold_serialize_emit_from_node,
-  bash_fold_serialize_node,
-  bash_fold_serialize_program
-}
-import v2.std.text { CharAbsent, CharFound, CharResult, string_head }
-import v2.extdeps.languages.bash_command_fold { bash_fold_serialize_refused }
-import std.algebra { list_snoc_item, fold_list }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  bind_outcome
-}
-import v2.std.node { Node, Symbol }
-import v2.std.witness { Holds, Violates, Witness }
 
 type BashEmitStmt {
-  node: Node
-  production_binding: Symbol
-  rule_name: Symbol
+  node: v2.std.node.Node
+  production_binding: v2.std.node.Symbol
+  rule_name: v2.std.node.Symbol
 }
 
 type BashEmitSpecial
   = BashEmitTagged { stmt: BashEmitStmt }
 
-data bash_emit_empty_nodes: List<Node> = []
+data bash_emit_empty_nodes: std.types.List<v2.std.node.Node> = []
 
-fn bash_emit_from_target(emitted: Node, target: TargetModel) -> Outcome<String> {
-  bash_fold_serialize_emit_from_node(emitted: emitted, target: target)
+fn bash_emit_from_target(emitted: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_command_fold_serialize.bash_fold_serialize_emit_from_node(emitted: emitted, target: target)
 }
 
-fn bash_emit_tagged(stmt: BashEmitStmt) -> Outcome<String> {
-  bash_fold_serialize_node(stmt: stmt.node)
+fn bash_emit_tagged(stmt: BashEmitStmt) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: stmt.node)
 }
 
-fn bash_emit_special_nodes(specials: List<BashEmitSpecial>) -> List<Node> {
-  fold_list(
+fn bash_emit_special_nodes(specials: std.types.List<BashEmitSpecial>) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: specials,
     empty: bash_emit_empty_nodes,
     cons: fn(acc, item) {
       match item {
         BashEmitTagged { stmt: s } =>
-          list_snoc_item(xs: acc, item: s.node)
+          std.algebra.list_snoc_item(xs: acc, item: s.node)
       }
     }
   )
 }
 
-fn bash_emit_program(statements: List<BashEmitSpecial>, set_e: Bool) -> Outcome<String> {
-  bash_fold_serialize_program(
+fn bash_emit_program(statements: std.types.List<BashEmitSpecial>, set_e: Bool) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(
     stmts: bash_emit_special_nodes(specials: statements),
     set_e: set_e
   )
 }
 
-fn bash_emit_stmts(statements: List<Node>, set_e: Bool) -> Outcome<String> {
-  bash_fold_serialize_program(stmts: statements, set_e: set_e)
+fn bash_emit_stmts(statements: std.types.List<v2.std.node.Node>, set_e: Bool) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(stmts: statements, set_e: set_e)
 }
 
-fn bash_emit_stmt(stmt: Node) -> Outcome<String> {
-  bash_fold_serialize_node(stmt: stmt)
+fn bash_emit_stmt(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: stmt)
 }
 
 fn bash_emit_matches_golden(stmt: BashEmitStmt, golden: String) -> Bool {
-  match bash_fold_serialize_node(stmt: stmt.node) {
-    Accepted { value: folded, diagnostics: _ } => folded == golden
-    Rejected { diagnostics: _ } => false
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: stmt.node) {
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn bash_emit_raw_line_matches_golden(text: String, golden: String) -> Bool {
   match bash_emit_from_target(
-    emitted: bash_word_pass_emitted,
-    target: bash_word_pass_target_model(spelling: text)
+    emitted: v2.extdeps.languages.bash.bash_word_pass_emitted,
+    target: v2.extdeps.languages.bash.bash_word_pass_target_model(spelling: text)
   ) {
-    Accepted { value: folded, diagnostics: _ } => folded == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn bash_emit_program_matches_golden(
-  statements: List<BashEmitSpecial>,
+  statements: std.types.List<BashEmitSpecial>,
   set_e: Bool,
   golden: String
 ) -> Bool {
   match bash_emit_program(statements: statements, set_e: set_e) {
-    Accepted { value: folded, diagnostics: _ } => folded == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn bash_emit_heredoc(path_spelling: String, delimiter: String, body: String) -> Outcome<String> {
-  Accepted {
-    value: bash_stmt_heredoc_source_text(
+fn bash_emit_heredoc(path_spelling: String, delimiter: String, body: String) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.Accepted {
+    value: v2.extdeps.languages.bash.bash_stmt_heredoc_source_text(
       path: path_spelling,
       delimiter: delimiter,
       body: body
     ),
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   }
 }
 
-fn bash_emit_negation_spelling(inner_spelling: String) -> Outcome<String> {
+fn bash_emit_negation_spelling(inner_spelling: String) -> v2.std.diagnostic.Outcome<String> {
   bash_emit_from_target(
-    emitted: bash_stmt_negation_emitted,
-    target: bash_stmt_negation_target_model(inner: inner_spelling)
+    emitted: v2.extdeps.languages.bash.bash_stmt_negation_emitted,
+    target: v2.extdeps.languages.bash.bash_stmt_negation_target_model(inner: inner_spelling)
   )
 }
 
-fn bash_emit_negation(inner: Node) -> Outcome<String> {
-  bash_fold_serialize_node(stmt: bash_build_negation(inner: inner))
+fn bash_emit_negation(inner: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: v2.extdeps.languages.bash_build.bash_build_negation(inner: inner))
 }
 
 fn bash_emit_env_prefixed(
   name: String,
   value_spelling: String,
   command_spelling: String
-) -> Outcome<String> {
-  Accepted {
-    value: bash_stmt_env_prefixed_source_text(
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.Accepted {
+    value: v2.extdeps.languages.bash.bash_stmt_env_prefixed_source_text(
       name: name,
       value: value_spelling,
       command: command_spelling
     ),
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   }
 }
 
 fn bash_emit_wrong_target_oracle_holds(
-  emitted: Node,
+  emitted: v2.std.node.Node,
   golden: String,
-  wrong_target_witness: Witness<TargetModel>
+  wrong_target_witness: v2.std.witness.Witness<v2.std.compilers.target_model.TargetModel>
 ) -> Bool {
   match wrong_target_witness {
-    Holds { value: target } =>
+    v2.std.witness.Holds { value: target } =>
       match bash_emit_from_target(emitted: emitted, target: target) {
-        Accepted { value: folded, diagnostics: _ } => folded != golden
-        Rejected { diagnostics: _ } => true
+        v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded != golden
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-fn bash_emit_wrong_spelling_oracle_holds(emit_o: Outcome<String>, golden: String) -> Bool {
+fn bash_emit_wrong_spelling_oracle_holds(emit_o: v2.std.diagnostic.Outcome<String>, golden: String) -> Bool {
   match emit_o {
-    Accepted { value: folded, diagnostics: _ } => folded != golden
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded != golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
@@ -171,23 +139,23 @@ type BashProgramSequenceCheck
   = BashProgramSequenceOpen { line_open: Bool }
   | BashProgramSequenceFused
 
-fn bash_emit_program_last_char(program: String) -> CharResult {
-  fold_list(xs: program, empty: CharAbsent, cons: fn(_, c) { CharFound { value: c } })
+fn bash_emit_program_last_char(program: String) -> v2.std.text.CharResult {
+  std.algebra.fold_list(xs: program, empty: v2.std.text.CharAbsent, cons: fn(_, c) { v2.std.text.CharFound { value: c } })
 }
 
 fn bash_emit_program_ends_line(program: String) -> Bool {
   match bash_emit_program_last_char(program: program) {
-    CharFound { value: last } =>
-      match string_head(s: "\n") {
-        CharFound { value: newline } => char_eq(a: last, b: newline)
-        CharAbsent => false
+    v2.std.text.CharFound { value: last } =>
+      match v2.std.text.string_head(s: "\n") {
+        v2.std.text.CharFound { value: newline } => std.types.char_eq(a: last, b: newline)
+        v2.std.text.CharAbsent => false
       }
-    CharAbsent => false
+    v2.std.text.CharAbsent => false
   }
 }
 
-fn bash_emit_program_sequence_check(programs: List<String>) -> BashProgramSequenceCheck {
-  fold_list(
+fn bash_emit_program_sequence_check(programs: std.types.List<String>) -> BashProgramSequenceCheck {
+  std.algebra.fold_list(
     xs: programs,
     empty: BashProgramSequenceOpen { line_open: false },
     cons: fn(acc, program) {
@@ -204,19 +172,19 @@ fn bash_emit_program_sequence_check(programs: List<String>) -> BashProgramSequen
   )
 }
 
-fn bash_emit_program_sequence(programs: List<String>) -> Outcome<String> {
+fn bash_emit_program_sequence(programs: std.types.List<String>) -> v2.std.diagnostic.Outcome<String> {
   match bash_emit_program_sequence_check(programs: programs) {
     BashProgramSequenceOpen { line_open: _ } =>
-      Accepted { value: join(programs, ""), diagnostics: None }
-    BashProgramSequenceFused => bash_fold_serialize_refused(variant: ^bash_emit_program_sequence_fuses_lines)
+      v2.std.diagnostic.Accepted { value: join(programs, ""), diagnostics: v2.std.diagnostic.None }
+    BashProgramSequenceFused => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_emit_program_sequence_fuses_lines)
   }
 }
 
 data bash_emit_program_sequence_refused_poison: String = "__GUNBC_BASH_EMIT_REFUSED__ bash_emit_program_sequence refused: a non-final program did not end its last line, so joining it would fuse two commands into one line; this marker is not valid workflow shell (gunbc.design_argument::fail_closed: refuse, never widen)\n"
 
-fn bash_emit_program_sequence_script(programs: List<String>) -> String {
+fn bash_emit_program_sequence_script(programs: std.types.List<String>) -> String {
   match bash_emit_program_sequence(programs: programs) {
-    Accepted { value: text, diagnostics: _ } => text
-    Rejected { diagnostics: _ } => bash_emit_program_sequence_refused_poison
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text
+    v2.std.diagnostic.Rejected { diagnostics: _ } => bash_emit_program_sequence_refused_poison
   }
 }

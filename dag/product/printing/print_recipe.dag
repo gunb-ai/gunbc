@@ -1,26 +1,13 @@
 module product.printing.print_recipe
-import std.types { String, NonEmptyStr, List, Int, Bool }
-import extdeps.printing.chitu_platecycler_c1m { platecycler_c1m_plate_capacity }
-import extdeps.printing.fdm { FilamentMaterial, Pla, Petg }
-import std.measure { Micrometer, micrometer, micrometre_per_second, micrometre_per_second_squared, percent }
-import extdeps.printing.orca_slicer {
-  OrcaProcessSetting, OrcaSpeedSetting, OrcaAccelerationSetting, OrcaLengthSetting, OrcaCountSetting, OrcaSparseInfillDensity, OrcaSparseInfillPattern, OrcaBrimTypeSetting, OrcaBedTypeSetting,
-  OrcaOuterWallSpeed, OrcaInnerWallSpeed, OrcaSparseInfillSpeed, OrcaInternalSolidInfillSpeed, OrcaBridgeSpeed, OrcaDefaultAcceleration, OrcaOuterWallAcceleration, OrcaInnerWallAcceleration,
-  OrcaBrimWidth, OrcaRaftFirstLayerExpansion, OrcaWallLoops, OrcaBottomShellLayers, OrcaGyroidInfill, OrcaOuterOnlyBrim, OrcaTexturedPeiPlate, orca_process_setting_kv,
-  OrcaProfileKind, OrcaMachineProfile, OrcaFilamentProfile, OrcaProcessProfile, orca_bbl_profile_path }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonObject, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, json_kv, json_string, json_array }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
-import product.printing.process_geometry { prototype_support_policy, support_settings }
 
 type PrintRecipe {
-  name: NonEmptyStr
-  material: FilamentMaterial
-  machine: NonEmptyStr
-  filament: NonEmptyStr
-  process: NonEmptyStr
-  process_name: NonEmptyStr
-  process_overrides: List<OrcaProcessSetting>
+  name: std.types.NonEmptyStr
+  material: extdeps.printing.fdm.FilamentMaterial
+  machine: std.types.NonEmptyStr
+  filament: std.types.NonEmptyStr
+  process: std.types.NonEmptyStr
+  process_name: std.types.NonEmptyStr
+  process_overrides: std.types.List<extdeps.printing.orca_slicer.OrcaProcessSetting>
   machine_gcode: MachineGcodeSource
 }
 
@@ -33,34 +20,34 @@ fn recipe_needs_plate_cycler(r: PrintRecipe) -> Bool {
 fn plate_job_refusal(plate_count: Int, recipe: PrintRecipe) -> String? {
   if plate_count == 0 { Present { value: "A print request names at least one plate" } }
   else if plate_count > 1 && !recipe_needs_plate_cycler(r: recipe) { Present { value: "Several plates are one job only under a recipe that swaps the plate between them" } }
-  else if plate_count > platecycler_c1m_plate_capacity { Present { value: "More plates than the PlateCycler C1M's tray holds" } }
+  else if plate_count > extdeps.printing.chitu_platecycler_c1m.platecycler_c1m_plate_capacity { Present { value: "More plates than the PlateCycler C1M's tray holds" } }
   else { none }
 }
 
-fn a1_mini_slow_strong_process_with_brim(width: Micrometer) -> List<OrcaProcessSetting> {[
-  OrcaCountSetting { key: OrcaBottomShellLayers, count: 5 },
-  OrcaSpeedSetting { key: OrcaBridgeSpeed, speed: micrometre_per_second(count: 25000) },
-  OrcaBrimTypeSetting { brim: OrcaOuterOnlyBrim },
-  OrcaLengthSetting { key: OrcaBrimWidth, length: width },
-  OrcaBedTypeSetting { bed: OrcaTexturedPeiPlate },
-  OrcaAccelerationSetting { key: OrcaDefaultAcceleration, acceleration: micrometre_per_second_squared(count: 1000000) },
-  OrcaAccelerationSetting { key: OrcaInnerWallAcceleration, acceleration: micrometre_per_second_squared(count: 1000000) },
-  OrcaSpeedSetting { key: OrcaInnerWallSpeed, speed: micrometre_per_second(count: 100000) },
-  OrcaSpeedSetting { key: OrcaInternalSolidInfillSpeed, speed: micrometre_per_second(count: 100000) },
-  OrcaAccelerationSetting { key: OrcaOuterWallAcceleration, acceleration: micrometre_per_second_squared(count: 500000) },
-  OrcaSpeedSetting { key: OrcaOuterWallSpeed, speed: micrometre_per_second(count: 60000) },
-  OrcaLengthSetting { key: OrcaRaftFirstLayerExpansion, length: micrometer(count: 0) },
-  OrcaSparseInfillDensity { density: percent(count: 20) },
-  OrcaSparseInfillPattern { pattern: OrcaGyroidInfill },
-  OrcaSpeedSetting { key: OrcaSparseInfillSpeed, speed: micrometre_per_second(count: 120000) },
-  OrcaCountSetting { key: OrcaWallLoops, count: 4 },
+fn a1_mini_slow_strong_process_with_brim(width: std.measure.Micrometer) -> std.types.List<extdeps.printing.orca_slicer.OrcaProcessSetting> {[
+  extdeps.printing.orca_slicer.OrcaCountSetting { key: extdeps.printing.orca_slicer.OrcaBottomShellLayers, count: 5 },
+  extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaBridgeSpeed, speed: std.measure.micrometre_per_second(count: 25000) },
+  extdeps.printing.orca_slicer.OrcaBrimTypeSetting { brim: extdeps.printing.orca_slicer.OrcaOuterOnlyBrim },
+  extdeps.printing.orca_slicer.OrcaLengthSetting { key: extdeps.printing.orca_slicer.OrcaBrimWidth, length: width },
+  extdeps.printing.orca_slicer.OrcaBedTypeSetting { bed: extdeps.printing.orca_slicer.OrcaTexturedPeiPlate },
+  extdeps.printing.orca_slicer.OrcaAccelerationSetting { key: extdeps.printing.orca_slicer.OrcaDefaultAcceleration, acceleration: std.measure.micrometre_per_second_squared(count: 1000000) },
+  extdeps.printing.orca_slicer.OrcaAccelerationSetting { key: extdeps.printing.orca_slicer.OrcaInnerWallAcceleration, acceleration: std.measure.micrometre_per_second_squared(count: 1000000) },
+  extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaInnerWallSpeed, speed: std.measure.micrometre_per_second(count: 100000) },
+  extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaInternalSolidInfillSpeed, speed: std.measure.micrometre_per_second(count: 100000) },
+  extdeps.printing.orca_slicer.OrcaAccelerationSetting { key: extdeps.printing.orca_slicer.OrcaOuterWallAcceleration, acceleration: std.measure.micrometre_per_second_squared(count: 500000) },
+  extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaOuterWallSpeed, speed: std.measure.micrometre_per_second(count: 60000) },
+  extdeps.printing.orca_slicer.OrcaLengthSetting { key: extdeps.printing.orca_slicer.OrcaRaftFirstLayerExpansion, length: std.measure.micrometer(count: 0) },
+  extdeps.printing.orca_slicer.OrcaSparseInfillDensity { density: std.measure.percent(count: 20) },
+  extdeps.printing.orca_slicer.OrcaSparseInfillPattern { pattern: extdeps.printing.orca_slicer.OrcaGyroidInfill },
+  extdeps.printing.orca_slicer.OrcaSpeedSetting { key: extdeps.printing.orca_slicer.OrcaSparseInfillSpeed, speed: std.measure.micrometre_per_second(count: 120000) },
+  extdeps.printing.orca_slicer.OrcaCountSetting { key: extdeps.printing.orca_slicer.OrcaWallLoops, count: 4 },
 ]}
 
-data a1_mini_slow_strong_process: List<OrcaProcessSetting> = a1_mini_slow_strong_process_with_brim(width: micrometer(count: 4000))
+data a1_mini_slow_strong_process: std.types.List<extdeps.printing.orca_slicer.OrcaProcessSetting> = a1_mini_slow_strong_process_with_brim(width: std.measure.micrometer(count: 4000))
 
 data a1_mini_pla_prototype_v1: PrintRecipe = PrintRecipe {
   name: "a1-mini-pla-prototype-v1",
-  material: Pla,
+  material: extdeps.printing.fdm.Pla,
   machine: "Bambu Lab A1 mini 0.4 nozzle",
   filament: "Generic PLA @BBL A1M",
   process: "0.20mm Standard @BBL A1M",
@@ -71,7 +58,7 @@ data a1_mini_pla_prototype_v1: PrintRecipe = PrintRecipe {
 
 data a1_mini_petg_functional_v1: PrintRecipe = PrintRecipe {
   name: "a1-mini-petg-functional-v1",
-  material: Petg,
+  material: extdeps.printing.fdm.Petg,
   machine: "Bambu Lab A1 mini 0.4 nozzle",
   filament: "Generic PETG @BBL A1M",
   process: "0.20mm Standard @BBL A1M",
@@ -82,71 +69,71 @@ data a1_mini_petg_functional_v1: PrintRecipe = PrintRecipe {
 
 data a1_mini_petg_functional_v2: PrintRecipe = PrintRecipe {
   name: "a1-mini-petg-functional-v2",
-  material: Petg,
+  material: extdeps.printing.fdm.Petg,
   machine: "Bambu Lab A1 mini 0.4 nozzle",
   filament: "Generic PETG @BBL A1M",
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported 2 mm brim",
-  process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+  process_overrides: a1_mini_slow_strong_process_with_brim(width: std.measure.micrometer(count: 2000)),
   machine_gcode: MachineGcodeOfProfile,
 }
 
 data a1_mini_petg_functional_v2_platecycler: PrintRecipe = PrintRecipe {
   name: "a1-mini-petg-functional-v2-platecycler",
-  material: Petg,
+  material: extdeps.printing.fdm.Petg,
   machine: "Bambu Lab A1 mini 0.4 nozzle",
   filament: "Generic PETG @BBL A1M",
   process: "0.20mm Standard @BBL A1M",
   process_name: "Functional 0.20 PETG supported 2 mm brim",
-  process_overrides: a1_mini_slow_strong_process_with_brim(width: micrometer(count: 2000)),
+  process_overrides: a1_mini_slow_strong_process_with_brim(width: std.measure.micrometer(count: 2000)),
   machine_gcode: MachineGcodeForPlateCycler,
 }
 
-fn recipe_brim_width(r: PrintRecipe) -> Micrometer? {
+fn recipe_brim_width(r: PrintRecipe) -> std.measure.Micrometer? {
   flat_map(r.process_overrides, s => match s {
-    OrcaLengthSetting { key: k, length: l } => match k { OrcaBrimWidth => [l] OrcaRaftFirstLayerExpansion => [] }
+    extdeps.printing.orca_slicer.OrcaLengthSetting { key: k, length: l } => match k { extdeps.printing.orca_slicer.OrcaBrimWidth => [l] extdeps.printing.orca_slicer.OrcaRaftFirstLayerExpansion => [] }
     _ => []
   }).first()
 }
 
-data print_recipes: List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler]
+data print_recipes: std.types.List<PrintRecipe> = [a1_mini_pla_prototype_v1, a1_mini_petg_functional_v1, a1_mini_petg_functional_v2, a1_mini_petg_functional_v2_platecycler]
 
 fn print_recipe_from_wire(s: String) -> PrintRecipe? {
   filter(print_recipes, r => (r.name as String) == s).first()
 }
 
-fn recipe_process_overrides(r: PrintRecipe) -> List<JsonKeyValue> {
-  concat(concat(map(r.process_overrides, o => orca_process_setting_kv(s: o)), support_settings(p: prototype_support_policy)), [
-    json_kv(key: "name", value: json_string(s: r.process_name as String)),
-    json_kv(key: "from", value: json_string(s: "user")),
+fn recipe_process_overrides(r: PrintRecipe) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  concat(concat(map(r.process_overrides, o => extdeps.printing.orca_slicer.orca_process_setting_kv(s: o)), product.printing.process_geometry.support_settings(p: product.printing.process_geometry.prototype_support_policy)), [
+    extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: r.process_name as String)),
+    extdeps.languages.json.emit.json_kv(key: "from", value: extdeps.languages.json.emit.json_string(s: "user")),
   ])
 }
 
 type OrcaProfileFlattening
-  = OrcaProfileFlattened { members: List<JsonKeyValue> }
-  | OrcaProfileRefused { name: String, cause: NonEmptyStr }
+  = OrcaProfileFlattened { members: std.types.List<extdeps.languages.json.emit.JsonKeyValue> }
+  | OrcaProfileRefused { name: String, cause: std.types.NonEmptyStr }
 
 data orca_profile_inheritance_bound: Int = 8
 
-fn keyed(members: List<JsonKeyValue>, key: String) -> Bool { any(members, m => m.key == key) }
+fn keyed(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> Bool { any(members, m => m.key == key) }
 
-fn overlay(base: List<JsonKeyValue>, top: List<JsonKeyValue>) -> List<JsonKeyValue> {
+fn overlay(base: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, top: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   concat(filter(base, m => !keyed(members: top, key: m.key)), top)
 }
 
-fn string_member(members: List<JsonKeyValue>, key: String) -> String? {
+fn string_member(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> String? {
   match filter(members, m => m.key == key).first() {
     Absent => none
-    Present { value: m } => match m.value { JsonString { value: v } => Present { value: v } _ => none }
+    Present { value: m } => match m.value { extdeps.languages.json.emit.JsonString { value: v } => Present { value: v } _ => none }
   }
 }
 
-fn flatten_orca_profile(extracted_into: String, kind: OrcaProfileKind, name: String, depth: Int) -> OrcaProfileFlattening {
+fn flatten_orca_profile(extracted_into: String, kind: extdeps.printing.orca_slicer.OrcaProfileKind, name: String, depth: Int) -> OrcaProfileFlattening {
   if depth <= 0 { return OrcaProfileRefused { name: name, cause: "Profile inheritance deeper than the declared bound" } }
-  let read = Filesystem.Read(path: orca_bbl_profile_path(extracted_into: extracted_into, kind: kind, name: name))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.printing.orca_slicer.orca_bbl_profile_path(extracted_into: extracted_into, kind: kind, name: name))
   if !read.success { return OrcaProfileRefused { name: name, cause: "Profile file unreadable in the extracted archive" } }
-  let members = match parse_json_document(s: read.content) {
-    JsonDocumentParsed { value: JsonObject { members: m } } => m
+  let members = match extdeps.languages.json.parse.parse_json_document(s: read.content) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: extdeps.languages.json.emit.JsonObject { members: m } } => m
     _ => return OrcaProfileRefused { name: name, cause: "Profile is not a JSON object" }
   }
   match string_member(members: members, key: "name") {

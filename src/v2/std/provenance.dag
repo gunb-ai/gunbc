@@ -1,145 +1,120 @@
 module v2.std.provenance
 
-import std.types { List, Map }
-import v2.std.artifact { Artifact, GeneratorId, NodeArtifactProvenance }
-import std.algebra { fold_list, empty_map, map_insert, map_support_keys }
-import std.content_hash { Fnv1a64Structural }
-import v2.std.diagnostic {
-  ByteRange,
-  Diagnostic,
-  ExternalContractUnknown,
-  Locus,
-  Textual,
-  Unavailable,
-  invariant_port_locus
-}
-import v2.std.node { Node, NodeOccurrenceIdentity, Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceMinted,
-  OccurrencePending,
-  OccurrenceProjected,
-  OccurrenceSynthetic,
-  ScopedOccurrenceRef,
-  scoped_occurrence_ref_in_scope
-}
-import v2.std.witness { Holds, Violates, Witness, witness_from_optional, witness_violates }
 
 type OriginEvent
-  = FromSource { locus: Locus }
-  | DerivedBy { producer: Symbol, from: List<OccurrenceId> }
-  | GeneratedBy { generator: GeneratorId, from: List<OccurrenceId> }
+  = FromSource { locus: v2.std.diagnostic.Locus }
+  | DerivedBy { producer: v2.std.node.Symbol, from: std.types.List<std.occurrence_identity.OccurrenceId> }
+  | GeneratedBy { generator: v2.std.artifact.GeneratorId, from: std.types.List<std.occurrence_identity.OccurrenceId> }
 
-fn origin_event_from_source(locus: Locus) -> OriginEvent {
+fn origin_event_from_source(locus: v2.std.diagnostic.Locus) -> OriginEvent {
   FromSource { locus: locus }
 }
 
 type RecordedSourceExtent
-  = SourceExtentKnown { locus: Locus }
+  = SourceExtentKnown { locus: v2.std.diagnostic.Locus }
   | SourceExtentUnrepresentable
 
 type SpanIndex {
-  entries: Map<OccurrenceId, OriginEvent>
-  extents: Map<OccurrenceId, RecordedSourceExtent>
-  scope: Optional<Fnv1a64Structural>
+  entries: std.types.Map<std.occurrence_identity.OccurrenceId, OriginEvent>
+  extents: std.types.Map<std.occurrence_identity.OccurrenceId, RecordedSourceExtent>
+  scope: std.optional.Optional<std.content_hash.Fnv1a64Structural>
 }
 
 fn span_index_empty() -> SpanIndex {
-  SpanIndex { entries: empty_map(), extents: empty_map(), scope: optional_absent() }
+  SpanIndex { entries: std.algebra.empty_map(), extents: std.algebra.empty_map(), scope: std.optional.optional_absent() }
 }
 
-fn span_index_with_scope(scope: Fnv1a64Structural) -> SpanIndex {
-  SpanIndex { entries: empty_map(), extents: empty_map(), scope: optional_present(value: scope) }
+fn span_index_with_scope(scope: std.content_hash.Fnv1a64Structural) -> SpanIndex {
+  SpanIndex { entries: std.algebra.empty_map(), extents: std.algebra.empty_map(), scope: std.optional.optional_present(value: scope) }
 }
 
-fn span_index_in_scope(index: SpanIndex, scope: Fnv1a64Structural) -> SpanIndex {
+fn span_index_in_scope(index: SpanIndex, scope: std.content_hash.Fnv1a64Structural) -> SpanIndex {
   span_index_merge(base: span_index_with_scope(scope: scope), incoming: index)
 }
 
-fn span_index_record_extent(index: SpanIndex, id: OccurrenceId, extent: Locus) -> SpanIndex {
+fn span_index_record_extent(index: SpanIndex, id: std.occurrence_identity.OccurrenceId, extent: v2.std.diagnostic.Locus) -> SpanIndex {
   SpanIndex {
     entries: index.entries,
-    extents: map_insert(m: index.extents, key: id, value: SourceExtentKnown { locus: extent }),
+    extents: std.algebra.map_insert(m: index.extents, key: id, value: SourceExtentKnown { locus: extent }),
     scope: index.scope
   }
 }
 
-fn span_index_record_extent_unrepresentable(index: SpanIndex, id: OccurrenceId) -> SpanIndex {
+fn span_index_record_extent_unrepresentable(index: SpanIndex, id: std.occurrence_identity.OccurrenceId) -> SpanIndex {
   SpanIndex {
     entries: index.entries,
-    extents: map_insert(m: index.extents, key: id, value: SourceExtentUnrepresentable),
+    extents: std.algebra.map_insert(m: index.extents, key: id, value: SourceExtentUnrepresentable),
     scope: index.scope
   }
 }
 
 
-fn span_index_extent(index: SpanIndex, id: OccurrenceId) -> Optional<RecordedSourceExtent> {
+fn span_index_extent(index: SpanIndex, id: std.occurrence_identity.OccurrenceId) -> std.optional.Optional<RecordedSourceExtent> {
   match index.extents.lookup(id) {
-    Present { value: recorded } => Present { value: recorded }
-    Absent =>
+    std.optional.Present { value: recorded } => std.optional.Present { value: recorded }
+    std.optional.Absent =>
       match index.entries.lookup(id) {
-        Present { value: event } =>
+        std.optional.Present { value: event } =>
           match event {
-            FromSource { locus } => Present { value: SourceExtentKnown { locus: locus } }
-            DerivedBy { producer: _, from: _ } => Absent
-            GeneratedBy { generator: _, from: _ } => Absent
+            FromSource { locus } => std.optional.Present { value: SourceExtentKnown { locus: locus } }
+            DerivedBy { producer: _, from: _ } => std.optional.Absent
+            GeneratedBy { generator: _, from: _ } => std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
   }
 }
 
-fn span_index_record(index: SpanIndex, id: OccurrenceId, event: OriginEvent) -> SpanIndex {
+fn span_index_record(index: SpanIndex, id: std.occurrence_identity.OccurrenceId, event: OriginEvent) -> SpanIndex {
   SpanIndex {
     extents: index.extents,
-    entries: map_insert(m: index.entries, key: id, value: event),
+    entries: std.algebra.map_insert(m: index.entries, key: id, value: event),
     scope: index.scope
   }
 }
 
-fn span_index_occurrence_absent_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn span_index_occurrence_absent_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^span_index_occurrence_absent,
-    at: invariant_port_locus(port: ^span_index_lookup_port, invariant: ^span_index_occurrence_absent),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^span_index_lookup_port, invariant: ^span_index_occurrence_absent),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn span_index_lookup(index: SpanIndex, id: OccurrenceId) -> Witness<OriginEvent> {
-  witness_from_optional(opt: index.entries.lookup(id), absent: span_index_occurrence_absent_diagnostic())
+fn span_index_lookup(index: SpanIndex, id: std.occurrence_identity.OccurrenceId) -> v2.std.witness.Witness<OriginEvent> {
+  v2.std.witness.witness_from_optional(opt: index.entries.lookup(id), absent: span_index_occurrence_absent_diagnostic())
 }
 
 fn span_index_merge(base: SpanIndex, incoming: SpanIndex) -> SpanIndex {
   SpanIndex {
     scope: match base.scope {
-      Present { value: _ } => base.scope
-      Absent => incoming.scope
+      std.optional.Present { value: _ } => base.scope
+      std.optional.Absent => incoming.scope
     },
-    entries: fold_list(
-      xs: map_support_keys(incoming.entries),
+    entries: std.algebra.fold_list(
+      xs: std.algebra.map_support_keys(incoming.entries),
       empty: base.entries,
       cons: fn(acc, id) {
         match acc.lookup(id) {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match incoming.entries.lookup(id) {
-              Present { value: event } => map_insert(m: acc, key: id, value: event)
-              Absent => acc
+              std.optional.Present { value: event } => std.algebra.map_insert(m: acc, key: id, value: event)
+              std.optional.Absent => acc
             }
         }
       }
     ),
-    extents: fold_list(
-      xs: map_support_keys(incoming.extents),
+    extents: std.algebra.fold_list(
+      xs: std.algebra.map_support_keys(incoming.extents),
       empty: base.extents,
       cons: fn(acc, id) {
         match acc.lookup(id) {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match incoming.extents.lookup(id) {
-              Present { value: extent } => map_insert(m: acc, key: id, value: extent)
-              Absent => acc
+              std.optional.Present { value: extent } => std.algebra.map_insert(m: acc, key: id, value: extent)
+              std.optional.Absent => acc
             }
         }
       }
@@ -147,97 +122,97 @@ fn span_index_merge(base: SpanIndex, incoming: SpanIndex) -> SpanIndex {
   }
 }
 
-fn span_index_origin_chain_exhausted_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn span_index_origin_chain_exhausted_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^span_index_origin_chain_exhausted,
-    at: invariant_port_locus(port: ^span_index_lookup_port, invariant: ^span_index_origin_chain_exhausted),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^span_index_lookup_port, invariant: ^span_index_origin_chain_exhausted),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn span_index_resolve_textual_locus_from_ids(
   index: SpanIndex,
-  ids: List<OccurrenceId>
-) -> Witness<Locus> {
-  fold_list(
+  ids: std.types.List<std.occurrence_identity.OccurrenceId>
+) -> v2.std.witness.Witness<v2.std.diagnostic.Locus> {
+  std.algebra.fold_list(
     xs: ids,
-    empty: witness_violates(diagnostic: span_index_origin_chain_exhausted_diagnostic()),
+    empty: v2.std.witness.witness_violates(diagnostic: span_index_origin_chain_exhausted_diagnostic()),
     cons: fn(acc, id) {
       match acc {
-        Holds { value: _ } => acc
-        Violates { diagnostic: _ } =>
+        v2.std.witness.Holds { value: _ } => acc
+        v2.std.witness.Violates { diagnostic: _ } =>
           span_index_resolve_textual_locus(index: index, id: id)
       }
     }
   )
 }
 
-fn span_index_resolve_textual_locus(index: SpanIndex, id: OccurrenceId) -> Witness<Locus> {
+fn span_index_resolve_textual_locus(index: SpanIndex, id: std.occurrence_identity.OccurrenceId) -> v2.std.witness.Witness<v2.std.diagnostic.Locus> {
   match span_index_lookup(index: index, id: id) {
-    Holds { value: event } =>
+    v2.std.witness.Holds { value: event } =>
       match event {
         FromSource { locus } =>
           match locus {
-            Textual { file: _, extent: _ } => Holds { value: locus }
-            v2.std.diagnostic.NodeLocus { anchor: _ } => Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
-            v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
-            v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
-            v2.std.diagnostic.DeclarationLocus { declaration: _ } => Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
+            v2.std.diagnostic.Textual { file: _, extent: _ } => v2.std.witness.Holds { value: locus }
+            v2.std.diagnostic.NodeLocus { anchor: _ } => v2.std.witness.Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
+            v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => v2.std.witness.Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
+            v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => v2.std.witness.Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
+            v2.std.diagnostic.DeclarationLocus { declaration: _ } => v2.std.witness.Violates { diagnostic: span_index_origin_chain_exhausted_diagnostic() }
           }
         DerivedBy { producer: _, from: from } =>
           span_index_resolve_textual_locus_from_ids(index: index, ids: from)
         GeneratedBy { generator: _, from: from } =>
           span_index_resolve_textual_locus_from_ids(index: index, ids: from)
       }
-    Violates { diagnostic: d } => Violates { diagnostic: d }
+    v2.std.witness.Violates { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn node_occurrence_id_optional(node: Node) -> Optional<OccurrenceId> {
+fn node_occurrence_id_optional(node: v2.std.node.Node) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
   occurrence_identity_id_optional(identity: node.occurrence_id)
 }
 
-fn occurrence_identity_id_optional(identity: NodeOccurrenceIdentity) -> Optional<OccurrenceId> {
+fn occurrence_identity_id_optional(identity: std.occurrence_identity.NodeOccurrenceIdentity) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
   match identity {
-    OccurrenceSynthetic => Absent
-    OccurrenceMinted { id: id } => Present { value: id }
-    OccurrenceProjected { id: id, caused_by: _ } => Present { value: id }
-    OccurrencePending { caused_by: _ } => Absent
+    std.occurrence_identity.OccurrenceSynthetic => std.optional.Absent
+    std.occurrence_identity.OccurrenceMinted { id: id } => std.optional.Present { value: id }
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } => std.optional.Present { value: id }
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => std.optional.Absent
   }
 }
 
-fn node_authored_projected_cause_in_index(cause: ScopedOccurrenceRef, index: SpanIndex) -> Optional<OccurrenceId> {
+fn node_authored_projected_cause_in_index(cause: std.occurrence_identity.ScopedOccurrenceRef, index: SpanIndex) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
   match index.scope {
-    Absent => optional_absent()
-    Present { value: scope } =>
-      if scoped_occurrence_ref_in_scope(occurrence_ref: cause, scope: scope) {
-        optional_present(value: cause.occurrence)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: scope } =>
+      if std.occurrence_identity.scoped_occurrence_ref_in_scope(occurrence_ref: cause, scope: scope) {
+        std.optional.optional_present(value: cause.occurrence)
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
   }
 }
 
-fn node_authored_span_optional(node: Node, index: SpanIndex) -> Optional<Locus> {
+fn node_authored_span_optional(node: v2.std.node.Node, index: SpanIndex) -> std.optional.Optional<v2.std.diagnostic.Locus> {
   match node.occurrence_id {
-    OccurrenceMinted { id: id } => span_index_textual_locus_optional(index: index, id: id)
-    OccurrenceProjected { id: _, caused_by: cause } =>
+    std.occurrence_identity.OccurrenceMinted { id: id } => span_index_textual_locus_optional(index: index, id: id)
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } =>
       match node_authored_projected_cause_in_index(cause: cause, index: index) {
-        Absent => optional_absent()
-        Present { value: id } => span_index_textual_locus_optional(index: index, id: id)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: id } => span_index_textual_locus_optional(index: index, id: id)
       }
-    OccurrenceSynthetic => optional_absent()
-    OccurrencePending { caused_by: _ } => optional_absent()
+    std.occurrence_identity.OccurrenceSynthetic => std.optional.optional_absent()
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => std.optional.optional_absent()
   }
 }
 
-fn span_index_textual_locus_optional(index: SpanIndex, id: OccurrenceId) -> Optional<Locus> {
+fn span_index_textual_locus_optional(index: SpanIndex, id: std.occurrence_identity.OccurrenceId) -> std.optional.Optional<v2.std.diagnostic.Locus> {
   match span_index_resolve_textual_locus(index: index, id: id) {
-    Holds { value: locus } => Present { value: locus }
-    Violates { diagnostic: _ } => Absent
+    v2.std.witness.Holds { value: locus } => std.optional.Present { value: locus }
+    v2.std.witness.Violates { diagnostic: _ } => std.optional.Absent
   }
 }
 
-fn node_artifact_provenance(node: Node, artifact: Artifact) -> NodeArtifactProvenance {
-  NodeArtifactProvenance { node: node, artifact: artifact }
+fn node_artifact_provenance(node: v2.std.node.Node, artifact: v2.std.artifact.Artifact) -> v2.std.artifact.NodeArtifactProvenance {
+  v2.std.artifact.NodeArtifactProvenance { node: node, artifact: artifact }
 }

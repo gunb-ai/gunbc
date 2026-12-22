@@ -1,47 +1,15 @@
 module product.compute_board.composition
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import extdeps.external_authority { ExternalAuthority }
-import std.measure { ByteSize, HardwareThreadCount, byte_size_count, hardware_thread_count, hardware_thread_count_value }
-import extdeps.cpu.ampere_altra_package {
-  ContactMapPubliclyAvailableNotIngested,
-  ContactPopulationIncomplete,
-  DuplicateContactDesignator,
-  IncompleteDifferentialPolarity,
-  PackageContactMapAdmitted,
-  PackageContactMapStanding,
-  ReferenceBoardCollateralAvailable,
-  ReferenceBoardCollateralStanding,
-  ReferenceBoardCollateralUnderNda,
-}
-import product.compute_board.intent {
-  BoardCapability,
-  BootStoragePaths,
-  CapabilityRequirement,
-  ComputeBoardIntent,
-  ComputeCores,
-  CoolingBoundary,
-  FirmwareInterfaceSurface,
-  ManufactureAndBringUp,
-  MechanicalEnvelope,
-  MemoryCapacity,
-  NetworkPaths,
-  PowerInputBoundary,
-  RemoteManagement,
-  capability_eq,
-  requirement_capability,
-}
 
 type ComponentJustification
-  = DischargesCapability { capability: BoardCapability }
-  | ImposedByComponent { by: NonEmptyStr, requirement: NonEmptyStr, authority: ExternalAuthority }
+  = DischargesCapability { capability: product.compute_board.intent.BoardCapability }
+  | ImposedByComponent { by: std.types.NonEmptyStr, requirement: std.types.NonEmptyStr, authority: extdeps.external_authority.ExternalAuthority }
 
 type CapabilityProvision
-  = ProvidesCores { cores: HardwareThreadCount }
-  | ProvidesMemoryCapacity { capacity: ByteSize }
-  | ProvidesNetworkPaths { paths: Nat }
-  | ProvidesBootStoragePaths { paths: Nat }
+  = ProvidesCores { cores: std.measure.HardwareThreadCount }
+  | ProvidesMemoryCapacity { capacity: std.measure.ByteSize }
+  | ProvidesNetworkPaths { paths: std.nat.Nat }
+  | ProvidesBootStoragePaths { paths: std.nat.Nat }
   | ProvidesManagement { power_control: Bool, console: Bool, recovery: Bool }
   | ProvidesPowerBoundary
   | ProvidesCoolingContract
@@ -50,15 +18,15 @@ type CapabilityProvision
   | ProvidesMechanicalEnvelope
 
 type ComponentInstance {
-  designator: NonEmptyStr
-  part: NonEmptyStr
-  justifications: List<ComponentJustification>
-  provisions: List<CapabilityProvision>
+  designator: std.types.NonEmptyStr
+  part: std.types.NonEmptyStr
+  justifications: std.types.List<ComponentJustification>
+  provisions: std.types.List<CapabilityProvision>
 }
 
-fn provision_cores(p: CapabilityProvision) -> Nat {
+fn provision_cores(p: CapabilityProvision) -> std.nat.Nat {
   match p {
-    ProvidesCores { cores: c } => hardware_thread_count_value(t: c)
+    ProvidesCores { cores: c } => std.measure.hardware_thread_count_value(t: c)
     ProvidesMemoryCapacity { capacity: _ } => 0
     ProvidesNetworkPaths { paths: _ } => 0
     ProvidesBootStoragePaths { paths: _ } => 0
@@ -71,9 +39,9 @@ fn provision_cores(p: CapabilityProvision) -> Nat {
   }
 }
 
-fn provision_memory_bytes(p: CapabilityProvision) -> Nat {
+fn provision_memory_bytes(p: CapabilityProvision) -> std.nat.Nat {
   match p {
-    ProvidesMemoryCapacity { capacity: c } => byte_size_count(b: c)
+    ProvidesMemoryCapacity { capacity: c } => std.measure.byte_size_count(b: c)
     ProvidesCores { cores: _ } => 0
     ProvidesNetworkPaths { paths: _ } => 0
     ProvidesBootStoragePaths { paths: _ } => 0
@@ -86,7 +54,7 @@ fn provision_memory_bytes(p: CapabilityProvision) -> Nat {
   }
 }
 
-fn provision_network_paths(p: CapabilityProvision) -> Nat {
+fn provision_network_paths(p: CapabilityProvision) -> std.nat.Nat {
   match p {
     ProvidesNetworkPaths { paths: n } => n
     ProvidesCores { cores: _ } => 0
@@ -101,7 +69,7 @@ fn provision_network_paths(p: CapabilityProvision) -> Nat {
   }
 }
 
-fn provision_boot_paths(p: CapabilityProvision) -> Nat {
+fn provision_boot_paths(p: CapabilityProvision) -> std.nat.Nat {
   match p {
     ProvidesBootStoragePaths { paths: n } => n
     ProvidesCores { cores: _ } => 0
@@ -117,37 +85,37 @@ fn provision_boot_paths(p: CapabilityProvision) -> Nat {
 }
 
 fn sum_over_components(
-  components: List<ComponentInstance>,
-  f: fn(CapabilityProvision) -> Nat
-) -> Nat {
+  components: std.types.List<ComponentInstance>,
+  f: fn(CapabilityProvision) -> std.nat.Nat
+) -> std.nat.Nat {
   fold(components, init: 0, f: fn(acc, c) {
     acc + fold(c.provisions, init: 0, f: fn(inner, p) { inner + f(p) })
   })
 }
 
-fn total_memory_bytes(components: List<ComponentInstance>) -> Nat {
+fn total_memory_bytes(components: std.types.List<ComponentInstance>) -> std.nat.Nat {
   fold(components, init: 0, f: fn(acc, c) {
     acc + fold(c.provisions, init: 0, f: fn(inner, p) { inner + provision_memory_bytes(p: p) })
   })
 }
 
-fn any_provision(components: List<ComponentInstance>, pred: fn(CapabilityProvision) -> Bool) -> Bool {
+fn any_provision(components: std.types.List<ComponentInstance>, pred: fn(CapabilityProvision) -> Bool) -> Bool {
   fold(components, init: false, f: fn(acc, c) {
     acc || fold(c.provisions, init: false, f: fn(inner, p) { inner || pred(p) })
   })
 }
 
-fn requirement_met(components: List<ComponentInstance>, r: CapabilityRequirement) -> Bool {
+fn requirement_met(components: std.types.List<ComponentInstance>, r: product.compute_board.intent.CapabilityRequirement) -> Bool {
   match r {
-    ComputeCores { minimum_cores: n } =>
-      sum_over_components(components: components, f: provision_cores) >= hardware_thread_count_value(t: n)
-    MemoryCapacity { minimum_capacity: cap } =>
-      total_memory_bytes(components: components) >= byte_size_count(b: cap)
-    NetworkPaths { minimum_paths: n } =>
+    product.compute_board.intent.ComputeCores { minimum_cores: n } =>
+      sum_over_components(components: components, f: provision_cores) >= std.measure.hardware_thread_count_value(t: n)
+    product.compute_board.intent.MemoryCapacity { minimum_capacity: cap } =>
+      total_memory_bytes(components: components) >= std.measure.byte_size_count(b: cap)
+    product.compute_board.intent.NetworkPaths { minimum_paths: n } =>
       sum_over_components(components: components, f: provision_network_paths) >= n
-    BootStoragePaths { minimum_paths: n } =>
+    product.compute_board.intent.BootStoragePaths { minimum_paths: n } =>
       sum_over_components(components: components, f: provision_boot_paths) >= n
-    RemoteManagement { power_control: pc, console: cons, recovery: rec } =>
+    product.compute_board.intent.RemoteManagement { power_control: pc, console: cons, recovery: rec } =>
       any_provision(components: components, pred: p => match p {
         ProvidesManagement { power_control: a, console: b, recovery: c } =>
           (!pc || a) && (!cons || b) && (!rec || c)
@@ -161,11 +129,11 @@ fn requirement_met(components: List<ComponentInstance>, r: CapabilityRequirement
         ProvidesManufactureAndBringUp { programming_surface: _, test_access: _ } => false
         ProvidesMechanicalEnvelope => false
       })
-    PowerInputBoundary { boundary: _ } =>
+    product.compute_board.intent.PowerInputBoundary { boundary: _ } =>
       any_provision(components: components, pred: p => match p { ProvidesPowerBoundary => true, ProvidesCores { cores: _ } => false, ProvidesMemoryCapacity { capacity: _ } => false, ProvidesNetworkPaths { paths: _ } => false, ProvidesBootStoragePaths { paths: _ } => false, ProvidesManagement { power_control: _, console: _, recovery: _ } => false, ProvidesCoolingContract => false, ProvidesFirmwareInterface { boot_flash: _, write_protect: _, recovery_path: _ } => false, ProvidesManufactureAndBringUp { programming_surface: _, test_access: _ } => false, ProvidesMechanicalEnvelope => false })
-    CoolingBoundary { boundary: _ } =>
+    product.compute_board.intent.CoolingBoundary { boundary: _ } =>
       any_provision(components: components, pred: p => match p { ProvidesCoolingContract => true, ProvidesCores { cores: _ } => false, ProvidesMemoryCapacity { capacity: _ } => false, ProvidesNetworkPaths { paths: _ } => false, ProvidesBootStoragePaths { paths: _ } => false, ProvidesManagement { power_control: _, console: _, recovery: _ } => false, ProvidesPowerBoundary => false, ProvidesFirmwareInterface { boot_flash: _, write_protect: _, recovery_path: _ } => false, ProvidesManufactureAndBringUp { programming_surface: _, test_access: _ } => false, ProvidesMechanicalEnvelope => false })
-    FirmwareInterfaceSurface { boot_flash: bf, write_protect: wp, recovery_path: rp } =>
+    product.compute_board.intent.FirmwareInterfaceSurface { boot_flash: bf, write_protect: wp, recovery_path: rp } =>
       any_provision(components: components, pred: p => match p {
         ProvidesFirmwareInterface { boot_flash: a, write_protect: b, recovery_path: c } =>
           (!bf || a) && (!wp || b) && (!rp || c)
@@ -179,7 +147,7 @@ fn requirement_met(components: List<ComponentInstance>, r: CapabilityRequirement
         ProvidesManufactureAndBringUp { programming_surface: _, test_access: _ } => false
         ProvidesMechanicalEnvelope => false
       })
-    ManufactureAndBringUp { programming_surface: ps, test_access: ta } =>
+    product.compute_board.intent.ManufactureAndBringUp { programming_surface: ps, test_access: ta } =>
       any_provision(components: components, pred: p => match p {
         ProvidesManufactureAndBringUp { programming_surface: a, test_access: b } =>
           (!ps || a) && (!ta || b)
@@ -193,73 +161,73 @@ fn requirement_met(components: List<ComponentInstance>, r: CapabilityRequirement
         ProvidesFirmwareInterface { boot_flash: _, write_protect: _, recovery_path: _ } => false
         ProvidesMechanicalEnvelope => false
       })
-    MechanicalEnvelope { envelope: _ } =>
+    product.compute_board.intent.MechanicalEnvelope { envelope: _ } =>
       any_provision(components: components, pred: p => match p { ProvidesMechanicalEnvelope => true, ProvidesCores { cores: _ } => false, ProvidesMemoryCapacity { capacity: _ } => false, ProvidesNetworkPaths { paths: _ } => false, ProvidesBootStoragePaths { paths: _ } => false, ProvidesManagement { power_control: _, console: _, recovery: _ } => false, ProvidesPowerBoundary => false, ProvidesCoolingContract => false, ProvidesFirmwareInterface { boot_flash: _, write_protect: _, recovery_path: _ } => false, ProvidesManufactureAndBringUp { programming_surface: _, test_access: _ } => false })
   }
 }
 
-fn justification_discharges(j: ComponentJustification, cap: BoardCapability) -> Bool {
+fn justification_discharges(j: ComponentJustification, cap: product.compute_board.intent.BoardCapability) -> Bool {
   match j {
-    DischargesCapability { capability: c } => capability_eq(a: c, b: cap)
+    DischargesCapability { capability: c } => product.compute_board.intent.capability_eq(a: c, b: cap)
     ImposedByComponent { by: _, requirement: _, authority: _ } => false
   }
 }
 
-fn component_discharges(c: ComponentInstance, cap: BoardCapability) -> Bool {
+fn component_discharges(c: ComponentInstance, cap: product.compute_board.intent.BoardCapability) -> Bool {
   fold(c.justifications, init: false, f: fn(acc, j) {
     acc || justification_discharges(j: j, cap: cap)
   })
 }
 
-fn capability_satisfied(components: List<ComponentInstance>, cap: BoardCapability) -> Bool {
+fn capability_satisfied(components: std.types.List<ComponentInstance>, cap: product.compute_board.intent.BoardCapability) -> Bool {
   fold(components, init: false, f: fn(acc, c) {
     acc || component_discharges(c: c, cap: cap)
   })
 }
 
 fn unsatisfied_board_capabilities(
-  intent: ComputeBoardIntent,
-  components: List<ComponentInstance>
-) -> List<BoardCapability> {
+  intent: product.compute_board.intent.ComputeBoardIntent,
+  components: std.types.List<ComponentInstance>
+) -> std.types.List<product.compute_board.intent.BoardCapability> {
   intent.requirements
     |> filter(r => !requirement_met(components: components, r: r))
-    |> map(r => requirement_capability(r: r))
+    |> map(r => product.compute_board.intent.requirement_capability(r: r))
 }
 
-fn justification_count(c: ComponentInstance) -> Nat {
+fn justification_count(c: ComponentInstance) -> std.nat.Nat {
   fold(c.justifications, init: 0, f: (acc, _) => acc + 1)
 }
 
-fn unearned_components(components: List<ComponentInstance>) -> List<ComponentInstance> {
+fn unearned_components(components: std.types.List<ComponentInstance>) -> std.types.List<ComponentInstance> {
   components |> filter(c => justification_count(c: c) == 0)
 }
 
 type CollateralRefusal
-  = PackageContactMapUnavailable { subject: NonEmptyStr }
-  | ReferenceBoardCollateralUnavailable { subject: NonEmptyStr }
-  | FootprintAuthorityUnavailable { part: NonEmptyStr }
-  | ElectricalModelUnavailable { part: NonEmptyStr }
-  | MemoryTopologyNotEstablished { reason: NonEmptyStr }
+  = PackageContactMapUnavailable { subject: std.types.NonEmptyStr }
+  | ReferenceBoardCollateralUnavailable { subject: std.types.NonEmptyStr }
+  | FootprintAuthorityUnavailable { part: std.types.NonEmptyStr }
+  | ElectricalModelUnavailable { part: std.types.NonEmptyStr }
+  | MemoryTopologyNotEstablished { reason: std.types.NonEmptyStr }
 
 type DesignIncompleteRefusal
-  = PublishedAuthorityNotIngested { document: NonEmptyStr }
-  | RequiredCapabilityUnsatisfied { capability: BoardCapability }
-  | UnearnedComponentPresent { designator: NonEmptyStr }
+  = PublishedAuthorityNotIngested { document: std.types.NonEmptyStr }
+  | RequiredCapabilityUnsatisfied { capability: product.compute_board.intent.BoardCapability }
+  | UnearnedComponentPresent { designator: std.types.NonEmptyStr }
   | PackageContactPopulationIncomplete { expected: Int, resolved: Int }
-  | DuplicatePackageContact { designator: NonEmptyStr }
-  | IncompleteDifferentialPolarityPair { pair: NonEmptyStr }
+  | DuplicatePackageContact { designator: std.types.NonEmptyStr }
+  | IncompleteDifferentialPolarityPair { pair: std.types.NonEmptyStr }
 
 type ManufacturingRefusal
-  = FabricatorStackupUnconfirmed { fabricator: NonEmptyStr }
-  | ManufacturingCapabilityMismatch { feature: NonEmptyStr }
+  = FabricatorStackupUnconfirmed { fabricator: std.types.NonEmptyStr }
+  | ManufacturingCapabilityMismatch { feature: std.types.NonEmptyStr }
 
 type BoardReadiness {
-  collateral: List<CollateralRefusal>
-  design: List<DesignIncompleteRefusal>
-  manufacturing: List<ManufacturingRefusal>
+  collateral: std.types.List<CollateralRefusal>
+  design: std.types.List<DesignIncompleteRefusal>
+  manufacturing: std.types.List<ManufacturingRefusal>
 }
 
-fn refusal_list_empty<T>(xs: List<T>) -> Bool {
+fn refusal_list_empty<T>(xs: std.types.List<T>) -> Bool {
   fold(xs, init: true, f: (acc, _) => false)
 }
 
@@ -270,30 +238,30 @@ fn board_is_ready(r: BoardReadiness) -> Bool {
 }
 
 fn project_contact_map_standing(
-  standing: PackageContactMapStanding
+  standing: extdeps.cpu.ampere_altra_package.PackageContactMapStanding
 ) -> BoardReadiness {
   match standing {
-    PackageContactMapAdmitted { resolved: _ } =>
+    extdeps.cpu.ampere_altra_package.PackageContactMapAdmitted { resolved: _ } =>
       BoardReadiness { collateral: [], design: [], manufacturing: [] }
-    ContactMapPubliclyAvailableNotIngested { document: d, authority: _ } =>
+    extdeps.cpu.ampere_altra_package.ContactMapPubliclyAvailableNotIngested { document: d, authority: _ } =>
       BoardReadiness {
         collateral: [],
         design: [PublishedAuthorityNotIngested { document: d }],
         manufacturing: [],
       }
-    ContactPopulationIncomplete { expected: e, resolved: r } =>
+    extdeps.cpu.ampere_altra_package.ContactPopulationIncomplete { expected: e, resolved: r } =>
       BoardReadiness {
         collateral: [],
         design: [PackageContactPopulationIncomplete { expected: e, resolved: r }],
         manufacturing: [],
       }
-    DuplicateContactDesignator { designator: d } =>
+    extdeps.cpu.ampere_altra_package.DuplicateContactDesignator { designator: d } =>
       BoardReadiness {
         collateral: [],
         design: [DuplicatePackageContact { designator: d }],
         manufacturing: [],
       }
-    IncompleteDifferentialPolarity { pair: p } =>
+    extdeps.cpu.ampere_altra_package.IncompleteDifferentialPolarity { pair: p } =>
       BoardReadiness {
         collateral: [],
         design: [IncompleteDifferentialPolarityPair { pair: p }],
@@ -302,11 +270,11 @@ fn project_contact_map_standing(
   }
 }
 
-fn project_reference_board_standing(standing: ReferenceBoardCollateralStanding) -> BoardReadiness {
+fn project_reference_board_standing(standing: extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralStanding) -> BoardReadiness {
   match standing {
-    ReferenceBoardCollateralAvailable =>
+    extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralAvailable =>
       BoardReadiness { collateral: [], design: [], manufacturing: [] }
-    ReferenceBoardCollateralUnderNda { subject: s, access_route: _ } =>
+    extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralUnderNda { subject: s, access_route: _ } =>
       BoardReadiness {
         collateral: [ReferenceBoardCollateralUnavailable { subject: s }],
         design: [],
@@ -324,8 +292,8 @@ fn merge_readiness(a: BoardReadiness, b: BoardReadiness) -> BoardReadiness {
 }
 
 fn composition_readiness(
-  intent: ComputeBoardIntent,
-  components: List<ComponentInstance>
+  intent: product.compute_board.intent.ComputeBoardIntent,
+  components: std.types.List<ComponentInstance>
 ) -> BoardReadiness {
   BoardReadiness {
     collateral: [],
@@ -340,10 +308,10 @@ fn composition_readiness(
 }
 
 fn board_readiness(
-  intent: ComputeBoardIntent,
-  components: List<ComponentInstance>,
-  contact_standing: PackageContactMapStanding,
-  reference_board_standing: ReferenceBoardCollateralStanding
+  intent: product.compute_board.intent.ComputeBoardIntent,
+  components: std.types.List<ComponentInstance>,
+  contact_standing: extdeps.cpu.ampere_altra_package.PackageContactMapStanding,
+  reference_board_standing: extdeps.cpu.ampere_altra_package.ReferenceBoardCollateralStanding
 ) -> BoardReadiness {
   merge_readiness(
     a: merge_readiness(

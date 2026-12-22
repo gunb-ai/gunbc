@@ -1,24 +1,20 @@
 module gunbc.rung_drop.publication_path_unbounded_retrigger
 
-import std.types { String, List, NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
-import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
 
-data publication_path_unbounded_retrigger: RungDrop = RungDrop {
-  identity: "publication_path_unbounded_retrigger" as NonEmptyStr,
+data publication_path_unbounded_retrigger: gunbc.rung_drop.RungDrop = gunbc.rung_drop.RungDrop {
+  identity: "publication_path_unbounded_retrigger" as std.types.NonEmptyStr,
 
   subject: "publication helper retry after a oneshot exit that left a request in the pending spool: previously the retired OnUnitInactiveSec timer re-asked at belt_tick_cadence; the path unit either storms or, once TriggerLimit* fires, stays failed until apply reset-failed",
 
   declared: "2026-10-10",
 
-  standing: Standing { declaration: TypedDeclaration {
-    previous: MechanicallyPreventable,
-    temporary: Mitigatable,
-    reason: ReplacementStaged {
+  standing: gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.TypedDeclaration {
+    previous: gunbc.guarantee_rung.MechanicallyPreventable,
+    temporary: gunbc.guarantee_rung.Mitigatable,
+    reason: gunbc.rung_drop.ReplacementStaged {
       replacement: "gunbc.live_deploy.emit live_deploy_publication_path_unit_file TriggerLimit*/StartLimit* at belt_tick_cadence, publication_helper_retire_request on stopping leftover-pending outcomes, and PathChanged on the SpoolPublication RoleRefused directory (gunbc.spool_queue spool_role_dir) waking belt discovery",
     },
-    population: Enumerated { members: FreeSemigroup { head: "gunbc.live_deploy.emit live_deploy_publication_path_unit_file on each deployed dashboard instance", tail: ["gunbc.roadmap.roadmap_publication_helper HelperAnswerWriteFailed, HelperRequestNotConsumed, HelperRequestUnreadable, HelperRequestNotQuarantined"] } },
+    population: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "gunbc.live_deploy.emit live_deploy_publication_path_unit_file on each deployed dashboard instance", tail: ["gunbc.roadmap.roadmap_publication_helper HelperAnswerWriteFailed, HelperRequestNotConsumed, HelperRequestUnreadable, HelperRequestNotQuarantined"] } },
     restoration_trigger: "THE CAPABILITY: every stopping helper outcome either consumes the request or moves it out of the DirectoryNotEmpty set, and a failed quarantine is reset-failed and re-asked by a modeled belt obligation without waiting for the next apply. SUFFICIENT FOR: a leftover pending file no longer reaches trigger-limit-hit, and a disk-full quarantine still produces a later helper start. An apply-only reset-failed does not retire this row.",
   } }
 }

@@ -1,150 +1,86 @@
 module test.claim.scm.scm_provider_matrix_witness
 
-import extdeps.pricing.object_storage {
-  AwsS3,
-  AzureBlobStorage,
-  CloudflareR2,
-  DurabilityNines,
-  FailsRequirement,
-  MeetsRequirement,
-  MultiFacilityOneRegion,
-  MultiRegion,
-  RedundancyUnstated,
-  ReliabilityRequirement,
-  RequirementUnknown,
-  Storj,
-  Wasabi,
-  azure_egress_first_10tb,
-  azure_egress_next_100tb,
-  azure_egress_next_40tb,
-  azure_egress_over_150tb,
-  azure_hot_gzrs_tier0,
-  azure_hot_gzrs_tier_50tb,
-  azure_hot_gzrs_tier_500tb,
-  azure_hot_gzrs_write_operations,
-  azure_hot_lrs_tier0,
-  azure_hot_lrs_tier_50tb,
-  azure_hot_lrs_tier_500tb,
-  azure_hot_lrs_write_operations,
-  azure_hot_read_operations,
-  evaluate_reliability,
-  r2_class_a_operations,
-  r2_class_b_operations,
-  r2_egress_free,
-  r2_standard,
-  s3_egress_first_10tb,
-  s3_egress_next_100tb,
-  s3_egress_next_40tb,
-  s3_egress_over_150tb,
-  s3_standard_first_50tb,
-  s3_standard_next_450tb,
-  s3_standard_over_500tb,
-  s3_tier1_requests,
-  s3_tier2_requests,
-  storj_egress,
-  storj_standard_storage,
-  wasabi_egress_free,
-  wasabi_hot_storage,
-}
-import gunbc.econ.scm_serving_model {
-  BasisAssumed,
-  ProviderQuote,
-  ProviderQuoteRefused,
-  ProviderQuoted,
-  RequestsBilled,
-  RequestsIncludedAtNoCharge,
-  ScmWorkloadProfile,
-  profile_at_user_count,
-  progressive_cost,
-  quote_provider_monthly,
-  quote_total_micros,
-  RateTier,
-}
-import extdeps.pricing.object_storage { ByteBasisUnstated, DecimalGigabyte }
-import std.measure { byte_size }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Nat }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data matrix_basis_assumption: ByteBasisAssumption = BasisAssumed {
-  basis: DecimalGigabyte,
+data matrix_basis_assumption: ByteBasisAssumption = gunbc.econ.scm_serving_model.BasisAssumed {
+  basis: extdeps.pricing.object_storage.DecimalGigabyte,
   rationale: "Declared for the vendors that do not state a basis (AWS, Azure, Cloudflare, Wasabi, Storj). Google states gibibyte and is therefore priced on its own stated basis regardless of this assumption.",
 }
 
-data matrix_profile: ScmWorkloadProfile = ScmWorkloadProfile {
+data matrix_profile: gunbc.econ.scm_serving_model.ScmWorkloadProfile = gunbc.econ.scm_serving_model.ScmWorkloadProfile {
   user_count: 10000,
-  stored_bytes_per_user_after_dedup: byte_size(count: 100000000),
-  monthly_egress_bytes_per_user: byte_size(count: 500000000),
+  stored_bytes_per_user_after_dedup: std.measure.byte_size(count: 100000000),
+  monthly_egress_bytes_per_user: std.measure.byte_size(count: 500000000),
   monthly_object_reads_per_user: 200,
   monthly_object_writes_per_user: 20,
 }
 
-data aws_quote: ProviderQuote = ProviderQuote {
-  vendor: AwsS3,
+data aws_quote: gunbc.econ.scm_serving_model.ProviderQuote = gunbc.econ.scm_serving_model.ProviderQuote {
+  vendor: extdeps.pricing.object_storage.AwsS3,
   quote_label: "AWS S3 Standard, us-east-1",
-  storage_rows: [s3_standard_first_50tb, s3_standard_next_450tb, s3_standard_over_500tb],
-  egress_rows: [s3_egress_first_10tb, s3_egress_next_40tb, s3_egress_next_100tb, s3_egress_over_150tb],
-  requests: RequestsBilled { read_row: s3_tier2_requests, write_row: s3_tier1_requests },
-  quoted_basis: ByteBasisUnstated,
+  storage_rows: [extdeps.pricing.object_storage.s3_standard_first_50tb, extdeps.pricing.object_storage.s3_standard_next_450tb, extdeps.pricing.object_storage.s3_standard_over_500tb],
+  egress_rows: [extdeps.pricing.object_storage.s3_egress_first_10tb, extdeps.pricing.object_storage.s3_egress_next_40tb, extdeps.pricing.object_storage.s3_egress_next_100tb, extdeps.pricing.object_storage.s3_egress_over_150tb],
+  requests: gunbc.econ.scm_serving_model.RequestsBilled { read_row: extdeps.pricing.object_storage.s3_tier2_requests, write_row: extdeps.pricing.object_storage.s3_tier1_requests },
+  quoted_basis: extdeps.pricing.object_storage.ByteBasisUnstated,
 }
 
-data azure_lrs_quote: ProviderQuote = ProviderQuote {
-  vendor: AzureBlobStorage,
+data azure_lrs_quote: gunbc.econ.scm_serving_model.ProviderQuote = gunbc.econ.scm_serving_model.ProviderQuote {
+  vendor: extdeps.pricing.object_storage.AzureBlobStorage,
   quote_label: "Azure Blob Hot LRS (locally redundant), eastus",
-  storage_rows: [azure_hot_lrs_tier0, azure_hot_lrs_tier_50tb, azure_hot_lrs_tier_500tb],
-  egress_rows: [azure_egress_first_10tb, azure_egress_next_40tb, azure_egress_next_100tb, azure_egress_over_150tb],
-  requests: RequestsBilled { read_row: azure_hot_read_operations, write_row: azure_hot_lrs_write_operations },
-  quoted_basis: ByteBasisUnstated,
+  storage_rows: [extdeps.pricing.object_storage.azure_hot_lrs_tier0, extdeps.pricing.object_storage.azure_hot_lrs_tier_50tb, extdeps.pricing.object_storage.azure_hot_lrs_tier_500tb],
+  egress_rows: [extdeps.pricing.object_storage.azure_egress_first_10tb, extdeps.pricing.object_storage.azure_egress_next_40tb, extdeps.pricing.object_storage.azure_egress_next_100tb, extdeps.pricing.object_storage.azure_egress_over_150tb],
+  requests: gunbc.econ.scm_serving_model.RequestsBilled { read_row: extdeps.pricing.object_storage.azure_hot_read_operations, write_row: extdeps.pricing.object_storage.azure_hot_lrs_write_operations },
+  quoted_basis: extdeps.pricing.object_storage.ByteBasisUnstated,
 }
 
-data azure_gzrs_quote: ProviderQuote = ProviderQuote {
-  vendor: AzureBlobStorage,
+data azure_gzrs_quote: gunbc.econ.scm_serving_model.ProviderQuote = gunbc.econ.scm_serving_model.ProviderQuote {
+  vendor: extdeps.pricing.object_storage.AzureBlobStorage,
   quote_label: "Azure Blob Hot GZRS (geo-zone redundant), eastus",
-  storage_rows: [azure_hot_gzrs_tier0, azure_hot_gzrs_tier_50tb, azure_hot_gzrs_tier_500tb],
-  egress_rows: [azure_egress_first_10tb, azure_egress_next_40tb, azure_egress_next_100tb, azure_egress_over_150tb],
-  requests: RequestsBilled { read_row: azure_hot_read_operations, write_row: azure_hot_gzrs_write_operations },
-  quoted_basis: ByteBasisUnstated,
+  storage_rows: [extdeps.pricing.object_storage.azure_hot_gzrs_tier0, extdeps.pricing.object_storage.azure_hot_gzrs_tier_50tb, extdeps.pricing.object_storage.azure_hot_gzrs_tier_500tb],
+  egress_rows: [extdeps.pricing.object_storage.azure_egress_first_10tb, extdeps.pricing.object_storage.azure_egress_next_40tb, extdeps.pricing.object_storage.azure_egress_next_100tb, extdeps.pricing.object_storage.azure_egress_over_150tb],
+  requests: gunbc.econ.scm_serving_model.RequestsBilled { read_row: extdeps.pricing.object_storage.azure_hot_read_operations, write_row: extdeps.pricing.object_storage.azure_hot_gzrs_write_operations },
+  quoted_basis: extdeps.pricing.object_storage.ByteBasisUnstated,
 }
 
-data r2_quote: ProviderQuote = ProviderQuote {
-  vendor: CloudflareR2,
+data r2_quote: gunbc.econ.scm_serving_model.ProviderQuote = gunbc.econ.scm_serving_model.ProviderQuote {
+  vendor: extdeps.pricing.object_storage.CloudflareR2,
   quote_label: "Cloudflare R2 Standard",
-  storage_rows: [r2_standard],
-  egress_rows: [r2_egress_free],
-  requests: RequestsBilled { read_row: r2_class_b_operations, write_row: r2_class_a_operations },
-  quoted_basis: ByteBasisUnstated,
+  storage_rows: [extdeps.pricing.object_storage.r2_standard],
+  egress_rows: [extdeps.pricing.object_storage.r2_egress_free],
+  requests: gunbc.econ.scm_serving_model.RequestsBilled { read_row: extdeps.pricing.object_storage.r2_class_b_operations, write_row: extdeps.pricing.object_storage.r2_class_a_operations },
+  quoted_basis: extdeps.pricing.object_storage.ByteBasisUnstated,
 }
 
-data wasabi_quote: ProviderQuote = ProviderQuote {
-  vendor: Wasabi,
+data wasabi_quote: gunbc.econ.scm_serving_model.ProviderQuote = gunbc.econ.scm_serving_model.ProviderQuote {
+  vendor: extdeps.pricing.object_storage.Wasabi,
   quote_label: "Wasabi Hot Cloud Storage (pay as you go)",
-  storage_rows: [wasabi_hot_storage],
-  egress_rows: [wasabi_egress_free],
-  requests: RequestsIncludedAtNoCharge { terms: "No fees for egress or API requests." },
-  quoted_basis: ByteBasisUnstated,
+  storage_rows: [extdeps.pricing.object_storage.wasabi_hot_storage],
+  egress_rows: [extdeps.pricing.object_storage.wasabi_egress_free],
+  requests: gunbc.econ.scm_serving_model.RequestsIncludedAtNoCharge { terms: "No fees for egress or API requests." },
+  quoted_basis: extdeps.pricing.object_storage.ByteBasisUnstated,
 }
 
-data storj_quote: ProviderQuote = ProviderQuote {
-  vendor: Storj,
+data storj_quote: gunbc.econ.scm_serving_model.ProviderQuote = gunbc.econ.scm_serving_model.ProviderQuote {
+  vendor: extdeps.pricing.object_storage.Storj,
   quote_label: "Storj Standard (distributed)",
-  storage_rows: [storj_standard_storage],
-  egress_rows: [storj_egress],
-  requests: RequestsIncludedAtNoCharge { terms: "No API fees." },
-  quoted_basis: ByteBasisUnstated,
+  storage_rows: [extdeps.pricing.object_storage.storj_standard_storage],
+  egress_rows: [extdeps.pricing.object_storage.storj_egress],
+  requests: gunbc.econ.scm_serving_model.RequestsIncludedAtNoCharge { terms: "No API fees." },
+  quoted_basis: extdeps.pricing.object_storage.ByteBasisUnstated,
 }
 
-fn total_at(quote: ProviderQuote, users: Nat) -> Nat? {
-  quote_total_micros(
-    result: quote_provider_monthly(
-      profile: profile_at_user_count(profile: matrix_profile, user_count: users),
+fn total_at(quote: gunbc.econ.scm_serving_model.ProviderQuote, users: std.nat.Nat) -> std.nat.Nat? {
+  gunbc.econ.scm_serving_model.quote_total_micros(
+    result: gunbc.econ.scm_serving_model.quote_provider_monthly(
+      profile: gunbc.econ.scm_serving_model.profile_at_user_count(profile: matrix_profile, user_count: users),
       quote: quote,
       assumption: matrix_basis_assumption,
     )
   )
 }
 
-fn w_total_equals(quote: ProviderQuote, users: Nat, expected_micros: Nat) -> Bool {
+fn w_total_equals(quote: gunbc.econ.scm_serving_model.ProviderQuote, users: std.nat.Nat, expected_micros: std.nat.Nat) -> Bool {
   match total_at(quote: quote, users: users) {
     Present { value: t } => t == expected_micros
     _ => false
@@ -153,23 +89,23 @@ fn w_total_equals(quote: ProviderQuote, users: Nat, expected_micros: Nat) -> Boo
 
 test fn w_progressive_fold_applies_each_band_to_its_own_slice() -> Bool {
   let ladder = [
-    RateTier { lower_bound_units: 0, rate_micros: 100 },
-    RateTier { lower_bound_units: 10, rate_micros: 50 },
-    RateTier { lower_bound_units: 20, rate_micros: 10 },
+    gunbc.econ.scm_serving_model.RateTier { lower_bound_units: 0, rate_micros: 100 },
+    gunbc.econ.scm_serving_model.RateTier { lower_bound_units: 10, rate_micros: 50 },
+    gunbc.econ.scm_serving_model.RateTier { lower_bound_units: 20, rate_micros: 10 },
   ]
-  (progressive_cost(units: 5, tiers: ladder) == 500)
-    && (progressive_cost(units: 10, tiers: ladder) == 1000)
-    && (progressive_cost(units: 15, tiers: ladder) == 1250)
-    && (progressive_cost(units: 25, tiers: ladder) == 1550)
+  (gunbc.econ.scm_serving_model.progressive_cost(units: 5, tiers: ladder) == 500)
+    && (gunbc.econ.scm_serving_model.progressive_cost(units: 10, tiers: ladder) == 1000)
+    && (gunbc.econ.scm_serving_model.progressive_cost(units: 15, tiers: ladder) == 1250)
+    && (gunbc.econ.scm_serving_model.progressive_cost(units: 25, tiers: ladder) == 1550)
 }
 
 test fn w_red_flat_rate_would_overstate_at_the_top_band() -> Bool {
   let ladder = [
-    RateTier { lower_bound_units: 0, rate_micros: 100 },
-    RateTier { lower_bound_units: 10, rate_micros: 50 },
+    gunbc.econ.scm_serving_model.RateTier { lower_bound_units: 0, rate_micros: 100 },
+    gunbc.econ.scm_serving_model.RateTier { lower_bound_units: 10, rate_micros: 50 },
   ]
-  !(progressive_cost(units: 20, tiers: ladder) == (20 * 100))
-    && (progressive_cost(units: 20, tiers: ladder) == 1500)
+  !(gunbc.econ.scm_serving_model.progressive_cost(units: 20, tiers: ladder) == (20 * 100))
+    && (gunbc.econ.scm_serving_model.progressive_cost(units: 20, tiers: ladder) == 1500)
 }
 
 test fn w_matrix_10k_users() -> Bool {
@@ -229,46 +165,46 @@ test fn w_redundancy_ladder_is_priced_within_one_vendor() -> Bool {
 }
 
 test fn w_geo_redundancy_requirement_admits_azure_gzrs() -> Bool {
-  match evaluate_reliability(
-    row: azure_hot_gzrs_tier0,
-    req: ReliabilityRequirement { min_durability_nines: 0, min_redundancy: MultiRegion },
+  match extdeps.pricing.object_storage.evaluate_reliability(
+    row: extdeps.pricing.object_storage.azure_hot_gzrs_tier0,
+    req: (extdeps.pricing.object_storage.ReliabilityRequirement { min_durability_nines: 0, min_redundancy: extdeps.pricing.object_storage.MultiRegion }),
   ) {
-    MeetsRequirement => true
+    extdeps.pricing.object_storage.MeetsRequirement => true
     _ => false
   }
 }
 
 test fn w_geo_redundancy_requirement_fails_locally_redundant() -> Bool {
-  match evaluate_reliability(
-    row: azure_hot_lrs_tier0,
-    req: ReliabilityRequirement { min_durability_nines: 0, min_redundancy: MultiRegion },
+  match extdeps.pricing.object_storage.evaluate_reliability(
+    row: extdeps.pricing.object_storage.azure_hot_lrs_tier0,
+    req: (extdeps.pricing.object_storage.ReliabilityRequirement { min_durability_nines: 0, min_redundancy: extdeps.pricing.object_storage.MultiRegion }),
   ) {
-    FailsRequirement { axis: a } => a == "redundancy"
+    extdeps.pricing.object_storage.FailsRequirement { axis: a } => a == "redundancy"
     _ => false
   }
 }
 
 test fn w_unstated_redundancy_is_unknown_never_a_pass() -> Bool {
-  match evaluate_reliability(
-    row: r2_standard,
-    req: ReliabilityRequirement { min_durability_nines: 0, min_redundancy: MultiFacilityOneRegion },
+  match extdeps.pricing.object_storage.evaluate_reliability(
+    row: extdeps.pricing.object_storage.r2_standard,
+    req: (extdeps.pricing.object_storage.ReliabilityRequirement { min_durability_nines: 0, min_redundancy: extdeps.pricing.object_storage.MultiFacilityOneRegion }),
   ) {
-    RequirementUnknown { unstated_axis: a } => a == "redundancy"
+    extdeps.pricing.object_storage.RequirementUnknown { unstated_axis: a } => a == "redundancy"
     _ => false
   }
 }
 
 test fn w_eleven_nines_requirement_is_met_by_s3_and_unknown_for_wasabi() -> Bool {
-  match evaluate_reliability(
-    row: s3_standard_first_50tb,
-    req: ReliabilityRequirement { min_durability_nines: 11, min_redundancy: RedundancyUnstated },
+  match extdeps.pricing.object_storage.evaluate_reliability(
+    row: extdeps.pricing.object_storage.s3_standard_first_50tb,
+    req: (extdeps.pricing.object_storage.ReliabilityRequirement { min_durability_nines: 11, min_redundancy: extdeps.pricing.object_storage.RedundancyUnstated }),
   ) {
-    MeetsRequirement =>
-      match evaluate_reliability(
-        row: wasabi_hot_storage,
-        req: ReliabilityRequirement { min_durability_nines: 11, min_redundancy: RedundancyUnstated },
+    extdeps.pricing.object_storage.MeetsRequirement =>
+      match extdeps.pricing.object_storage.evaluate_reliability(
+        row: extdeps.pricing.object_storage.wasabi_hot_storage,
+        req: (extdeps.pricing.object_storage.ReliabilityRequirement { min_durability_nines: 11, min_redundancy: extdeps.pricing.object_storage.RedundancyUnstated }),
       ) {
-        RequirementUnknown { unstated_axis: a } => a == "durability"
+        extdeps.pricing.object_storage.RequirementUnknown { unstated_axis: a } => a == "durability"
         _ => false
       }
     _ => false
@@ -276,11 +212,11 @@ test fn w_eleven_nines_requirement_is_met_by_s3_and_unknown_for_wasabi() -> Bool
 }
 
 test fn w_red_twelve_nines_fails_an_eleven_nines_row() -> Bool {
-  match evaluate_reliability(
-    row: s3_standard_first_50tb,
-    req: ReliabilityRequirement { min_durability_nines: 12, min_redundancy: RedundancyUnstated },
+  match extdeps.pricing.object_storage.evaluate_reliability(
+    row: extdeps.pricing.object_storage.s3_standard_first_50tb,
+    req: (extdeps.pricing.object_storage.ReliabilityRequirement { min_durability_nines: 12, min_redundancy: extdeps.pricing.object_storage.RedundancyUnstated }),
   ) {
-    FailsRequirement { axis: a } => a == "durability"
+    extdeps.pricing.object_storage.FailsRequirement { axis: a } => a == "durability"
     _ => false
   }
 }

@@ -1,23 +1,16 @@
 module extdeps.tcgplayer.tcgplayer
 
-import std.types { NonEmptyStr, AuthScheme, Secret }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.tcgplayer.com/docs/getting-started"
   }
 }
 
-data production_api_base: NonEmptyStr = "https://api.tcgplayer.com"
+data production_api_base: std.types.NonEmptyStr = "https://api.tcgplayer.com"
 
-data api_contract_version: NonEmptyStr = "v1.39.0"
+data api_contract_version: std.types.NonEmptyStr = "v1.39.0"
 
 data structural_coverage_gap_versioned_paths: List<String> = [
   "upstream resource paths accept an optional /[VERSION]/ prefix (current v1.39.0); the modeled",
@@ -32,7 +25,7 @@ type TcgplayerTokenResponse {
   userName: String?
 }
 
-data structural_coverage_gap_token_response_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_token_response_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "TcgplayerTokenResponse" },
@@ -48,7 +41,7 @@ type TcgplayerErrorEnvelope {
   errors: List<String>
 }
 
-data client_credentials_grant_type: NonEmptyStr = "client_credentials"
+data client_credentials_grant_type: std.types.NonEmptyStr = "client_credentials"
 
 service tcgplayer.Auth {
   config {
@@ -56,7 +49,7 @@ service tcgplayer.Auth {
   }
 
   operation MintBearerToken {
-    requires Network
+    requires std.resources.Network
     input {
       client_id: String
       client_secret: Secret

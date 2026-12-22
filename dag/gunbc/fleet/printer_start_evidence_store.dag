@@ -1,29 +1,22 @@
 module gunbc.fleet.printer_start_evidence_store
 
-import std.types { String, NonEmptyStr, Int, Bool }
-import std.algebra { string_contains }
-import gunbc.durable_create_once { create_once_record, CreateOnceRecording, CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused, directory_admission, DirectoryAdmitted, DirectoryNotAdmitted }
-import gunbc.host_state_root { HostStateTree }
-import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgid, DeclaredDirectoryMode }
-import gunbc.owned_directory { OwnedDirectoryTarget }
-import gunbc.fleet.printer_workflow_artifact { printer_starts_member_path, printer_state_directory, printer_starts_legacy_scan, PrinterStartsClean, PrinterStartsLegacyEntries, PrinterStartsUnreadable }
 
-type StartEvidenceDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type StartEvidenceDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data start_evidence_slots: StartEvidenceDeclaration = StartEvidenceDeclaration {
-  member: "start-evidence" as NonEmptyStr,
-  mode: DirectoryOwnerGroupWritableSetgid,
+  member: "start-evidence" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid,
 }
 
 data start_evidence_legacy_marker: String = ".claimed.after-start-"
 
-fn start_evidence_path(tree: HostStateTree) -> NonEmptyStr { printer_starts_member_path(tree: tree, member: start_evidence_slots.member) }
+fn start_evidence_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr { gunbc.fleet.printer_workflow_artifact.printer_starts_member_path(tree: tree, member: start_evidence_slots.member) }
 
-fn start_evidence_directory_target(tree: HostStateTree) -> OwnedDirectoryTarget {
-  printer_state_directory(member: start_evidence_slots.member as String, path: start_evidence_path(tree: tree), mode: start_evidence_slots.mode)
+fn start_evidence_directory_target(tree: gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: start_evidence_slots.member as String, path: start_evidence_path(tree: tree), mode: start_evidence_slots.mode)
 }
 
-fn start_evidence_legacy_entry(name: String) -> Bool { string_contains(s: name, pattern: start_evidence_legacy_marker) }
+fn start_evidence_legacy_entry(name: String) -> Bool { std.algebra.string_contains(s: name, pattern: start_evidence_legacy_marker) }
 
 fn start_evidence_name_from_legacy(name: String) -> String? {
   let parts = split(s: name, delimiter: start_evidence_legacy_marker)
@@ -37,24 +30,24 @@ fn start_evidence_name_from_legacy(name: String) -> String? {
   }
 }
 
-type StartEvidenceStore sole_constructor { root: NonEmptyStr }
+type StartEvidenceStore sole_constructor { root: std.types.NonEmptyStr }
 
 type StartEvidenceStoreReading = StartEvidenceStoreReady { store: StartEvidenceStore } | StartEvidenceStoreUnready { detail: String }
 
-fn start_evidence_store(tree: HostStateTree) -> StartEvidenceStoreReading {
-  match printer_starts_legacy_scan(tree: tree, owns: n => start_evidence_legacy_entry(name: n)) {
-    PrinterStartsUnreadable { detail: d } => StartEvidenceStoreUnready { detail: d }
-    PrinterStartsLegacyEntries { names: n } => StartEvidenceStoreUnready { detail: join(["printer-starts still holds legacy after-start evidence (", join(n, ", "), "); the flat layout is retired, so these entries must be removed by hand"], "") }
-    PrinterStartsClean => {
+fn start_evidence_store(tree: gunbc.host_state_root.HostStateTree) -> StartEvidenceStoreReading {
+  match gunbc.fleet.printer_workflow_artifact.printer_starts_legacy_scan(tree: tree, owns: n => start_evidence_legacy_entry(name: n)) {
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsUnreadable { detail: d } => StartEvidenceStoreUnready { detail: d }
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsLegacyEntries { names: n } => StartEvidenceStoreUnready { detail: join(["printer-starts still holds legacy after-start evidence (", join(n, ", "), "); the flat layout is retired, so these entries must be removed by hand"], "") }
+    gunbc.fleet.printer_workflow_artifact.PrinterStartsClean => {
       let root = start_evidence_path(tree: tree)
-      match directory_admission(directory: root as String, label: "start-evidence directory") {
-        DirectoryNotAdmitted { detail: d } => StartEvidenceStoreUnready { detail: d }
-        DirectoryAdmitted => StartEvidenceStoreReady { store: StartEvidenceStore { root: root } }
+      match gunbc.durable_create_once.directory_admission(directory: root as String, label: "start-evidence directory") {
+        gunbc.durable_create_once.DirectoryNotAdmitted { detail: d } => StartEvidenceStoreUnready { detail: d }
+        gunbc.durable_create_once.DirectoryAdmitted => StartEvidenceStoreReady { store: StartEvidenceStore { root: root } }
       }
     }
   }
 }
 
-fn start_evidence_record(store: StartEvidenceStore, claim_key: NonEmptyStr, read: Int, content: String) -> CreateOnceRecording {
-  create_once_record(path: join([store.root as String, "/", claim_key as String, ".after-start-", to_string(read), ".json"], ""), content: content)
+fn start_evidence_record(store: StartEvidenceStore, claim_key: std.types.NonEmptyStr, read: Int, content: String) -> gunbc.durable_create_once.CreateOnceRecording {
+  gunbc.durable_create_once.create_once_record(path: join([store.root as String, "/", claim_key as String, ".after-start-", to_string(read), ".json"], ""), content: content)
 }

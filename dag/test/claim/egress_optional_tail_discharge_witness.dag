@@ -1,25 +1,19 @@
 module test.claim.egress_optional_tail_discharge_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_permit_scope { HostCancellationUnobserved }
-import gunbc.compile_permit_scope_observe { observe_host_compile_cancellation_for_fleet_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_5b57b9 }
-import gunbc.fleet.fleet_show_effective_read { fleet_host_ssh_transport }
-import gunbc.host.host_effect { SshShell }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_row19_absent_transport_yields_typed_refusal() -> Bool {
-  match observe_host_compile_cancellation_for_fleet_host(host: operator_host_5b57b9) {
-    HostCancellationUnobserved { host: h, cause: c } =>
+  match gunbc.compile_permit_scope_observe.observe_host_compile_cancellation_for_fleet_host(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    gunbc.compile_permit_scope.HostCancellationUnobserved { host: h, cause: c } =>
       ((h as String) == "srv9") && ((c as String) == "no fleet_host_ssh_transport for this host")
     _ => false
   }
 }
 
 test fn w_row19_present_transport_positive_control() -> Bool {
-  match fleet_host_ssh_transport(host: operator_host_srv3) {
-    Present { value: SshShell { ssh_host: h } } => (h as String) == "srv3"
+  match gunbc.fleet.fleet_show_effective_read.fleet_host_ssh_transport(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+    Present { value: gunbc.host.host_effect.SshShell { ssh_host: h } } => (h as String) == "srv3"
     _ => false
   }
 }

@@ -1,25 +1,5 @@
 module gunbc.srv1_tasks_preapply_observation
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.host.host_effect { LocalShell }
-import std.types { String, NonEmptyStr, Bool, List }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.host.host_converge { runner_instance_glob }
-import gunbc.host.host_converge_slice1 {
-  host_converge_slice1_enumerate_units,
-  host_converge_slice1_read_tasks_max_raw,
-  host_converge_slice1_read_tasks_current_raw,
-}
-import gunbc.systemctl_show_read {
-  systemctl_show_property_read,
-  SystemdPropertyCapture,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-}
-import extdeps.systemd { ControlGroup }
-import extdeps.linux.procfs { ProcSelfCgroup, procfs_path_literal }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 
 data srv1_tasks_preapply_cgroupfs_root: String = "/sys/fs/cgroup"
 
@@ -30,7 +10,7 @@ type Srv1TasksAncestorRead {
 
 type Srv1TasksUnitObservation
   = Srv1TasksUnitObserved {
-      unit: NonEmptyStr
+      unit: std.types.NonEmptyStr
       tasks_max_effective: String
       tasks_current: String
       control_group: String
@@ -38,14 +18,14 @@ type Srv1TasksUnitObservation
       pids_current_raw: String
       ancestor: Srv1TasksAncestorRead
     }
-  | Srv1TasksUnitObservationRefused { unit: NonEmptyStr, cause: String }
+  | Srv1TasksUnitObservationRefused { unit: std.types.NonEmptyStr, cause: String }
 
 type Srv1TasksPreApplyReceipt
   = Srv1TasksPreApplyObserved {
       host: String
       desired_tasks_max: String
       observer_cgroup_membership: String
-      units: List<Srv1TasksUnitObservation>
+      units: std.types.List<Srv1TasksUnitObservation>
     }
   | Srv1TasksPreApplyRefused { cause: String }
 
@@ -62,13 +42,13 @@ fn read_pids_file(control_group: String, leaf: String) -> String {
   filesystem_read(path: join([srv1_tasks_preapply_cgroupfs_root, control_group, "/", leaf], "")).content
 }
 
-fn observe_unit_tasks(unit: NonEmptyStr) -> Srv1TasksUnitObservation {
-  match host_converge_slice1_read_tasks_max_raw(unit: unit) {
+fn observe_unit_tasks(unit: std.types.NonEmptyStr) -> Srv1TasksUnitObservation {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_read_tasks_max_raw(unit: unit) {
     Present { value: tmax } =>
-      match host_converge_slice1_read_tasks_current_raw(unit: unit) {
+      match gunbc.host.host_converge_slice1.host_converge_slice1_read_tasks_current_raw(unit: unit) {
         Present { value: tcur } =>
-          match systemctl_show_property_read(transport: LocalShell, unit: unit, property: ControlGroup) {
-            SystemdPropertyCaptured { value: cg } =>
+          match gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: extdeps.systemd.ControlGroup) {
+            gunbc.systemctl_show_read.SystemdPropertyCaptured { value: cg } =>
               if cg == "" {
                 Srv1TasksUnitObservationRefused { unit: unit, cause: "ControlGroup read returned empty — cannot locate cgroupfs pids files" }
               } else {
@@ -85,9 +65,9 @@ fn observe_unit_tasks(unit: NonEmptyStr) -> Srv1TasksUnitObservation {
                   },
                 }
               }
-            SystemdPropertyBlank =>
+            gunbc.systemctl_show_read.SystemdPropertyBlank =>
               Srv1TasksUnitObservationRefused { unit: unit, cause: "ControlGroup read returned empty — cannot locate cgroupfs pids files" }
-            SystemdPropertyCaptureRefused { reason: why } =>
+            gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: why } =>
               Srv1TasksUnitObservationRefused { unit: unit, cause: join(["ControlGroup read refused: ", why], "") }
           }
         Absent => Srv1TasksUnitObservationRefused { unit: unit, cause: "TasksCurrent read refused" }
@@ -97,15 +77,15 @@ fn observe_unit_tasks(unit: NonEmptyStr) -> Srv1TasksUnitObservation {
 }
 
 fn observe_srv1_tasks_preapply() -> Srv1TasksPreApplyReceipt {
-  match host_converge_slice1_enumerate_units(instance_glob: runner_instance_glob(host: "srv1")) {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_enumerate_units(instance_glob: gunbc.host.host_converge.runner_instance_glob(host: "srv1")) {
     Present { value: units } =>
       if length(units) == 0 {
         Srv1TasksPreApplyRefused { cause: "unit enumeration returned zero actions-runner@srv1-* units — refusing an empty observation rather than reporting a vacuous receipt" }
       } else {
         Srv1TasksPreApplyObserved {
           host: "srv1",
-          desired_tasks_max: to_string(gunbc_runner_slot_desired().tasks_max),
-          observer_cgroup_membership: filesystem_read(path: procfs_path_literal(p: ProcSelfCgroup) as String).content,
+          desired_tasks_max: to_string(gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().tasks_max),
+          observer_cgroup_membership: filesystem_read(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfCgroup) as String).content,
           units: map(units, u => observe_unit_tasks(unit: u)),
         }
       }
@@ -115,15 +95,15 @@ fn observe_srv1_tasks_preapply() -> Srv1TasksPreApplyReceipt {
 
 data srv1_tasks_preapply_receipt_path: String = "target/srv1-tasks-preapply-receipt.txt"
 
-fn observe_srv1_tasks_preapply_wet() -> ProcessExit {
+fn observe_srv1_tasks_preapply_wet() -> std.process.ProcessExit {
   let receipt = observe_srv1_tasks_preapply()
-  let w = Filesystem.Write(path: srv1_tasks_preapply_receipt_path, content: to_string(receipt))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: srv1_tasks_preapply_receipt_path, content: to_string(receipt))
   if !w.success {
-    exit_failure(reason: join(["receipt write failed: ", w.error], ""))
+    std.process.exit_failure(reason: join(["receipt write failed: ", w.error], ""))
   } else {
     match receipt {
-      Srv1TasksPreApplyObserved { host: _, desired_tasks_max: _, observer_cgroup_membership: _, units: _ } => ExitSuccess
-      Srv1TasksPreApplyRefused { cause: why } => exit_failure(reason: why)
+      Srv1TasksPreApplyObserved { host: _, desired_tasks_max: _, observer_cgroup_membership: _, units: _ } => std.process.ExitSuccess
+      Srv1TasksPreApplyRefused { cause: why } => std.process.exit_failure(reason: why)
     }
   }
 }

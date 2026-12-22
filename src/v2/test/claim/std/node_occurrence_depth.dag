@@ -1,28 +1,24 @@
 module v2.test.claim.std.node_occurrence_depth
 
-import v2.std.node { ComputationNode, Edge, Node, NotADeclaration, Positional, Value, node_same_occurrence, node_synthetic }
-import std.algebra { fold_list, is_empty, length, list_append }
-import std.types { Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn node_chain_releases_at_eight_levels() -> Bool {
   let deep = node_deep_chain(doublings: 3)
-  length(xs: node_depth_levels(doublings: 3)) == 8
-    && !(length(xs: node_depth_levels(doublings: 3)) == 9)
-    && node_same_occurrence(a: deep, b: node_deep_chain(doublings: 3))
-    && !node_same_occurrence(a: deep, b: node_chain_leaf())
+  std.algebra.length(xs: node_depth_levels(doublings: 3)) == 8
+    && !(std.algebra.length(xs: node_depth_levels(doublings: 3)) == 9)
+    && v2.std.node.node_same_occurrence(a: deep, b: node_deep_chain(doublings: 3))
+    && !v2.std.node.node_same_occurrence(a: deep, b: node_chain_leaf())
 }
 
 test fn node_chain_releases_at_65536_levels() -> Bool {
   let deep = node_deep_chain(doublings: 16)
   let also = node_deep_chain(doublings: 16)
   let held = holds_both_chains(doublings: 16, deep: deep, also: also)
-  held == 1 && !is_empty(xs: node_depth_levels(doublings: 16))
+  held == 1 && !std.algebra.is_empty(xs: node_depth_levels(doublings: 16))
 }
 
-fn node_depth_levels(doublings: Int) -> List<Int> {
+fn node_depth_levels(doublings: Int) -> std.types.List<Int> {
   if doublings <= 0 {
     [0]
   } else {
@@ -30,35 +26,35 @@ fn node_depth_levels(doublings: Int) -> List<Int> {
   }
 }
 
-fn node_depth_levels_doubled(doublings: Int, levels: List<Int>) -> List<Int> {
+fn node_depth_levels_doubled(doublings: Int, levels: std.types.List<Int>) -> std.types.List<Int> {
   if doublings <= 0 {
     levels
   } else {
-    node_depth_levels_doubled(doublings: doublings - 1, levels: list_append(left: levels, right: levels))
+    node_depth_levels_doubled(doublings: doublings - 1, levels: std.algebra.list_append(left: levels, right: levels))
   }
 }
 
-fn node_chain_level(child: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Value },
-    children: [Edge { label: Positional, target: child, declaration: NotADeclaration }]
+fn node_chain_level(child: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: child, declaration: v2.std.node.NotADeclaration }]
   )
 }
 
-fn node_chain_leaf() -> Node {
-  node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
+fn node_chain_leaf() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [])
 }
 
-fn node_deep_chain(doublings: Int) -> Node {
-  fold_list(
+fn node_deep_chain(doublings: Int) -> v2.std.node.Node {
+  std.algebra.fold_list(
     xs: node_depth_levels(doublings: doublings),
     empty: node_chain_leaf(),
     cons: fn(acc, item) { node_chain_level(child: acc) }
   )
 }
 
-fn holds_both_chains(doublings: Int, deep: Node, also: Node) -> Int {
-  if is_empty(xs: node_depth_levels(doublings: doublings)) {
+fn holds_both_chains(doublings: Int, deep: v2.std.node.Node, also: v2.std.node.Node) -> Int {
+  if std.algebra.is_empty(xs: node_depth_levels(doublings: doublings)) {
     0
   } else {
     1

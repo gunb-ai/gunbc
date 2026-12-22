@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.a_step_binds_env_from_a_step_output_its_condition_can_skip
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data a_step_binds_env_from_a_step_output_its_condition_can_skip: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_step_binds_env_from_a_step_output_its_condition_can_skip" as NonEmptyStr,
+data a_step_binds_env_from_a_step_output_its_condition_can_skip: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_step_binds_env_from_a_step_output_its_condition_can_skip" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: BlockerClassUnstated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "a step's env binds ${{ steps.<id>.outputs.<name> }} where the producing step carries a condition the CONSUMER's position does not imply: when that condition is false the producer is skipped, the expression resolves to the EMPTY STRING (GitHub Actions does not fail the binding), and the consumer runs with a silently-empty credential. Detection lives only inside the consumer, so the failure surfaces as the consumer's own typed refusal -- correct fail-closed behaviour, but the workflow itself stays green up to that point, and a consumer that does NOT refuse turns the empty string into a wrong-behaving run. The defect is a missing proof: the emit never checked that the producer's condition is implied-live at the consumer's position.",

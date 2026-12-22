@@ -1,28 +1,19 @@
 module extdeps.power.types
 
-import std.types { NonEmptyStr, Int, List }
-import std.measure { Volt, Ampere, Millimeter, RackUnit, Watt }
-import extdeps.power.eighty_plus { EfficiencyRating }
-import extdeps.cybenetics.psu_efficiency { CybeneticsEtaLevel, CybeneticsEtaInput }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Power_distribution_unit"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.power.types",
       decl_name: "PduCatalogRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -30,24 +21,24 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type PduCatalogRow {
-  model_family: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  rack_units: RackUnit
-  nominal_supply_voltage: Volt
-  rated_current: Ampere
+  model_family: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  rack_units: std.measure.RackUnit
+  nominal_supply_voltage: std.measure.Volt
+  rated_current: std.measure.Ampere
   outlet_count: Int
   front_outlet_count: Int
   rear_outlet_count: Int
-  cord_length: Millimeter
+  cord_length: std.measure.Millimeter
 }
 
 type PowerSupplyCatalogRow {
-  model: NonEmptyStr
-  manufacturer: Vendor<Hardware>
-  rated_output: Watt
-  efficiency_certifications: List<PsuEfficiencyCertification>
+  model: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  rated_output: std.measure.Watt
+  efficiency_certifications: std.types.List<PsuEfficiencyCertification>
 }
 
 type PsuEfficiencyCertification
-  = EightyPlusCertified { level: EfficiencyRating }
-  | CybeneticsEtaCertified { level: CybeneticsEtaLevel, input: CybeneticsEtaInput, standing: CitedFigureStanding }
+  = EightyPlusCertified { level: extdeps.power.eighty_plus.EfficiencyRating }
+  | CybeneticsEtaCertified { level: extdeps.cybenetics.psu_efficiency.CybeneticsEtaLevel, input: extdeps.cybenetics.psu_efficiency.CybeneticsEtaInput, standing: extdeps.external_authority.CitedFigureStanding }

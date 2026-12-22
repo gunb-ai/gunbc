@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.sandboxed_worker_runs_as_account_whose_groups_reach_root
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data sandboxed_worker_runs_as_account_whose_groups_reach_root: RecurringFailureMode = RecurringFailureMode {
-  identity: "sandboxed_worker_runs_as_account_whose_groups_reach_root" as NonEmptyStr,
+data sandboxed_worker_runs_as_account_whose_groups_reach_root: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "sandboxed_worker_runs_as_account_whose_groups_reach_root" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: BlockerClassUnstated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "INVALID STATE: a dispatched worker, which executes model-driven actions and candidate code, runs as the instance host account, and that account is in groups docker and lxd (and has NOPASSWD sudo). DISTINGUISHING FACT: NoNewPrivileges, RestrictSUIDSGID and an empty CapabilityBoundingSet close the sudo route but not asking a root daemon over its unix socket; ProtectSystem and ProtectHome do not block connect(). HARM: prompt injection through repo content reaches root on srv1, hence prod services and every custody file under /etc. Latent, not an observed incident.",
@@ -21,8 +18,8 @@ data sandboxed_worker_runs_as_account_whose_groups_reach_root: RecurringFailureM
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.compute.unit_bounds", decl_name: "worker_root_equivalent_socket_paths"),
-    decl_ref(module_path: "test.claim.roadmap.worker_root_equivalent_socket_witness", decl_name: "the_worker_unit_denies_the_docker_and_lxd_sockets"),
-    decl_ref(module_path: "gunbc.rung_drop.worker_root_equivalent_socket_denylist", decl_name: "worker_root_equivalent_socket_denylist"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.unit_bounds", decl_name: "worker_root_equivalent_socket_paths"),
+    std.decl_ref.decl_ref(module_path: "test.claim.roadmap.worker_root_equivalent_socket_witness", decl_name: "the_worker_unit_denies_the_docker_and_lxd_sockets"),
+    std.decl_ref.decl_ref(module_path: "gunbc.rung_drop.worker_root_equivalent_socket_denylist", decl_name: "worker_root_equivalent_socket_denylist"),
   ],
 }

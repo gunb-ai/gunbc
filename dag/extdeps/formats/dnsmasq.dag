@@ -1,40 +1,28 @@
 module extdeps.formats.dnsmasq
 
-import std.types { Int, String, List, Bool, NonEmptyStr }
-import std.algebra { trim, string_contains }
-import std.list { first_where }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt, ExternalModelScope, ExternalSubjectRef }
-import std.layout {
-  Doc,
-  LayoutProtocol,
-  doc_concat, doc_line_of,
-  render
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "thekelleys.org.uk/dnsmasq/docs/dnsmasq.conf.example"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.formats.dnsmasq",
       decl_name: "DnsmasqDirective",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data dnsmasq_man_page_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dnsmasq_man_page_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html"
   }
 }
@@ -58,12 +46,12 @@ type DnsmasqDirective =
   | DnsmasqDhcpOptionForceTag { tag: String, option: String, value: String }
   | DnsmasqDhcpHostSetTag { mac: String, tag: String }
   | DnsmasqDhcpMacSetTag { mac: String, tag: String }
-  | DnsmasqPxeServiceTags { first_tag: String, more_tags: List<DnsmasqTagMatch>, client_system_type: Int, menu_text: String, basename: String, server_address: String }
+  | DnsmasqPxeServiceTags { first_tag: String, more_tags: std.types.List<DnsmasqTagMatch>, client_system_type: Int, menu_text: String, basename: String, server_address: String }
   | DnsmasqLogDhcp
   | DnsmasqEnableTftp
   | DnsmasqTftpRoot { path: String }
 
-data dnsmasq_protocol: LayoutProtocol = LayoutProtocol { indent_unit: "" }
+data dnsmasq_protocol: std.layout.LayoutProtocol = std.layout.LayoutProtocol { indent_unit: "" }
 
 fn dnsmasq_directive_line(d: DnsmasqDirective) -> String {
   match d {
@@ -90,12 +78,12 @@ fn dnsmasq_directive_line(d: DnsmasqDirective) -> String {
   }
 }
 
-fn dnsmasq_to_doc(directives: List<DnsmasqDirective>) -> Doc {
-  doc_concat(parts: map(directives, d => doc_line_of(text: dnsmasq_directive_line(d: d))))
+fn dnsmasq_to_doc(directives: std.types.List<DnsmasqDirective>) -> std.layout.Doc {
+  std.layout.doc_concat(parts: map(directives, d => std.layout.doc_line_of(text: dnsmasq_directive_line(d: d))))
 }
 
-fn serialize_dnsmasq(directives: List<DnsmasqDirective>) -> String {
-  render(doc: dnsmasq_to_doc(directives: directives), proto: dnsmasq_protocol)
+fn serialize_dnsmasq(directives: std.types.List<DnsmasqDirective>) -> String {
+  std.layout.render(doc: dnsmasq_to_doc(directives: directives), proto: dnsmasq_protocol)
 }
 
 type DnsmasqProxyBootStanding
@@ -104,9 +92,9 @@ type DnsmasqProxyBootStanding
   | DnsmasqNotProxyMode
 
 fn dnsmasq_proxy_boot_standing(config: String) -> DnsmasqProxyBootStanding {
-  let lines = map(split(s: config, delimiter: "\n"), l => trim(s: l))
+  let lines = map(split(s: config, delimiter: "\n"), l => std.algebra.trim(s: l))
   if any(lines, l => starts_with(s: l, prefix: "dhcp-range=") && ends_with(s: l, suffix: ",proxy")) {
-    match first_where(xs: lines, keep: l => starts_with(s: l, prefix: "dhcp-boot=")) {
+    match std.list.first_where(xs: lines, keep: l => starts_with(s: l, prefix: "dhcp-boot=")) {
       Present { value: l } => DnsmasqProxyBootIgnoredDhcpBoot { line: l }
       Absent => DnsmasqProxyBootByPxeService
     }
@@ -115,48 +103,48 @@ fn dnsmasq_proxy_boot_standing(config: String) -> DnsmasqProxyBootStanding {
   }
 }
 
-data dnsmasq_log_dhcp_line_shape_standing: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+data dnsmasq_log_dhcp_line_shape_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "git.thekelleys.org.uk/git/dnsmasq.git/tree/src/rfc2131.c?h=v2.90"
     }
   }
 }
 
-data dnsmasq_log_dhcp_installed_version_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "read the dnsmasq package version installed on srv4 (dnsmasq --version) and compare log_packet in src/rfc2131.c at that tag with v2.90; until then the layout is v2.90's, not srv4's" as NonEmptyStr
+data dnsmasq_log_dhcp_installed_version_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "read the dnsmasq package version installed on srv4 (dnsmasq --version) and compare log_packet in src/rfc2131.c at that tag with v2.90; until then the layout is v2.90's, not srv4's" as std.types.NonEmptyStr
 }
 
-data dnsmasq_log_dhcp_request_markers: List<String> = ["DHCPDISCOVER(", "DHCPREQUEST(", "DHCPINFORM(", "PXE("]
+data dnsmasq_log_dhcp_request_markers: std.types.List<String> = ["DHCPDISCOVER(", "DHCPREQUEST(", "DHCPINFORM(", "PXE("]
 
 data dnsmasq_log_pxe_vendor_class_marker: String = "vendor class: PXEClient"
 
 fn dnsmasq_log_line_is_dhcp_request(line: String) -> Bool {
-  dnsmasq_log_dhcp_request_markers |> any(m => string_contains(s: line, pattern: m))
+  dnsmasq_log_dhcp_request_markers |> any(m => std.algebra.string_contains(s: line, pattern: m))
 }
 
 fn dnsmasq_log_line_is_pxe_vendor_class(line: String) -> Bool {
-  string_contains(s: line, pattern: dnsmasq_log_pxe_vendor_class_marker)
+  std.algebra.string_contains(s: line, pattern: dnsmasq_log_pxe_vendor_class_marker)
 }
 
-fn dnsmasq_last_or_empty(xs: List<String>) -> String {
+fn dnsmasq_last_or_empty(xs: std.types.List<String>) -> String {
   match xs.last() {
     Absent => ""
     Present { value: w } => w
   }
 }
 
-fn dnsmasq_first_or_empty(xs: List<String>) -> String {
+fn dnsmasq_first_or_empty(xs: std.types.List<String>) -> String {
   match xs.first() {
     Absent => ""
     Present { value: w } => w
   }
 }
 
-fn dnsmasq_log_request_tail_words(line: String) -> List<String>? {
-  let hits = filter(dnsmasq_log_dhcp_request_markers, m => string_contains(s: line, pattern: m))
-  match first_where(xs: hits, keep: m => true) {
+fn dnsmasq_log_request_tail_words(line: String) -> std.types.List<String>? {
+  let hits = filter(dnsmasq_log_dhcp_request_markers, m => std.algebra.string_contains(s: line, pattern: m))
+  match std.list.first_where(xs: hits, keep: m => true) {
     Absent => none
     Present { value: marker } =>
       if length(xs: hits) != 1 {
@@ -166,11 +154,11 @@ fn dnsmasq_log_request_tail_words(line: String) -> List<String>? {
         if length(xs: after_marker) != 2 {
           none
         } else {
-          let iface_and_tail = split(s: trim(s: dnsmasq_last_or_empty(xs: after_marker)), delimiter: ")")
+          let iface_and_tail = split(s: std.algebra.trim(s: dnsmasq_last_or_empty(xs: after_marker)), delimiter: ")")
           if length(xs: iface_and_tail) != 2 || dnsmasq_first_or_empty(xs: iface_and_tail) == "" {
             none
           } else {
-            Present { value: filter(split(s: trim(s: dnsmasq_last_or_empty(xs: iface_and_tail)), delimiter: " "), w => w != "") }
+            Present { value: filter(split(s: std.algebra.trim(s: dnsmasq_last_or_empty(xs: iface_and_tail)), delimiter: " "), w => w != "") }
           }
         }
       }
@@ -179,16 +167,16 @@ fn dnsmasq_log_request_tail_words(line: String) -> List<String>? {
 
 fn dnsmasq_log_dhcp_line_shape_wire() -> String {
   match dnsmasq_log_dhcp_line_shape_standing {
-    CitedToAuthority { authority: _ } => "CITED dnsmasq v2.90 src/rfc2131.c log_packet; layout `KIND(iface) [ipv4 ]MAC[ one word]`, kinds DHCPDISCOVER/DHCPREQUEST/DHCPINFORM/PXE; any other layout is counted malformed and sampled verbatim, not read"
-    TranscribedUncited { read_obligation: o } => concat("TRANSCRIBED-UNCITED obligation: ", o as String)
-    ObservedByReceipt { observed: _ } => "observed-by-receipt"
+    extdeps.external_authority.CitedToAuthority { authority: _ } => "CITED dnsmasq v2.90 src/rfc2131.c log_packet; layout `KIND(iface) [ipv4 ]MAC[ one word]`, kinds DHCPDISCOVER/DHCPREQUEST/DHCPINFORM/PXE; any other layout is counted malformed and sampled verbatim, not read"
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } => concat("TRANSCRIBED-UNCITED obligation: ", o as String)
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => "observed-by-receipt"
   }
 }
 
 fn dnsmasq_log_dhcp_installed_version_wire() -> String {
   match dnsmasq_log_dhcp_installed_version_standing {
-    CitedToAuthority { authority: _ } => "installed_version=cited"
-    TranscribedUncited { read_obligation: o } => concat("installed_version=UNVERIFIED obligation: ", o as String)
-    ObservedByReceipt { observed: _ } => "installed_version=observed-by-receipt"
+    extdeps.external_authority.CitedToAuthority { authority: _ } => "installed_version=cited"
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } => concat("installed_version=UNVERIFIED obligation: ", o as String)
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => "installed_version=observed-by-receipt"
   }
 }

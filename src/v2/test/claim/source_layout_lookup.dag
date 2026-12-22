@@ -1,176 +1,128 @@
 module v2.test.claim.source_layout_lookup
 
-import std.types { Bool, List }
-import std.coercion { unicode_scalar_fold }
-import v2.std.text { String }
-import std.algebra { for_all, length, list_map }
-import v2.std.cross_tree.import_model { CrossTreeFromTreeNotInRootSet, CrossTreeNamespaceUndeclared, CrossTreeToTreeNotInRootSet, DagTree, V2Tree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderReader, ModuleHeaderRefused, module_header_reader }
-import v2.compiler.parse { PreparedVoidGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.compiler.source_authority {
-  LayoutFileHeader,
-  LayoutHolds,
-  LayoutRefusal,
-  LayoutRefused,
-  DeclaredModuleUnderivable,
-  DuplicateModule,
-  FileNotNamed,
-  ModuleFileAbsent,
-  ModuleFileDerived,
-  ModuleFilePresent,
-  ModuleFileRef,
-  ModuleFileRefused,
-  ModuleHeaderUnreadable,
-  ModuleLineMissing,
-  ModuleNameUnderivable,
-  NamespaceRowWithoutModules,
-  NotAtRulePosition,
-  ReferenceCrossTreeDenied,
-  ReferenceModuleHeaderRefused,
-  ReferenceModuleLineDisagrees,
-  ReferenceModuleLineMissing,
-  ReferenceRefused,
-  ReferenceResolved,
-  ReferenceUnknownModule,
-  SourceStorageLayout,
-  StorageNamespaceRoot,
-  UndeclaredNamespace,
-  layout_check,
-  layout_refusal_text,
-  layout_verdict_holds,
-  layout_verdict_text,
-  module_file,
-  module_file_key,
-  reference_prefixes,
-  resolve_reference_over,
-  source_storage_layout
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn layout() -> SourceStorageLayout {
-  source_storage_layout(
-    namespace_roots: [StorageNamespaceRoot { namespace: "v2", tree: V2Tree {}, elides_namespace: true }],
-    default_tree: DagTree {},
+fn layout() -> v2.compiler.source_authority.SourceStorageLayout {
+  v2.compiler.source_authority.source_storage_layout(
+    namespace_roots: [v2.compiler.source_authority.StorageNamespaceRoot { namespace: "v2", tree: v2.std.cross_tree.import_model.V2Tree {}, elides_namespace: true }],
+    default_tree: v2.std.cross_tree.import_model.DagTree {},
     namespace_rows: ["a", "a.b", "v2", "v2.std", "test.claim"],
     derived_rosters: []
   )
 }
 
-fn header_reader() -> ModuleHeaderReader {
-  module_header_reader(
-    lex: dag_prepared_lex(),
-    grammar: match dag_prepared_grammar() {
-      Accepted { value: prepared, diagnostics: _ } => prepared
-      Rejected { diagnostics: _ } => PreparedVoidGrammar
+fn header_reader() -> v2.compiler.module_header.ModuleHeaderReader {
+  v2.compiler.module_header.module_header_reader(
+    lex: v2.compiler.program_assembly.dag_prepared_lex(),
+    grammar: match v2.compiler.program_assembly.dag_prepared_grammar() {
+      v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => prepared
+      v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.parse.PreparedVoidGrammar
     }
   )
 }
 
-fn dag_file(path: String) -> ModuleFileRef {
-  ModuleFileRef { tree: DagTree {}, relative_path: path }
+fn dag_file(path: String) -> v2.compiler.source_authority.ModuleFileRef {
+  v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: path }
 }
 
-fn v2_file(path: String) -> ModuleFileRef {
-  ModuleFileRef { tree: V2Tree {}, relative_path: path }
+fn v2_file(path: String) -> v2.compiler.source_authority.ModuleFileRef {
+  v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path }
 }
 
 test fn lookup_candidates_are_the_prefixes_longest_first() -> Bool {
-  reference_prefixes(reference: "a.b.c") == ["a.b.c", "a.b", "a"]
+  v2.compiler.source_authority.reference_prefixes(reference: "a.b.c") == ["a.b.c", "a.b", "a"]
 }
 
 test fn lookup_longest_present_prefix_wins() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b.c.d", observed: [
-    ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") },
-    ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" },
-    ModuleFilePresent { file: dag_file(path: "a/b/c.dag"), content: "module a.b.c\n" }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "m", reference: "a.b.c.d", observed: [
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") }),
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }),
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b/c.dag"), content: "module a.b.c\n" })
   ]) {
-    ReferenceResolved { module: named, member: member, file: _, content: _ } => named == "a.b.c" && member == "d"
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceResolved { module: named, member: member, file: _, content: _ } => named == "a.b.c" && member == "d"
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
   }
 }
 
 test fn lookup_absent_prefix_falls_back_to_the_shorter_one() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b.c.d", observed: [
-    ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") },
-    ModuleFileAbsent { file: dag_file(path: "a/b/c.dag") },
-    ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "m", reference: "a.b.c.d", observed: [
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") }),
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a/b/c.dag") }),
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" })
   ]) {
-    ReferenceResolved { module: named, member: member, file: _, content: _ } => named == "a.b" && member == "c.d"
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceResolved { module: named, member: member, file: _, content: _ } => named == "a.b" && member == "c.d"
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
   }
 }
 
 test fn lookup_refused_read_refuses_instead_of_falling_back() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b.c.d", observed: [
-    ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") },
-    ModuleFileRefused { file: dag_file(path: "a/b/c.dag"), cause: "unreadable" },
-    ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "m", reference: "a.b.c.d", observed: [
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a/b/c/d.dag") }),
+    (v2.compiler.source_authority.ModuleFileRefused { file: dag_file(path: "a/b/c.dag"), cause: "unreadable" }),
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" })
   ]) {
-    ReferenceRefused { module: named, file: _, cause: cause } => named == "a.b.c" && cause == "unreadable"
-    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: named, file: _, cause: cause } => named == "a.b.c" && cause == "unreadable"
+    v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
   }
 }
 
 test fn lookup_no_present_file_is_an_unknown_module() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b.c", observed: [
-    ModuleFileAbsent { file: dag_file(path: "a/b/c.dag") },
-    ModuleFileAbsent { file: dag_file(path: "a/b.dag") },
-    ModuleFileAbsent { file: dag_file(path: "a.dag") }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "m", reference: "a.b.c", observed: [
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a/b/c.dag") }),
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a/b.dag") }),
+    (v2.compiler.source_authority.ModuleFileAbsent { file: dag_file(path: "a.dag") })
   ]) {
-    ReferenceUnknownModule { reference: unresolved } => unresolved == "a.b.c"
-    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: unresolved } => unresolved == "a.b.c"
+    v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
   }
 }
 
 test fn lookup_module_line_disagreeing_with_the_request_refuses() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b", observed: [
-    ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "// c\nmodule a.other\n" }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "m", reference: "a.b", observed: [
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "// c\nmodule a.other\n" })
   ]) {
-    ReferenceModuleLineDisagrees { module: named, declared: declared, file: _ } => named == "a.b" && declared == "a.other"
-    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: named, declared: declared, file: _ } => named == "a.b" && declared == "a.other"
+    v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
   }
 }
 
 fn lookup_kind_of(content: String) -> String {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "m", reference: "a.b", observed: [
-    ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: content }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "m", reference: "a.b", observed: [
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: content })
   ]) {
-    ReferenceResolved { module: named, member: _, file: _, content: _ } => concat("resolved:", named)
-    ReferenceModuleLineDisagrees { module: _, declared: declared, file: _ } => concat("disagrees:", declared)
-    ReferenceModuleLineMissing { module: _, file: _ } => "missing"
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => "header-refused"
-    ReferenceUnknownModule { reference: _ } => "unknown"
-    ReferenceRefused { module: _, file: _, cause: _ } => "refused"
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => "denied"
+    v2.compiler.source_authority.ReferenceResolved { module: named, member: _, file: _, content: _ } => concat("resolved:", named)
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: declared, file: _ } => concat("disagrees:", declared)
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => "missing"
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => "header-refused"
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => "unknown"
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => "refused"
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => "denied"
   }
 }
 
@@ -226,7 +178,7 @@ type HeaderCase {
   authored: String
 }
 
-data header_cases: List<HeaderCase> = [
+data header_cases: std.types.List<HeaderCase> = [
   HeaderCase { content: "module a.b\n", authored: "a.b" },
   HeaderCase { content: "module\ta.b\n", authored: "a.b" },
   HeaderCase { content: "module a.b // a.c\n", authored: "a.b" },
@@ -252,47 +204,47 @@ fn case_agrees_with_the_lookup(case: HeaderCase) -> Bool {
 }
 
 test fn header_agreement_accepts_exactly_when_the_parsed_identity_is_the_requested_one() -> Bool {
-  length(xs: header_cases) > 5 && for_all(xs: header_cases, predicate: fn(case) { case_agrees_with_the_lookup(case: case) })
+  std.algebra.length(xs: header_cases) > 5 && std.algebra.for_all(xs: header_cases, predicate: fn(case) { case_agrees_with_the_lookup(case: case) })
 }
 
 test fn lookup_test_to_v2_reference_resolves() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "test.claim.m", reference: "v2.std.text.String", observed: [
-    ModuleFilePresent { file: v2_file(path: "std/text.dag"), content: "module v2.std.text\n" }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.DagTree {}), from_module: "test.claim.m", reference: "v2.std.text.String", observed: [
+    (v2.compiler.source_authority.ModuleFilePresent { file: v2_file(path: "std/text.dag"), content: "module v2.std.text\n" })
   ]) {
-    ReferenceResolved { module: named, member: member, file: file, content: _ } =>
+    v2.compiler.source_authority.ReferenceResolved { module: named, member: member, file: file, content: _ } =>
       named == "v2.std.text" && member == "String" && file.relative_path == "std/text.dag"
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
   }
 }
 
 fn undeclared_namespace_denial_named(lookup: ReferenceLookup, module: String, path: String) -> Bool {
   match lookup {
-    ReferenceCrossTreeDenied { module: named, file: file, reason: reason } =>
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: named, file: file, reason: reason } =>
       named == module
         && file.relative_path == path
         && match reason {
-          CrossTreeNamespaceUndeclared => true
-          CrossTreeToTreeNotInRootSet => false
-          CrossTreeFromTreeNotInRootSet => false
+          v2.std.cross_tree.import_model.CrossTreeNamespaceUndeclared => true
+          v2.std.cross_tree.import_model.CrossTreeToTreeNotInRootSet => false
+          v2.std.cross_tree.import_model.CrossTreeFromTreeNotInRootSet => false
         }
-    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
   }
 }
 
 test fn lookup_undeclared_importer_crossing_to_v2_is_denied_before_any_read() -> Bool {
   undeclared_namespace_denial_named(
-    lookup: resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: DagTree {}, from_module: "undeclared.m", reference: "v2.std.text.String", observed: [
-      ModuleFilePresent { file: v2_file(path: "std/text.dag"), content: "module v2.std.text\n" }
+    lookup: v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: v2.std.cross_tree.import_model.DagTree {}, from_module: "undeclared.m", reference: "v2.std.text.String", observed: [
+      v2.compiler.source_authority.ModuleFilePresent { file: v2_file(path: "std/text.dag"), content: "module v2.std.text\n" }
     ]),
     module: "v2.std.text",
     path: "std/text.dag"
@@ -301,8 +253,8 @@ test fn lookup_undeclared_importer_crossing_to_v2_is_denied_before_any_read() ->
 
 test fn lookup_undeclared_v2_importer_crossing_to_dag_is_denied_before_any_read() -> Bool {
   undeclared_namespace_denial_named(
-    lookup: resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: V2Tree {}, from_module: "v2.undeclared.m", reference: "a.b.f", observed: [
-      ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }
+    lookup: v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: v2.std.cross_tree.import_model.V2Tree {}, from_module: "v2.undeclared.m", reference: "a.b.f", observed: [
+      v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }
     ]),
     module: "a.b",
     path: "a/b.dag"
@@ -310,38 +262,38 @@ test fn lookup_undeclared_v2_importer_crossing_to_dag_is_denied_before_any_read(
 }
 
 test fn lookup_v2_to_dag_reference_is_admitted() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: V2Tree {}, from_module: "v2.m", reference: "a.b.f", observed: [
-    ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.V2Tree {}), from_module: "v2.m", reference: "a.b.f", observed: [
+    (v2.compiler.source_authority.ModuleFilePresent { file: dag_file(path: "a/b.dag"), content: "module a.b\n" })
   ]) {
-    ReferenceResolved { module: named, member: member, file: _, content: _ } => named == "a.b" && member == "f"
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
-    ReferenceUnknownModule { reference: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceResolved { module: named, member: member, file: _, content: _ } => named == "a.b" && member == "f"
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
   }
 }
 
 test fn lookup_elided_namespace_alone_is_not_a_candidate() -> Bool {
-  match resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: V2Tree {}, from_module: "v2.m", reference: "v2.zzz", observed: [
-    ModuleFileAbsent { file: v2_file(path: "zzz.dag") }
+  match v2.compiler.source_authority.resolve_reference_over(reader: header_reader(), layout: layout(), from_tree: (v2.std.cross_tree.import_model.V2Tree {}), from_module: "v2.m", reference: "v2.zzz", observed: [
+    (v2.compiler.source_authority.ModuleFileAbsent { file: v2_file(path: "zzz.dag") })
   ]) {
-    ReferenceUnknownModule { reference: unresolved } => unresolved == "v2.zzz"
-    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
-    ReferenceRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-    ReferenceModuleLineMissing { module: _, file: _ } => false
-    ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceUnknownModule { reference: unresolved } => unresolved == "v2.zzz"
+    v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+    v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
   }
 }
 
-fn header(file: ModuleFileRef, declared: String) -> LayoutFileHeader {
-  LayoutFileHeader { file: file, declared: ModuleHeaderDeclared { module: declared } }
+fn header(file: v2.compiler.source_authority.ModuleFileRef, declared: String) -> v2.compiler.source_authority.LayoutFileHeader {
+  v2.compiler.source_authority.LayoutFileHeader { file: file, declared: v2.compiler.module_header.ModuleHeaderDeclared { module: declared } }
 }
 
-fn good_headers() -> List<LayoutFileHeader> {
+fn good_headers() -> std.types.List<v2.compiler.source_authority.LayoutFileHeader> {
   [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.c"),
     header(file: dag_file(path: "a/b/d.dag"), declared: "a.b.d"),
@@ -349,30 +301,30 @@ fn good_headers() -> List<LayoutFileHeader> {
   ]
 }
 
-fn good_namespaces() -> List<String> {
+fn good_namespaces() -> std.types.List<String> {
   ["a.b", "v2.std"]
 }
 
-fn refusal_kind(refusal: LayoutRefusal) -> String {
+fn refusal_kind(refusal: v2.compiler.source_authority.LayoutRefusal) -> String {
   match refusal {
-    UndeclaredNamespace { file: _, namespace: _ } => "undeclared-namespace"
-    NamespaceRowWithoutModules { namespace: _ } => "namespace-row-without-modules"
-    NotAtRulePosition { file: _, declared: _, expected: _ } => "not-at-rule-position"
-    DeclaredModuleUnderivable { file: _, declared: _, cause: _ } => "declared-module-underivable"
-    FileNotNamed { file: _, cause: _ } => "file-not-named"
-    ModuleLineMissing { file: _ } => "module-line-missing"
-    ModuleHeaderUnreadable { file: _, cause: _ } => "module-header-unreadable"
-    DuplicateModule { module: _, files: _ } => "duplicate-module"
+    v2.compiler.source_authority.UndeclaredNamespace { file: _, namespace: _ } => "undeclared-namespace"
+    v2.compiler.source_authority.NamespaceRowWithoutModules { namespace: _ } => "namespace-row-without-modules"
+    v2.compiler.source_authority.NotAtRulePosition { file: _, declared: _, expected: _ } => "not-at-rule-position"
+    v2.compiler.source_authority.DeclaredModuleUnderivable { file: _, declared: _, cause: _ } => "declared-module-underivable"
+    v2.compiler.source_authority.FileNotNamed { file: _, cause: _ } => "file-not-named"
+    v2.compiler.source_authority.ModuleLineMissing { file: _ } => "module-line-missing"
+    v2.compiler.source_authority.ModuleHeaderUnreadable { file: _, cause: _ } => "module-header-unreadable"
+    v2.compiler.source_authority.DuplicateModule { module: _, files: _ } => "duplicate-module"
   }
 }
 
 fn refusal_kinds(
-  namespaces: List<String>,
-  headers: List<LayoutFileHeader>
-) -> List<String> {
-  match layout_check(layout: layout(), namespaces: namespaces, headers: headers) {
-    LayoutHolds => []
-    LayoutRefused { refusals: refusals } => list_map(xs: refusals, f: fn(refusal) { refusal_kind(refusal: refusal) })
+  namespaces: std.types.List<String>,
+  headers: std.types.List<v2.compiler.source_authority.LayoutFileHeader>
+) -> std.types.List<String> {
+  match v2.compiler.source_authority.layout_check(layout: layout(), namespaces: namespaces, headers: headers) {
+    v2.compiler.source_authority.LayoutHolds => []
+    v2.compiler.source_authority.LayoutRefused { refusals: refusals } => std.algebra.list_map(xs: refusals, f: fn(refusal) { refusal_kind(refusal: refusal) })
   }
 }
 
@@ -398,7 +350,7 @@ test fn layout_check_refuses_a_module_line_that_disagrees_with_the_position() ->
 
 test fn layout_check_refuses_a_file_without_a_module_line() -> Bool {
   refusal_kinds(namespaces: good_namespaces(), headers: [
-    LayoutFileHeader { file: dag_file(path: "a/b/c.dag"), declared: ModuleHeaderAbsent },
+    v2.compiler.source_authority.LayoutFileHeader { file: dag_file(path: "a/b/c.dag"), declared: v2.compiler.module_header.ModuleHeaderAbsent },
     header(file: dag_file(path: "a/b/d.dag"), declared: "a.b.d"),
     header(file: v2_file(path: "std/text.dag"), declared: "v2.std.text")
   ]) == ["module-line-missing"]
@@ -406,7 +358,7 @@ test fn layout_check_refuses_a_file_without_a_module_line() -> Bool {
 
 test fn layout_check_refuses_a_file_whose_header_does_not_parse() -> Bool {
   refusal_kinds(namespaces: good_namespaces(), headers: [
-    LayoutFileHeader { file: dag_file(path: "a/b/c.dag"), declared: ModuleHeaderRefused { cause: "fixture cause" } },
+    v2.compiler.source_authority.LayoutFileHeader { file: dag_file(path: "a/b/c.dag"), declared: v2.compiler.module_header.ModuleHeaderRefused { cause: "fixture cause" } },
     header(file: dag_file(path: "a/b/d.dag"), declared: "a.b.d"),
     header(file: v2_file(path: "std/text.dag"), declared: "v2.std.text")
   ]) == ["module-header-unreadable"]
@@ -428,44 +380,44 @@ test fn layout_check_refuses_a_v2_module_in_the_dag_tree() -> Bool {
 }
 
 test fn layout_check_names_the_rule_position_of_a_misplaced_module() -> Bool {
-  match layout_check(layout: layout(), namespaces: ["a.b", "v2.std"], headers: [
+  match v2.compiler.source_authority.layout_check(layout: layout(), namespaces: ["a.b", "v2.std"], headers: [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.c"),
     header(file: dag_file(path: "v2/std/text.dag"), declared: "v2.std.text")
   ]) {
-    LayoutHolds => false
-    LayoutRefused { refusals: refusals } => refusals |> any(fn(refusal) { is_misplacement_of_text(refusal: refusal) })
+    v2.compiler.source_authority.LayoutHolds => false
+    v2.compiler.source_authority.LayoutRefused { refusals: refusals } => refusals |> any(fn(refusal) { is_misplacement_of_text(refusal: refusal) })
   }
 }
 
-fn is_misplacement_of_text(refusal: LayoutRefusal) -> Bool {
+fn is_misplacement_of_text(refusal: v2.compiler.source_authority.LayoutRefusal) -> Bool {
   match refusal {
-    NotAtRulePosition { file: file, declared: declared, expected: expected } =>
+    v2.compiler.source_authority.NotAtRulePosition { file: file, declared: declared, expected: expected } =>
       declared == "v2.std.text" && expected.relative_path == "std/text.dag" && file.relative_path == "v2/std/text.dag"
-    UndeclaredNamespace { file: _, namespace: _ } => false
-    NamespaceRowWithoutModules { namespace: _ } => false
-    DeclaredModuleUnderivable { file: _, declared: _, cause: _ } => false
-    FileNotNamed { file: _, cause: _ } => false
-    ModuleLineMissing { file: _ } => false
-    ModuleHeaderUnreadable { file: _, cause: _ } => false
-    DuplicateModule { module: _, files: _ } => false
+    v2.compiler.source_authority.UndeclaredNamespace { file: _, namespace: _ } => false
+    v2.compiler.source_authority.NamespaceRowWithoutModules { namespace: _ } => false
+    v2.compiler.source_authority.DeclaredModuleUnderivable { file: _, declared: _, cause: _ } => false
+    v2.compiler.source_authority.FileNotNamed { file: _, cause: _ } => false
+    v2.compiler.source_authority.ModuleLineMissing { file: _ } => false
+    v2.compiler.source_authority.ModuleHeaderUnreadable { file: _, cause: _ } => false
+    v2.compiler.source_authority.DuplicateModule { module: _, files: _ } => false
   }
 }
 
-fn duplicate_files_text(refusal: LayoutRefusal) -> String {
+fn duplicate_files_text(refusal: v2.compiler.source_authority.LayoutRefusal) -> String {
   match refusal {
-    DuplicateModule { module: module, files: files } =>
-      concat(module, "=", join(list_map(xs: files, f: fn(file) { module_file_key(file: file) }), ","))
-    UndeclaredNamespace { file: _, namespace: _ } => "other"
-    NamespaceRowWithoutModules { namespace: _ } => "other"
-    NotAtRulePosition { file: _, declared: _, expected: _ } => "other"
-    DeclaredModuleUnderivable { file: _, declared: _, cause: _ } => "other"
-    FileNotNamed { file: _, cause: _ } => "other"
-    ModuleLineMissing { file: _ } => "other"
-    ModuleHeaderUnreadable { file: _, cause: _ } => "other"
+    v2.compiler.source_authority.DuplicateModule { module: module, files: files } =>
+      concat(module, "=", join(std.algebra.list_map(xs: files, f: fn(file) { v2.compiler.source_authority.module_file_key(file: file) }), ","))
+    v2.compiler.source_authority.UndeclaredNamespace { file: _, namespace: _ } => "other"
+    v2.compiler.source_authority.NamespaceRowWithoutModules { namespace: _ } => "other"
+    v2.compiler.source_authority.NotAtRulePosition { file: _, declared: _, expected: _ } => "other"
+    v2.compiler.source_authority.DeclaredModuleUnderivable { file: _, declared: _, cause: _ } => "other"
+    v2.compiler.source_authority.FileNotNamed { file: _, cause: _ } => "other"
+    v2.compiler.source_authority.ModuleLineMissing { file: _ } => "other"
+    v2.compiler.source_authority.ModuleHeaderUnreadable { file: _, cause: _ } => "other"
   }
 }
 
-fn colliding_pairs() -> List<LayoutFileHeader> {
+fn colliding_pairs() -> std.types.List<v2.compiler.source_authority.LayoutFileHeader> {
   [
     header(file: dag_file(path: "a/b/c.dag"), declared: "a.b.c"),
     header(file: dag_file(path: "a/b/d.dag"), declared: "a.b.d"),
@@ -475,16 +427,16 @@ fn colliding_pairs() -> List<LayoutFileHeader> {
 }
 
 test fn colliding_modules_are_reported_in_first_appearance_order_with_their_files_in_header_order() -> Bool {
-  match layout_check(layout: layout(), namespaces: ["a.b"], headers: colliding_pairs()) {
-    LayoutHolds => false
-    LayoutRefused { refusals: refusals } =>
-      join(list_map(xs: refusals, f: fn(refusal) { duplicate_files_text(refusal: refusal) }), ";")
+  match v2.compiler.source_authority.layout_check(layout: layout(), namespaces: ["a.b"], headers: colliding_pairs()) {
+    v2.compiler.source_authority.LayoutHolds => false
+    v2.compiler.source_authority.LayoutRefused { refusals: refusals } =>
+      join(std.algebra.list_map(xs: refusals, f: fn(refusal) { duplicate_files_text(refusal: refusal) }), ";")
         == "a.b.c=dag:a/b/c.dag,dag:a/b/C.dag;a.b.d=dag:a/b/d.dag,dag:a/b/D.dag"
   }
 }
 
 test fn a_misplaced_module_is_reported_with_its_file_and_its_rule_position() -> Bool {
-  layout_refusal_text(refusal: NotAtRulePosition {
+  v2.compiler.source_authority.layout_refusal_text(refusal: v2.compiler.source_authority.NotAtRulePosition {
     file: dag_file(path: "v2/std/text.dag"),
     declared: "v2.std.text",
     expected: v2_file(path: "std/text.dag")
@@ -492,29 +444,29 @@ test fn a_misplaced_module_is_reported_with_its_file_and_its_rule_position() -> 
 }
 
 test fn a_stale_row_is_reported_by_the_namespace_it_declares() -> Bool {
-  layout_refusal_text(refusal: NamespaceRowWithoutModules { namespace: "q.r" })
+  v2.compiler.source_authority.layout_refusal_text(refusal: v2.compiler.source_authority.NamespaceRowWithoutModules { namespace: "q.r" })
     == "namespace q.r is declared but no governed file holds a module in it"
 }
 
 test fn a_refused_layout_is_reported_one_line_per_refusal() -> Bool {
-  layout_verdict_text(verdict: LayoutRefused {
+  v2.compiler.source_authority.layout_verdict_text(verdict: v2.compiler.source_authority.LayoutRefused {
     refusals: [
-      ModuleLineMissing { file: dag_file(path: "a/b/c.dag") },
-      NamespaceRowWithoutModules { namespace: "q.r" }
+      v2.compiler.source_authority.ModuleLineMissing { file: dag_file(path: "a/b/c.dag") },
+      v2.compiler.source_authority.NamespaceRowWithoutModules { namespace: "q.r" }
     ]
   }) == "dag:a/b/c.dag: no module line\nnamespace q.r is declared but no governed file holds a module in it"
 }
 
 test fn an_unreadable_header_is_reported_with_its_file_and_its_cause() -> Bool {
-  layout_refusal_text(refusal: ModuleHeaderUnreadable { file: dag_file(path: "a/b/c.dag"), cause: "tokens remain" })
+  v2.compiler.source_authority.layout_refusal_text(refusal: v2.compiler.source_authority.ModuleHeaderUnreadable { file: dag_file(path: "a/b/c.dag"), cause: "tokens remain" })
     == "dag:a/b/c.dag: the module header does not parse: tokens remain"
 }
 
 test fn a_layout_that_holds_says_so_and_a_refused_one_does_not() -> Bool {
-  layout_verdict_holds(verdict: LayoutHolds {}) && layout_verdict_holds(verdict: LayoutRefused { refusals: [ModuleLineMissing { file: dag_file(path: "a/b/c.dag") }] }) == false
+  v2.compiler.source_authority.layout_verdict_holds(verdict: v2.compiler.source_authority.LayoutHolds {}) && v2.compiler.source_authority.layout_verdict_holds(verdict: v2.compiler.source_authority.LayoutRefused { refusals: [v2.compiler.source_authority.ModuleLineMissing { file: dag_file(path: "a/b/c.dag") }] }) == false
 }
 
-data adversarial_names: List<String> = [
+data adversarial_names: std.types.List<String> = [
   "a.b",
   "a.b.c",
   "a.b_c",
@@ -541,20 +493,20 @@ data adversarial_names: List<String> = [
 ]
 
 fn derived_key(name: String) -> String {
-  match module_file(layout: layout(), name: name) {
-    ModuleFileDerived { file: file } => module_file_key(file: file)
-    ModuleNameUnderivable { name: _, cause: _ } => ""
+  match v2.compiler.source_authority.module_file(layout: layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => v2.compiler.source_authority.module_file_key(file: file)
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => ""
   }
 }
 
 fn derived_relative_path(name: String) -> String {
-  match module_file(layout: layout(), name: name) {
-    ModuleFileDerived { file: file } => file.relative_path
-    ModuleNameUnderivable { name: _, cause: _ } => ""
+  match v2.compiler.source_authority.module_file(layout: layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => file.relative_path
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => ""
   }
 }
 
-fn accepted_names() -> List<String> {
+fn accepted_names() -> std.types.List<String> {
   adversarial_names |> filter(fn(name) { derived_key(name: name) != "" })
 }
 
@@ -563,20 +515,20 @@ fn is_underivable(name: String) -> Bool {
 }
 
 test fn distinct_accepted_module_names_derive_distinct_files() -> Bool {
-  let keys = list_map(xs: accepted_names(), f: fn(name) { derived_key(name: name) })
-  length(xs: keys) > 4 && for_all(xs: keys, predicate: fn(key) { length(xs: keys |> filter(fn(other) { other == key })) == 1 })
+  let keys = std.algebra.list_map(xs: accepted_names(), f: fn(name) { derived_key(name: name) })
+  std.algebra.length(xs: keys) > 4 && std.algebra.for_all(xs: keys, predicate: fn(key) { std.algebra.length(xs: keys |> filter(fn(other) { other == key })) == 1 })
 }
 
 fn path_is_confined(path: String) -> Bool {
-  path != "" && path.ends_with(suffix: ".dag") && for_all(
+  path != "" && path.ends_with(suffix: ".dag") && std.algebra.for_all(
     xs: split(s: path, delimiter: "/"),
     predicate: fn(part) { part != "" && part != "." && part != ".." && part != ".dag" }
   )
 }
 
 test fn every_derived_relative_path_is_confined_beneath_its_source_root() -> Bool {
-  length(xs: accepted_names()) > 4
-    && for_all(xs: accepted_names(), predicate: fn(name) { path_is_confined(path: derived_relative_path(name: name)) })
+  std.algebra.length(xs: accepted_names()) > 4
+    && std.algebra.for_all(xs: accepted_names(), predicate: fn(name) { path_is_confined(path: derived_relative_path(name: name)) })
 }
 
 test fn the_colliding_forms_are_split_one_accepted_and_one_refused() -> Bool {
@@ -598,7 +550,7 @@ test fn a_name_carrying_path_syntax_is_refused_before_any_path_is_derived() -> B
 }
 
 test fn a_name_carrying_a_backslash_is_refused() -> Bool {
-  is_underivable(name: concat("a", unicode_scalar_fold(xs: [92]), "b"))
+  is_underivable(name: concat("a", std.coercion.unicode_scalar_fold(xs: [92]), "b"))
 }
 
 test fn a_name_of_identifier_segments_is_still_derived() -> Bool {

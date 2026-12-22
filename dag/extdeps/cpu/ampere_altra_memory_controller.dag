@@ -1,93 +1,60 @@
 module extdeps.cpu.ampere_altra_memory_controller
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.integer { Int }
-import std.measure {
-  BitWidth,
-  ByteSize,
-  MegatransfersPerSecond,
-  bit_width,
-  bit_width_count,
-  byte_size,
-  megatransfers_per_second,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.memory.types {
-  DramGeneration,
-  dram_generation_ddr4,
-  DimmBuffering,
-  Registered,
-  LoadReduced,
-  Unbuffered,
-  DramDieStacking,
-  MonolithicDie,
-  ThreeDimensionalStacked,
-  DramModuleClass,
-  dram_module_class_eq,
-}
-import extdeps.cpu.ampere { ampere_altra_classic_rev_a1_datasheet_authority }
-import extdeps.cpu.ampere_altra_package { altra_ddr4_channel_count }
-import extdeps.cpu.ampere_altra_platform_hw_design.platform {
-  DimmsPerChannelTopology,
-  TwoDimmsPerChannel,
-  dimms_per_channel_count,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ampere_altra_classic_rev_a1_datasheet_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority
 
-data ampere_altra_memory_controller_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data ampere_altra_memory_controller_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.ampere_altra_memory_controller",
       decl_name: "altra_admitted_module_classes",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
-  first_citation: ampere_altra_classic_rev_a1_datasheet_authority,
+  first_citation: extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority,
   further_citations: []
 }
 
-data extdeps_model_scope: ExternalModelScope = ampere_altra_memory_controller_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = ampere_altra_memory_controller_model_scope
 
-data altra_memory_generation: DramGeneration = dram_generation_ddr4
+data altra_memory_generation: extdeps.memory.types.DramGeneration = extdeps.memory.types.dram_generation_ddr4
 
-data altra_memory_channel_width: BitWidth = bit_width(count: 72)
+data altra_memory_channel_width: std.measure.BitWidth = std.measure.bit_width(count: 72)
 
-data altra_memory_max_dimms_per_channel_topology: DimmsPerChannelTopology = TwoDimmsPerChannel
+data altra_memory_max_dimms_per_channel_topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology = extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel
 
-data altra_memory_max_data_rate: MegatransfersPerSecond = megatransfers_per_second(count: 3200)
+data altra_memory_max_data_rate: std.measure.MegatransfersPerSecond = std.measure.megatransfers_per_second(count: 3200)
 
-data altra_memory_max_capacity: ByteSize = byte_size(count: 4398046511104)
+data altra_memory_max_capacity: std.measure.ByteSize = std.measure.byte_size(count: 4398046511104)
 
-data altra_admitted_device_widths: List<BitWidth> = [bit_width(count: 4), bit_width(count: 8)]
+data altra_admitted_device_widths: std.types.List<std.measure.BitWidth> = [std.measure.bit_width(count: 4), std.measure.bit_width(count: 8)]
 
-data altra_device_density_conversion_basis: NonEmptyStr = "Datasheet quotes 8 Gb and 16 Gb (gigabits). JEDEC DRAM density convention: 1 Gb = 2^30 bits, so 8 Gb = 2^30 bytes and 16 Gb = 2^31 bytes. Carried as ByteSize to match extdeps.memory.jedec, which is the existing authority for DRAM die density."
+data altra_device_density_conversion_basis: std.types.NonEmptyStr = "Datasheet quotes 8 Gb and 16 Gb (gigabits). JEDEC DRAM density convention: 1 Gb = 2^30 bits, so 8 Gb = 2^30 bytes and 16 Gb = 2^31 bytes. Carried as ByteSize to match extdeps.memory.jedec, which is the existing authority for DRAM die density."
 
-data altra_admitted_device_densities: List<ByteSize> = [
-  byte_size(count: 1073741824),
-  byte_size(count: 2147483648),
+data altra_admitted_device_densities: std.types.List<std.measure.ByteSize> = [
+  std.measure.byte_size(count: 1073741824),
+  std.measure.byte_size(count: 2147483648),
 ]
 
-data altra_admitted_module_classes: List<DramModuleClass> = [
-  DramModuleClass { buffering: Registered, stacking: MonolithicDie },
-  DramModuleClass { buffering: LoadReduced, stacking: MonolithicDie },
-  DramModuleClass { buffering: Registered, stacking: ThreeDimensionalStacked },
+data altra_admitted_module_classes: std.types.List<extdeps.memory.types.DramModuleClass> = [
+  extdeps.memory.types.DramModuleClass { buffering: extdeps.memory.types.Registered, stacking: extdeps.memory.types.MonolithicDie },
+  extdeps.memory.types.DramModuleClass { buffering: extdeps.memory.types.LoadReduced, stacking: extdeps.memory.types.MonolithicDie },
+  extdeps.memory.types.DramModuleClass { buffering: extdeps.memory.types.Registered, stacking: extdeps.memory.types.ThreeDimensionalStacked },
 ]
 
-fn altra_admits_module_class(c: DramModuleClass) -> Bool {
-  any(altra_admitted_module_classes, k => dram_module_class_eq(a: k, b: c))
+fn altra_admits_module_class(c: extdeps.memory.types.DramModuleClass) -> Bool {
+  any(altra_admitted_module_classes, k => extdeps.memory.types.dram_module_class_eq(a: k, b: c))
 }
 
 type ModuleClassWithdrawal {
-  buffering: DimmBuffering
-  withdrawn_in_issue: NonEmptyStr
-  withdrawn_on: NonEmptyStr
-  revision_history_text: NonEmptyStr
+  buffering: extdeps.memory.types.DimmBuffering
+  withdrawn_in_issue: std.types.NonEmptyStr
+  withdrawn_on: std.types.NonEmptyStr
+  revision_history_text: std.types.NonEmptyStr
 }
 
 data altra_udimm_withdrawal: ModuleClassWithdrawal = ModuleClassWithdrawal {
-  buffering: Unbuffered,
+  buffering: extdeps.memory.types.Unbuffered,
   withdrawn_in_issue: "1.50",
   withdrawn_on: "2024-01-30",
   revision_history_text: "Deleted unbuffered DIMM (UDIMM) from Eight DDR4-3200 SDRAM Memory Controllers on page 10",
@@ -120,23 +87,23 @@ fn channel_count_is_production_qualified(c: ActiveDdrChannelCount) -> Bool {
   }
 }
 
-fn altra_total_memory_data_width() -> BitWidth {
-  bit_width(count: altra_ddr4_channel_count * bit_width_count(b: altra_memory_channel_width))
+fn altra_total_memory_data_width() -> std.measure.BitWidth {
+  std.measure.bit_width(count: extdeps.cpu.ampere_altra_package.altra_ddr4_channel_count * std.measure.bit_width_count(b: altra_memory_channel_width))
 }
 
 type BoardDownBuffering
   = BoardProvidesNoRegisterOrBuffer
   | BoardProvidesRegisterOrBuffer
 type BoardDownDramStanding
-  = BoardDownAdmitted { authority: ExternalAuthority }
-  | BoardDownNotAdmittedByController { authority: ExternalAuthority, because: NonEmptyStr }
-  | BoardDownNearestClassWithdrawn { authority: ExternalAuthority, withdrawal: ModuleClassWithdrawal }
-  | BoardDownSupportUnestablished { required_authority: NonEmptyStr }
+  = BoardDownAdmitted { authority: extdeps.external_authority.ExternalAuthority }
+  | BoardDownNotAdmittedByController { authority: extdeps.external_authority.ExternalAuthority, because: std.types.NonEmptyStr }
+  | BoardDownNearestClassWithdrawn { authority: extdeps.external_authority.ExternalAuthority, withdrawal: ModuleClassWithdrawal }
+  | BoardDownSupportUnestablished { required_authority: std.types.NonEmptyStr }
 
 fn altra_board_down_dram_standing(topology: BoardDownBuffering) -> BoardDownDramStanding {
   match topology {
     BoardProvidesNoRegisterOrBuffer => BoardDownNearestClassWithdrawn {
-      authority: ampere_altra_classic_rev_a1_datasheet_authority,
+      authority: extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority,
       withdrawal: altra_udimm_withdrawal,
     }
     BoardProvidesRegisterOrBuffer => BoardDownSupportUnestablished {

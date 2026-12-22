@@ -1,113 +1,83 @@
 module gunbc.compute.vm
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.decimal { decimal_digits_only }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte_to_byte_size, Mebibyte, mebibyte, mebibyte_count,
-  mebibyte_ceiling, mebibyte_to_byte_size, Gibibyte, gibibyte, gibibyte_to_byte_size, HardwareThreadCount,
-  hardware_thread_count_value,
-}
-import std.algebra { Cons, Empty }
-import extdeps.crypto.hash { Digest }
-import extdeps.virtualization.firecracker {
-  FirecrackerArch, FirecrackerAarch64, FirecrackerX86_64, FirecrackerRelease, firecracker_release_for,
-  FirecrackerVmConfig, FirecrackerBootSource, FirecrackerDrive, FirecrackerMachineConfig, firecracker_vm_config_document,
-  firecracker_drive_guest_device, firecracker_block_sector_size, firecracker_requires_kvm_device, kvm_device_group,
-  firecracker_vcpu_range_v1_16_1, firecracker_vcpu_count_admission, VcpuCountAdmitted, VcpuCountUnsupported,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import extdeps.tools.coreutils_truncate
-import extdeps.tools.stat { stat_size_bytes_command, stat_field_reading, StatFieldRead, StatFieldUnread }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { LocalExec }
-import gunbc.compute.vm_host_layout { vm_firecracker_binary_path, vm_guest_image_path }
-import gunbc.compute.vm_guest_artifacts {
-  GuestBaseArtifact, ArtifactDigestPinned, ArtifactDigestUnpinned, ArtifactDigestNotPinnable,
-  runner_guest_kernel_artifact, runner_guest_base_rootfs_artifact,
-}
 
 type VmNetwork = VmNetworkNone {}
 
 type VmInputDrive {
-  drive_id: NonEmptyStr
-  image: FilePath
+  drive_id: std.types.NonEmptyStr
+  image: std.types.FilePath
 }
 
-fn vm_input_mount_path(drive_id: NonEmptyStr) -> String { concat("/run/gunbc/input/", drive_id as String) }
+fn vm_input_mount_path(drive_id: std.types.NonEmptyStr) -> String { concat("/run/gunbc/input/", drive_id as String) }
 
 data vm_guest_scratch_path: String = "/run/gunbc/scratch"
 
 type VmGuestImage {
-  arch: FirecrackerArch
-  firecracker: FilePath
-  kernel: FilePath
-  rootfs: FilePath
+  arch: extdeps.virtualization.firecracker.FirecrackerArch
+  firecracker: std.types.FilePath
+  kernel: std.types.FilePath
+  rootfs: std.types.FilePath
 }
 
 type VmSpec {
-  attempt: NonEmptyStr
+  attempt: std.types.NonEmptyStr
   image: VmGuestImage
-  vcpus: HardwareThreadCount
-  grant: Kibibyte
-  inputs: List<VmInputDrive>
-  scratch: Mebibyte
+  vcpus: std.measure.HardwareThreadCount
+  grant: std.measure.Kibibyte
+  inputs: std.types.List<VmInputDrive>
+  scratch: std.measure.Mebibyte
   network: VmNetwork
   command: String
 }
 
 type VmGuestImageResolution
   = VmGuestImageResolved { image: VmGuestImage }
-  | VmGuestImageUnavailable { arch: FirecrackerArch, reason: String }
+  | VmGuestImageUnavailable { arch: extdeps.virtualization.firecracker.FirecrackerArch, reason: String }
 
-fn vm_artifact_digest(a: GuestBaseArtifact) -> Digest? {
+fn vm_artifact_digest(a: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> extdeps.crypto.hash.Digest? {
   match a.integrity {
-    ArtifactDigestPinned { digest: d, provenance: _ } => Present { value: d }
-    ArtifactDigestUnpinned { cause: _ } => none
-    ArtifactDigestNotPinnable { cause: _ } => none
+    gunbc.compute.vm_guest_artifacts.ArtifactDigestPinned { digest: d, provenance: _ } => std.optional.Present { value: d }
+    gunbc.compute.vm_guest_artifacts.ArtifactDigestUnpinned { cause: _ } => none
+    gunbc.compute.vm_guest_artifacts.ArtifactDigestNotPinnable { cause: _ } => none
   }
 }
 
-fn vm_guest_image_for(arch: FirecrackerArch) -> VmGuestImageResolution {
-  match firecracker_release_for(arch: arch) {
-    Absent => VmGuestImageUnavailable { arch: arch, reason: "no Firecracker release row is cited for this architecture" }
-    Present { value: rel } => match arch {
-      FirecrackerX86_64 => VmGuestImageUnavailable { arch: arch, reason: "no guest kernel and rootfs are pinned for this architecture" }
-      FirecrackerAarch64 => match vm_artifact_digest(a: runner_guest_kernel_artifact) {
-        Absent => VmGuestImageUnavailable { arch: arch, reason: "the guest kernel is not digest-pinned" }
-        Present { value: k } => match vm_artifact_digest(a: runner_guest_base_rootfs_artifact) {
-          Absent => VmGuestImageUnavailable { arch: arch, reason: "the guest rootfs is not digest-pinned" }
-          Present { value: r } => VmGuestImageResolved { image: VmGuestImage { arch: arch, firecracker: vm_firecracker_binary_path(rel: rel), kernel: vm_guest_image_path(digest: k), rootfs: vm_guest_image_path(digest: r) } }
+fn vm_guest_image_for(arch: extdeps.virtualization.firecracker.FirecrackerArch) -> VmGuestImageResolution {
+  match extdeps.virtualization.firecracker.firecracker_release_for(arch: arch) {
+    std.optional.Absent => VmGuestImageUnavailable { arch: arch, reason: "no Firecracker release row is cited for this architecture" }
+    std.optional.Present { value: rel } => match arch {
+      extdeps.virtualization.firecracker.FirecrackerX86_64 => VmGuestImageUnavailable { arch: arch, reason: "no guest kernel and rootfs are pinned for this architecture" }
+      extdeps.virtualization.firecracker.FirecrackerAarch64 => match vm_artifact_digest(a: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact) {
+        std.optional.Absent => VmGuestImageUnavailable { arch: arch, reason: "the guest kernel is not digest-pinned" }
+        std.optional.Present { value: k } => match vm_artifact_digest(a: gunbc.compute.vm_guest_artifacts.runner_guest_base_rootfs_artifact) {
+          std.optional.Absent => VmGuestImageUnavailable { arch: arch, reason: "the guest rootfs is not digest-pinned" }
+          std.optional.Present { value: r } => VmGuestImageResolved { image: VmGuestImage { arch: arch, firecracker: gunbc.compute.vm_host_layout.vm_firecracker_binary_path(rel: rel), kernel: gunbc.compute.vm_host_layout.vm_guest_image_path(digest: k), rootfs: gunbc.compute.vm_host_layout.vm_guest_image_path(digest: r) } }
         }
       }
     }
   }
 }
 
-data vm_vmm_realization_allowance: Gibibyte = gibibyte(count: 1)
+data vm_vmm_realization_allowance: std.measure.Gibibyte = std.measure.gibibyte(count: 1)
 
-data vm_guest_os_allowance: Mebibyte = mebibyte(count: 1024)
+data vm_guest_os_allowance: std.measure.Mebibyte = std.measure.mebibyte(count: 1024)
 
-fn vm_guest_memory_of(cell: ByteSize) -> Mebibyte? {
-  match checked_int_to_nat(n: mebibyte_count(m: mebibyte_ceiling(b: cell)) - mebibyte_count(m: mebibyte_ceiling(b: gibibyte_to_byte_size(g: vm_vmm_realization_allowance)))) {
-    Absent => none
-    Present { value: n } => if n == 0 { none } else { Present { value: mebibyte(count: n) } }
+fn vm_guest_memory_of(cell: std.measure.ByteSize) -> std.measure.Mebibyte? {
+  match std.checked_arithmetic.checked_int_to_nat(n: std.measure.mebibyte_count(m: std.measure.mebibyte_ceiling(b: cell)) - std.measure.mebibyte_count(m: std.measure.mebibyte_ceiling(b: std.measure.gibibyte_to_byte_size(g: vm_vmm_realization_allowance)))) {
+    std.optional.Absent => none
+    std.optional.Present { value: n } => if n == 0 { none } else { std.optional.Present { value: std.measure.mebibyte(count: n) } }
   }
 }
 
-fn vm_command_envelope_of(guest: Mebibyte) -> ByteSize? {
-  match checked_int_to_nat(n: mebibyte_count(m: guest) - mebibyte_count(m: vm_guest_os_allowance)) {
-    Absent => none
-    Present { value: n } => if n == 0 { none } else { Present { value: mebibyte_to_byte_size(m: mebibyte(count: n)) } }
+fn vm_command_envelope_of(guest: std.measure.Mebibyte) -> std.measure.ByteSize? {
+  match std.checked_arithmetic.checked_int_to_nat(n: std.measure.mebibyte_count(m: guest) - std.measure.mebibyte_count(m: vm_guest_os_allowance)) {
+    std.optional.Absent => none
+    std.optional.Present { value: n } => if n == 0 { none } else { std.optional.Present { value: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: n)) } }
   }
 }
 
-fn drive_text_utf8_size(text: String) -> ByteSize {
-  byte_size(count: count(bytes_octets(b: utf8_encode_bytes(s: text))))
+fn drive_text_utf8_size(text: String) -> std.measure.ByteSize {
+  std.measure.byte_size(count: count(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text))))
 }
 
 fn drive_newline_sector() -> String {
@@ -119,63 +89,63 @@ fn drive_newline_sector() -> String {
 }
 
 fn newline_padded_to_whole_sectors(body: String) -> String {
-  let sector = byte_size_count(b: firecracker_block_sector_size)
-  let tail = byte_size_count(b: drive_text_utf8_size(text: body)) % sector
+  let sector = std.measure.byte_size_count(b: extdeps.virtualization.firecracker.firecracker_block_sector_size)
+  let tail = std.measure.byte_size_count(b: drive_text_utf8_size(text: body)) % sector
   if tail == 0 { body } else { concat(body, substring(s: drive_newline_sector(), start: 0, end: sector - tail)) }
 }
 
-fn vm_attempt_dir(vms_root: String, attempt: NonEmptyStr) -> String { join([vms_root, "/", attempt as String], "") }
+fn vm_attempt_dir(vms_root: String, attempt: std.types.NonEmptyStr) -> String { join([vms_root, "/", attempt as String], "") }
 fn vm_config_path(dir: String) -> String { concat(dir, "/firecracker.json") }
 fn vm_command_drive_path(dir: String) -> String { concat(dir, "/command.sh") }
 fn vm_result_drive_path(dir: String) -> String { concat(dir, "/result.raw") }
 fn vm_scratch_drive_path(dir: String) -> String { concat(dir, "/scratch.raw") }
 
-data vm_result_drive_bytes: ByteSize = byte_size(count: 4096)
+data vm_result_drive_bytes: std.measure.ByteSize = std.measure.byte_size(count: 4096)
 
-data vm_drive_rootfs: NonEmptyStr = "rootfs"
-data vm_drive_command: NonEmptyStr = "command"
-data vm_drive_result: NonEmptyStr = "result"
-data vm_drive_scratch: NonEmptyStr = "scratch"
+data vm_drive_rootfs: std.types.NonEmptyStr = "rootfs"
+data vm_drive_command: std.types.NonEmptyStr = "command"
+data vm_drive_result: std.types.NonEmptyStr = "result"
+data vm_drive_scratch: std.types.NonEmptyStr = "scratch"
 
-fn vm_drives(spec: VmSpec, dir: String) -> List<FirecrackerDrive> {
+fn vm_drives(spec: VmSpec, dir: String) -> std.types.List<extdeps.virtualization.firecracker.FirecrackerDrive> {
   concat(
     [
-      FirecrackerDrive { drive_id: vm_drive_rootfs, path_on_host: spec.image.rootfs, is_root_device: true, is_read_only: true },
-      FirecrackerDrive { drive_id: vm_drive_command, path_on_host: vm_command_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: true },
-      FirecrackerDrive { drive_id: vm_drive_result, path_on_host: vm_result_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: false },
-      FirecrackerDrive { drive_id: vm_drive_scratch, path_on_host: vm_scratch_drive_path(dir: dir) as FilePath, is_root_device: false, is_read_only: false },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: vm_drive_rootfs, path_on_host: spec.image.rootfs, is_root_device: true, is_read_only: true },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: vm_drive_command, path_on_host: vm_command_drive_path(dir: dir) as std.types.FilePath, is_root_device: false, is_read_only: true },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: vm_drive_result, path_on_host: vm_result_drive_path(dir: dir) as std.types.FilePath, is_root_device: false, is_read_only: false },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: vm_drive_scratch, path_on_host: vm_scratch_drive_path(dir: dir) as std.types.FilePath, is_root_device: false, is_read_only: false },
     ],
-    map(spec.inputs, i => FirecrackerDrive { drive_id: i.drive_id, path_on_host: i.image, is_root_device: false, is_read_only: true }),
+    map(spec.inputs, i => extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: i.drive_id, path_on_host: i.image, is_root_device: false, is_read_only: true }),
   )
 }
 
-fn vm_device(drives: List<FirecrackerDrive>, id: NonEmptyStr) -> String {
-  match firecracker_drive_guest_device(drives: drives, drive_id: id) { Present { value: d } => d  Absent => "/dev/null" }
+fn vm_device(drives: std.types.List<extdeps.virtualization.firecracker.FirecrackerDrive>, id: std.types.NonEmptyStr) -> String {
+  match extdeps.virtualization.firecracker.firecracker_drive_guest_device(drives: drives, drive_id: id) { std.optional.Present { value: d } => d  std.optional.Absent => "/dev/null" }
 }
 
-fn vm_boot_args(drives: List<FirecrackerDrive>) -> NonEmptyStr {
-  join(["console=ttyS0 reboot=k panic=1 ro root=", vm_device(drives: drives, id: vm_drive_rootfs), " init=/bin/sh -- ", vm_device(drives: drives, id: vm_drive_command)], "") as NonEmptyStr
+fn vm_boot_args(drives: std.types.List<extdeps.virtualization.firecracker.FirecrackerDrive>) -> std.types.NonEmptyStr {
+  join(["console=ttyS0 reboot=k panic=1 ro root=", vm_device(drives: drives, id: vm_drive_rootfs), " init=/bin/sh -- ", vm_device(drives: drives, id: vm_drive_command)], "") as std.types.NonEmptyStr
 }
 
 type VmAdmission
-  = VmAdmitted { config: FirecrackerVmConfig, guest_memory: Mebibyte, command_envelope: ByteSize }
+  = VmAdmitted { config: extdeps.virtualization.firecracker.FirecrackerVmConfig, guest_memory: std.measure.Mebibyte, command_envelope: std.measure.ByteSize }
   | VmRefused { reason: String }
 
 fn vm_admit(spec: VmSpec, dir: String) -> VmAdmission {
-  match firecracker_vcpu_count_admission(range: firecracker_vcpu_range_v1_16_1, count: spec.vcpus) {
-    VcpuCountUnsupported { requested: _, minimum: _, maximum: _ } => VmRefused { reason: join(["the pinned release admits 1..32 vCPUs, not ", to_string(value: hardware_thread_count_value(t: spec.vcpus))], "") }
-    VcpuCountAdmitted { count: _ } => match vm_guest_memory_of(cell: kibibyte_to_byte_size(k: spec.grant)) {
-      Absent => VmRefused { reason: "the seat's grant does not cover the VMM's realization allowance, so no guest RAM is left" }
-      Present { value: guest } => match vm_command_envelope_of(guest: guest) {
-        Absent => VmRefused { reason: "the guest's RAM does not cover the guest OS allowance, so the command would have no memory" }
-        Present { value: envelope } => {
+  match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: spec.vcpus) {
+    extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: _, minimum: _, maximum: _ } => VmRefused { reason: join(["the pinned release admits 1..32 vCPUs, not ", to_string(value: std.measure.hardware_thread_count_value(t: spec.vcpus))], "") }
+    extdeps.virtualization.firecracker.VcpuCountAdmitted { count: _ } => match vm_guest_memory_of(cell: std.measure.kibibyte_to_byte_size(k: spec.grant)) {
+      std.optional.Absent => VmRefused { reason: "the seat's grant does not cover the VMM's realization allowance, so no guest RAM is left" }
+      std.optional.Present { value: guest } => match vm_command_envelope_of(guest: guest) {
+        std.optional.Absent => VmRefused { reason: "the guest's RAM does not cover the guest OS allowance, so the command would have no memory" }
+        std.optional.Present { value: envelope } => {
           let drives = vm_drives(spec: spec, dir: dir)
           VmAdmitted {
-            config: FirecrackerVmConfig {
-              boot_source: FirecrackerBootSource { kernel_image_path: spec.image.kernel, boot_args: vm_boot_args(drives: drives) },
+            config: extdeps.virtualization.firecracker.FirecrackerVmConfig {
+              boot_source: extdeps.virtualization.firecracker.FirecrackerBootSource { kernel_image_path: spec.image.kernel, boot_args: vm_boot_args(drives: drives) },
               drives: drives,
               network_interfaces: [],
-              machine_config: FirecrackerMachineConfig { vcpu_count: hardware_thread_count_value(t: spec.vcpus), mem_size_mib: mebibyte_count(m: guest) },
+              machine_config: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: std.measure.hardware_thread_count_value(t: spec.vcpus), mem_size_mib: std.measure.mebibyte_count(m: guest) },
             },
             guest_memory: guest,
             command_envelope: envelope,
@@ -188,7 +158,7 @@ fn vm_admit(spec: VmSpec, dir: String) -> VmAdmission {
 
 data vm_result_magic_line: String = "GUNBC-VM-RESULT 1"
 
-fn vm_guest_script(spec: VmSpec, drives: List<FirecrackerDrive>, command_envelope: ByteSize) -> String {
+fn vm_guest_script(spec: VmSpec, drives: std.types.List<extdeps.virtualization.firecracker.FirecrackerDrive>, command_envelope: std.measure.ByteSize) -> String {
   let mounts = join(map(spec.inputs, i => join([
     "mkdir -p ", vm_input_mount_path(drive_id: i.drive_id), "\n",
     "mount -o ro ", vm_device(drives: drives, id: i.drive_id), " ", vm_input_mount_path(drive_id: i.drive_id), "\n",
@@ -202,7 +172,7 @@ fn vm_guest_script(spec: VmSpec, drives: List<FirecrackerDrive>, command_envelop
     "mount -t cgroup2 cgroup2 /sys/fs/cgroup\n",
     "echo +memory > /sys/fs/cgroup/cgroup.subtree_control\n",
     "mkdir /sys/fs/cgroup/gunbc-vm\n",
-    "echo ", to_string(value: byte_size_count(b: command_envelope)), " > /sys/fs/cgroup/gunbc-vm/memory.max\n",
+    "echo ", to_string(value: std.measure.byte_size_count(b: command_envelope)), " > /sys/fs/cgroup/gunbc-vm/memory.max\n",
     "echo 0 > /sys/fs/cgroup/gunbc-vm/memory.swap.max 2>/dev/null\n",
     "echo $$ > /sys/fs/cgroup/gunbc-vm/cgroup.procs\n",
     "mkdir -p ", vm_guest_scratch_path, "\n",
@@ -223,22 +193,22 @@ data vm_kvm_denied_exit: Int = 77
 
 fn vm_kvm_probe_line() -> String {
   join([
-    "[ -e ", firecracker_requires_kvm_device as String, " ] || exit ", to_string(value: vm_kvm_absent_exit), "; ",
-    "true 2>/dev/null 3<>", firecracker_requires_kvm_device as String, " || exit ", to_string(value: vm_kvm_denied_exit), "; ",
+    "[ -e ", extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String, " ] || exit ", to_string(value: vm_kvm_absent_exit), "; ",
+    "true 2>/dev/null 3<>", extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String, " || exit ", to_string(value: vm_kvm_denied_exit), "; ",
     "exec \"$@\"",
   ], "")
 }
 
-fn vm_unit_argv(spec: VmSpec, dir: String) -> List<String> {
+fn vm_unit_argv(spec: VmSpec, dir: String) -> std.types.List<String> {
   ["/bin/sh", "-c", vm_kvm_probe_line(), "gunbc-vm-kvm-probe", spec.image.firecracker as String, "--no-api", "--config-file", vm_config_path(dir: dir)]
 }
 
 type VmStaging
-  = VmStaged { dir: String, argv: List<String>, guest_memory: Mebibyte }
+  = VmStaged { dir: String, argv: std.types.List<String>, guest_memory: std.measure.Mebibyte }
   | VmStageRefused { reason: String }
 
 fn vm_sized(path: String, size: String) -> Bool {
-  coreutils.Truncate.ToSize(size_bytes: size as NonEmptyStr, path: path as NonEmptyStr).success
+  extdeps.tools.coreutils_truncate.coreutils.Truncate.ToSize(size_bytes: size as std.types.NonEmptyStr, path: path as std.types.NonEmptyStr).success
 }
 
 fn vm_stage(spec: VmSpec, vms_root: String) -> VmStaging {
@@ -246,15 +216,15 @@ fn vm_stage(spec: VmSpec, vms_root: String) -> VmStaging {
   match vm_admit(spec: spec, dir: dir) {
     VmRefused { reason } => VmStageRefused { reason: reason }
     VmAdmitted { config, guest_memory, command_envelope } =>
-      if Filesystem.List(path: dir).success {
+      if extdeps.filesystem.filesystem_io.Filesystem.List(path: dir).success {
         VmStageRefused { reason: join(["the attempt directory ", dir, " already exists"], "") }
-      } else if !shell.Mkdir.Parents(path: dir).success {
+      } else if !extdeps.shell.shell.Mkdir.Parents(path: dir).success {
         VmStageRefused { reason: join(["could not create ", dir], "") }
       } else {
-        let wrote_config = Filesystem.Write(path: vm_config_path(dir: dir), content: firecracker_vm_config_document(config: config)).success
-        let wrote_command = Filesystem.Write(path: vm_command_drive_path(dir: dir), content: newline_padded_to_whole_sectors(body: vm_guest_script(spec: spec, drives: config.drives, command_envelope: command_envelope))).success
-        let sized_result = vm_sized(path: vm_result_drive_path(dir: dir), size: to_string(value: byte_size_count(b: vm_result_drive_bytes)))
-        let sized_scratch = vm_sized(path: vm_scratch_drive_path(dir: dir), size: to_string(value: byte_size_count(b: mebibyte_to_byte_size(m: spec.scratch))))
+        let wrote_config = extdeps.filesystem.filesystem_io.Filesystem.Write(path: vm_config_path(dir: dir), content: extdeps.virtualization.firecracker.firecracker_vm_config_document(config: config)).success
+        let wrote_command = extdeps.filesystem.filesystem_io.Filesystem.Write(path: vm_command_drive_path(dir: dir), content: newline_padded_to_whole_sectors(body: vm_guest_script(spec: spec, drives: config.drives, command_envelope: command_envelope))).success
+        let sized_result = vm_sized(path: vm_result_drive_path(dir: dir), size: to_string(value: std.measure.byte_size_count(b: vm_result_drive_bytes)))
+        let sized_scratch = vm_sized(path: vm_scratch_drive_path(dir: dir), size: to_string(value: std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: spec.scratch))))
         if wrote_config && wrote_command && sized_result && sized_scratch {
           VmStaged { dir: dir, argv: vm_unit_argv(spec: spec, dir: dir), guest_memory: guest_memory }
         } else {
@@ -265,13 +235,13 @@ fn vm_stage(spec: VmSpec, vms_root: String) -> VmStaging {
 }
 
 fn vm_remove(dir: String) -> Bool {
-  shell.Remove.RecursiveForce(path: dir).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: dir).success
 }
 
 data result_drive_nul: String = "\u{0}"
 
 type ResultDriveFault
-  = ResultDriveSizeMismatch { staged: ByteSize, observed: ByteSize }
+  = ResultDriveSizeMismatch { staged: std.measure.ByteSize, observed: std.measure.ByteSize }
   | ResultDriveUnobserved { detail: String }
   | ResultDriveUnwritten
   | ResultDriveTrailingBytes
@@ -280,12 +250,12 @@ type ResultDriveRead
   = ResultDriveFramed { frame: String }
   | ResultDriveRefused { fault: ResultDriveFault }
 
-fn result_drive_frame(text: String, staged_bytes: ByteSize, observed_bytes: ByteSize) -> ResultDriveRead {
-  if byte_size_count(b: observed_bytes) != byte_size_count(b: staged_bytes) {
+fn result_drive_frame(text: String, staged_bytes: std.measure.ByteSize, observed_bytes: std.measure.ByteSize) -> ResultDriveRead {
+  if std.measure.byte_size_count(b: observed_bytes) != std.measure.byte_size_count(b: staged_bytes) {
     ResultDriveRefused { fault: ResultDriveSizeMismatch { staged: staged_bytes, observed: observed_bytes } }
   } else {
-    let pieces: List<String> = text.split(delimiter: result_drive_nul)
-    let frame = match pieces.first() { Present { value: f } => f  Absent => "" }
+    let pieces: std.types.List<String> = text.split(delimiter: result_drive_nul)
+    let frame = match pieces.first() { std.optional.Present { value: f } => f  std.optional.Absent => "" }
     let rest = join(skip(pieces, 1), "")
     if frame == "" { ResultDriveRefused { fault: ResultDriveUnwritten } }
     else if rest != "" { ResultDriveRefused { fault: ResultDriveTrailingBytes } }
@@ -293,19 +263,19 @@ fn result_drive_frame(text: String, staged_bytes: ByteSize, observed_bytes: Byte
   }
 }
 
-fn read_result_drive(path: String, staged_bytes: ByteSize) -> ResultDriveRead {
-  match stat_field_reading(outcome: run_shell_command_capture(command: stat_size_bytes_command(path: path), transport: LocalExec)) {
-    StatFieldUnread { detail: d } => ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["stat of ", path, ": ", d], "") } }
-    StatFieldRead { value: v } => match parse_int(s: v) {
-      Absent => ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["stat of ", path, " printed a non-integer size: ", v], "") } }
-      Present { value: n } => match checked_int_to_nat(n: n) {
-        Absent => ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["stat of ", path, " printed a negative size: ", v], "") } }
-        Present { value: observed_count } => {
-          let observed = byte_size(count: observed_count)
-          if byte_size_count(b: observed) != byte_size_count(b: staged_bytes) {
+fn read_result_drive(path: String, staged_bytes: std.measure.ByteSize) -> ResultDriveRead {
+  match extdeps.tools.stat.stat_field_reading(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_size_bytes_command(path: path), transport: extdeps.exec.command.LocalExec)) {
+    extdeps.tools.stat.StatFieldUnread { detail: d } => ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["stat of ", path, ": ", d], "") } }
+    extdeps.tools.stat.StatFieldRead { value: v } => match parse_int(s: v) {
+      std.optional.Absent => ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["stat of ", path, " printed a non-integer size: ", v], "") } }
+      std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
+        std.optional.Absent => ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["stat of ", path, " printed a negative size: ", v], "") } }
+        std.optional.Present { value: observed_count } => {
+          let observed = std.measure.byte_size(count: observed_count)
+          if std.measure.byte_size_count(b: observed) != std.measure.byte_size_count(b: staged_bytes) {
             ResultDriveRefused { fault: ResultDriveSizeMismatch { staged: staged_bytes, observed: observed } }
           } else {
-            let r = Filesystem.Read(path: path)
+            let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
             if !r.success { ResultDriveRefused { fault: ResultDriveUnobserved { detail: join(["read of ", path, ": ", r.error], "") } } }
             else { result_drive_frame(text: r.content, staged_bytes: staged_bytes, observed_bytes: observed) }
           }
@@ -316,11 +286,11 @@ fn read_result_drive(path: String, staged_bytes: ByteSize) -> ResultDriveRead {
 }
 
 type VmReadback
-  = VmCommandSucceeded { attempt: NonEmptyStr, console: String }
-  | VmCommandFailed { attempt: NonEmptyStr, exit: Int, console: String }
+  = VmCommandSucceeded { attempt: std.types.NonEmptyStr, console: String }
+  | VmCommandFailed { attempt: std.types.NonEmptyStr, exit: Int, console: String }
   | VmGuestNoResult { detail: String, console: String }
-  | VmKvmAbsent { device: FilePath }
-  | VmKvmAccessRefused { device: FilePath, group: NonEmptyStr }
+  | VmKvmAbsent { device: std.types.FilePath }
+  | VmKvmAccessRefused { device: std.types.FilePath, group: std.types.NonEmptyStr }
   | VmVmmFailed { exit: Int, console: String }
   | VmNotLaunched { reason: String }
 
@@ -328,17 +298,17 @@ type VmResultDecode
   = VmResultExit { exit: Int }
   | VmResultRefused { detail: String }
 
-fn vm_decode_result(frame: String, attempt: NonEmptyStr) -> VmResultDecode {
-  let lines: List<String> = frame.split(delimiter: "\n")
+fn vm_decode_result(frame: String, attempt: std.types.NonEmptyStr) -> VmResultDecode {
+  let lines: std.types.List<String> = frame.split(delimiter: "\n")
   match lines {
-    Cons { head: magic, tail: Cons { head: attempt_line, tail: Cons { head: exit_line, tail: Cons { head: last, tail: Empty {} } } } } =>
+    std.algebra.Cons { head: magic, tail: std.algebra.Cons { head: attempt_line, tail: std.algebra.Cons { head: exit_line, tail: std.algebra.Cons { head: last, tail: std.algebra.Empty {} } } } } =>
       if magic != vm_result_magic_line { VmResultRefused { detail: "the result drive's first line is not the VM result magic" } }
       else if attempt_line != concat("attempt ", attempt as String) { VmResultRefused { detail: join(["the result names another attempt (", attempt_line, "), so it is not this attempt's result"], "") } }
       else if !starts_with(s: exit_line, prefix: "exit ") || last != "" { VmResultRefused { detail: "the result's exit line is malformed" } }
       else {
         let digits = substring(s: exit_line, start: length("exit "), end: length(exit_line))
-        if digits == "" || !decimal_digits_only(s: digits) { VmResultRefused { detail: concat("the result's exit is not a decimal: ", exit_line) } }
-        else { match parse_int(s: digits) { Present { value: e } => VmResultExit { exit: e }  Absent => VmResultRefused { detail: concat("the result's exit is not a decimal: ", exit_line) } } }
+        if digits == "" || !std.decimal.decimal_digits_only(s: digits) { VmResultRefused { detail: concat("the result's exit is not a decimal: ", exit_line) } }
+        else { match parse_int(s: digits) { std.optional.Present { value: e } => VmResultExit { exit: e }  std.optional.Absent => VmResultRefused { detail: concat("the result's exit is not a decimal: ", exit_line) } } }
       }
     _ => VmResultRefused { detail: "the result frame is not three lines" }
   }
@@ -346,16 +316,16 @@ fn vm_decode_result(frame: String, attempt: NonEmptyStr) -> VmResultDecode {
 
 fn result_drive_fault_text(f: ResultDriveFault) -> String {
   match f {
-    ResultDriveSizeMismatch { staged, observed } => join(["the result drive is ", to_string(value: byte_size_count(b: observed)), " bytes, not the ", to_string(value: byte_size_count(b: staged)), " staged"], "")
+    ResultDriveSizeMismatch { staged, observed } => join(["the result drive is ", to_string(value: std.measure.byte_size_count(b: observed)), " bytes, not the ", to_string(value: std.measure.byte_size_count(b: staged)), " staged"], "")
     ResultDriveUnobserved { detail } => detail
     ResultDriveUnwritten => "the guest wrote no result"
     ResultDriveTrailingBytes => "the result drive carries bytes after its frame"
   }
 }
 
-fn vm_readback(unit_exit: Int, console: String, drive: ResultDriveRead, attempt: NonEmptyStr) -> VmReadback {
-  if unit_exit == vm_kvm_absent_exit { VmKvmAbsent { device: firecracker_requires_kvm_device } }
-  else if unit_exit == vm_kvm_denied_exit { VmKvmAccessRefused { device: firecracker_requires_kvm_device, group: kvm_device_group } }
+fn vm_readback(unit_exit: Int, console: String, drive: ResultDriveRead, attempt: std.types.NonEmptyStr) -> VmReadback {
+  if unit_exit == vm_kvm_absent_exit { VmKvmAbsent { device: extdeps.virtualization.firecracker.firecracker_requires_kvm_device } }
+  else if unit_exit == vm_kvm_denied_exit { VmKvmAccessRefused { device: extdeps.virtualization.firecracker.firecracker_requires_kvm_device, group: extdeps.virtualization.firecracker.kvm_device_group } }
   else { match drive {
     ResultDriveRefused { fault: f } => if unit_exit != 0 { VmVmmFailed { exit: unit_exit, console: console } } else { VmGuestNoResult { detail: result_drive_fault_text(f: f), console: console } }
     ResultDriveFramed { frame } => match vm_decode_result(frame: frame, attempt: attempt) {

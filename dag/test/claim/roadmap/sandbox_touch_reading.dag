@@ -1,8 +1,5 @@
 module test.claim.roadmap.sandbox_touch_reading
 
-import std.types { Bool, Int }
-import std.optional { Present, Absent }
-import extdeps.systemd.service_exec { exec_setup_failure_of_status }
 
 type SandboxTouch
   = SandboxTouchRan { exit_code: Int }
@@ -18,9 +15,9 @@ fn sandbox_touch_reading_of(touch: SandboxTouch, path_present: Bool) -> SandboxT
   match touch {
     SandboxTouchUnrunnable => SandboxTouchNeverRan
     SandboxTouchRan { exit_code } =>
-      match exec_setup_failure_of_status(status: exit_code) {
-        Present { value: _ } => SandboxTouchNeverRan
-        Absent =>
+      match extdeps.systemd.service_exec.exec_setup_failure_of_status(status: exit_code) {
+        std.optional.Present { value: _ } => SandboxTouchNeverRan
+        std.optional.Absent =>
           if exit_code == 0 && path_present { SandboxTouchWroteReading }
           else if exit_code == 1 && !path_present { SandboxTouchRefusedReading }
           else { SandboxTouchInconclusive }
