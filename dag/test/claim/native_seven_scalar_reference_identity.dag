@@ -1,0 +1,131 @@
+module test.claim.native_seven_scalar_reference_identity
+
+import std.types { Bool, Int, String }
+import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item, list_map, length }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Optional, Present }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Edge, Node, node_subtree_nodes }
+import v2.std.grammar { parse_production_emitted_identity_optional }
+import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_from_dotted_string, qualified_name_to_dotted_string }
+import v2.compiler.name_resolve { Admission, ResolutionSubject }
+import v2.compiler.program_assembly { assemble_program_from_ingest }
+import v2.compiler.module_acquisition { acquire_import_verified, acquisition_read_witness, AcquiredModule, AcquisitionNotVerified, AcquisitionVerified }
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.workflow.roster_import_sweep { roster_repository_bindings }
+import v2.extdeps.languages.dag { dag_language_model }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data scalar_home: String = "std.unicode.scalar"
+
+data expected_count_ok: Int = 3
+data expected_count_err: Int = 4
+data expected_count_empty: Int = 1
+data expected_count_unicode_scalar: Int = 1
+data expected_count_unicode_scalar_fold: Int = 1
+data expected_count_list_snoc_item: Int = 1
+data expected_count_string_split_on: Int = 2
+data expected_count_surrogate_first: Int = 1
+data expected_count_surrogate_last: Int = 1
+data expected_count_result: Int = 4
+data expected_count_char: Int = 2
+data expected_count_list: Int = 2
+
+data expected_ok_path: String = "std.error_primitives.Ok"
+data expected_err_path: String = "std.error_primitives.Err"
+data expected_empty_path: String = "std.algebra.Empty"
+data expected_unicode_scalar_path: String = "std.unicode.types.unicode_scalar"
+data expected_unicode_scalar_fold_path: String = "std.coercion.unicode_scalar_fold"
+data expected_list_snoc_item_path: String = "std.algebra.list_snoc_item"
+data expected_string_split_on_path: String = "std.host_text.string_split_on"
+data expected_surrogate_first_path: String = "std.unicode.types.unicode_surrogate_first_code_point"
+data expected_surrogate_last_path: String = "std.unicode.types.unicode_surrogate_last_code_point"
+data expected_result_path: String = "std.error_primitives.Result"
+data expected_char_path: String = "std.types.Char"
+data expected_list_path: String = "std.types.List"
+
+fn node_is_import_decl(n: Node) -> Bool {
+  match parse_production_emitted_identity_optional(node: n) {
+    Present { value: sym } => sym == ^dag_surface_import_decl
+    Absent => false
+  }
+}
+
+fn body_paths_from(node: Node, acc: List<String>) -> List<String> {
+  if node_is_import_decl(n: node) {
+    acc
+  } else {
+    let here = match declaration_reference_path_optional(node: node) {
+      Present { value: qn } => list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: qn))
+      Absent => acc
+    }
+    fold_list(xs: node.children, empty: here, cons: fn(c, e) { body_paths_from(node: e.target, acc: c) })
+  }
+}
+
+fn all_paths_from(root: Node) -> List<String> {
+  fold_list(xs: node_subtree_nodes(root: root), empty: [], cons: fn(acc, n) {
+    match declaration_reference_path_optional(node: n) {
+      Present { value: qn } => list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: qn))
+      Absent => acc
+    }
+  })
+}
+
+fn scalar_resolve_paths() -> Optional<Node> {
+  let bindings = roster_repository_bindings(root: "")
+  match acquire_import_verified(layout: repository_storage_layout(), bindings: bindings, entries: [scalar_home]) {
+    AcquisitionNotVerified { reason: _, cause: _, carried: _ } => Absent
+    AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } => {
+      let ingest = list_map(xs: modules, f: fn(m) {
+        acquisition_read_witness(file: m.file, host_directory: m.host_directory, content: m.content)
+      })
+      let admission = Admission { subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: scalar_home) }, imports: Empty }
+      match assemble_program_from_ingest(ingest: ingest, admission: admission, lm: dag_language_model()) {
+        Rejected { diagnostics: _ } => Absent
+        Accepted { value: resolved, diagnostics: _ } => Present { value: resolved.root }
+      }
+    }
+  }
+}
+
+fn body_paths() -> List<String> {
+  match scalar_resolve_paths() {
+    Absent => []
+    Present { value: root } => body_paths_from(node: root, acc: [])
+  }
+}
+
+fn all_paths() -> List<String> {
+  match scalar_resolve_paths() {
+    Absent => []
+    Present { value: root } => all_paths_from(root: root)
+  }
+}
+
+fn count_of(paths: List<String>, needle: String) -> Int {
+  fold_list(xs: paths, empty: 0, cons: fn(acc, x) { if x == needle { acc + 1 } else { acc } })
+}
+
+test fn n7_scalar_body_site_counts_holds() -> Bool {
+  let p = body_paths()
+  count_of(paths: p, needle: expected_ok_path) == expected_count_ok
+    && count_of(paths: p, needle: expected_err_path) == expected_count_err
+    && count_of(paths: p, needle: expected_empty_path) == expected_count_empty
+    && count_of(paths: p, needle: expected_unicode_scalar_path) == expected_count_unicode_scalar
+    && count_of(paths: p, needle: expected_unicode_scalar_fold_path) == expected_count_unicode_scalar_fold
+    && count_of(paths: p, needle: expected_list_snoc_item_path) == expected_count_list_snoc_item
+    && count_of(paths: p, needle: expected_string_split_on_path) == expected_count_string_split_on
+    && count_of(paths: p, needle: expected_surrogate_first_path) == expected_count_surrogate_first
+    && count_of(paths: p, needle: expected_surrogate_last_path) == expected_count_surrogate_last
+    && count_of(paths: p, needle: expected_result_path) == expected_count_result
+    && count_of(paths: p, needle: expected_char_path) == expected_count_char
+    && count_of(paths: p, needle: expected_list_path) == expected_count_list
+}
+
+test fn n7_scalar_import_lines_do_not_satisfy_counts_holds() -> Bool {
+  let body = body_paths()
+  let all = all_paths()
+  count_of(paths: all, needle: expected_ok_path) > count_of(paths: body, needle: expected_ok_path)
+}
