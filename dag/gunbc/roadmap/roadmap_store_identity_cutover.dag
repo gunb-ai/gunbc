@@ -7,7 +7,18 @@ import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadSucceeded, F
 import extdeps.gunbc
 import gunbc.output_policy { OutcomeIsData }
 import extdeps.tools.gnu_coreutils { coreutils_install_directory_flag }
-import gunbc.roadmap.roadmap_identity { RoadmapIdentityIndex, roadmap_identity_index_of, roadmap_identity_registry }
+import gunbc.roadmap.roadmap_identity {
+  RoadmapIdentityIndex, roadmap_identity_index_of, roadmap_identity_registry,
+  resolve_slug_in, IdentityResolved, IdentityUnknown, IdentityAmbiguous,
+}
+import gunbc.roadmap.roadmap_authority { closing_contract_key_suffix }
+import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectRead, AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_key }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  DispatchBranchParts, DispatchBranchKeyed, NotDispatchBranchParts, dispatch_branch_parts, dispatch_branch_name_for_key,
+  DispatchAttemptBranches, DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused, dispatch_attempt_branches,
+  git_for_each_ref_dispatch_argv,
+}
+import extdeps.git { shape_git_branch_move_args }
 import gunbc.roadmap.roadmap_event_carrier { roadmap_events_dir_segment, roadmap_operations_dir_segment }
 import gunbc.roadmap.roadmap_store_identity_key {
   StoredRecord, RecordMove,
@@ -299,6 +310,224 @@ fn apply_to_local_directory(store: String, output: String, directory_program: St
             }
           }
         }
+    }
+  }
+}
+
+type DispatchBranchDisposition
+  = DispatchBranchRekeyed
+  | DispatchBranchArchivedUnminted { name: String }
+
+type DispatchBranchMove { from: String, to: String, disposition: DispatchBranchDisposition }
+
+data dispatch_abandoned_branch_prefix: String = "dispatch-abandoned/"
+
+type DispatchBranchRefusal
+  = DispatchBranchNameAmbiguous { branch: String, name: String, matches: Int }
+  | DispatchBranchUnaddressable { branch: String, key: String }
+  | DispatchBranchTargetTaken { branch: String, target: String }
+
+type DispatchBranchPlan
+  = DispatchBranchesPlanned { kept: Int, moves: List<DispatchBranchMove> }
+  | DispatchBranchesRefused { causes: List<DispatchBranchRefusal> }
+
+type DispatchKeyResolution
+  = DispatchKeyResolved { identity_key: String }
+  | DispatchKeyUnminted { name: String }
+  | DispatchKeyRefused { cause: DispatchBranchRefusal }
+
+fn dispatch_key_resolution(index: RoadmapIdentityIndex, branch: String, name: String) -> DispatchKeyResolution {
+  match resolve_slug_in(index: index, slug: name) {
+    IdentityResolved { identity } => DispatchKeyResolved { identity_key: identity as String }
+    IdentityAmbiguous { slug, matches } => DispatchKeyRefused { cause: DispatchBranchNameAmbiguous { branch: branch, name: slug, matches: matches } }
+    IdentityUnknown { slug } =>
+      if ends_with(s: name, suffix: closing_contract_key_suffix) && string_length(s: name) > string_length(s: closing_contract_key_suffix) {
+        let parent = substring(s: name, start: 0, end: string_length(s: name) - string_length(s: closing_contract_key_suffix))
+        match resolve_slug_in(index: index, slug: parent) {
+          IdentityResolved { identity } => DispatchKeyResolved { identity_key: concat(identity as String, closing_contract_key_suffix) }
+          IdentityAmbiguous { slug: parent_slug, matches } => DispatchKeyRefused { cause: DispatchBranchNameAmbiguous { branch: branch, name: parent_slug, matches: matches } }
+          IdentityUnknown { slug: _ } => DispatchKeyUnminted { name: slug }
+        }
+      } else {
+        DispatchKeyUnminted { name: slug }
+      }
+  }
+}
+
+type DispatchBranchFold { kept: Int, moves: List<DispatchBranchMove>, causes: List<DispatchBranchRefusal>, targets: Set<String> }
+
+fn dispatch_branch_lines_of(git_output: String) -> List<String> {
+  filter(map(split(s: git_output, delimiter: "\n"), l => trim(l)), l => l != "")
+}
+
+fn dispatch_branch_fold_move(acc: DispatchBranchFold, existing: Set<String>, move: DispatchBranchMove) -> DispatchBranchFold {
+  if set_contains(existing, move.to) || set_contains(acc.targets, move.to) {
+    DispatchBranchFold { kept: acc.kept, moves: acc.moves, causes: concat(acc.causes, [DispatchBranchTargetTaken { branch: move.from, target: move.to }]), targets: acc.targets }
+  } else {
+    DispatchBranchFold { kept: acc.kept, moves: concat(acc.moves, [move]), causes: acc.causes, targets: set_insert(acc.targets, move.to) }
+  }
+}
+
+fn dispatch_branch_plan_of(index: RoadmapIdentityIndex, git_output: String) -> DispatchBranchPlan {
+  let lines = dispatch_branch_lines_of(git_output: git_output)
+  let no_branches: Set<String> = empty_set()
+  let existing = fold(lines, init: no_branches, f: (acc, l) => set_insert(acc, l))
+  let folded = fold(lines, init: DispatchBranchFold { kept: 0, moves: [], causes: [], targets: no_branches }, f: (acc, line) => match dispatch_branch_parts(line: line) {
+    NotDispatchBranchParts => acc
+    DispatchBranchKeyed { key, attempt_key } => match attempt_subject_of_key(key: key) {
+      AttemptSubjectMinted { identity: _ } => DispatchBranchFold { kept: acc.kept + 1, moves: acc.moves, causes: acc.causes, targets: acc.targets }
+      AttemptSubjectUnaddressable { key: k } => DispatchBranchFold { kept: acc.kept, moves: acc.moves, causes: concat(acc.causes, [DispatchBranchUnaddressable { branch: line, key: k }]), targets: acc.targets }
+      AttemptSubjectNotMinted { key: name } => match dispatch_key_resolution(index: index, branch: line, name: name) {
+        DispatchKeyRefused { cause } => DispatchBranchFold { kept: acc.kept, moves: acc.moves, causes: concat(acc.causes, [cause]), targets: acc.targets }
+        DispatchKeyResolved { identity_key } => dispatch_branch_fold_move(acc: acc, existing: existing, move: DispatchBranchMove {
+          from: line, to: dispatch_branch_name_for_key(key: identity_key, attempt_key: attempt_key), disposition: DispatchBranchRekeyed,
+        })
+        DispatchKeyUnminted { name: unminted } => dispatch_branch_fold_move(acc: acc, existing: existing, move: DispatchBranchMove {
+          from: line, to: concat(dispatch_abandoned_branch_prefix, substring(s: line, start: string_length(s: dispatch_branch_prefix), end: string_length(s: line))),
+          disposition: DispatchBranchArchivedUnminted { name: unminted },
+        })
+      }
+    }
+  })
+  if count(folded.causes) > 0 { DispatchBranchesRefused { causes: folded.causes } }
+  else { DispatchBranchesPlanned { kept: folded.kept, moves: folded.moves } }
+}
+
+fn dispatch_branch_refusal_line(cause: DispatchBranchRefusal) -> String {
+  match cause {
+    DispatchBranchNameAmbiguous { branch, name, matches } => join(["refusal=branch-name-ambiguous branch=", branch, " name=", name, " matches=", to_string(value: matches)], "")
+    DispatchBranchUnaddressable { branch, key } => join(["refusal=branch-key-unaddressable branch=", branch, " key=", key], "")
+    DispatchBranchTargetTaken { branch, target } => join(["refusal=branch-target-taken branch=", branch, " target=", target], "")
+  }
+}
+
+fn dispatch_branch_disposition_word(d: DispatchBranchDisposition) -> String {
+  match d {
+    DispatchBranchRekeyed => "rekeyed"
+    DispatchBranchArchivedUnminted { name: _ } => "archived-unminted"
+  }
+}
+
+fn dispatch_branch_is_archived(m: DispatchBranchMove) -> Bool {
+  match m.disposition {
+    DispatchBranchRekeyed => false
+    DispatchBranchArchivedUnminted { name: _ } => true
+  }
+}
+
+fn dispatch_branch_move_lines(moves: List<DispatchBranchMove>) -> List<String> {
+  map(moves, m => join([dispatch_branch_disposition_word(d: m.disposition), " ", m.from, " ", m.to], ""))
+}
+
+fn dispatch_branch_plan_report(plan: DispatchBranchPlan) -> String {
+  match plan {
+    DispatchBranchesPlanned { kept, moves } => report_lines(lines: concat([
+      "verdict=planned",
+      join(["kept=", to_string(value: kept)], ""),
+      join(["rekeyed=", to_string(value: count(filter(moves, m => !dispatch_branch_is_archived(m: m))))], ""),
+      join(["archived=", to_string(value: count(filter(moves, m => dispatch_branch_is_archived(m: m))))], ""),
+      "refusals=0",
+    ], dispatch_branch_move_lines(moves: moves)))
+    DispatchBranchesRefused { causes } => report_lines(lines: concat([
+      "verdict=refused",
+      join(["refusals=", to_string(value: count(causes))], ""),
+    ], map(causes, c => dispatch_branch_refusal_line(cause: c))))
+  }
+}
+
+type DispatchBranchListing
+  = DispatchBranchesListed { git_output: String }
+  | DispatchBranchesUnlisted { detail: String }
+
+fn dispatch_branch_listing(repo: String, git_program: String) -> DispatchBranchListing {
+  let listed = gunbc.WitnessBin.Run(
+    workdir: repo as FilePath,
+    bin_path: git_program as FilePath,
+    args: concat(git_for_each_ref_dispatch_argv().args, [concat("refs/heads/", dispatch_abandoned_branch_prefix)]),
+    expect: OutcomeIsData,
+  )
+  if listed.success { DispatchBranchesListed { git_output: listed.stdout } }
+  else { DispatchBranchesUnlisted { detail: listed.stderr } }
+}
+
+fn dispatch_branch_plan_in(repo: String, git_program: String) -> DispatchBranchPlanRead {
+  match dispatch_branch_listing(repo: repo, git_program: git_program) {
+    DispatchBranchesUnlisted { detail } => DispatchBranchPlanUnread { detail: detail }
+    DispatchBranchesListed { git_output } => DispatchBranchPlanReadOk {
+      plan: dispatch_branch_plan_of(index: roadmap_identity_index_of(registry: roadmap_identity_registry()), git_output: git_output),
+    }
+  }
+}
+
+type DispatchBranchPlanRead
+  = DispatchBranchPlanReadOk { plan: DispatchBranchPlan }
+  | DispatchBranchPlanUnread { detail: String }
+
+fn dispatch_branches_dry_run(repo: String, git_program: String, report: String) -> ProcessExit {
+  match dispatch_branch_plan_in(repo: repo, git_program: git_program) {
+    DispatchBranchPlanUnread { detail } => refused_exit(lines: [join(["refusal=branches-unlisted detail=", detail], "")])
+    DispatchBranchPlanReadOk { plan } => {
+      let text = dispatch_branch_plan_report(plan: plan)
+      match plan {
+        DispatchBranchesRefused { causes: _ } => reported(report: report, text: text, verdict: ExitFailure { code: 1, reason: text })
+        DispatchBranchesPlanned { kept: _, moves: _ } => reported(report: report, text: text, verdict: ExitSuccess)
+      }
+    }
+  }
+}
+
+type DispatchBranchMoveFold { moved: Int, failure: String? }
+
+fn dispatch_branches_moved(repo: String, git_program: String, moves: List<DispatchBranchMove>) -> DispatchBranchMoveFold {
+  fold(moves, init: DispatchBranchMoveFold { moved: 0, failure: none }, f: (acc, m) => match acc.failure {
+    Present { value: _ } => acc
+    Absent => {
+      let ran = gunbc.WitnessBin.Run(
+        workdir: repo as FilePath,
+        bin_path: git_program as FilePath,
+        args: shape_git_branch_move_args(from: m.from, to: m.to),
+        expect: OutcomeIsData,
+      )
+      if ran.success { DispatchBranchMoveFold { moved: acc.moved + 1, failure: none } }
+      else { DispatchBranchMoveFold { moved: acc.moved, failure: Present { value: join(["refusal=branch-move-failed from=", m.from, " to=", m.to, " detail=", ran.stderr], "") } } }
+    }
+  })
+}
+
+fn dispatch_branch_readback_disagreements(repo: String, git_program: String, moves: List<DispatchBranchMove>) -> List<String> {
+  match dispatch_branch_listing(repo: repo, git_program: git_program) {
+    DispatchBranchesUnlisted { detail } => [join(["refusal=readback-unlisted detail=", detail], "")]
+    DispatchBranchesListed { git_output } => {
+      let lines = dispatch_branch_lines_of(git_output: git_output)
+      let none_listed: Set<String> = empty_set()
+      let listed = fold(lines, init: none_listed, f: (acc, l) => set_insert(acc, l))
+      let absent = fold(moves, init: [], f: (acc, m) => if set_contains(listed, m.to) && !set_contains(listed, m.from) { acc } else { concat(acc, [join(["refusal=readback-move-unseen from=", m.from, " to=", m.to], "")]) })
+      let refused = match dispatch_attempt_branches(git_output: git_output) {
+        DispatchAttemptBranchesRead { attempts: _ } => []
+        DispatchAttemptBranchesRefused { detail, refused } => [join(["refusal=readback-attempts-refused count=", to_string(value: refused), " first=", detail], "")]
+      }
+      concat(absent, refused)
+    }
+  }
+}
+
+fn dispatch_branches_apply(repo: String, git_program: String, report: String) -> ProcessExit {
+  match dispatch_branch_plan_in(repo: repo, git_program: git_program) {
+    DispatchBranchPlanUnread { detail } => refused_exit(lines: [join(["refusal=branches-unlisted detail=", detail], "")])
+    DispatchBranchPlanReadOk { plan } => match plan {
+      DispatchBranchesRefused { causes: _ } => ExitFailure { code: 1, reason: dispatch_branch_plan_report(plan: plan) }
+      DispatchBranchesPlanned { kept: _, moves } => {
+        let applied = dispatch_branches_moved(repo: repo, git_program: git_program, moves: moves)
+        match applied.failure {
+          Present { value: failure } => refused_exit(lines: [failure, join(["moved_before_failure=", to_string(value: applied.moved)], "")])
+          Absent => {
+            let disagreements = dispatch_branch_readback_disagreements(repo: repo, git_program: git_program, moves: moves)
+            if count(disagreements) > 0 { refused_exit(lines: disagreements) } else {
+              reported(report: report, text: join([dispatch_branch_plan_report(plan: plan), join(["moved=", to_string(value: applied.moved), "\n"], "")], ""), verdict: ExitSuccess)
+            }
+          }
+        }
+      }
     }
   }
 }

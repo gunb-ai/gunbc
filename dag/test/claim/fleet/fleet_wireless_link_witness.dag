@@ -19,7 +19,7 @@ import extdeps.networkmanager.nmcli {
 }
 import extdeps.netplan.netplan { PassthroughValue, PassthroughKeyAbsent, netplan_passthrough_value }
 import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun }
-import gunbc.fleet.fleet_host_identity { operator_host_srv11, operator_host_srv12 }
+import gunbc.fleet.fleet_host_identity { operator_host_f1a125, operator_host_8d4987 }
 import gunbc.fleet.fleet_wireless_link {
   WirelessLinkDesired, WirelessLinkObservation, WirelessLinkPlan,
   DisconnectCountRead, kernel_disconnect_line_count,
@@ -31,7 +31,7 @@ import gunbc.fleet.fleet_wireless_link {
   PersistedAuthorityRead, AuthorityNetplanMerged, AuthorityKeyfileUnmodeled, AuthorityRuntimeOnly, AuthorityUnreadable,
 }
 
-fn srv11_desired() -> WirelessLinkDesired { spark_wireless_link_desired(host: operator_host_srv11) }
+fn srv11_desired() -> WirelessLinkDesired { spark_wireless_link_desired(host: operator_host_f1a125) }
 
 test fn witness_iw_power_save_getter_reads_on_off_and_refuses_garbage() -> Bool {
   let on = match iw_power_save_of_getter(stdout: "Power save: on\n") { IwPowerSaveReadValue { value: IwPowerSaveOn } => true  _ => false }
@@ -73,11 +73,11 @@ test fn witness_disconnect_count_matches_only_the_interface() -> Bool {
 }
 
 test fn witness_spark_rows_present_including_srv12() -> Bool {
-  let srv11 = match wireless_link_desired_for(host: operator_host_srv11) {
+  let srv11 = match wireless_link_desired_for(host: operator_host_f1a125) {
     Present { value: d } => d.interface as String == "wlP9s9" && d.connection as String == "Verizon_39TTYV"
     Absent => false
   }
-  let srv12 = match wireless_link_desired_for(host: operator_host_srv12) {
+  let srv12 = match wireless_link_desired_for(host: operator_host_8d4987) {
     Present { value: d } => d.interface as String == "wlP9s9" && d.connection as String == "Verizon_39TTYV"
     Absent => false
   }
