@@ -3,10 +3,11 @@ module test.claim.seed_frontier_row_end_witness
 import std.types { Bool, List, String }
 import std.algebra { map_lookup }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.planning.piece { Plan, pid, plan_index, reached_from }
+import gunbc.planning.piece { Plan, plan_index, reached_from, repeated_keys }
 import gunbc.planning.piece.v1_deletion_program { v1_deletion_program }
 import gunbc.planning.plan { plan }
 import std.decl_ref { DeclarationRef }
+import gunbc.stage0.stage0_cargo_manifest { stage0_package_root }
 import gunbc.stage0.hand_rust_outside_the_seed_crate { hand_rust_outside_the_seed_crate }
 import v2.compiler.self_host.seed_retention_frontier {
   SeedRetentionFrontierRow,
@@ -21,7 +22,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 type EndedFile { path: String, ended_by: DeclarationRef }
 
 fn seed_files(roster: List<SeedRetentionFrontierRow>) -> List<EndedFile> {
-  map(roster, row => EndedFile { path: row.crate_relative_path, ended_by: row.ended_by })
+  map(roster, row => EndedFile { path: concat(stage0_package_root, row.crate_relative_path), ended_by: row.ended_by })
 }
 
 fn files_not_ended_by_the_deletion(files: List<EndedFile>, given: Plan) -> List<String> {
@@ -38,7 +39,7 @@ test fn every_seed_file_is_ended_by_a_piece_the_deletion_program_reaches() -> Bo
 }
 
 test fn every_hand_written_file_outside_the_seed_crate_is_ended_by_the_deletion_program() -> Bool {
-  files_not_ended_by_the_deletion(files: map(hand_rust_outside_the_seed_crate, f => EndedFile { path: f.repo_path, ended_by: f.ended_by }), given: plan) == []
+  files_not_ended_by_the_deletion(files: outside_files(), given: plan) == []
 }
 
 test fn a_row_whose_piece_is_absent_or_outside_the_deletion_program_is_named() -> Bool {
@@ -46,7 +47,30 @@ test fn a_row_whose_piece_is_absent_or_outside_the_deletion_program_is_named() -
     retained(path: "src/absent_end.rs", cause: SeedRetainedIntrinsicSource, ended_by: "no_such_piece"),
     retained(path: "src/outside_end.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_tlc_closure"),
     retained(path: "src/planned_end.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_interpreter_delete")
-  ]), given: plan) == ["src/absent_end.rs", "src/outside_end.rs"]
+  ]), given: plan) == [concat(stage0_package_root, "src/absent_end.rs"), concat(stage0_package_root, "src/outside_end.rs")]
+}
+
+fn outside_files() -> List<EndedFile> {
+  map(hand_rust_outside_the_seed_crate, f => EndedFile { path: f.repo_path, ended_by: f.ended_by })
+}
+
+fn rows_sharing_a_path(files: List<EndedFile>) -> List<String> {
+  let repeated = repeated_keys(keys: map(files, f => f.path))
+  map(filter(files, f => set_contains(repeated, f.path)), f => f.path)
+}
+
+test fn no_hand_written_file_has_two_rows() -> Bool {
+  rows_sharing_a_path(files: concat(seed_files(roster: seed_retention_frontier_roster), outside_files())) == []
+}
+
+test fn a_file_with_two_rows_is_named_even_when_both_ends_are_planned() -> Bool {
+  let twice = seed_files(roster: [
+    retained(path: "src/twice.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_interpreter_delete"),
+    retained(path: "src/twice.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_emitter_delete"),
+    retained(path: "src/once.rs", cause: SeedRetainedIntrinsicSource, ended_by: "v1_emitter_delete")
+  ])
+  let path = concat(stage0_package_root, "src/twice.rs")
+  rows_sharing_a_path(files: twice) == [path, path]
 }
 
 test fn the_frontier_report_names_the_piece_that_ends_each_retained_file() -> Bool {
