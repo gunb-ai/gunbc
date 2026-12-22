@@ -17,7 +17,7 @@ import gunbc.parse_verdict_schema {
   parse_verdict_receipts_empty_detail,
 }
 import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquiredModule, BoundModulesListed, BoundModulesRefused, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env, acquisition_refusal_at, enumerate_bound_modules }
+import v2.compiler.module_acquisition { AcquiredDerivedRoster, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, AcquiredModule, BoundModulesListed, BoundModulesRefused, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env, acquisition_refusal_at, enumerate_bound_modules }
 import v2.cli.shared_input_view {
   SharedInputAbsent,
   SharedInputFileMissing,
@@ -39,7 +39,7 @@ import v2.cli.shared_input_view {
   shared_input_release,
   shared_input_view_empty,
 }
-import v2.compiler.source_authority { module_file_key }
+import v2.compiler.source_authority { derived_roster_module, derived_roster_sibling_of, module_file_key }
 import v2.compiler.parse { parse_module_prepared }
 import v2.std.compilers.lexing { lex_artifact_semantic_tokens, token_stream_all }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
@@ -397,7 +397,30 @@ type PopulationParseStep {
   tally: PopulationParse
 }
 
-fn population_parse_member(view: SharedInputView, name: String, tally: PopulationParse) -> PopulationParseStep {
+fn population_parse_owed_by_pending_roster(view: SharedInputView, name: String, rest: List<String>) -> Bool {
+  match derived_roster_sibling_of(layout: view.env.layout, module: name) {
+    Present { value: roster } =>
+      fold_list(xs: rest, empty: false, cons: fn(acc, other) { if acc { true } else { other == derived_roster_module(roster: roster) } })
+    Absent => false
+  }
+}
+
+fn population_parse_member_release(view: SharedInputView, name: String, member: AcquiredModule, rest: List<String>) -> SharedInputView {
+  match member.origin {
+    AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
+      fold_list(xs: siblings, empty: shared_input_release(view: view, key: name), cons: fn(acc, sibling) {
+        shared_input_release(view: shared_input_release(view: acc, key: sibling.module), key: module_file_key(file: sibling.read.file))
+      })
+    _ =>
+      if population_parse_owed_by_pending_roster(view: view, name: name, rest: rest) {
+        view
+      } else {
+        shared_input_release(view: view, key: name)
+      }
+  }
+}
+
+fn population_parse_member(view: SharedInputView, name: String, tally: PopulationParse, rest: List<String>) -> PopulationParseStep {
   let read_view = shared_input_read(view: view, name: name)
   match shared_input_read_of(view: read_view, name: name) {
     SharedInputAbsent { cause: cause } =>
@@ -434,8 +457,8 @@ fn population_parse_member(view: SharedInputView, name: String, tally: Populatio
         NoDigestSettled { standing: standing } => {
           let counted = population_parse_counted(tally: tally, standing: standing)
           match population_member_verdict(view: read_view, name: name, member: member) {
-            MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: shared_input_release(view: stepped_view, key: name), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
-            MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: shared_input_release(view: stepped_view, key: name), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Absent) }
+            MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
         WalkNeedsComparison { sealed: sealed } => {
@@ -445,11 +468,11 @@ fn population_parse_member(view: SharedInputView, name: String, tally: Populatio
           let standing = population_declared_override(tally: tally, key: key, standing: compared)
           let counted = population_parse_counted(tally: hashed.tally, standing: Present { value: standing })
           match standing {
-            Reused => PopulationParseStep { view: shared_input_release(view: read_view, key: name), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest }) }
+            Reused => PopulationParseStep { view: population_parse_member_release(view: read_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest }) }
             _ =>
               match population_member_verdict(view: read_view, name: name, member: member) {
-                MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: shared_input_release(view: stepped_view, key: name), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest }) }
-                MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: shared_input_release(view: stepped_view, key: name), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+                MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: source_digest }) }
+                MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
               }
           }
         }
@@ -457,8 +480,8 @@ fn population_parse_member(view: SharedInputView, name: String, tally: Populatio
           let hashed = population_parse_hash(tally: tally, content: member.content)
           let counted = hashed.tally
           match population_member_verdict(view: read_view, name: name, member: member) {
-            MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: shared_input_release(view: stepped_view, key: name), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: hashed.digest }) }
-            MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: shared_input_release(view: stepped_view, key: name), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
+            MemberParseStep { view: stepped_view, verdict: MemberParses } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_accepted(tally: counted, key: key, source_digest: Present { value: hashed.digest }) }
+            MemberParseStep { view: stepped_view, verdict: MemberParseRefused { cause: cause, at: at } } => PopulationParseStep { view: population_parse_member_release(view: stepped_view, name: name, member: member, rest: rest), tally: population_parse_refused(tally: counted, key: key, cause: cause, at: at) }
           }
         }
       }
@@ -470,7 +493,7 @@ fn population_parse_go(view: SharedInputView, pending: List<String>, tally: Popu
   match pending {
     Empty => PopulationParseStep { view: view, tally: tally }
     Cons { head: name, tail: rest } =>
-      let step = population_parse_member(view: view, name: name, tally: tally)
+      let step = population_parse_member(view: view, name: name, tally: tally, rest: rest)
       population_parse_go(view: step.view, pending: rest, tally: step.tally)
   }
 }

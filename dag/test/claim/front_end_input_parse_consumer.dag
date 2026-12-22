@@ -10,7 +10,7 @@ import v2.cli.shared_input_view {
   SharedInputView,
   shared_input_census_phase_tag_count,
   shared_input_declare,
-  shared_input_read,
+  shared_input_retained_files,
   shared_input_retained_lexes,
   shared_input_retained_sources,
   shared_input_view_empty,
@@ -29,19 +29,27 @@ data fixture_supplied_relative: String = "test/claim/fe_inputs_supplied_unparsea
 
 data fixture_supplied_content: String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> Int {\n"
 
-data fixture_row_name: String = "gunbc.layout_namespace_row.gunbc_tree"
+data fixture_roster_root: String = "dag/test/fixtures_fe_input"
 
-data fixture_roster_name: String = "gunbc.layout_namespace_row.roster"
+data fixture_fe_row_alpha: String = "gunbc.rung_drop.fe_alpha_row"
 
-fn bindings() -> List<SourceRootBinding> {
-  [SourceRootBinding { tree: DagTree {}, host_directory: fixture_population_root }]
+data fixture_fe_row_beta: String = "gunbc.rung_drop.fe_beta_row"
+
+data fixture_fe_roster_name: String = "gunbc.rung_drop.roster"
+
+fn bindings_at(root: String) -> List<SourceRootBinding> {
+  [SourceRootBinding { tree: DagTree {}, host_directory: root }]
 }
 
-fn with_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings()) {
+fn with_env_at(root: String, f: fn(AcquisitionEnv) -> Bool) -> Bool {
+  match acquisition_env(layout: repository_storage_layout(), bindings: bindings_at(root)) {
     AcquisitionEnvReady { env: env } => f(env)
     AcquisitionEnvUnprepared { diagnostics: _ } => false
   }
+}
+
+fn with_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
+  with_env_at(root: fixture_population_root, f: f)
 }
 
 fn begin_tally(f: fn(PopulationParse) -> Bool) -> Bool {
@@ -87,24 +95,36 @@ test fn parse_consumer_reparse_after_release_is_counted_and_equal_holds() -> Boo
   })
 }
 
-test fn parse_consumer_accounts_fresh_derived_sibling_reads_in_the_census_holds() -> Bool {
-  with_env(fn(env) {
-    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: [fixture_roster_name])
-    let after = shared_input_read(view: view, name: fixture_roster_name)
-    shared_input_census_phase_tag_count(view: after, allowed: ["read"]) == 2
-      && shared_input_census_phase_tag_count(view: after, allowed: ["derived_row_read"]) == 0
-      && shared_input_retained_lexes(view: after) == 0
+fn fe_walk(f: fn(PopulationParse) -> Bool) -> Bool {
+  with_env_at(root: fixture_roster_root, fn(env) {
+    begin_tally(fn(tally) {
+      let names = [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
+      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
+      f(step.tally) && census_ok(view: step.view)
+    })
   })
 }
 
-test fn parse_consumer_serves_retained_derived_rows_from_the_view_holds() -> Bool {
-  with_env(fn(env) {
-    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: [fixture_row_name, fixture_roster_name])
-    let with_row = shared_input_read(view: view, name: fixture_row_name)
-    let after = shared_input_read(view: with_row, name: fixture_roster_name)
-    shared_input_census_phase_tag_count(view: after, allowed: ["read"]) == 2
-      && shared_input_census_phase_tag_count(view: after, allowed: ["derived_row_read"]) == 1
-      && shared_input_retained_lexes(view: after) == 0
+fn census_ok(view: SharedInputView) -> Bool {
+  shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 3
+    && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 3
+    && shared_input_census_phase_tag_count(view: view, allowed: ["derived_row_read"]) == 2
+}
+
+test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> Bool {
+  fe_walk(fn(tally) { tally.parsed == 3 })
+}
+
+test fn nothing_resides_after_the_walk_releases_the_roster_and_its_inputs_holds() -> Bool {
+  with_env_at(root: fixture_roster_root, fn(env) {
+    begin_tally(fn(tally) {
+      let names = [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
+      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
+      step.tally.parsed == 3
+        && shared_input_retained_sources(view: step.view) == 0
+        && shared_input_retained_files(view: step.view) == 0
+        && shared_input_retained_lexes(view: step.view) == 0
+    })
   })
 }
 

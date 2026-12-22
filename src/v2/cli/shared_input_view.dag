@@ -6,7 +6,7 @@ import std.optional { Absent, Optional, Present }
 import std.annotation_reference { annotation_reference_marker }
 import v2.compiler.live_resolution_context { LiveContextLoad, RetainedInput, live_context_census_bump, live_context_load_phase_tags, retained_input }
 import v2.compiler.module_acquisition { AcquisitionEnv, AcquiredModule, AcquiredDerivedRoster, HeldSourceRead, PopulationHeldInput, PopulationMemberRead, PopulationMemberRefused, acquisition_probe, acquisition_witness, population_held, population_member_held }
-import v2.compiler.source_authority { ModuleFileAbsent, ModuleFilePresent, ModuleFileRef, ModuleFileRefused, module_file_key }
+import v2.compiler.source_authority { ModuleFileAbsent, ModuleFilePresent, ModuleFileRef, ModuleFileRefused, derived_roster_named, module_file_key }
 import v2.compiler.tokenize { tokenize_artifact_prepared }
 import v2.std.compilers.lexing { LexArtifact, lex_artifact_semantic_tokens }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
@@ -65,6 +65,13 @@ fn shared_input_held(view: SharedInputView) -> Map<String, HeldSourceRead> {
   population_held(inputs: list_append(left: from_reads, right: from_files))
 }
 
+fn shared_input_held_for(view: SharedInputView, name: String) -> Map<String, HeldSourceRead> {
+  match derived_roster_named(layout: view.env.layout, module: name) {
+    Present { value: _ } => shared_input_held(view: view)
+    Absent => empty_map()
+  }
+}
+
 type SharedInputRows {
   reads: Map<String, SharedInputFileRead>
   tags: Map<String, List<String>>
@@ -100,7 +107,7 @@ fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
       if !shared_input_demanded(view: view, name: name) {
         SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
       } else {
-        let held = shared_input_held(view: view)
+        let held = shared_input_held_for(view: view, name: name)
         let next = match population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held) {
           PopulationMemberRefused { cause: cause } => SharedInputAbsent { cause: cause }
           PopulationMemberRead { member: member } => SharedInputPresent { member: member }
@@ -157,7 +164,7 @@ fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: Lis
           read: SharedInputUndemanded
         }
       } else {
-        let held = shared_input_held(view: view)
+        let held = shared_input_held_for(view: view, name: name)
         match population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held) {
           PopulationMemberRefused { cause: cause } =>
             SharedInputScan {
