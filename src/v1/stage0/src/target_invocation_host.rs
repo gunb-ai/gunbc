@@ -119,25 +119,6 @@ fn label(text: &str) -> Label {
 fn instrument_label(target: &str) -> Label {
     label(&format!("//gunbc/instruments:{target}"))
 }
-fn pattern(text: &str) -> TargetPattern {
-    match patterns::parse_target_pattern(text.to_string()).as_ref() {
-        patterns::TargetPatternParse::TargetPatternParsed { pattern } => pattern.clone(),
-        patterns::TargetPatternParse::TargetPatternRefused { cause } => panic!(
-            "{text} is not a target pattern: {}",
-            patterns::target_pattern_refusal_text(cause.clone())
-        ),
-    }
-}
-
-fn label(text: &str) -> Label {
-    match labels::parse_label(text.to_string()).as_ref() {
-        labels::LabelParse::LabelParsed { label } => label.clone(),
-        labels::LabelParse::LabelRefused { cause } => panic!(
-            "{text} is not a label: {}",
-            labels::label_refusal_text(cause.clone())
-        ),
-    }
-}
 
 /// `gunbc.target_invocation` refusal vocabulary AT THIS SEAM, narrowed twice, deliberately.
 ///
