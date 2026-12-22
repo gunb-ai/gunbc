@@ -269,6 +269,7 @@ mod generated_cli_dispatch_allocator_integration_tests {
             "fixture_crate".to_string(),
             rows,
         )
+        .file
         .content
         .clone();
         assert_eq!(

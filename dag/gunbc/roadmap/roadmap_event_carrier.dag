@@ -42,7 +42,6 @@ import extdeps.git {
   shape_git_worktree_add_detached_argv, shape_git_checkout_orphan_args, shape_git_commit_allow_empty_args,
   shape_git_add_path_args, shape_git_commit_message_args, shape_git_ls_remote_heads_args,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv2_dashboard_preview_id, dashboard_instance_shared_directory, dashboard_instance_child }
 import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path }
@@ -964,7 +963,7 @@ type RoadmapResultAuthority
   = ResultAuthorityEstablished { binding: RoadmapResultBinding }
   | ResultAuthorityRefused { step: String, reason: String }
 
-fn roadmap_result_authority_of_record(identity: MintedIdentity, node: RoadmapNodeId, attempt: String, record: AttemptRequestBindingRead) -> RoadmapResultAuthority {
+fn roadmap_result_authority_of_record(identity: MintedIdentity, attempt: String, record: AttemptRequestBindingRead) -> RoadmapResultAuthority {
   if attempt == "" {
     ResultAuthorityRefused { step: "result-attempt", reason: "the attempt has no key, so no request record can be read for it" }
   } else {
@@ -972,11 +971,11 @@ fn roadmap_result_authority_of_record(identity: MintedIdentity, node: RoadmapNod
       RequestBindingRead { binding: RequestClaimBound { claim } } =>
         ResultAuthorityEstablished { binding: RoadmapResultBinding { identity: identity, attempt: attempt as NonEmptyStr, claim: claim } }
       RequestBindingRead { binding: RequestAutonomous } =>
-        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of issue ", node as String, " was launched autonomously; it has no request to answer"], "") }
+        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of ", identity as String, " was launched autonomously; it has no request to answer"], "") }
       RequestBindingAbsent =>
-        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of issue ", node as String, " has no request record, so the claim a result must name is not established"], "") }
+        ResultAuthorityRefused { step: "result-binding", reason: join(["attempt ", attempt, " of ", identity as String, " has no request record, so the claim a result must name is not established"], "") }
       RequestBindingUnreadable { reason } =>
-        ResultAuthorityRefused { step: "result-binding", reason: join(["the request record of attempt ", attempt, " of issue ", node as String, " cannot be read: ", reason], "") }
+        ResultAuthorityRefused { step: "result-binding", reason: join(["the request record of attempt ", attempt, " of ", identity as String, " cannot be read: ", reason], "") }
     }
   }
 }
@@ -994,11 +993,11 @@ fn roadmap_result_append_of(append: RoadmapEventAppend) -> RoadmapResultAppend {
   }
 }
 
-fn roadmap_bound_result_append(instance: HostDashboardInstance, identity: MintedIdentity, node: RoadmapNodeId, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> CarrierClosed<RoadmapResultAppend> {
+fn roadmap_bound_result_append(instance: HostDashboardInstance, identity: MintedIdentity, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> CarrierClosed<RoadmapResultAppend> {
   match roadmap_event_private_snapshot(layout: roadmap_event_carrier_layout_for_instance(instance: instance)) {
     CarrierSnapshotRefused { reason } => CarrierClosed { result: ResultAppendRefused { step: "snapshot", reason: reason }, close: SnapshotNotOpened }
     CarrierSnapshotReady { layout: private } =>
-      match roadmap_bound_result_append_private(instance: instance, layout: private, identity: identity, node: node, attempt: attempt, outcome: outcome, author: author, recorded_at: recorded_at) {
+      match roadmap_bound_result_append_private(instance: instance, layout: private, identity: identity, attempt: attempt, outcome: outcome, author: author, recorded_at: recorded_at) {
         ResultAppended { id } => CarrierClosed { result: ResultAppended { id: id }, close: roadmap_event_snapshot_close(layout: private) }
         ResultAppendAlreadyPresent { id } => CarrierClosed { result: ResultAppendAlreadyPresent { id: id }, close: roadmap_event_snapshot_close(layout: private) }
         ResultAppendRefused { step, reason } => CarrierClosed { result: ResultAppendRefused { step: step, reason: reason }, close: roadmap_event_snapshot_close(layout: private) }
@@ -1006,8 +1005,8 @@ fn roadmap_bound_result_append(instance: HostDashboardInstance, identity: Minted
   }
 }
 
-fn roadmap_bound_result_append_private(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, identity: MintedIdentity, node: RoadmapNodeId, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> RoadmapResultAppend {
-  match roadmap_result_authority_of_record(identity: identity, node: node, attempt: attempt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: (identity as String) as MintedIdentity, attempt_key: attempt)) {
+fn roadmap_bound_result_append_private(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout, identity: MintedIdentity, attempt: String, outcome: AttemptResultOutcome, author: EventPrincipal, recorded_at: String) -> RoadmapResultAppend {
+  match roadmap_result_authority_of_record(identity: identity, attempt: attempt, record: attempt_request_binding_read_for_instance(instance: instance, node_id: identity, attempt_key: attempt)) {
     ResultAuthorityRefused { step, reason } => ResultAppendRefused { step: step, reason: reason }
     ResultAuthorityEstablished { binding } =>
       match roadmap_event_carrier_sync(layout: layout) {
