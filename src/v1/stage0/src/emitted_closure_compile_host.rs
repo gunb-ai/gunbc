@@ -2730,49 +2730,43 @@ fn discovered_cargo_config_digest_at(
     cargo_home: Option<&Path>,
 ) -> Result<String, String> {
     let mut entries: Vec<String> = Vec::new();
-    // CARGO'S ANCESTOR CHAIN IS LEXICAL FROM A PHYSICAL ANCHOR: its walk starts at the process
-    // working directory (`GlobalContext::cwd` via `std::env::current_dir`, which is the `getcwd`
-    // syscall - the KERNEL-RESOLVED path), and `paths::ancestors(pwd, search_stop_path)` is then
-    // pure `path.parent()` iteration (rust-lang/cargo@083ac5135f96
-    // crates/cargo-util/src/paths.rs L433-470), canonicalizing nothing further. So the anchor is
-    // canonicalized here (a build handed to us through a symlinked path walks the ancestors the
-    // build's cargo really sees - control `the_config_discovery_follows_the_physical_build_directory`),
-    // while the HOME below stays the RAW string as cargo takes it from `CARGO_HOME` (only
-    // `paths::normalize_path`ed), because cargo's `seen_dir.contains(home)` compares that raw
-    // string against the physical-derived chain. The only production setter of a walk stop is
-    // `cargo install` (src/bin/cargo/commands/install.rs), never a plain `cargo build`, so a
-    // build's walk reaches the filesystem root; `__CARGO_TEST_ROOT`, when set, replaces the stop
-    // (paths.rs L445) and is honoured here because it then changes what the build's cargo reads.
-    let build_root = if probe_root.is_absolute() {
-        std::fs::canonicalize(probe_root).map_err(|e| {
-            format!(
-                "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
-                probe_root.display()
-            )
-        })?
-    } else {
-        let cwd = std::env::current_dir().map_err(|e| {
-            format!(
-                "CargoConfigDiscoveryUnrootable: relative probe root {} cannot be joined to a \
-                 working directory: {e}",
-                probe_root.display()
-            )
-        })?;
-        std::fs::canonicalize(cwd.join(probe_root)).map_err(|e| {
-            format!(
-                "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
-                probe_root.display()
-            )
-        })?
-    };
-    let stop_at = std::env::var_os("__CARGO_TEST_ROOT").map(PathBuf::from);
-    let mut ancestor_cargo_dirs: Vec<PathBuf> = Vec::new();
+    // EACH DISCOVERY OCCURRENCE FOLDS ON ITS OWN: cargo merges every file it discovers at its own
+    // precedence level and never deduplicates discoveries by physical file, so a nearer config
+    // that is a symlink to a farther one still decides which bytes cargo applies. A set SHARED
+    // across occurrences would fold the nearer occurrence away and mint one digest for two
+    // different effective configs (side-chat P1: home opt-level=0, ancestor opt-level=3, nearer
+    // config a symlink to the home file - cargo's level moves 3 -> 0, the fold must move too).
+    // The set is per occurrence, and within ONE occurrence a physical file may be read only
+    // once: any repeat anywhere in that occurrence's include graph is a refusal.
+    if let Some(home) = cargo_home {
+        for path in cargo_config_files_at(&home, "cargo-home")? {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("config");
+            collect_discovered_cargo_config(
+                &path,
+                &format!("cargo-home/{name}"),
+                &mut std::collections::BTreeSet::new(),
+                &mut entries,
+            )?;
+        }
+    }
+    // CARGO WALKS FROM ITS PROCESS'S ACTUAL WORKING DIRECTORY: the ancestor chain must be the
+    // PHYSICAL ancestors of the build directory, or a symlinked segment between the path we are
+    // handed and the disk hides the ancestors the build's cargo really reads. A build directory
+    // that cannot be resolved is a typed refusal -- the key may not be minted over a location
+    // this run cannot name.
+    let build_physical = std::fs::canonicalize(probe_root).map_err(|e| {
+        format!(
+            "CargoConfigDiscoveryUnrootable: {} cannot be resolved to its physical path: {e}",
+            probe_root.display()
+        )
+    })?;
     let mut depth = 0usize;
-    let mut cursor = build_root;
+    let mut cursor = build_physical;
     loop {
-        let candidate = cursor.join(".cargo");
-        ancestor_cargo_dirs.push(candidate.clone());
-        for path in cargo_config_files_at(&candidate, &format!("ancestor-{depth}"))? {
+        for path in cargo_config_files_at(&cursor.join(".cargo"), &format!("ancestor-{depth}"))? {
             let name = path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -2784,9 +2778,6 @@ fn discovered_cargo_config_digest_at(
                 &mut entries,
             )?;
         }
-        if stop_at.as_ref().is_some_and(|stop| stop == &cursor) {
-            break;
-        }
         match cursor.parent() {
             Some(parent) => {
                 cursor = parent.to_path_buf();
@@ -2795,122 +2786,9 @@ fn discovered_cargo_config_digest_at(
             None => break,
         }
     }
-    // CARGO SKIPS THE HOME WHEN THE ANCESTOR WALK ALREADY MET THAT DIRECTORY, COMPARING THE
-    // RAW STRINGS: `walk_tree` inserts every ancestor's `.cargo` into `seen_dir: HashSet<PathBuf>`
-    // (whether or not that directory holds a config file) and folds the home config only
-    // `if !seen_dir.contains(home)` (rust-lang/cargo@083ac5135f96
-    // src/cargo/util/context/mod.rs L1674-1691). The comparison is raw `PathBuf` equality, and
-    // there is NO physical-file or (fd,ino) deduplication anywhere in the walk:
-    // `same_file::Handle` appears only in `get_file_path`'s both-spellings warning (L1620-1665),
-    // and the `seen` sets in `load_file`/`_load_file` (L1277, L1347) are per-call include-cycle
-    // guards. So a home spelled differently from - or symlinked to - a met ancestor `.cargo` is
-    // NOT skipped: cargo loads that file a second time, arrays ACCUMULATE across the two
-    // discoveries, and each relative value keeps its own defining directory - cargo joins
-    // relative values to `Definition::root`, the directory ABOVE the defining file's `.cargo`
-    // (src/cargo/util/context/value.rs L105-112; util/context/path.rs L32-33,
-    // util/context/schema.rs L492-509). A home that merely resolves to a met ancestor's
-    // directory therefore folds here too, named by its own spelling, exactly as cargo reads it.
-    // Each occurrence keeps its own per-occurrence repeat set: a repeated physical file inside
-    // ONE occurrence's include graph still refuses.
-    if let Some(home) = cargo_home {
-        if !ancestor_cargo_dirs.iter().any(|met| met == home) {
-            for path in cargo_config_files_at(home, "cargo-home")? {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("config");
-                collect_discovered_cargo_config(
-                    &path,
-                    &format!("cargo-home/{name}"),
-                    &mut std::collections::BTreeSet::new(),
-                    &mut entries,
-                )?;
-            }
-        }
-    }
     entries.sort();
     let preimage = entries.join("\u{1f}");
     Ok(format!("{:x}", sha2::Sha256::digest(preimage.as_bytes())))
-}
-
-/// The config keys whose values cargo 1.93 resolves RELATIVE TO `Definition::root` - the
-/// directory above the defining file's `.cargo` (rust-lang/cargo@083ac5135f96
-/// src/cargo/util/context/value.rs L105-112) - enumerated from the pinned source:
-/// - `paths` entries: tests/testsuite/path.rs L1214 and L1573 (`b/.cargo/config.toml` with
-///   `paths = ["../a"]` resolves `../a` against that config's root);
-/// - `target-dir` (`build.target-dir`, src/cargo/util/context/mod.rs L682) and `path`;
-/// - `linker` (src/cargo/util/context/target.rs L16, L34, `OptValue<ConfigRelativePath>`);
-/// - `runner` (target.rs L14, L28, `OptValue<PathAndArgs>`; util/context/path.rs L32-33, L75);
-/// - `local-registry` and `directory` (src/cargo/sources/config.rs L39-44, L277-283);
-/// - `relative` (`[env] <k>.relative = true`, src/cargo/util/context/schema.rs L422-452,
-///   L492-509);
-/// - `rustc` and `rustdoc` (`build.rustc` tools, mod.rs L1794-1812, via
-///   `ConfigRelativePath::resolve_program`).
-/// A folded file that DEFINES any of these keys (as a key segment or a table header segment)
-/// contributes its own definition root - the directory above the file's `.cargo`, cargo's
-/// `Definition::root` - to the digest, so two byte-identical configs whose relative values
-/// cargo resolves against different directories cannot share a key. A file defining none of
-/// them folds as bare bytes at its position in the merge order, so two worktree roots carrying
-/// identical non-relative config keep ONE key. The scan is a key-name scan, not a TOML model:
-/// it also fires on a commented line naming one of these keys (over-binding, a miss-side error
-/// only), and the product key's pinned `toolchain` axis (rustc -vV) is what bounds this
-/// enumeration against a future cargo's relative-key set.
-const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 10] = [
-    "paths",
-    "target-dir",
-    "path",
-    "linker",
-    "runner",
-    "local-registry",
-    "directory",
-    "relative",
-    "rustc",
-    "rustdoc",
-];
-
-fn cargo_config_relative_binding(path: &Path, body: &str) -> Result<Option<String>, String> {
-    for raw in body.lines() {
-        let line = raw.trim();
-        let candidates: Vec<String> = if let Some(header) = line.strip_prefix('[') {
-            let name = header
-                .trim_start_matches('[')
-                .split(']')
-                .next()
-                .unwrap_or("");
-            name.split('.')
-                .map(|segment| segment.trim().to_ascii_lowercase())
-                .collect()
-        } else if let Some((lhs, _rhs)) = line.split_once('=') {
-            lhs.split('.')
-                .map(|segment| {
-                    segment
-                        .trim()
-                        .trim_matches('"')
-                        .trim_matches('\'')
-                        .to_ascii_lowercase()
-                })
-                .collect()
-        } else {
-            continue;
-        };
-        if candidates
-            .iter()
-            .any(|key| CARGO_RELATIVE_SEMANTIC_KEYS.contains(&key.as_str()))
-        {
-            let root = path
-                .parent()
-                .and_then(|parent| parent.parent())
-                .ok_or_else(|| {
-                    format!(
-                        "CargoConfigUnrootable: {} has no grandparent directory to name cargo's \
-                     definition root for its relative values",
-                        path.display()
-                    )
-                })?;
-            return Ok(Some(root.display().to_string()));
-        }
-    }
-    Ok(None)
 }
 
 /// One admitted config file: `Ok(None)` when cargo would find nothing there (absent), `Err` with
@@ -3058,14 +2936,13 @@ pub(crate) fn account_home_observation(uid: u32, euid: u32) -> AccountHome {
 /// silent mint over bytes this run has not seen.
 /// Cargo reads AT MOST ONE config file per directory, preferring the extensionless `config`
 /// when both spellings exist; a `config.toml` shadowed by an existing `config` is never
-/// opened, so its bytes - even malformed ones - are not an input of the product. Cargo 1.93
-/// asks `same_file::Handle::from_path` whether the extensionless candidate exists
-/// (rust-lang/cargo@083ac5135f96 src/cargo/util/context/mod.rs L1631); this probe conservatively
-/// substitutes `std::fs::metadata`, which follows symlinks, so a dangling extensionless
-/// `config` symlink is NOT a selection - the TOML is selected and read like any other file,
-/// and a broken target shadowed by a real `config` is never opened. A metadata error other
-/// than NotFound (e.g. EACCES on the directory) is not an observation of absence: it refuses
-/// the key as CargoConfigUnreadable.
+/// opened, so its bytes - even malformed ones - are not an input of the product. Selection
+/// follows cargo 1.93 (cargo/src/cargo/util/context/mod.rs ~L1631): EXISTENCE means
+/// `fs::metadata`, which follows symlinks, so a dangling extensionless `config` symlink is
+/// NOT a selection - the TOML is selected and read like any other file, and a broken target
+/// that is shadowed by a real `config` is still refused by the reader as unreadable. A
+/// metadata error other than NotFound (e.g. EACCES on the directory) is not an observation
+/// of absence: it refuses the key as CargoConfigUnreadable.
 fn cargo_config_files_at(dir: &Path, label: &str) -> Result<Vec<PathBuf>, String> {
     for name in ["config", "config.toml"] {
         let candidate = dir.join(name);
@@ -3131,11 +3008,7 @@ fn collect_discovered_cargo_config(
                     ));
                 }
 
-                let binding = cargo_config_relative_binding(path, &body)?;
-                match binding {
-                    Some(root) => entries.push(format!("{label}\u{1c}root={root}\u{1c}={body}")),
-                    None => entries.push(format!("{label}={body}")),
-                }
+                entries.push(format!("{label}={body}"));
                 let base = physical.parent().ok_or_else(|| {
                     format!(
                         "CargoConfigUnrootable: {label} at {} has no parent to name its include \
