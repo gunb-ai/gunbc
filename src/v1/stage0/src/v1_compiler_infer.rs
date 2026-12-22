@@ -12154,30 +12154,24 @@ pub fn callable_applied_position_cross_head_disagrees(
     env: Rc<TypeEnv>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    if inside_instantiation.clone() {
-        if ((left.declaration.clone() == std::option::Option::None)
-            != (right.declaration.clone() == std::option::Option::None))
-        {
-            false
-        } else {
-            if (left.declaration.clone() == std::option::Option::None) {
-                !crate::v1_compiler_infer_types::node_type_compatible(
-                    left.clone(),
-                    right.clone(),
-                    source_indices.clone(),
-                    Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
-                )
-            } else {
-                true
-            }
-        }
-    } else {
-        !crate::v1_compiler_infer_types::node_type_compatible(
+    {
+        let judged = !crate::v1_compiler_infer_types::node_type_compatible(
             left.clone(),
             right.clone(),
-            source_indices.clone(),
+            source_indices,
             Rc::new(TextJudgment::TextJudgedIn { env: env.clone() }),
-        )
+        );
+        if inside_instantiation.clone() {
+            if ((left.declaration.clone() != std::option::Option::None)
+                && (right.declaration.clone() != std::option::Option::None))
+            {
+                true
+            } else {
+                judged
+            }
+        } else {
+            judged
+        }
     }
 }
 
