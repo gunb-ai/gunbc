@@ -135,6 +135,10 @@ test fn ita_fold_imported_bare_is_accepted() -> Bool {
   ita_accepted(subject_src: ita_fold_imported_bare_subject(), peers: ita_fold_peers())
 }
 
+fn ita_fold_imported_undeclared_field_subject() -> String {
+  "module p\n\nimport std.types { List }\n\ntype Pair {\n  target: Int\n}\n\nfn f(xs: List<Pair>) -> Int {\n  fold(xs, init: 0, f: fn(found, e) { found + e.nope })\n}\n"
+}
+
 test fn ita_fold_imported_bare_refuses_with_receiver_no_fields() -> Bool {
-  ita_refused_reason(subject_src: ita_fold_imported_bare_subject(), peers: ita_fold_peers(), reason: ^infer_reason_projection_receiver_declares_no_fields)
+  ita_refused_reason(subject_src: ita_fold_imported_undeclared_field_subject(), peers: ita_fold_peers(), reason: ^infer_reason_field_not_declared_on_receiver)
 }

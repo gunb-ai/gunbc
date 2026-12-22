@@ -14,7 +14,7 @@ use v1_compiler::v1_compiler_compile::{
 };
 use v1_compiler::v1_compiler_infer::InferScope;
 use v1_compiler::v1_compiler_infer_access;
-use v1_compiler::v1_compiler_infer_env::lookup_type_by_name;
+use v1_compiler::v1_compiler_infer_env::{empty_type_env, lookup_type_by_name};
 use v1_compiler::v1_compiler_infer_env::{TypeBinding, TypeEnv};
 use v1_compiler::v1_compiler_infer_lookup;
 use v1_compiler::v1_compiler_infer_patterns::{self, NodeLookupStatus};
@@ -28,10 +28,9 @@ use v1_compiler::v1_compiler_parse;
 use v1_compiler::v1_compiler_trait_derive_emit::{v1_type_expr_keyed_map_verdict, KeyedMapVerdict};
 use v1_compiler::v1_std_core::NewlineIndex;
 use v1_compiler::v1_std_core::{
-    authored_container_spelling_verdict, build_newline_index, default_ident_span,
-    leaf_node_with_span, make_arm_node, no_span, with_optional_cardinality, Cardinality,
-    CompilerDiagnostic, Connective, ContainerSpellingVerdict, ExprData, InferredNode, MatchPattern,
-    Node, SourceSpan,
+    authored_container_spelling_verdict, build_newline_index, leaf_node_with_span, make_arm_node,
+    no_span, with_optional_cardinality, Cardinality, CompilerDiagnostic, Connective,
+    ContainerSpellingVerdict, InferredNode, MatchPattern, Node, SourceSpan,
 };
 use witness_closure::resolve_imports_transitively;
 
@@ -74,10 +73,14 @@ fn empty_source_indices() -> Rc<HashMap<String, Rc<NewlineIndex>>> {
 }
 
 fn leaf_node(name: String) -> Rc<Node> {
+    synthetic_node(name, no_span())
+}
+
+fn synthetic_node(name: String, span: Rc<SourceSpan>) -> Rc<Node> {
     leaf_node_with_span(
         Rc::new(v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
         name,
-        no_span(),
+        span,
     )
 }
 
@@ -88,55 +91,11 @@ fn container_node(kind_name: String, element: Rc<Node>) -> Rc<Node> {
     };
     let sp = no_span();
     Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: kind_name.clone(),
-        ident: None,
-        span: sp.clone(),
-        ident_span: default_ident_span(kind_name, sp.clone()),
         children: Rc::new(vec![Rc::new(Node {
-            occurrence_identity: Rc::new(
-                v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: param_name.clone(),
-            ident: None,
-            span: sp.clone(),
-            ident_span: default_ident_span(param_name, sp.clone()),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
             inferred: Some(Rc::new(InferredNode::Resolved { node: element })),
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
+            ..(*synthetic_node(param_name, sp.clone())).clone()
         })]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*synthetic_node(kind_name, sp)).clone()
     })
 }
 
@@ -147,68 +106,20 @@ fn map_node(key: Rc<Node>, value: Rc<Node>) -> Rc<Node> {
         .expect("kernel Map should resolve V from PartialFunction profile");
     let sp = no_span();
     Rc::new(Node {
-        occurrence_identity: Rc::new(v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "Map".to_string(),
-        ident: None,
-        span: sp.clone(),
         ident_span: Some(sp.clone()),
         children: Rc::new(vec![
             Rc::new(Node {
-                occurrence_identity: Rc::new(v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-                name: key_name,
-                ident: None,
-                span: sp.clone(),
                 ident_span: Some(sp.clone()),
-                children: Rc::new(vec![]),
-                connective: Connective::NoConnective,
-                params: Rc::new(vec![]),
                 inferred: Some(Rc::new(InferredNode::Resolved { node: key })),
-                return_cardinality: Cardinality::Required,
-                uses: Rc::new(vec![]),
-                body: None,
-                transport: None,
-                properties: Rc::new(vec![]),
-                type_annotation: None,
-                is_self_recursive: false,
-                has_non_tail_self_call: false,
-                match_pattern: None,
-                module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem, declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked, declaration: None, expr_data: Rc::new(ExprData::NoExprData),
+                ..(*synthetic_node(key_name, sp.clone())).clone()
             }),
             Rc::new(Node {
-                occurrence_identity: Rc::new(v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-                name: val_name,
-                ident: None,
-                span: sp.clone(),
                 ident_span: Some(sp.clone()),
-                children: Rc::new(vec![]),
-                connective: Connective::NoConnective,
-                params: Rc::new(vec![]),
                 inferred: Some(Rc::new(InferredNode::Resolved { node: value })),
-                return_cardinality: Cardinality::Required,
-                uses: Rc::new(vec![]),
-                body: None,
-                transport: None,
-                properties: Rc::new(vec![]),
-                type_annotation: None,
-                is_self_recursive: false,
-                has_non_tail_self_call: false,
-                match_pattern: None,
-                module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem, declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked, declaration: None, expr_data: Rc::new(ExprData::NoExprData),
+                ..(*synthetic_node(val_name, sp.clone())).clone()
             }),
         ]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem, declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked, declaration: None, expr_data: Rc::new(ExprData::NoExprData),
+        ..(*synthetic_node("Map".to_string(), sp)).clone()
     })
 }
 
@@ -222,27 +133,6 @@ fn zero_span() -> Rc<SourceSpan> {
 
 fn unit_expr() -> Rc<Node> {
     leaf_node("Unit".to_string())
-}
-
-fn empty_type_env() -> Rc<TypeEnv> {
-    Rc::new(TypeEnv {
-        module_path: "".to_string(),
-        authored_import_names: Rc::new(im::HashMap::new()),
-        bindings: Rc::new(im::HashMap::new()),
-        str_bindings: Rc::new(im::HashMap::new()),
-        unit_variant_index: Rc::new(im::HashMap::new()),
-        unit_variant_index_observed: false,
-        equality_by_target: Rc::new(im::HashMap::new()),
-        ancestry_str_bindings: Rc::new(im::HashMap::new()),
-        parents: Rc::new(vec![]),
-        recursive_types: Rc::new(vec![]),
-        recursive_type_set: Rc::new(im::HashMap::new()),
-        inductive_fields: Rc::new(im::HashMap::new()),
-        source_indices: Rc::new(im::HashMap::new()),
-        intern_table: v1_compiler::v1_std_core::empty_intern_table(),
-        source_visible_names: Rc::new(im::HashMap::new()),
-        symbol_index: v1_compiler::v1_compiler_infer_env::empty_symbol_index(),
-    })
 }
 
 fn empty_infer_scope() -> Rc<InferScope> {
@@ -269,30 +159,10 @@ fn empty_infer_scope() -> Rc<InferScope> {
 fn sum_node(name: &str, variants: Vec<Rc<Node>>, cardinality: Cardinality) -> Rc<Node> {
     let sp = no_span();
     Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: name.to_string(),
-        ident: None,
-        span: sp.clone(),
-        ident_span: default_ident_span(name.to_string(), sp),
         children: Rc::new(variants),
         connective: Connective::Disj,
-        params: Rc::new(vec![]),
-        inferred: None,
         return_cardinality: cardinality,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*synthetic_node(name.to_string(), sp.clone())).clone()
     })
 }
 
@@ -737,83 +607,20 @@ fn optional_pattern_lookup_resolves_present_variant() {
 fn optional_pattern_lookup_prefers_optional_present_over_inner_present_variant() {
     let sp = no_span();
     let inner_present = Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: "Present".to_string(),
-        ident: None,
-        span: sp.clone(),
-        ident_span: default_ident_span("Present".to_string(), sp.clone()),
         children: Rc::new(vec![Rc::new(Node {
-            occurrence_identity: Rc::new(
-                v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-            ),
-            name: "inner".to_string(),
-            ident: None,
-            span: sp.clone(),
-            ident_span: default_ident_span("inner".to_string(), sp.clone()),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: leaf_node("Int".to_string()),
             })),
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: None,
-            transport: None,
-            properties: Rc::new(vec![]),
-            type_annotation: None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: None,
-            module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-            declaration: None,
-            expr_data: Rc::new(ExprData::NoExprData),
+            ..(*synthetic_node("inner".to_string(), sp.clone())).clone()
         })]),
         connective: Connective::Conj,
-        params: Rc::new(vec![]),
-        inferred: None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*synthetic_node("Present".to_string(), sp.clone())).clone()
     });
     let optional_inner_sum = Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: "Inner".to_string(),
-        ident: None,
-        span: sp.clone(),
-        ident_span: default_ident_span("Inner".to_string(), sp.clone()),
         children: Rc::new(vec![inner_present]),
         connective: Connective::Disj,
-        params: Rc::new(vec![]),
-        inferred: None,
         return_cardinality: Cardinality::CardOptional,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*synthetic_node("Inner".to_string(), sp.clone())).clone()
     });
     let subject = v1_compiler_infer_patterns::pattern_subject_from_node(optional_inner_sum);
     let lookup = v1_compiler_infer_patterns::lookup_variant_in_type(
@@ -884,30 +691,8 @@ fn optional_present_absent_patterns_keep_canonical_names() {
 
 fn applied_generic_type_node(type_name: &str, type_arg: Rc<Node>) -> Rc<Node> {
     Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: type_name.to_string(),
-        ident: None,
-        span: no_span(),
-        ident_span: default_ident_span(type_name.to_string(), no_span()),
         children: Rc::new(vec![type_arg]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*leaf_node(type_name.to_string())).clone()
     })
 }
 
@@ -1032,24 +817,7 @@ fn optional_match_exhaustiveness_reports_missing_absent() {
     let diags = v1_compiler_infer_patterns::check_match_exhaustiveness(
         with_optional_cardinality(leaf_node("String".to_string())),
         Rc::new(vec![variant_arm("Present")]),
-        Rc::new(TypeEnv {
-            module_path: "".to_string(),
-            authored_import_names: Rc::new(im::HashMap::new()),
-            bindings: Rc::new(im::HashMap::new()),
-            str_bindings: Rc::new(im::HashMap::new()),
-            unit_variant_index: Rc::new(im::HashMap::new()),
-            unit_variant_index_observed: false,
-            equality_by_target: Rc::new(im::HashMap::new()),
-            ancestry_str_bindings: Rc::new(im::HashMap::new()),
-            parents: Rc::new(vec![]),
-            recursive_types: Rc::new(vec![]),
-            recursive_type_set: Rc::new(im::HashMap::new()),
-            inductive_fields: Rc::new(im::HashMap::new()),
-            source_indices: Rc::new(im::HashMap::new()),
-            intern_table: v1_compiler::v1_std_core::empty_intern_table(),
-            source_visible_names: Rc::new(im::HashMap::new()),
-            symbol_index: v1_compiler::v1_compiler_infer_env::empty_symbol_index(),
-        }),
+        empty_type_env(),
         zero_span(),
         "test".to_string(),
     );
@@ -1064,24 +832,7 @@ fn optional_match_exhaustiveness_rejects_some_and_none() {
     let diags = v1_compiler_infer_patterns::check_match_exhaustiveness(
         with_optional_cardinality(leaf_node("String".to_string())),
         Rc::new(vec![variant_arm("Some"), variant_arm("None")]),
-        Rc::new(TypeEnv {
-            module_path: "".to_string(),
-            authored_import_names: Rc::new(im::HashMap::new()),
-            bindings: Rc::new(im::HashMap::new()),
-            str_bindings: Rc::new(im::HashMap::new()),
-            unit_variant_index: Rc::new(im::HashMap::new()),
-            unit_variant_index_observed: false,
-            equality_by_target: Rc::new(im::HashMap::new()),
-            ancestry_str_bindings: Rc::new(im::HashMap::new()),
-            parents: Rc::new(vec![]),
-            recursive_types: Rc::new(vec![]),
-            recursive_type_set: Rc::new(im::HashMap::new()),
-            inductive_fields: Rc::new(im::HashMap::new()),
-            source_indices: Rc::new(im::HashMap::new()),
-            intern_table: v1_compiler::v1_std_core::empty_intern_table(),
-            source_visible_names: Rc::new(im::HashMap::new()),
-            symbol_index: v1_compiler::v1_compiler_infer_env::empty_symbol_index(),
-        }),
+        empty_type_env(),
         zero_span(),
         "test".to_string(),
     );
@@ -1096,24 +847,7 @@ fn optional_match_exhaustiveness_accepts_present_and_absent() {
     let diags = v1_compiler_infer_patterns::check_match_exhaustiveness(
         with_optional_cardinality(leaf_node("String".to_string())),
         Rc::new(vec![variant_arm("Present"), variant_arm("Absent")]),
-        Rc::new(TypeEnv {
-            module_path: "".to_string(),
-            authored_import_names: Rc::new(im::HashMap::new()),
-            bindings: Rc::new(im::HashMap::new()),
-            str_bindings: Rc::new(im::HashMap::new()),
-            unit_variant_index: Rc::new(im::HashMap::new()),
-            unit_variant_index_observed: false,
-            equality_by_target: Rc::new(im::HashMap::new()),
-            ancestry_str_bindings: Rc::new(im::HashMap::new()),
-            parents: Rc::new(vec![]),
-            recursive_types: Rc::new(vec![]),
-            recursive_type_set: Rc::new(im::HashMap::new()),
-            inductive_fields: Rc::new(im::HashMap::new()),
-            source_indices: Rc::new(im::HashMap::new()),
-            intern_table: v1_compiler::v1_std_core::empty_intern_table(),
-            source_visible_names: Rc::new(im::HashMap::new()),
-            symbol_index: v1_compiler::v1_compiler_infer_env::empty_symbol_index(),
-        }),
+        empty_type_env(),
         zero_span(),
         "test".to_string(),
     );
@@ -1198,34 +932,13 @@ fn coproduct_runtime_arm_names_match_on_last_segment_not_type_name_compatible() 
 
 fn resolve_node_uses_node_name_for_lookup() {
     let node_ref = Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: "User".to_string(),
-        ident: None,
-        span: zero_span(),
         ident_span: Some(Rc::new(v1_compiler::v1_std_core::SourceSpan {
             file: "".to_string(),
             start: 0,
             end: 0,
         })),
-        children: Rc::new(vec![]),
         connective: v1_compiler::v1_std_core::Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*synthetic_node("User".to_string(), zero_span())).clone()
     });
     let user_intern = v1_compiler::v1_std_core::intern(
         v1_compiler::v1_std_core::empty_intern_table(),
@@ -1238,25 +951,13 @@ fn resolve_node_uses_node_name_for_lookup() {
         alias_rhs: None,
     });
     let env = Rc::new(TypeEnv {
-        module_path: "".to_string(),
-        authored_import_names: Rc::new(im::HashMap::new()),
         bindings: Rc::new(im::HashMap::from_iter([(
             user_intern.id,
             user_binding.clone(),
         )])),
         str_bindings: Rc::new(im::HashMap::from_iter([("User".to_string(), user_binding)])),
-        unit_variant_index: Rc::new(im::HashMap::new()),
-        unit_variant_index_observed: false,
-        equality_by_target: Rc::new(im::HashMap::new()),
-        ancestry_str_bindings: Rc::new(im::HashMap::new()),
-        parents: Rc::new(vec![]),
-        recursive_types: Rc::new(vec![]),
-        recursive_type_set: Rc::new(im::HashMap::new()),
-        inductive_fields: Rc::new(im::HashMap::new()),
-        source_indices: Rc::new(im::HashMap::new()),
         intern_table: user_intern.table.clone(),
-        source_visible_names: Rc::new(im::HashMap::new()),
-        symbol_index: v1_compiler::v1_compiler_infer_env::empty_symbol_index(),
+        ..(*empty_type_env()).clone()
     });
 
     let result = resolve_node(node_ref, env, "test".to_string());
@@ -1921,58 +1622,16 @@ fn resolve_applied_generic_struct_expands_to_conj_for_field_lookup() {
 
     let t_param = leaf_node("T".to_string());
     let value_field = Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: "value".to_string(),
-        ident: None,
-        span: no_span(),
-        ident_span: default_ident_span("value".to_string(), no_span()),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
         inferred: Some(Rc::new(InferredNode::Resolved {
             node: t_param.clone(),
         })),
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*leaf_node("value".to_string())).clone()
     });
     let box_decl = Rc::new(Node {
-        occurrence_identity: Rc::new(
-            v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-        ),
-        name: "Box".to_string(),
-        ident: None,
-        span: no_span(),
-        ident_span: default_ident_span("Box".to_string(), no_span()),
         children: Rc::new(vec![value_field]),
         connective: Connective::Conj,
         params: Rc::new(vec![t_param]),
-        inferred: None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: None,
-        transport: None,
-        properties: Rc::new(vec![]),
-        type_annotation: None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: None,
-        module_item_kind: v1_compiler::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: v1_compiler::v1_std_core::DeclarationMarker::Unmarked,
-        declaration: None,
-        expr_data: Rc::new(ExprData::NoExprData),
+        ..(*leaf_node("Box".to_string())).clone()
     });
     let box_intern = intern(empty_intern_table(), "Box".to_string());
     let box_binding = Rc::new(TypeBinding {
@@ -1982,25 +1641,14 @@ fn resolve_applied_generic_struct_expands_to_conj_for_field_lookup() {
         alias_rhs: None,
     });
     let env = Rc::new(TypeEnv {
-        module_path: "".to_string(),
-        authored_import_names: Rc::new(im::HashMap::new()),
         bindings: Rc::new(im::HashMap::from_iter([(
             box_intern.id,
             box_binding.clone(),
         )])),
         str_bindings: Rc::new(im::HashMap::from_iter([("Box".to_string(), box_binding)])),
-        unit_variant_index: Rc::new(im::HashMap::new()),
-        unit_variant_index_observed: false,
-        equality_by_target: Rc::new(im::HashMap::new()),
-        ancestry_str_bindings: Rc::new(im::HashMap::new()),
-        parents: Rc::new(vec![]),
-        recursive_types: Rc::new(vec![]),
-        recursive_type_set: Rc::new(im::HashMap::new()),
-        inductive_fields: Rc::new(im::HashMap::new()),
         source_indices: empty_source_indices(),
         intern_table: box_intern.table.clone(),
-        source_visible_names: Rc::new(im::HashMap::new()),
-        symbol_index: v1_compiler::v1_compiler_infer_env::empty_symbol_index(),
+        ..(*empty_type_env()).clone()
     });
 
     let box_nat = container_node("Box".to_string(), leaf_node("Nat".to_string()));

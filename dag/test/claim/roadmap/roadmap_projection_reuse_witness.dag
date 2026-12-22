@@ -28,6 +28,7 @@ import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuth
 import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows }
 import test.claim.roadmap.roadmap_node_fixture { fx_authored }
 import test.claim.roadmap.roadmap_work_item_projection_witness { envelope }
+import gunbc.planning.piece { MintedIdentity }
 
 data read_at: String = "2026-12-20T01:00:00Z"
 
@@ -98,12 +99,12 @@ test fn moving_the_event_head_artifact_rows_or_envelopes_changes_the_inputs() ->
   let changes = [
     inputs_for(source: changed_source(head: "2222222222222222222222222222222222222222", artifact: s.release_record_artifact)),
     inputs_for(source: changed_source(head: s.acceptance_log_head, artifact: "3333333333333333333333333333333333333333333333333333333333333333")),
-    inputs_for(standings: StandingsObserved { rows: [retired_row(node: "a")] }),
-    inputs_for(events: AllEventsRead { envelopes: [envelope(node: "a", kind: Released, at: read_at)] }),
+    inputs_for(standings: StandingsObserved { rows: [retired_row(identity: "rn_a" as MintedIdentity)] }),
+    inputs_for(events: AllEventsRead { envelopes: [envelope(identity: "rn_a" as MintedIdentity, kind: Released, at: read_at)] }),
   ]
   prior != none && all(changes, next => next != none && next != prior)
-    && inputs_for(standings: StandingsObserved { rows: [retired_row(node: "a")] })
-       != inputs_for(standings: StandingsObserved { rows: [forked_row(node: "a")] })
+    && inputs_for(standings: StandingsObserved { rows: [retired_row(identity: "rn_a" as MintedIdentity)] })
+       != inputs_for(standings: StandingsObserved { rows: [forked_row(identity: "rn_a" as MintedIdentity)] })
 }
 
 test fn a_refused_read_or_unbound_source_never_admits_reuse() -> Bool {
@@ -128,8 +129,12 @@ test fn a_non_success_old_index_or_damaged_receipt_falls_back() -> Bool {
   }
 }
 
+fn projection_identity(name: String) -> MintedIdentity {
+  join(["rn_", name], "") as MintedIdentity
+}
+
 fn projection_node(name: String) -> RoadmapNode {
-  fx_authored(identity: name, id: name, content: name)
+  fx_authored(identity: projection_identity(name: name) as String, id: name, content: name)
 }
 
 fn projection_plan() -> RoadmapAuthorityProjection {
@@ -147,15 +152,15 @@ test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Boo
   let held = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: projection_plan()), slots: SessionSlotsAbsent }
   let refused = ObserveServedWorkflow { plan: belt_workflow_plan_of(plan: plan_refused()), slots: SessionSlotsAbsent }
   let name = "first"
-  (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: name) {
+  (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: name)) {
     NodeFound { node } => (node.node as String) == name
     _ => false
   })
-  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: "omitted") {
+  && (match belt_workflow_plan_lookup(workflow_observation: held, instance: instance, node_id: projection_identity(name: "omitted")) {
     NodeMissing => true
     _ => false
   })
-  && (match belt_workflow_plan_lookup(workflow_observation: refused, instance: instance, node_id: name) {
+  && (match belt_workflow_plan_lookup(workflow_observation: refused, instance: instance, node_id: projection_identity(name: name)) {
     AuthorityProjectionRefused { detail } => detail == "plan refused in the witness"
     _ => false
   })
@@ -164,7 +169,7 @@ test fn attempt_subjects_consult_the_exact_tick_plan_including_refusals() -> Boo
 test fn issue_search_uses_the_same_rows_as_the_daily_workspace() -> Bool {
   let projection = daily_workspace_projection(
     proj: projection_plan(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
-    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [], memberships: [],
+    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
   )
   match issue_query_snapshot_for_workspace(projection: projection) {
     Absent => false
@@ -179,13 +184,13 @@ test fn issue_search_uses_the_same_rows_as_the_daily_workspace() -> Bool {
 test fn an_unavailable_plan_yields_no_issue_search_snapshot() -> Bool {
   issue_query_snapshot_for_workspace(projection: daily_workspace_projection(
     proj: plan_refused(), attempts: [], attempts_refused: none, standings: StandingsObserved { rows: [] },
-    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [], memberships: [],
+    launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
   )) == none
 }
 
 test fn a_refused_slot_listing_cannot_default_a_worker_to_ordinal_zero() -> Bool {
-  session_snapshot_worker_ordinal(snapshot: SessionSlotsRefused { detail: "unreadable" }, host: "h", node_id: "n", attempt_key: "a") == none
-    && session_snapshot_worker_ordinal(snapshot: SessionSlotsAbsent, host: "h", node_id: "n", attempt_key: "a") == Present { value: 0 }
+  session_snapshot_worker_ordinal(snapshot: SessionSlotsRefused { detail: "unreadable" }, host: "h", node_id: "rn_n" as MintedIdentity, attempt_key: "a") == none
+    && session_snapshot_worker_ordinal(snapshot: SessionSlotsAbsent, host: "h", node_id: "rn_n" as MintedIdentity, attempt_key: "a") == Present { value: 0 }
 }
 
 test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -> Bool {
@@ -193,7 +198,7 @@ test fn indexed_rows_keep_first_standing_and_original_order_for_unlisted_ids() -
   let other = "second"
   let rows = roadmap_standings_document_rows(
     declared: [projection_node(name: node)],
-    rows: [forked_row(node: node), retired_row(node: other), retired_row(node: node), forked_row(node: other)],
+    rows: [forked_row(identity: projection_identity(name: node)), retired_row(identity: projection_identity(name: other)), retired_row(identity: projection_identity(name: node)), forked_row(identity: projection_identity(name: other))],
     plan: projection_plan(),
   )
   map(rows, r => r.node) == [node, other, other]

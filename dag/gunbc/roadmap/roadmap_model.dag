@@ -1,6 +1,7 @@
 module gunbc.roadmap.roadmap_model
 
 import gunbc.planning.closed_criteria { closed_criteria_digest }
+import gunbc.planning.piece { MintedIdentity }
 import std.types { NonEmptyStr, brand, Map }
 import std.nat { Nat }
 import std.algebra { list_snoc_item }
@@ -24,9 +25,7 @@ import gunbc.roadmap.roadmap_sizing {
 
 type RoadmapNodeId = NonEmptyStr where brand("RoadmapNodeId")
 
-type RoadmapNodeIdentity = NonEmptyStr where brand("RoadmapNodeIdentity")
-
-type LeafPath { item: RoadmapNodeId, stage: Nat, piece: Nat, member: Nat }
+type LeafPath { identity: MintedIdentity, stage: Nat, piece: Nat, member: Nat }
 
 type ClaimGrain
   = Pathless
@@ -43,12 +42,11 @@ type WorkItemDispatch
   | Dispatchable { repo: String, acceptance: Acceptance }
 
 type NodeParent
-  = MemberOf { project: String, contribution: NonEmptyStr }
-  | AdmittedRoot
+  = AdmittedRoot
   | Closes { target: String }
 
 type RoadmapNode {
-  identity: RoadmapNodeIdentity
+  identity: MintedIdentity
   node: RoadmapNodeId
   line: RoadmapItem
   carriers: List<Pointer>
@@ -161,8 +159,12 @@ fn is_top_level(edges: List<RoadmapEdge>, node: RoadmapNodeId) -> Bool {
   }
 }
 
+fn roadmap_node_minted_identity(rn: RoadmapNode) -> MintedIdentity {
+  (rn.identity as String) as MintedIdentity
+}
+
 type RoadmapAcceptanceReceipt {
-  node: RoadmapNodeId
+  identity: MintedIdentity
   criteria_digest: Fnv1a64Structural
   red_control: RedControlEvidence
   handback: HandbackEvidence
@@ -202,7 +204,7 @@ fn receipt_evidence_complete(r: RoadmapAcceptanceReceipt) -> Bool {
 }
 
 fn receipt_matches_node(r: RoadmapAcceptanceReceipt, rn: RoadmapNode) -> Bool {
-  r.node == rn.node
+  r.identity == roadmap_node_minted_identity(rn: rn)
     && receipt_evidence_complete(r: r)
     && match node_criteria_digest(rn: rn) {
       Present { value } => content_hash_eq_structural(left: value, right: r.criteria_digest)
@@ -212,46 +214,46 @@ fn receipt_matches_node(r: RoadmapAcceptanceReceipt, rn: RoadmapNode) -> Bool {
 
 type ReceiptNodeMatchVerdict
   = ReceiptMatchesNode
-  | LiveReceiptOnRetiredNode { node: RoadmapNodeId }
+  | LiveReceiptOnRetiredNode { identity: MintedIdentity }
   | ReceiptDoesNotMatchNode
 
 
-fn receipt_node_match_verdict(r: RoadmapAcceptanceReceipt, rn: RoadmapNode, retired: List<RoadmapNodeId>) -> ReceiptNodeMatchVerdict {
-  if !(r.node == rn.node) {
+fn receipt_node_match_verdict(r: RoadmapAcceptanceReceipt, rn: RoadmapNode, retired: List<MintedIdentity>) -> ReceiptNodeMatchVerdict {
+  if !(r.identity == roadmap_node_minted_identity(rn: rn)) {
     ReceiptDoesNotMatchNode
   } else {
-    if roadmap_node_ids_contain(ids: retired, node: rn.node) {
-      LiveReceiptOnRetiredNode { node: rn.node }
+    if minted_identities_contain(identities: retired, identity: r.identity) {
+      LiveReceiptOnRetiredNode { identity: r.identity }
     } else {
       if receipt_matches_node(r: r, rn: rn) { ReceiptMatchesNode } else { ReceiptDoesNotMatchNode }
     }
   }
 }
 
-fn receipts_for_node(receipts: List<RoadmapAcceptanceReceipt>, id: RoadmapNodeId) -> List<RoadmapAcceptanceReceipt> {
-  receipts |> filter(r => r.node == id)
+fn receipts_for_identity(receipts: List<RoadmapAcceptanceReceipt>, identity: MintedIdentity) -> List<RoadmapAcceptanceReceipt> {
+  receipts |> filter(r => r.identity == identity)
 }
 
 fn node_accepted(receipts: List<RoadmapAcceptanceReceipt>, rn: RoadmapNode) -> Bool {
-  node_receipts_accept(rs: receipts_for_node(receipts: receipts, id: rn.node), rn: rn)
+  node_receipts_accept(rs: receipts_for_identity(receipts: receipts, identity: roadmap_node_minted_identity(rn: rn)), rn: rn)
 }
 
 fn node_receipts_accept(rs: List<RoadmapAcceptanceReceipt>, rn: RoadmapNode) -> Bool {
   count(rs) == 1 && all(rs, r => receipt_matches_node(r: r, rn: rn))
 }
 
-fn receipts_by_node(receipts: List<RoadmapAcceptanceReceipt>) -> Map<String, List<RoadmapAcceptanceReceipt>> {
-  let empty: Map<String, List<RoadmapAcceptanceReceipt>> = empty_map()
+fn receipts_by_identity(receipts: List<RoadmapAcceptanceReceipt>) -> Map<MintedIdentity, List<RoadmapAcceptanceReceipt>> {
+  let empty: Map<MintedIdentity, List<RoadmapAcceptanceReceipt>> = empty_map()
   fold(receipts, init: empty, f: fn(acc, r) {
-    match map_lookup(m: acc, key: r.node as String) {
-      Present { value: rs } => map_insert(m: acc, key: r.node as String, value: list_snoc_item(xs: rs, item: r))
-      Absent => map_insert(m: acc, key: r.node as String, value: [r])
+    match map_lookup(m: acc, key: r.identity) {
+      Present { value: rs } => map_insert(m: acc, key: r.identity, value: list_snoc_item(xs: rs, item: r))
+      Absent => map_insert(m: acc, key: r.identity, value: [r])
     }
   })
 }
 
-fn node_accepted_in(index: Map<String, List<RoadmapAcceptanceReceipt>>, rn: RoadmapNode) -> Bool {
-  match map_lookup(m: index, key: rn.node as String) {
+fn node_accepted_in(index: Map<MintedIdentity, List<RoadmapAcceptanceReceipt>>, rn: RoadmapNode) -> Bool {
+  match map_lookup(m: index, key: roadmap_node_minted_identity(rn: rn)) {
     Absent => false
     Present { value: rs } => node_receipts_accept(rs: rs, rn: rn)
   }
@@ -473,7 +475,7 @@ fn drop_first_non_empty_str(items: List<NonEmptyStr>) -> List<NonEmptyStr> {
 }
 
 fn acceptance_receipt_eq(a: RoadmapAcceptanceReceipt, b: RoadmapAcceptanceReceipt) -> Bool {
-  a.node == b.node
+  a.identity == b.identity
     && content_hash_eq_structural(left: a.criteria_digest, right: b.criteria_digest)
     && red_control_evidence_eq(a: a.red_control, b: b.red_control)
     && handback_evidence_eq(a: a.handback, b: b.handback)
@@ -508,11 +510,11 @@ fn receipt_present_exact(
   receipts |> any(r => acceptance_receipt_eq(a: r, b: receipt))
 }
 
-fn receipt_live_for_node(
+fn receipt_live_for_identity(
   live: List<RoadmapAcceptanceReceipt>,
-  id: RoadmapNodeId,
+  identity: MintedIdentity,
 ) -> Bool {
-  live |> any(r => r.node == id)
+  live |> any(r => r.identity == identity)
 }
 
 fn remove_exact_receipt(
@@ -593,7 +595,7 @@ fn acceptance_receipt_digest(receipt: RoadmapAcceptanceReceipt) -> Fnv1a64Struct
     tag: "roadmap-acceptance-receipt-v1",
     payload: content_hash_combine_structural(
       left: content_hash_combine_structural(
-        left: content_hash_atom(value: receipt.node as NonEmptyStr),
+        left: content_hash_atom(value: receipt.identity as NonEmptyStr),
         right: content_hash_combine_structural(
           left: receipt.criteria_digest,
           right: red_control_evidence_digest(e: receipt.red_control),
@@ -739,7 +741,7 @@ fn replay_acceptance_event(
 ) -> AcceptanceHistoryReplayState? {
   match event {
     AcceptanceRecorded { receipt } =>
-      if receipt_live_for_node(live: state.live, id: receipt.node)
+      if receipt_live_for_identity(live: state.live, identity: receipt.identity)
         || receipt_present_exact(receipts: state.live, receipt: receipt) {
         none
       } else {
@@ -794,13 +796,42 @@ fn ever_recorded_receipt_accounted_for(
 }
 
 type LiveReceiptDeclarationJoin
-  = LiveReceiptsJoinDeclared { mismatched: List<RoadmapNodeId> }
-  | LiveReceiptJoinsRetiredNode { node: RoadmapNodeId }
-  | LiveReceiptJoinsUndeclaredNode { node: RoadmapNodeId }
-  | LiveReceiptJoinsAmbiguousDeclaredNode { node: RoadmapNodeId }
+  = LiveReceiptsJoinDeclared { mismatched: List<MintedIdentity> }
+  | LiveReceiptJoinsRetiredNode { identity: MintedIdentity }
+  | LiveReceiptJoinsUndeclaredNode { identity: MintedIdentity }
+  | LiveReceiptJoinsAmbiguousDeclaredNode { identity: MintedIdentity }
 
 fn roadmap_node_ids_contain(ids: List<RoadmapNodeId>, node: RoadmapNodeId) -> Bool {
   any(ids, id => (id as String) == (node as String))
+}
+
+fn minted_identities_contain(identities: List<MintedIdentity>, identity: MintedIdentity) -> Bool {
+  any(identities, held => held == identity)
+}
+
+fn roadmap_nodes_by_identity(nodes: List<RoadmapNode>) -> Map<MintedIdentity, List<RoadmapNode>> {
+  let empty: Map<MintedIdentity, List<RoadmapNode>> = empty_map()
+  fold(nodes, init: empty, f: fn(acc, n) {
+    let identity = roadmap_node_minted_identity(rn: n)
+    match map_lookup(m: acc, key: identity) {
+      Present { value: ns } => map_insert(m: acc, key: identity, value: list_snoc_item(xs: ns, item: n))
+      Absent => map_insert(m: acc, key: identity, value: [n])
+    }
+  })
+}
+
+fn roadmap_nodes_with_identity(index: Map<MintedIdentity, List<RoadmapNode>>, identity: MintedIdentity) -> List<RoadmapNode> {
+  match map_lookup(m: index, key: identity) {
+    Absent => []
+    Present { value: ns } => ns
+  }
+}
+
+fn roadmap_node_ids_of_identities(nodes: List<RoadmapNode>, identities: List<MintedIdentity>) -> List<RoadmapNodeId> {
+  let index = roadmap_nodes_by_identity(nodes: nodes)
+  fold(identities, init: [] as List<RoadmapNodeId>, f: fn(acc, identity) {
+    concat(acc, roadmap_nodes_with_identity(index: index, identity: identity) |> map(n => n.node))
+  })
 }
 
 fn roadmap_nodes_by_id(nodes: List<RoadmapNode>) -> Map<String, List<RoadmapNode>> {
@@ -823,23 +854,23 @@ fn roadmap_nodes_with_id(index: Map<String, List<RoadmapNode>>, id: RoadmapNodeI
 fn live_receipt_join_found(
   r: RoadmapAcceptanceReceipt,
   found: List<RoadmapNode>,
-  retired: List<RoadmapNodeId>,
+  retired: List<MintedIdentity>,
 ) -> LiveReceiptDeclarationJoin {
   if count(found) == 0 {
-    LiveReceiptJoinsUndeclaredNode { node: r.node }
+    LiveReceiptJoinsUndeclaredNode { identity: r.identity }
   } else {
     if count(found) > 1 {
-      LiveReceiptJoinsAmbiguousDeclaredNode { node: r.node }
+      LiveReceiptJoinsAmbiguousDeclaredNode { identity: r.identity }
     } else {
       match first(found) {
-        Absent => LiveReceiptJoinsUndeclaredNode { node: r.node }
+        Absent => LiveReceiptJoinsUndeclaredNode { identity: r.identity }
         Present { value: rn } =>
           match receipt_node_match_verdict(r: r, rn: rn, retired: retired) {
             ReceiptMatchesNode => LiveReceiptsJoinDeclared { mismatched: [] }
-            LiveReceiptOnRetiredNode { node: node } =>
-              LiveReceiptJoinsRetiredNode { node: node }
+            LiveReceiptOnRetiredNode { identity: identity } =>
+              LiveReceiptJoinsRetiredNode { identity: identity }
             ReceiptDoesNotMatchNode =>
-              LiveReceiptsJoinDeclared { mismatched: [r.node] }
+              LiveReceiptsJoinDeclared { mismatched: [r.identity] }
           }
       }
     }
@@ -849,30 +880,30 @@ fn live_receipt_join_found(
 fn live_receipts_join_declared_nodes(
   receipts: List<RoadmapAcceptanceReceipt>,
   nodes: List<RoadmapNode>,
-  retired: List<RoadmapNodeId>,
+  retired: List<MintedIdentity>,
 ) -> LiveReceiptDeclarationJoin {
-  let index = roadmap_nodes_by_id(nodes: nodes)
+  let index = roadmap_nodes_by_identity(nodes: nodes)
   fold(
     receipts,
     init: LiveReceiptsJoinDeclared { mismatched: [] },
     f: fn(acc, r) {
       match acc {
-        LiveReceiptJoinsRetiredNode { node: n } =>
-          LiveReceiptJoinsRetiredNode { node: n }
-        LiveReceiptJoinsUndeclaredNode { node: n } =>
-          LiveReceiptJoinsUndeclaredNode { node: n }
-        LiveReceiptJoinsAmbiguousDeclaredNode { node: n } =>
-          LiveReceiptJoinsAmbiguousDeclaredNode { node: n }
+        LiveReceiptJoinsRetiredNode { identity: n } =>
+          LiveReceiptJoinsRetiredNode { identity: n }
+        LiveReceiptJoinsUndeclaredNode { identity: n } =>
+          LiveReceiptJoinsUndeclaredNode { identity: n }
+        LiveReceiptJoinsAmbiguousDeclaredNode { identity: n } =>
+          LiveReceiptJoinsAmbiguousDeclaredNode { identity: n }
         LiveReceiptsJoinDeclared { mismatched: so_far } =>
-          match live_receipt_join_found(r: r, found: roadmap_nodes_with_id(index: index, id: r.node), retired: retired) {
+          match live_receipt_join_found(r: r, found: roadmap_nodes_with_identity(index: index, identity: r.identity), retired: retired) {
             LiveReceiptsJoinDeclared { mismatched: here } =>
               LiveReceiptsJoinDeclared { mismatched: concat(so_far, here) }
-            LiveReceiptJoinsRetiredNode { node: n } =>
-              LiveReceiptJoinsRetiredNode { node: n }
-            LiveReceiptJoinsUndeclaredNode { node: n } =>
-              LiveReceiptJoinsUndeclaredNode { node: n }
-            LiveReceiptJoinsAmbiguousDeclaredNode { node: n } =>
-              LiveReceiptJoinsAmbiguousDeclaredNode { node: n }
+            LiveReceiptJoinsRetiredNode { identity: n } =>
+              LiveReceiptJoinsRetiredNode { identity: n }
+            LiveReceiptJoinsUndeclaredNode { identity: n } =>
+              LiveReceiptJoinsUndeclaredNode { identity: n }
+            LiveReceiptJoinsAmbiguousDeclaredNode { identity: n } =>
+              LiveReceiptJoinsAmbiguousDeclaredNode { identity: n }
           }
       }
     },
@@ -892,29 +923,29 @@ fn project_live_acceptance_receipts(history: List<RoadmapAcceptanceEvent>) -> Li
 
 type RemainsSupersededRevocationJoin
   = RemainsSupersededRevocationsJoined
-  | RemainsSupersededRevocationOnUnretiredNode { node: RoadmapNodeId }
-  | RemainsSupersededRevocationOnUndeclaredNode { node: RoadmapNodeId }
-  | RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: RoadmapNodeId }
+  | RemainsSupersededRevocationOnUnretiredNode { identity: MintedIdentity }
+  | RemainsSupersededRevocationOnUndeclaredNode { identity: MintedIdentity }
+  | RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: MintedIdentity }
 
 fn join_remains_superseded_to_declared_node(
-  node: RoadmapNodeId,
+  identity: MintedIdentity,
   nodes: List<RoadmapNode>,
-  retired: List<RoadmapNodeId>,
+  retired: List<MintedIdentity>,
 ) -> RemainsSupersededRevocationJoin {
-  let found = nodes |> filter(n => n.node == node)
+  let found = nodes |> filter(n => roadmap_node_minted_identity(rn: n) == identity)
   if count(found) == 0 {
-    RemainsSupersededRevocationOnUndeclaredNode { node: node }
+    RemainsSupersededRevocationOnUndeclaredNode { identity: identity }
   } else {
     if count(found) > 1 {
-      RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: node }
+      RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: identity }
     } else {
       match first(found) {
-        Absent => RemainsSupersededRevocationOnUndeclaredNode { node: node }
+        Absent => RemainsSupersededRevocationOnUndeclaredNode { identity: identity }
         Present { value: rn } =>
-          if roadmap_node_ids_contain(ids: retired, node: node) {
+          if minted_identities_contain(identities: retired, identity: identity) {
             RemainsSupersededRevocationsJoined
           } else {
-            RemainsSupersededRevocationOnUnretiredNode { node: node }
+            RemainsSupersededRevocationOnUnretiredNode { identity: identity }
           }
       }
     }
@@ -924,7 +955,7 @@ fn join_remains_superseded_to_declared_node(
 fn remains_superseded_revocation_event_join(
   event: RoadmapAcceptanceEvent,
   nodes: List<RoadmapNode>,
-  retired: List<RoadmapNodeId>,
+  retired: List<MintedIdentity>,
 ) -> RemainsSupersededRevocationJoin {
   match event {
     AcceptanceRecorded { receipt: _ } => RemainsSupersededRevocationsJoined
@@ -932,7 +963,7 @@ fn remains_superseded_revocation_event_join(
       match disposition {
         AcceptanceNodeReopensActiveFrontier {} => RemainsSupersededRevocationsJoined
         AcceptanceNodeRemainsSuperseded {} =>
-          join_remains_superseded_to_declared_node(node: exact_prior_receipt.node, nodes: nodes, retired: retired)
+          join_remains_superseded_to_declared_node(identity: exact_prior_receipt.identity, nodes: nodes, retired: retired)
       }
   }
 }
@@ -940,19 +971,19 @@ fn remains_superseded_revocation_event_join(
 fn remains_superseded_revocations_join(
   history: List<RoadmapAcceptanceEvent>,
   nodes: List<RoadmapNode>,
-  retired: List<RoadmapNodeId>,
+  retired: List<MintedIdentity>,
 ) -> RemainsSupersededRevocationJoin {
   fold(
     history,
     init: RemainsSupersededRevocationsJoined,
     f: fn(acc, event) {
       match acc {
-        RemainsSupersededRevocationOnUnretiredNode { node: n } =>
-          RemainsSupersededRevocationOnUnretiredNode { node: n }
-        RemainsSupersededRevocationOnUndeclaredNode { node: n } =>
-          RemainsSupersededRevocationOnUndeclaredNode { node: n }
-        RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: n } =>
-          RemainsSupersededRevocationOnAmbiguousDeclaredNode { node: n }
+        RemainsSupersededRevocationOnUnretiredNode { identity: n } =>
+          RemainsSupersededRevocationOnUnretiredNode { identity: n }
+        RemainsSupersededRevocationOnUndeclaredNode { identity: n } =>
+          RemainsSupersededRevocationOnUndeclaredNode { identity: n }
+        RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: n } =>
+          RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: n }
         RemainsSupersededRevocationsJoined =>
           remains_superseded_revocation_event_join(event: event, nodes: nodes, retired: retired)
       }
@@ -960,21 +991,21 @@ fn remains_superseded_revocations_join(
   )
 }
 
-fn node_ids_held_off_active_frontier(history: List<RoadmapAcceptanceEvent>, retired: List<RoadmapNodeId>) -> List<RoadmapNodeId> {
+fn identities_held_off_active_frontier(history: List<RoadmapAcceptanceEvent>, retired: List<MintedIdentity>) -> List<MintedIdentity> {
   let withheld_by_replay = fold(
     history,
-    init: [] as List<RoadmapNodeId>,
+    init: [] as List<MintedIdentity>,
     f: fn(acc, event) {
       match event {
         AcceptanceRecorded { receipt } =>
-          acc |> filter(id => !(id == receipt.node))
+          acc |> filter(id => !(id == receipt.identity))
         AcceptanceRevoked { exact_prior_receipt, disposition, reason: _, revoked_by: _, revoked_on: _ } =>
           if revocation_reopens_active_frontier(disposition: disposition) {
-            acc |> filter(id => !(id == exact_prior_receipt.node))
+            acc |> filter(id => !(id == exact_prior_receipt.identity))
           } else {
             concat(
-              acc |> filter(id => !(id == exact_prior_receipt.node)),
-              [exact_prior_receipt.node],
+              acc |> filter(id => !(id == exact_prior_receipt.identity)),
+              [exact_prior_receipt.identity],
             )
           }
       }
@@ -984,7 +1015,7 @@ fn node_ids_held_off_active_frontier(history: List<RoadmapAcceptanceEvent>, reti
     retired,
     init: withheld_by_replay,
     f: fn(held, id) {
-      if roadmap_node_ids_contain(ids: held, node: id) { held } else { concat(held, [id]) }
+      if minted_identities_contain(identities: held, identity: id) { held } else { concat(held, [id]) }
     },
   )
 }

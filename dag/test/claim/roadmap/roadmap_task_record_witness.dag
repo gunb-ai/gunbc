@@ -1,7 +1,8 @@
 module test.claim.roadmap.roadmap_task_record_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import std.types { Bool, String, NonEmptyStr, FilePath, List }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity, Pointer, Dispatchable, PrsMerged, MemberOf }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, Pointer, Dispatchable, PrsMerged, AdmittedRoot }
 import gunbc.roadmap.roadmap_status { TicketLine, TicketFields }
 import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified, gunbc_claims_execution_contract }
 
@@ -11,12 +12,12 @@ fn sample_ticket() -> TicketFields {
 
 fn sample_task() -> RoadmapNode {
   RoadmapNode {
-    identity: "task-0001" as RoadmapNodeIdentity, node: "runtime-task-one" as RoadmapNodeId,
+    identity: "task-0001" as MintedIdentity, node: "runtime-task-one" as RoadmapNodeId,
     line: TicketLine { ticket: sample_ticket() },
     carriers: [Pointer { label: "plan", path: "docs/plans/x.md" }],
     dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
     execution: gunbc_claims_execution_contract(entry: "dag/test/claim/x_test.dag" as FilePath, functions: ["a" as NonEmptyStr, "b" as NonEmptyStr]),
     owner: "briansrls",
-    parent: Present { value: MemberOf { project: "roadmap-runtime", contribution: "creates tasks" as NonEmptyStr } },
+    parent: Present { value: AdmittedRoot },
   }
 }

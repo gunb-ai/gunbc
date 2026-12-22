@@ -1,15 +1,6 @@
 module test.claim.host.memory_cgroup_binding_witness
 
-import std.measure { byte_size, byte_size_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.host_budget_source {
-  HostBudgetObservation,
-  HostBudgetObserved,
-  BudgetSourceCgroupMemoryHigh,
-  BudgetSourceCgroupMemoryMax,
-  BudgetSourceDarwinPhysicalMemory,
-}
-import gunbc.host.memory_cgroup_binding {
+import gunbc.host.memory_policy {
   CgroupBindRequest,
   CgroupBindRequested,
   CgroupBindRequestUnreadable,
@@ -25,6 +16,17 @@ import gunbc.host.memory_cgroup_binding {
   RequestUnreadable,
   RequestNotAboveCurrentUsage,
   CurrentUsageUnreadable,
+}
+import std.measure { ByteSize, byte_size, byte_size_count }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.host.host_budget_source {
+  HostBudgetObservation,
+  HostBudgetObserved,
+  BudgetSourceCgroupMemoryHigh,
+  BudgetSourceCgroupMemoryMax,
+  BudgetSourceDarwinPhysicalMemory,
+}
+import gunbc.host.memory_cgroup_binding {
   cgroup_bind_decision,
   cgroup_bind_decision_refuses,
   cgroup_bind_decision_writes,
@@ -34,7 +36,7 @@ import gunbc.host.memory_cgroup_binding {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-fn ten_gib() -> CgroupBindRequest {
+fn ten_gib() -> CgroupBindRequest<ByteSize> {
   CgroupBindRequested { bound: byte_size(count: 10737418240) }
 }
 

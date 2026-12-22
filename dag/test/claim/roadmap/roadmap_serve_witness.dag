@@ -79,7 +79,6 @@ import gunbc.roadmap.roadmap_authority {
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet }
-import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 import gunbc.roadmap.roadmap_event_log { StandingsUnobserved, IssueComment, EventPrincipalAuthenticated, LegacyEmailPrincipal }
 import gunbc.auth.session {
   AuthenticatedSession, AuthMethodGoogleOidc, SessionClientTrackerWeb, CsrfToken,
@@ -178,6 +177,10 @@ fn fixture_dispatch_params() -> List<PathParamBinding> {
   [PathParamBinding { name: "node_id", value: "some-node" }]
 }
 
+fn fixture_planned_dispatch_params() -> List<PathParamBinding> {
+  [PathParamBinding { name: "node_id", value: "emitter-produces-main-rs" }]
+}
+
 test fn unauthenticated_dispatch_refuses_before_actuation() -> Bool {
   let r = roadmap_serve_invoke_for_instance(
     instance: srv1_live_dashboard_instance(),
@@ -193,11 +196,11 @@ test fn unauthenticated_dispatch_on_the_test_stage_reaches_the_declaration_guard
   let r = serve_dispatch_handler_response_over(
     instance: srv1_lab_dashboard_instance(),
     plan: fn() { roadmap_plan_projection() },
-    params: fixture_dispatch_params(),
+    params: fixture_planned_dispatch_params(),
     executor_word: "",
     request: ServeHttpRequest {
       method: POST,
-      path: "/dispatch/some-node",
+      path: "/dispatch/emitter-produces-main-rs",
       body: "leaf_stage=not-a-number",
       security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
     },
@@ -383,7 +386,7 @@ test fn unauthenticated_preview_dispatch_refuses_before_actuation() -> Bool {
 test fn witness_preview_dispatch_refuses_before_effects() -> Bool {
   let request = ServeHttpRequest {
     method: POST,
-    path: "/dispatch/ts-dispatch-provider-events",
+    path: "/dispatch/emitter-produces-main-rs",
     body: "csrf=csrf-1",
     security: RequestSecurityContext {
       access_path: AccessPathLocalDev,
@@ -393,7 +396,7 @@ test fn witness_preview_dispatch_refuses_before_effects() -> Bool {
   let r = serve_dispatch_handler_response_over(
     instance: srv2_preview_dashboard_instance(),
     plan: fn() { roadmap_plan_projection() },
-    params: fixture_preview_dispatch_params(),
+    params: fixture_planned_dispatch_params(),
     executor_word: "",
     request: request,
     observed_at: fn() { "2026-09-27T01:00:00Z" },
@@ -582,7 +585,6 @@ fn daily_page_html_over_plan(plan: RoadmapAuthorityProjection) -> String {
     launch: launch_host_unobserved_static_render(),
     stale_nodes: [],
     profiles: [],
-    memberships: roadmap_memberships(),
     stylesheet: site_styles(rules: []),
   )) {
     EmitOk { html } => html
