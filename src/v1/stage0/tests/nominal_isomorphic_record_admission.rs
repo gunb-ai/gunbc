@@ -490,11 +490,13 @@ fn run_fixture(root: &Path, entry: &Path, function: &str) -> RouteObservation {
     // The roots are said out loud because this batch's subject lives OUTSIDE the default pair: the
     // fixture root is a directory this test creates after the checkout was pinned, so neither corpus
     // root the CLI defaults to (`dag`, `src/v2`) contains it.
-    let rel = entry
-        .strip_prefix(root)
-        .expect("entry under fixture root")
-        .to_string_lossy()
-        .into_owned();
+    // THE ENTRY IS SPOKEN AS A FILE, ABSOLUTE. `resolve_entry_file_under_roots`
+    // (src/v1/stage0/src/cli_run/entry_resolve.rs:2198) takes an entry that is already a file on disk
+    // verbatim, and only falls back to joining the spelling under each corpus root otherwise -- which
+    // is how the `gunbc run` verb receives it from argv. A workspace-relative spelling would be
+    // resolved against the checkout root, and this fixture lives under `target/`, outside the corpus
+    // roots, exactly as an operator's scratch entry file does.
+    let rel = entry.to_string_lossy().into_owned();
     // STAND WHERE THE CLI STANDS. The route admits its paths against the checkout root it derives from
     // the process working directory, which the `gunbc run` binary is launched at and a cargo test is
     // not. Every arm writes the same value, so the shared process-global is written with one value --
