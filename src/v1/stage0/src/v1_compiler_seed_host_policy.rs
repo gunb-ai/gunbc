@@ -13,6 +13,14 @@ pub use crate::extdeps_linux_cgroup_v2_memory::{
     CgroupMemorySnapshot, CgroupMemorySnapshotReading, CgroupSwapSnapshot,
     CgroupSwapSnapshotReading,
 };
+pub use crate::extdeps_linux_proc_field_grammar::{
+    proc_meminfo_path, proc_self_cgroup_path, proc_self_stat_path, proc_self_status_path,
+    procfs_kibibyte_field_value, procfs_meminfo_total_bytes, procfs_self_cgroup_leaf_relative_path,
+    procfs_status_memory_fields, procfs_status_peak_residency_bytes, procfs_status_residency_bytes,
+};
+pub use crate::extdeps_linux_proc_pid_stat::{
+    proc_pid_stat_major_faults, proc_pid_stat_user_cpu_milliseconds,
+};
 pub use crate::gunbc_host_memory_policy::{
     binding_cause_text, binding_note, binding_refusal_text, compile_budget_sufficient,
     decide_binding, decide_compile, envelope_for_binding, foreign_demand_projection,

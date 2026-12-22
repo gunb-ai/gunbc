@@ -24,6 +24,8 @@
 // src/extdeps_languages_rust_syntax.rs
 // src/extdeps_languages_rust_types.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
+// src/extdeps_linux_proc_field_grammar.rs
+// src/extdeps_linux_proc_pid_stat.rs
 // src/extdeps_posix_clock_gettime.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs

@@ -92,6 +92,28 @@ pub mod extdeps_languages_rust_derive_contracts;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod extdeps_linux_proc_field_grammar;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub mod extdeps_linux_proc_pid_stat;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod extdeps_rust_cargo;
 #[allow(
     unused_imports,
