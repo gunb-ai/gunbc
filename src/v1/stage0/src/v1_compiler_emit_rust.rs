@@ -144,7 +144,7 @@ use crate::v1_std_core::MethodSemantics::{PlainMethodSemantics, AlgebraMethodSem
 use crate::v1_std_core::ParsedModuleItemKind::{ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue, ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem};
 use crate::v1_std_core::StringPart::{Text, Interpolation};
 use crate::v1_std_core::UnaryOpKind::{Not, Neg};
-use crate::v1_std_core::VarBindingKind::{LocalValueBinding, FunctionValueBinding, VariantValueBinding, MatchBoundBinding};
+use crate::v1_std_core::VarBindingKind::{LocalValueBinding, FunctionValueBinding, VariantValueBinding, ServiceValueBinding, MatchBoundBinding};
 use self::RustCallablePosition::*;
 use self::WitnessCtorPathVerdict::*;
 use self::ClosedAliasPeelVerdict::*;
@@ -3289,6 +3289,24 @@ pub fn alias_rhs_container_arg(
     }
 }
 
+pub fn external_type_owner(n: Rc<Node>, leaf: String, env: Rc<TypeEnv>) -> Option<String> {
+    match n.declaration.clone() {
+        Some(d) => match (*d.field.clone()).clone() {
+            crate::std_decl_ref::DeclField::WholeDeclaration => {
+                if ((d.decl_name.clone() == leaf.clone())
+                    && (d.module_path.clone() != env.module_path.clone()))
+                {
+                    Some(d.module_path.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+            _ => std::option::Option::None,
+        },
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
 pub fn rust_qualified_type_reference_spelling(
     n: Rc<Node>,
     rendered: String,
@@ -5605,6 +5623,9 @@ pub fn lookup_item_for_value_ref(
         Some(crate::v1_std_core::VarBindingKind::MatchBoundBinding) => {
             Rc::new(ItemLookup::ItemNotFound)
         }
+        Some(crate::v1_std_core::VarBindingKind::ServiceValueBinding) => {
+            Rc::new(ItemLookup::ItemNotFound)
+        }
         _ => lookup_item_for_declared_value_ref(resolved_name, self_module, registry, refs),
     }
 }
@@ -6942,7 +6963,7 @@ pub fn build_shared_types(
                     acc.clone()
                 }
             });
-        Rc::new(SharedTypes {
+        Rc::new(crate::v1_compiler_infer_emit_info::SharedTypes {
             leaf_shared: leaf_with_containers.clone(),
             identity_shared: identity_with_containers.clone(),
             type_decl_items: type_decl_items.clone(),
@@ -26959,6 +26980,79 @@ pub fn rust_variant_path(parent: String, rust_name: String) -> String {
     )
 }
 
+pub fn rust_variant_parent_path(parent_identity: Rc<VariantParentIdentity>) -> Option<String> {
+    match (*parent_identity.clone()).clone() {
+        crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
+            key: ref __rc_key,
+            ..
+        } if matches!(
+            __rc_key.as_ref(),
+            crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
+                declaration: _,
+                ..
+            }
+        ) =>
+        {
+            let crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
+                declaration: d,
+                ..
+            } = __rc_key.as_ref()
+            else {
+                unreachable!()
+            };
+            match (*d.field.clone()).clone() {
+                crate::std_decl_ref::DeclField::WholeDeclaration => Some(v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            "crate::".to_string(),
+                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                d.module_path.clone(),
+                            ),
+                        ),
+                        "::".to_string(),
+                    ),
+                    d.decl_name.clone(),
+                )),
+                _ => std::option::Option::None,
+            }
+        }
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn rust_variant_value_path(
+    parent: String,
+    name: String,
+    binding_kind: Option<Rc<VarBindingKind>>,
+    refs: Rc<ValueRefIndex>,
+) -> String {
+    {
+        let rust_name = value_ref_qualified_leaf(name.clone());
+        if (name.clone() == rust_name.clone()) {
+            return rust_variant_path(parent.clone(), rust_name.clone());
+        }
+        let parent_path = match v1_rt::map_get(
+            &refs.item_leaf_owner_modules.clone(),
+            crate::v1_std_core::qualified_last_segment(parent.clone()),
+        )
+        .as_deref()
+        .cloned()
+        {
+            Some(crate::v1_std_core::LeafOwner::LeafAmbiguous) => {
+                rust_variant_parent_path(variant_binding_parent_identity(binding_kind))
+            }
+            _ => std::option::Option::None,
+        };
+        match parent_path.clone() {
+            Some(path) => v1_rt::concat(
+                v1_rt::concat(path.clone(), "::".to_string()),
+                rust_name.clone(),
+            ),
+            std::option::Option::None => rust_variant_path(parent.clone(), rust_name.clone()),
+        }
+    }
+}
+
 pub fn rust_variant_path_opt(rust_name: String, resolved_parent: Option<String>) -> String {
     match resolved_parent.clone() {
         Some(parent) => rust_variant_path(parent.clone(), rust_name.clone()),
@@ -27292,43 +27386,7 @@ pub fn emit_resolved_variant_pattern(
         } else {
             bare_name.clone()
         };
-        let identity_parent_path = match (*parent_identity.clone()).clone() {
-            crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
-                key: ref __rc_key,
-                ..
-            } if matches!(
-                __rc_key.as_ref(),
-                crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: _,
-                    ..
-                }
-            ) =>
-            {
-                let crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: d,
-                    ..
-                } = __rc_key.as_ref()
-                else {
-                    unreachable!()
-                };
-                match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => Some(v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "crate::".to_string(),
-                                crate::gunbc_rust_emitted_edge::module_to_filename(
-                                    d.module_path.clone(),
-                                ),
-                            ),
-                            "::".to_string(),
-                        ),
-                        d.decl_name.clone(),
-                    )),
-                    _ => std::option::Option::None,
-                }
-            }
-            _ => std::option::Option::None,
-        };
+        let identity_parent_path = rust_variant_parent_path(parent_identity.clone());
         let qualified = if optional_variant.clone() {
             rust_name.clone()
         } else {
@@ -28071,43 +28129,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
         } else {
             bare_name.clone()
         };
-        let identity_parent_path = match (*parent_identity.clone()).clone() {
-            crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
-                key: ref __rc_key,
-                ..
-            } if matches!(
-                __rc_key.as_ref(),
-                crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: _,
-                    ..
-                }
-            ) =>
-            {
-                let crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
-                    declaration: d,
-                    ..
-                } = __rc_key.as_ref()
-                else {
-                    unreachable!()
-                };
-                match (*d.field.clone()).clone() {
-                    crate::std_decl_ref::DeclField::WholeDeclaration => Some(v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "crate::".to_string(),
-                                crate::gunbc_rust_emitted_edge::module_to_filename(
-                                    d.module_path.clone(),
-                                ),
-                            ),
-                            "::".to_string(),
-                        ),
-                        d.decl_name.clone(),
-                    )),
-                    _ => std::option::Option::None,
-                }
-            }
-            _ => std::option::Option::None,
-        };
+        let identity_parent_path = rust_variant_parent_path(parent_identity.clone());
         let qualified = if optional_variant.clone() {
             rust_name.clone()
         } else {
@@ -29483,7 +29505,12 @@ pub fn emit_var_ref(
                                     {
                                         rust_optional_variant_spelling(leaf_name.clone())
                                     } else {
-                                        rust_variant_path(enum_name.clone(), leaf_name.clone())
+                                        rust_variant_value_path(
+                                            enum_name.clone(),
+                                            name.clone(),
+                                            binding_kind.clone(),
+                                            emit_info.value_refs.clone(),
+                                        )
                                     }
                                 };
                                 if variant_ref_self_wraps(
@@ -29686,7 +29713,7 @@ pub fn emit_typed_expr_base(
                 binding_kind.clone(),
                 registry.clone(),
                 emit_info.value_refs.clone(),
-                si,
+                si.clone(),
             ))
             .clone()
             {
@@ -29715,7 +29742,12 @@ pub fn emit_typed_expr_base(
                             {
                                 rust_optional_variant_spelling(leaf_name.clone())
                             } else {
-                                rust_variant_path(enum_name.clone(), leaf_name.clone())
+                                rust_variant_value_path(
+                                    enum_name.clone(),
+                                    crate::v1_std_core::expr_var_name_at(texpr.clone(), si.clone()),
+                                    binding_kind.clone(),
+                                    emit_info.value_refs.clone(),
+                                )
                             };
                             if variant_ref_self_wraps(
                                 leaf_name.clone(),
@@ -31241,8 +31273,9 @@ pub fn emit_rust_expr_record_lit(
                 ) {
                     Some(p) => p.clone(),
                     std::option::Option::None => {
-                        let expanded_name =
-                            crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone());
+                        let expanded_name = crate::v1_std_core::qualified_last_segment(
+                            crate::v1_std_core::authored_name_at(si.clone(), expanded_rt.clone()),
+                        );
                         if ((((expanded_rt.ident_span.clone() != std::option::Option::None)
                             && (expanded_name.clone() != "".to_string()))
                             && (expanded_name.clone() != variant_name.clone()))
@@ -39299,7 +39332,7 @@ pub fn is_already_optional(
                 binding_kind: binding_kind,
                 ..
             } => {
-                if (is_optional_variant_name(n.clone())
+                if (is_optional_variant_name(crate::v1_std_core::qualified_last_segment(n.clone()))
                     && match variant_parent_from_binding_kind(binding_kind.clone()) {
                         Some(parent) => is_optional_like_parent_name(parent.clone()),
                         std::option::Option::None => false,
@@ -39330,11 +39363,12 @@ pub fn is_already_optional(
                 ..
             } => match tn.clone() {
                 Some(name) => {
-                    (is_optional_variant_name(name.clone())
-                        && match parent.clone() {
-                            Some(p) => is_optional_like_parent_name(p.clone()),
-                            std::option::Option::None => false,
-                        })
+                    (is_optional_variant_name(crate::v1_std_core::qualified_last_segment(
+                        name.clone(),
+                    )) && match parent.clone() {
+                        Some(p) => is_optional_like_parent_name(p.clone()),
+                        std::option::Option::None => false,
+                    })
                 }
                 std::option::Option::None => false,
             },
@@ -40612,6 +40646,23 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                 } else {
                     tn.clone()
                 };
+                let product_owner = if ((effective_parent.clone() == std::option::Option::None)
+                    && crate::v1_compiler_infer_types::is_product_type(resolved_type.clone()))
+                {
+                    external_type_owner(
+                        resolved_type.clone(),
+                        ctor_name.clone(),
+                        scope.type_env.clone(),
+                    )
+                } else {
+                    std::option::Option::None
+                };
+                let field_owner = match product_owner.clone() {
+                    Some(m) => {
+                        v1_rt::concat(v1_rt::concat(m.clone(), ".".to_string()), ctor_name.clone())
+                    }
+                    std::option::Option::None => ctor_name.clone(),
+                };
                 let ctor_verdict = if optional_variant.clone() {
                     Rc::new(WitnessCtorPathVerdict::WitnessCtorPathResolved {
                         path: rust_tn.clone(),
@@ -40620,14 +40671,33 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                     if ((effective_parent.clone() == std::option::Option::None)
                         && crate::v1_compiler_infer_types::is_product_type(resolved_type.clone()))
                     {
-                        Rc::new(WitnessCtorPathVerdict::WitnessCtorPathResolved {
-                            path: rust_qualified_type_reference_spelling(
-                                resolved_type.clone(),
-                                ctor_name.clone(),
-                                si.clone(),
-                                scope.type_env.clone(),
-                            ),
-                        })
+                        {
+                            let path = match product_owner.clone() {
+                                Some(m) => v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            "crate::".to_string(),
+                                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                                m.clone(),
+                                            ),
+                                        ),
+                                        "::".to_string(),
+                                    ),
+                                    ctor_name.clone(),
+                                ),
+                                std::option::Option::None => {
+                                    rust_qualified_type_reference_spelling(
+                                        resolved_type.clone(),
+                                        ctor_name.clone(),
+                                        si.clone(),
+                                        scope.type_env.clone(),
+                                    )
+                                }
+                            };
+                            Rc::new(WitnessCtorPathVerdict::WitnessCtorPathResolved {
+                                path: path.clone(),
+                            })
+                        }
                     } else {
                         rust_witness_variant_ctor_path(
                             rust_tn.clone(),
@@ -40764,7 +40834,7 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    ".to_string(), crat
                                                     resolved_type.clone(),
                                                     bare_qualified_name.clone(),
                                                     variant_summary_name.clone(),
-                                                    ctor_name.clone(),
+                                                    field_owner.clone(),
                                                     registry.clone(),
                                                     scope.clone(),
                                                     depth.clone(),
@@ -41765,7 +41835,7 @@ pub fn rust_operand_realization_of_type(
                                     });
                                 } else {
                                     match crate::v1_compiler_infer_env::type_reference_declaration_ref(rt.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) {
-    std::option::Option::None => { break Rc::new(OperandRealization::OperandIdentityUnavailable {
+    std::option::Option::None => { let missing = Rc::new(OperandRealization::OperandIdentityUnavailable {
     facts: Rc::new(OperandShapeFacts {
     authored_name: authored.clone(),
     connective: crate::v1_compiler_dag_collect_support::connective_name(rt.connective.clone()),
@@ -41773,7 +41843,19 @@ pub fn rust_operand_realization_of_type(
     resolved: (rt.inferred.clone() != std::option::Option::None),
     provenance: provenance.clone(),
 }),
-}); },
+});
+if ((((rt.declaration.clone() != std::option::Option::None) || (rt.connective.clone() != Connective::NoConnective)) || ((rt.children.clone().len() as i64) != 0)) || (rt.inferred.clone() != std::option::Option::None)) {
+                            break missing;
+} else {
+                            match (*crate::v1_compiler_infer_env::type_reference_declaration_reading(rt.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone())).clone() {
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => { if (k.clone() == "Int".to_string()) {
+                                break Rc::new(OperandRealization::HostNumericOperand);
+} else {
+                                break missing;
+} },
+    _ => { break missing; },
+}
+} },
     Some(d) => { if crate::v1_compiler_coercion::declaration_realizes_natively_on_rust(d.clone(), crate::v1_compiler_coercion::type_reference_realization(rt.clone(), d.decl_name.clone(), RenderTarget::Rust)) {
                             break Rc::new(OperandRealization::HostNumericOperand);
 } else {
@@ -49248,6 +49330,31 @@ pub fn emit_data_def(
                     ),
                 )
             }
+        };
+        let raw_ty_str = if (preserves_declared_brand.clone()
+            || data_def_annotation_is_named_refinement(
+                annotation_type_node.clone(),
+                scope.type_env.source_indices.clone(),
+            )) {
+            match external_type_owner(
+                annotation_type_node.clone(),
+                raw_ty_str.clone(),
+                scope.type_env.clone(),
+            ) {
+                Some(m) => v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            "crate::".to_string(),
+                            crate::gunbc_rust_emitted_edge::module_to_filename(m.clone()),
+                        ),
+                        "::".to_string(),
+                    ),
+                    raw_ty_str.clone(),
+                ),
+                std::option::Option::None => raw_ty_str.clone(),
+            }
+        } else {
+            raw_ty_str.clone()
         };
         let ty_str = if ((raw_ty_str.clone() == "BoundedLattice".to_string())
             || (raw_ty_str.clone() == "Rc<BoundedLattice>".to_string()))

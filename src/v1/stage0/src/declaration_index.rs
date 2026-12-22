@@ -439,7 +439,11 @@ fn bound_value(node: &Rc<Node>) -> Option<&Rc<Node>> {
 /// `citation_sites` and `resolvable_citations` are reported separately so a green names both
 /// denominators.
 fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if node.name != DECLARATION_REF_TYPE || !is_record_literal(node) {
+    if !matches!(
+        node.name.as_str(),
+        DECLARATION_REF_TYPE | "std.decl_ref.DeclarationRef"
+    ) || !is_record_literal(node)
+    {
         return None;
     }
     let mut module_path = None;
@@ -465,7 +469,10 @@ fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option
 
 /// `NamedField { field_name: "x" }` -> `Some("x")`; `WholeDeclaration` -> `None`.
 fn named_field_name(value: &Rc<Node>) -> Option<String> {
-    if value.name != "NamedField" {
+    if !matches!(
+        value.name.as_str(),
+        "NamedField" | "std.decl_ref.NamedField"
+    ) {
         return None;
     }
     value
@@ -478,20 +485,37 @@ fn named_field_name(value: &Rc<Node>) -> Option<String> {
 
 /// `decl_ref(m, n)` / `decl_field_ref(m, n, f)` — the constructors `std.decl_ref` owns.
 /// Arguments are read positionally OR by name, because both spellings are authored.
-fn citation_from_constructor_call(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if !is_call(node) {
-        return None;
-    }
+fn citation_from_constructor_call(
+    node: &Rc<Node>,
+    in_declaration: &str,
+    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<CitedSymbol> {
     let with_field = match node.name.as_str() {
         DECL_REF_FN => false,
         DECL_FIELD_REF_FN => true,
         _ => return None,
     };
+    // A qualified call has the module as child zero. Strip that child
+    // only for the actual declaration-reference constructors.
+    let offset = match &*node.expr_data {
+        ExprData::ExprCall { .. } => 0,
+        ExprData::ExprMethodCall { .. }
+            if dotted_chain(node.children.first()?, source_indices)?.as_str() == "std.decl_ref" =>
+        {
+            1
+        }
+        _ => return None,
+    };
     let arg = |index: usize, name: &str| -> Option<String> {
         node.children
             .iter()
+            .skip(offset)
             .find(|a| a.name == name)
-            .or_else(|| node.children.get(index).filter(|a| a.name.is_empty()))
+            .or_else(|| {
+                node.children
+                    .get(index + offset)
+                    .filter(|a| a.name.is_empty())
+            })
             .and_then(bound_value)
             .and_then(|v| expr_literal_string_optional(v.clone()))
     };
@@ -957,7 +981,7 @@ pub fn record_from_module(
         let in_declaration = authored_name_at(source_indices.clone(), item.clone());
         for_each_node(item, &mut |node| {
             if let Some(c) = citation_from_record_literal(node, &in_declaration)
-                .or_else(|| citation_from_constructor_call(node, &in_declaration))
+                .or_else(|| citation_from_constructor_call(node, &in_declaration, source_indices))
             {
                 cited.push(c);
             }
