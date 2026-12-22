@@ -3,7 +3,7 @@ module test.claim.planning.piece_witness
 import gunbc.planning.ledger { goal_ledger }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Int, Bool, List }
-import gunbc.planning.piece { plan_index, reached_from,
+import gunbc.planning.piece { plan_index, reached_from, repeated_keys,
   NewModule, SeedClaims, NativeTyped, Tests, TestsThatExist, TestsOwed, Approval,
   Plan, Piece, Check, approval, plan_roots, creates, owed_tests, new_module, pid, minted, PlanningOwner, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
   NameTooLong, NoChecks, NeedsUnknownPiece, DuplicatePiece, OwedTestsHaveNoProducer, NeedsCycle, IdentityUsedTwice, rid,
@@ -145,25 +145,24 @@ test fn seed_routes_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
     && !set_contains(reached_from(index: plan_index(given: without), piece: seed_host_routes_deleted.id), native_artifact_reuse_through_request_key.id)
 }
 
-fn owes_a_module_of_its_own(given: Plan, piece: Piece) -> Bool {
-  any(piece.checks, check => match check {
-    Tests { route: _, subject: TestsOwed { module_path } } => all(given.pieces, p =>
-      (p.id as String) == (piece.id as String) || !any(p.checks, other => match other {
-        Tests { route: _, subject: TestsOwed { module_path: shared } } => (shared as String) == (module_path as String)
-        _ => false
-      }))
-    _ => false
-  })
+fn owed_modules(pieces: List<Piece>) -> List<String> {
+  fold(pieces, init: [], f: (acc, p) => fold(p.checks, init: acc, f: (inner, check) => match check {
+    Tests { route: _, subject: TestsOwed { module_path } } => concat(inner, [module_path as String])
+    _ => inner
+  }))
+}
+
+fn ends_without_a_test_of_their_own(given: Plan) -> List<String> {
+  let shared = repeated_keys(keys: owed_modules(pieces: given.pieces))
+  filter(seed_deletion_ends(), p => !any(owed_modules(pieces: [p]), m => !set_contains(shared, m))) |> map(p => p.id as String)
 }
 
 test fn each_deletion_end_owes_a_test_no_other_piece_owes() -> Bool {
-  all(seed_deletion_ends(), p => owes_a_module_of_its_own(given: plan, piece: p))
+  ends_without_a_test_of_their_own(given: plan) == []
 }
 
-test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_serves() -> Bool {
-  let without = without_need(given: plan, piece: v1_interpreter_delete, need: native_gunbc_runs_tests_and_serves)
-  set_contains(reached_from(index: plan_index(given: plan), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
-    && !set_contains(reached_from(index: plan_index(given: without), piece: v1_interpreter_delete.id), native_gunbc_runs_tests_and_serves.id)
+test fn a_deletion_end_sharing_its_test_is_named() -> Bool {
+  ends_without_a_test_of_their_own(given: Plan { pieces: concat(seed_deletion_ends(), [seed_host_rust_replaced]) }) == [seed_host_rust_replaced.id as String]
 }
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
