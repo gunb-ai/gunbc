@@ -28,13 +28,13 @@ import extdeps.languages.json.parse {
   JsonMemberDuplicated,
   JsonMemberNotAnObject,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, MemberOf, AdmittedRoot, Closes }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, AdmittedRoot, Closes }
 import gunbc.roadmap.roadmap_status { ticket_needs, ticket_checks, ticket_check, ticket_scope, TicketLine, DerivableLine, AuthoredLine, PlainLine }
 import gunbc.planning.piece { Plan, pid, plan_index }
 import gunbc.planning.result { Result }
 import gunbc.planning.ledger { reached_for_result }
 import gunbc.planning.plan { plan, results }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, closing_contract_task_for, closing_contract_key_suffix }
 import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_lookup }
 import std.content_hash { content_hash_atom }
 import gunbc.roadmap.roadmap_alignment_verdict {
@@ -138,7 +138,7 @@ fn alignment_nodes_for(node_id: String) -> List<RoadmapNode> {
   concat(
     declared,
     declared
-      |> filter(n => concat(n.node as String, "-closing-contract") == node_id)
+      |> filter(n => concat(n.node as String, closing_contract_key_suffix) == node_id)
       |> map(n => closing_contract_task_for(n: n)),
   )
 }
@@ -152,7 +152,6 @@ fn alignment_piece_of(node_id: String, index: AlignmentIndex) -> String {
         Present { value: p } =>
           match p {
             Closes { target } => target
-            MemberOf { project: _, contribution: _ } => node_id
             AdmittedRoot => node_id
           }
       }
