@@ -7292,13 +7292,6 @@ fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>,
         let evidence =
           if node_is_keyed_collection(n: ty, source_indices: si) { map_key_realization_evidence(map_type_node: ty, source_indices: si) }
           else {
-            // P1-2: the judgment is asked ONLY with the identity the type CARRIES through
-            // resolution. The caller module plus the leaf spelling is not evidence about
-            // this type: a carrier admitted under another module must not leak an
-            // AdmittedRetention into this emit through a homonym spelling, and a type that
-            // carries no declaration at all gets the checker's own fail-closed answer --
-            // NoOpinion, which the disposition match below refuses -- never a manufactured
-            // MapKeyStructuralDeclaredNotAdmitted.
             match declaration_carried_through_resolution(n: ty, hops: 8) {
               Absent => MapKeyEvidenceNoOpinion
               Present { value: carried } =>

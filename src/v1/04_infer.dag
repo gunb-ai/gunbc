@@ -3310,14 +3310,6 @@ fn map_key_retention_operand_key_generics(operand: Node, generics: List<String>)
   }
 }
 
-// P1-3: key-carrying slots of a write call, read from the RESOLVED application plan.
-// The written key ("key"), the written map ("m"/"map"/"acc") and the merge source maps
-// ("base"/"overlay") may lend a key binder; a payload operand ("value", "entry") never
-// may: a Map<K, Int> supplied only as the VALUE of a String-keyed insert is data flowing
-// through the write, not the written key, and its binder must not acquire a key-retention
-// demand. Identity is the plan step's formal identity (the builtin plan stamps
-// "'<param>' of <func>"), so named and permuted calls select operands by RESOLVED
-// correspondence, never by authored position.
 fn map_key_retention_key_carrying_formal_identity(identity: String) -> Bool {
   starts_with(s: identity, prefix: "'key' of ")
     || starts_with(s: identity, prefix: "'m' of ")
@@ -3337,11 +3329,6 @@ fn map_key_retention_write_call_plan(node: Node) -> List<ResolvedCallFormal> {
 fn map_key_retention_write_key_generics(node: Node, generics: List<String>, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let spelling = map_key_retention_call_spelling(node: node)
   let own = if is_map_key_write_operation_spelling(name: spelling) {
-    // P1-3: the key-side operands come from the resolved application plan (key + written
-    // map slots), not from authored argument index 1: a permuted named call put the
-    // payload at position 1 and the key elsewhere, so the authored index was a guess.
-    // A write call whose semantics never resolved contributes NOTHING: unresolved
-    // correspondence decides nothing (fail closed), it does not fall back to a guess.
     map_key_retention_write_call_plan(node: node) |> fold(init: [], f: (acc, step) =>
       if !map_key_retention_key_carrying_formal_identity(identity: step.formal.parameter_identity) {
         acc
@@ -3376,11 +3363,6 @@ fn v1_key_retention_demand_for_fn(
   if depth > 3 { return [] }
   let spelling = map_key_retention_call_spelling(node: body)
   let here = if is_map_key_write_operation_spelling(name: spelling) {
-    // P1-3: the direct walk asks ONLY the key-carrying operands selected by the resolved
-    // application plan. Folding every child let a Map<K, Int> that merely RIDES the write
-    // as the value of a String-keyed insert lend K: the value operand is payload, and
-    // payload never carries the written key. Unresolved semantics => no direct demand
-    // (the secondary walk below is plan-gated too); fail closed, never guess.
     let direct = map_key_retention_write_call_plan(node: body) |> fold(init: [], f: (acc, step) =>
       if !map_key_retention_key_carrying_formal_identity(identity: step.formal.parameter_identity) {
         acc
