@@ -129,7 +129,10 @@ fn render_rust_type_without_applied_binding(n: v1.std.core.Node, shared_types: v
   } else if v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: source_indices) {
     match n.children |> first {
       Present { value: elem_child } =>
-        let elem_node = if rust_type_node_is_arrow(n: elem_child) { elem_child } else { v1.compiler.infer_types.child_type_node(ch: elem_child) }
+        let child_type = v1.compiler.infer_types.child_type_node(ch: elem_child)
+        let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: elem_child)
+        let named_alias = contains(authored, ".") && (elem_child.children |> count) == 0 && (child_type.children |> count) > 0 && child_type.connective == v1.std.core.Disj
+        let elem_node = if rust_type_node_is_arrow(n: elem_child) || named_alias { elem_child } else { child_type }
         let inner_str = render_rust_type(n: elem_node, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
         let tn = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
         let base = v1.compiler.emit.emit_container(name: tn, inner: inner_str, target: v1.compiler.artifact.Rust)
@@ -881,7 +884,10 @@ fn is_value_variant_type_arg(generic_param_names: List<String>, variant_to_enum:
 }
 
 fn type_node_has_value_variant_arg(n: v1.std.core.Node, generic_param_names: List<String>, variant_to_enum: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  if is_value_variant_type_arg(generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, name: type_leaf_name_for_collapse(n: n, source_indices: source_indices)) {
+  let authored = type_leaf_name_for_collapse(n: n, source_indices: source_indices)
+  let leaf = v1.std.core.qualified_last_segment(name: authored)
+  if is_value_variant_type_arg(generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, name: authored)
+    || (leaf != authored && is_value_variant_type_arg(generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, name: leaf)) {
     true
   } else if n.children |> any(c => type_node_has_value_variant_arg(n: c, generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, source_indices: source_indices)) {
     true
@@ -4284,7 +4290,9 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       variant_payload_surface_names: variant_payload_structs,
       rendered_type_surface_names: realized_surface_names,
     )
-    let candidates = v1.compiler.emit_core_support.unique_strings(items: std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates))
+    let surface_names = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates)
+    let qualified_leaves = surface_names |> filter(n => contains(n, ".")) |> map(n => v1.std.core.qualified_last_segment(name: n))
+    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, qualified_leaves))
       |> filter(name => !reference_is_host_realized_builtin(name: name))
       |> filter(name => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: name))
     let local_decl_names = items |> flat_map(item =>
@@ -11920,7 +11928,15 @@ fn emit_discriminant_call_scrutinee_lowering(arg: v1.std.core.Node, registry: Ma
   if emit_info.fn_constructor_tag_params |> any(g => g == ty_name) {
     emit_rust_host_to_dag_string_via_seam(host_expr: concat(scrutinee, ".dag_constructor_tag()"))
   } else {
-  match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: ty_name) {
+  let operand_decl = match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: ty_name) {
+    Present { value: d } => Present { value: d }
+    Absent =>
+      let rt = v1.compiler.infer_types.resolved_type(n: arg)
+      if rt.connective == v1.std.core.Disj { Present { value: rt } } else {
+        v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: rt))
+      }
+  }
+  match operand_decl {
     Present { value: enum_node } =>
       if v1.compiler.infer_types.is_coproduct_type(n: enum_node) {
         let arms = v1_discriminant_match_arms(enum_node: enum_node, ty_name: ty_name, type_env: scope.type_env)
