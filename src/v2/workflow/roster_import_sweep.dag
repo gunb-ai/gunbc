@@ -4956,7 +4956,13 @@ fn roster_discriminant_head_row() -> RosterHeadRow {
   }
 }
 
-type DerivedHit { home: String, declaration: v2.std.node.Node }
+type DerivedKind
+  = HitFn
+  | HitConstant
+  | HitType
+  | HitConstructor
+
+type DerivedHit { home: String, declaration: v2.std.node.Node, kind: DerivedKind }
 
 type DerivedScan { unread: std.types.List<String>, hits: std.types.List<DerivedHit> }
 
@@ -4976,33 +4982,115 @@ type DerivedHead
   | DerivedBare { reason: DerivedBareReason }
   | DerivedRefused { head: String, cause: DerivedRefusalCause }
 
+fn roster_derived_variant_names(declaration: v2.std.node.Node, except: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: declaration), empty: [], cons: fn(acc, n) {
+    match n.kind {
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+        if id == except { acc } else { std.algebra.list_snoc_item(xs: acc, item: id) }
+      _ => acc
+    }
+  })
+}
+
+fn roster_derived_type_member(b: v2.compiler.lexical_scope.ModuleRootBinding) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.type_binder.type_decl_view(target: b.declaration) {
+    v2.std.type_binder.PlainTypeDecl { member: member } => std.optional.Present { value: member }
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: member } => std.optional.Present { value: member }
+    v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } => std.optional.Present { value: aliased }
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => std.optional.Absent
+    v2.std.type_binder.NotATypeDecl => std.optional.Absent
+  }
+}
+
+fn roster_derived_binding_hits(b: v2.compiler.lexical_scope.ModuleRootBinding, home: String, head: String) -> std.types.List<DerivedHit> {
+  if v2.std.node.symbol_lexeme(sym: b.name) == head {
+    if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
+      [DerivedHit { home: home, declaration: b.declaration, kind: HitFn }]
+    } else {
+      match roster_derived_type_member(b: b) {
+        std.optional.Present { value: _ } => [DerivedHit { home: home, declaration: b.declaration, kind: HitType }]
+        std.optional.Absent => [DerivedHit { home: home, declaration: b.declaration, kind: HitConstant }]
+      }
+    }
+  } else {
+    match roster_derived_type_member(b: b) {
+      std.optional.Absent => []
+      std.optional.Present { value: member } =>
+        std.algebra.fold_list(xs: roster_derived_variant_names(declaration: member, except: b.name), empty: [], cons: fn(acc, id) {
+          if v2.std.node.symbol_lexeme(sym: id) == head { std.algebra.list_snoc_item(xs: acc, item: DerivedHit { home: home, declaration: b.declaration, kind: HitConstructor }) } else { acc }
+        })
+    }
+  }
+}
+
 fn roster_derived_scan(reads: std.types.List<v2.compiler.module_file_read.HomeModuleRead>, head: String) -> DerivedScan {
   std.algebra.fold_list(xs: reads, empty: DerivedScan { unread: [], hits: [] }, cons: fn(acc, read) {
     match read {
       v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: c } => DerivedScan { unread: std.algebra.list_snoc_item(xs: acc.unread, item: concat(h, ": ", c)), hits: acc.hits }
       v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: bs } =>
         DerivedScan { unread: acc.unread, hits: std.algebra.fold_list(xs: bs, empty: acc.hits, cons: fn(hits, b) {
-          if v2.std.node.symbol_lexeme(sym: b.name) == head && v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) { std.algebra.list_snoc_item(xs: hits, item: DerivedHit { home: h, declaration: b.declaration }) } else { hits }
+          std.algebra.list_append(left: hits, right: roster_derived_binding_hits(b: b, home: h, head: head))
         }) }
     }
   })
 }
 
-fn roster_derived_head_from_reads(head: String, reads: std.types.List<v2.compiler.module_file_read.HomeModuleRead>) -> DerivedHead {
-  let scan = roster_derived_scan(reads: reads, head: head)
+fn roster_derived_position_admits(kind: DerivedKind, position: std.occurrence_identity.ReferencePosition) -> Bool {
+  match position {
+    std.occurrence_identity.TypeAnnotationPosition => match kind { HitType => true  HitConstructor => true  HitFn => false  HitConstant => false }
+    _ => match kind { HitFn => true  HitConstant => true  HitConstructor => true  HitType => false }
+  }
+}
+
+fn roster_derived_home_seen(xs: std.types.List<String>, home: String) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, h) { if acc { true } else { h == home } })
+}
+
+fn roster_derived_distinct_homes(hits: std.types.List<DerivedHit>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: hits, empty: [], cons: fn(acc, hit) {
+    if roster_derived_home_seen(xs: acc, home: hit.home) { acc } else { std.algebra.list_snoc_item(xs: acc, item: hit.home) }
+  })
+}
+
+fn roster_derived_kind_rank(kind: DerivedKind) -> Int {
+  match kind {
+    HitFn => 0
+    HitType => 1
+    HitConstructor => 2
+    HitConstant => 3
+  }
+}
+
+fn roster_derived_preferred_hit(hits: std.types.List<DerivedHit>) -> std.optional.Optional<DerivedHit> {
+  std.algebra.fold_list(xs: hits, empty: std.optional.Absent, cons: fn(acc, hit) {
+    match acc {
+      std.optional.Absent => std.optional.Present { value: hit }
+      std.optional.Present { value: best } => if roster_derived_kind_rank(kind: best.kind) <= roster_derived_kind_rank(kind: hit.kind) { acc } else { std.optional.Present { value: hit } }
+    }
+  })
+}
+
+fn roster_derived_head_from_scan(head: String, scan: DerivedScan) -> DerivedHead {
+  let homes = roster_derived_distinct_homes(hits: scan.hits)
   if !std.algebra.is_empty(xs: scan.unread) { DerivedRefused { head: head, cause: DerivedHomeUnread { causes: scan.unread } } }
   else if std.algebra.length(xs: scan.hits) == 0 { DerivedRefused { head: head, cause: DerivedUnknown } }
-  else if std.algebra.length(xs: scan.hits) > 1 { DerivedRefused { head: head, cause: DerivedAmbiguous { homes: std.algebra.list_map(xs: scan.hits, f: fn(hit) { hit.home }) } } }
+  else if std.algebra.length(xs: homes) > 1 { DerivedRefused { head: head, cause: DerivedAmbiguous { homes: homes } } }
   else {
-    match std.algebra.list_at_optional(xs: scan.hits, index: 0) {
+    match roster_derived_preferred_hit(hits: scan.hits) {
       std.optional.Absent => DerivedRefused { head: head, cause: DerivedUnknown }
       std.optional.Present { value: hit } =>
-        match hit.declaration.kind {
-          v2.std.node.TypeNode { connective: v2.std.node.Arrow } => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: std.algebra.list_map(xs: v2.compiler.lexical_scope.arrow_domain_binder_names(n: hit.declaration), f: fn(sym) { v2.std.node.symbol_lexeme(sym: sym) }), appended: [] } } }
-          _ => DerivedRefused { head: head, cause: DerivedMalformedDeclaration { home: hit.home } }
+        match hit.kind {
+          HitFn => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: std.algebra.list_map(xs: v2.compiler.lexical_scope.arrow_domain_binder_names(n: hit.declaration), f: fn(sym) { v2.std.node.symbol_lexeme(sym: sym) }), appended: [] } } }
+          HitConstant => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: [], appended: [] } } }
+          HitType => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: [], appended: [] } } }
+          HitConstructor => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: [], appended: [] } } }
         }
     }
   }
+}
+
+fn roster_derived_head_from_reads(head: String, reads: std.types.List<v2.compiler.module_file_read.HomeModuleRead>) -> DerivedHead {
+  roster_derived_head_from_scan(head: head, scan: roster_derived_scan(reads: reads, head: head))
 }
 
 fn roster_derived_head_row(head: String, homes: std.types.List<String>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> DerivedHead {
@@ -5015,7 +5103,11 @@ fn roster_derived_head_for_site(site: v2.compiler.reference_site_collector.Scope
     v2.compiler.reference_site_collector.HeadBoundAtRootValue => DerivedBare { reason: BoundAtReferrerRoot }
     v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => DerivedBare { reason: BoundAtReferrerRoot }
     v2.compiler.reference_site_collector.HeadBindingUndecided => DerivedRefused { head: head, cause: DerivedUndecided }
-    v2.compiler.reference_site_collector.HeadLexicallyUnbound => roster_derived_head_from_reads(head: head, reads: reads)
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => {
+      let scan = roster_derived_scan(reads: reads, head: head)
+      let admissible = std.algebra.filter(xs: scan.hits, predicate: fn(hit) { roster_derived_position_admits(kind: hit.kind, position: site.position) })
+      roster_derived_head_from_scan(head: head, scan: DerivedScan { unread: scan.unread, hits: admissible })
+    }
   }
 }
 
