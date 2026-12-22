@@ -113,7 +113,7 @@ import gunbc.process_hold_identity {
   process_hold_text, process_hold_owner_read, ProcessHoldOwnerRead, ProcessHoldOwnerNamesNoProcess, ProcessHoldOwnerProcessUndecodable, ProcessHoldHolder,
   self_process_identity, SelfIdentified, SelfUnidentified, holder_process_liveness,
 }
-import std.durable_compare_and_set { CasGeneration, cas_generation_count }
+import std.durable_compare_and_set { CasGeneration, CasReadableSlot, cas_generation_count }
 import std.materialization_provider {
   ResultContentIdentity, ArtifactRequest, request_key, request_kind, request_judgment_contract, evaluation_store_address,
   Admitted, IdentityComponentsRefused, AddressedRequest, addressed_request, RequestAddressed, RequestAddressRefused
@@ -353,6 +353,7 @@ type LocalStoreUnavailableCause
   | LocalStoreCatalogExtensionRefused { marker_path: String, difference: String }
   | LocalStoreCatalogInadmissible { detail: String }
   | LocalStoreMarkerUnavailable { fault: StoreFault }
+  | LocalStoreMarkerExtensionContended { first_head: CasGeneration, second_head: CasGeneration }
   | LocalStoreSweepIncomplete { sweep: LocalStoreSweep }
 
 type LocalStoreBinding sole_constructor {
@@ -387,7 +388,7 @@ type LocalStorePreOpening
   = LocalStorePreOpened { pre: LocalStorePreOpen, durability: MaterializationStoreDurability }
   | LocalStorePreOpenRefused { root_path: String, cause: LocalStoreUnavailableCause }
 
-fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: FilesystemExactRead, budgets: List<LocalStoreFamilyBudget>) -> LocalStorePreOpening
+fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: LocalStoreMarkerObservation, budgets: List<LocalStoreFamilyBudget>) -> LocalStorePreOpening
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
     decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_store_opens_only_on_its_own_marker"),
@@ -396,13 +397,11 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
   let root_path = materialization_store_root_path(root: root)
   let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
   match marker_read {
-    FilesystemExactPathAbsent { path: _ } =>
+    MarkerAbsent =>
       LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreNotInitialized { marker_path: marker_path } }
-    FilesystemExactPathUnreadable { path: _, kind: k, error: e } =>
-      LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: filesystem_fault(kind: k, error: e) } }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
-      LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultTransportVocabulary, detail: concat(o, ": ", e) } } }
-    FilesystemExactPathRead { path: _, content: c } =>
+    MarkerUnreadable { cause: uc } =>
+      LocalStorePreOpenRefused { root_path: root_path, cause: local_store_marker_unreadable_fault(cause: uc) }
+    MarkerHead { generation: _, content: c } =>
       if !store_marker_catalog_admissible(budgets: budgets) {
         LocalStorePreOpenRefused { root_path: root_path, cause: LocalStoreCatalogInadmissible { detail: "the offered catalog is empty, repeats a family, or requests an unsupported capacity policy" } }
       } else {
@@ -465,6 +464,87 @@ fn local_store_marker_instance_label(content: String) -> String? {
   }
 }
 
+type LocalStoreMarkerObservation
+  = MarkerAbsent
+  | MarkerHead { generation: CasGeneration, content: String }
+  | MarkerUnreadable { cause: CasUnreadableSlot }
+
+fn local_store_marker_observe(root: MaterializationStoreRoot) -> LocalStoreMarkerObservation
+  admit_callers: [
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_read"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_publish_from"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_probe"),
+    decl_ref(module_path: "test.claim.materialization_store_local_wet_witness", decl_name: "marker_head_stands"),
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_stale_marker_extension_writer_loses_the_race_and_the_head_stands"),
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "sequential_marker_extensions_commit_both_widenings"),
+  ]
+{
+  let root_path = materialization_store_root_path(root: root)
+  match local_store_index_window() {
+    Absent => MarkerUnreadable { cause: CasUnreadableObservationBoundExceeded { bound: local_store_index_window_k } }
+    Present { value: w } =>
+      match observe_cas_slot_state_windowed(root: root_path as NonEmptyStr, key: materialization_store_marker_name as NonEmptyStr, window: w) {
+        CasObservedUnreadable { cause: c } => MarkerUnreadable { cause: c }
+        CasObservedReadable { readable: r } => match r {
+          CasReadableAbsent => MarkerAbsent
+          CasReadablePresent { version: v } => MarkerHead { generation: v.generation, content: v.value as String }
+        }
+      }
+  }
+}
+
+fn local_store_cas_failure_detail(cause: CasStoreFailure) -> String {
+  match cause {
+    CasSlotObservationRefused { cause: c } => concat("the marker slot observation was refused: ", cas_unreadable_slot_detail(cause: c))
+    CasGenerationPublicationRefused { detail: d } => concat("the marker generation publication was refused: ", d as String)
+    CasGenerationSpaceExhausted { head: h } => concat("the marker generation space is exhausted at head: ", int_to_decimal_string(value: cas_generation_count(g: h)))
+  }
+}
+
+fn local_store_marker_fault(cause: CasStoreFailure) -> LocalStoreUnavailableCause {
+  LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: local_store_cas_failure_detail(cause: cause) } }
+}
+
+fn local_store_marker_unreadable_fault(cause: CasUnreadableSlot) -> LocalStoreUnavailableCause {
+  LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: cas_unreadable_slot_detail(cause: cause) } }
+}
+
+type LocalStoreMarkerPublish
+  = MarkerPublished { generation: CasGeneration }
+  | MarkerLostRace { observed: CasReadableSlot<NonEmptyStr> }
+  | MarkerPublishRefused { cause: CasStoreFailure }
+
+fn local_store_marker_publish(root: MaterializationStoreRoot, expected: CasExpectation, content: String) -> LocalStoreMarkerPublish
+  admit_callers: [
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_initialize"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_publish_from"),
+  ]
+{
+  let root_path = materialization_store_root_path(root: root)
+  match local_store_index_window() {
+    Absent =>
+      MarkerPublishRefused { cause: CasGenerationPublicationRefused { detail: "the store generation window is not admitted" as NonEmptyStr } }
+    Present { value: w } =>
+      match admit_cas_attempt(attempt: cas_attempt(key: materialization_store_marker_name as NonEmptyStr, expected: expected, proposed: content as NonEmptyStr, proposed_content: content_hash_of_value(value: content as NonEmptyStr))) {
+        CasAttemptDigestMismatch { claimed: c, actual: a } =>
+          MarkerPublishRefused { cause: CasGenerationPublicationRefused { detail: join(["the marker attempt names ", serialize_content_hash(hash: c), " but the proposed text folds to ", serialize_content_hash(hash: a)], "") as NonEmptyStr } }
+        CasAttemptDigestIncomparable { claimed: c, actual: a } =>
+          MarkerPublishRefused { cause: CasGenerationPublicationRefused { detail: join(["the marker attempt digest ", serialize_content_hash(hash: c), " is incomparable with ", serialize_content_hash(hash: a)], "") as NonEmptyStr } }
+        CasAttemptKeyNotSlotAddressable { key: k } =>
+          MarkerPublishRefused { cause: CasGenerationPublicationRefused { detail: join(["the marker key ", k as String, " is not slot addressable"], "") as NonEmptyStr } }
+        CasAttemptAdmitted { verified: v } => {
+          let write = file_compare_and_set_windowed(root: root_path as NonEmptyStr, publication: DefaultAccessCreateOnly, window: w, verified: v)
+          match write.outcome {
+            CasCommitted { committed: c } => MarkerPublished { generation: c.generation }
+            CasPreconditionFailed { expected: _, observed: o } => MarkerLostRace { observed: o }
+            CasStoreRefused { cause: c } => MarkerPublishRefused { cause: c }
+          }
+        }
+      }
+  }
+}
+
 
 fn local_store_open_swept(pre: LocalStorePreOpen, durability: MaterializationStoreDurability, sweep: LocalStoreSweep) -> LocalStoreOpening
   admit_callers: [
@@ -513,7 +593,7 @@ fn local_store_open(root: MaterializationStoreRoot, budgets: List<LocalStoreFami
     Permit =>
       match local_store_open_decide(
         root: root,
-        marker_read: local_store_read(root: root, name: materialization_store_marker_name),
+        marker_read: local_store_marker_observe(root: root),
         budgets: budgets
       ) {
         LocalStorePreOpenRefused { root_path: p, cause: c } => LocalStoreUnavailable { root_path: p, cause: c }
@@ -538,19 +618,28 @@ fn local_store_initialize(root: MaterializationStoreRoot, instance_label: NonEmp
       if !store_marker_catalog_admissible(budgets: budgets) || !store_marker_label_admissible(instance_label: instance_label) {
         LocalStoreInitializationRefused { root_path: root_path, cause: LocalStoreCatalogInadmissible { detail: "the catalog must name each family once with a supported capacity policy; the instance label must be one line" } }
       } else {
-      match local_store_create_new(
+      match local_store_marker_publish(
         root: root,
-        name: materialization_store_marker_name,
+        expected: ExpectSlotAbsent,
         content: store_marker_content(root: root, instance_label: instance_label, budgets: budgets)
       ) {
-        StoreObjectPublishRefused { fault: f } =>
-          LocalStoreInitializationRefused { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: f } }
-        StoreObjectPublished => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
-        StoreObjectOccupied =>
-          match local_store_marker_extension_read(root: root, instance_label: instance_label, budgets: budgets) {
-            MarkerExtensionNotNeeded => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
-            MarkerExtensionRefused { cause } => LocalStoreInitializationRefused { root_path: root_path, cause: cause }
-            MarkerExtensionApplied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+        MarkerPublishRefused { cause: c } =>
+          LocalStoreInitializationRefused { root_path: root_path, cause: local_store_marker_fault(cause: c) }
+        MarkerPublished { generation: _ } => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+        MarkerLostRace { observed: o } =>
+          match o {
+            CasReadablePresent { version: v } =>
+              match local_store_marker_extension_publish_from(root: root, budgets: budgets, first: MarkerHead { generation: v.generation, content: v.value as String }) {
+                MarkerExtensionNotNeeded => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+                MarkerExtensionRefused { cause: ce } => LocalStoreInitializationRefused { root_path: root_path, cause: ce }
+                MarkerExtensionApplied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+              }
+            CasReadableAbsent =>
+              match local_store_marker_extension_publish_from(root: root, budgets: budgets, first: MarkerAbsent) {
+                MarkerExtensionNotNeeded => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+                MarkerExtensionRefused { cause: ce } => LocalStoreInitializationRefused { root_path: root_path, cause: ce }
+                MarkerExtensionApplied => LocalStoreInitialized { opening: local_store_open(root: root, budgets: budgets) }
+              }
           }
       }
       }
@@ -562,40 +651,88 @@ type LocalStoreMarkerExtension
   | MarkerExtensionRefused { cause: LocalStoreUnavailableCause }
   | MarkerExtensionApplied
 
-fn local_store_marker_extension_read(root: MaterializationStoreRoot, instance_label: NonEmptyStr, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreMarkerExtension {
+type LocalStoreMarkerExtensionDecision
+  = ExtensionNotNeeded
+  | ExtensionRefused { cause: LocalStoreUnavailableCause }
+  | ExtensionPropose { expected: CasExpectation, content: String }
+
+fn local_store_marker_extension_decide(root: MaterializationStoreRoot, head_generation: CasGeneration, head_content: String, offered: List<LocalStoreFamilyBudget>) -> LocalStoreMarkerExtensionDecision
+  admit_callers: [
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_publish_from"),
+  ]
+{
   let root_path = materialization_store_root_path(root: root)
   let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
-  match local_store_read(root: root, name: materialization_store_marker_name) {
-    FilesystemExactPathRead { path: _, content: c } =>
-      match store_marker_decode(root: root, content: c) {
-        StoreMarkerDecoded { catalog: decoded } =>
-          if store_marker_catalog_field(budgets: decoded) == store_marker_catalog_field(budgets: budgets) {
-            MarkerExtensionNotNeeded
-          } else {
-            match local_store_catalog_extension(existing: decoded, offered: budgets) {
-              CatalogExtensionAdmitted { added: _ } =>
-                match local_store_marker_instance_label(content: c) {
-                  Present { value: stored_label } =>
-                    if !store_marker_label_admissible(instance_label: stored_label as NonEmptyStr) {
-                      MarkerExtensionRefused { cause: LocalStoreCatalogInadmissible { detail: "the stored marker's instance label is not one line" } }
-                    } else {
-                      let w = Filesystem.Write(path: marker_path, content: store_marker_content(root: root, instance_label: stored_label as NonEmptyStr, budgets: budgets))
-                      if w.success { MarkerExtensionApplied } else {
-                        MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: join([marker_path, ": ", w.error], "") } } }
-                      }
-                    }
-                  none => MarkerExtensionRefused { cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: "the stored marker names no instance label" } }
+  match store_marker_decode(root: root, content: head_content) {
+    StoreMarkerDecoded { catalog: decoded } =>
+      if store_marker_catalog_field(budgets: decoded) == store_marker_catalog_field(budgets: offered) {
+        ExtensionNotNeeded
+      } else {
+        match local_store_catalog_extension(existing: decoded, offered: offered) {
+          CatalogExtensionAdmitted { added: _ } =>
+            match local_store_marker_instance_label(content: head_content) {
+              Present { value: stored_label } =>
+                if !store_marker_label_admissible(instance_label: stored_label as NonEmptyStr) {
+                  ExtensionRefused { cause: LocalStoreCatalogInadmissible { detail: "the stored marker's instance label is not one line" } }
+                } else {
+                  ExtensionPropose { expected: ExpectSlotGeneration { generation: head_generation }, content: store_marker_content(root: root, instance_label: stored_label as NonEmptyStr, budgets: offered) }
                 }
-              CatalogExtensionRefused { difference: d } =>
-                MarkerExtensionRefused { cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
+              none => ExtensionRefused { cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: "the stored marker names no instance label" } }
             }
-          }
-        _ => MarkerExtensionNotNeeded
+          CatalogExtensionRefused { difference: d } =>
+            ExtensionRefused { cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
+        }
       }
-    _ => MarkerExtensionNotNeeded
+    _ => ExtensionNotNeeded
   }
 }
 
+fn local_store_marker_extension_publish_from(root: MaterializationStoreRoot, budgets: List<LocalStoreFamilyBudget>, first: LocalStoreMarkerObservation) -> LocalStoreMarkerExtension
+  admit_callers: [
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_initialize"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_read"),
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_stale_marker_extension_writer_loses_the_race_and_the_head_stands"),
+  ]
+{
+  match first {
+    MarkerAbsent =>
+      MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: "the marker slot was absent under the initialization race" } } }
+    MarkerUnreadable { cause: c } => MarkerExtensionRefused { cause: local_store_marker_unreadable_fault(cause: c) }
+    MarkerHead { generation: g1, content: c1 } =>
+      match local_store_marker_extension_decide(root: root, head_generation: g1, head_content: c1, offered: budgets) {
+        ExtensionNotNeeded => MarkerExtensionNotNeeded
+        ExtensionRefused { cause } => MarkerExtensionRefused { cause: cause }
+        ExtensionPropose { expected: e, content: prop } =>
+          match local_store_marker_publish(root: root, expected: e, content: prop) {
+            MarkerPublished { generation: _ } => MarkerExtensionApplied
+            MarkerPublishRefused { cause: c } => MarkerExtensionRefused { cause: local_store_marker_fault(cause: c) }
+            MarkerLostRace { observed: _ } =>
+              match local_store_marker_observe(root: root) {
+                MarkerAbsent =>
+                  MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: "the marker slot emptied beneath the extension race" } } }
+                MarkerUnreadable { cause: c } => MarkerExtensionRefused { cause: local_store_marker_unreadable_fault(cause: c) }
+                MarkerHead { generation: g2, content: c2 } =>
+                  if c2 == prop { MarkerExtensionApplied }
+                  else { match local_store_marker_extension_decide(root: root, head_generation: g2, head_content: c2, offered: budgets) {
+                    ExtensionNotNeeded => MarkerExtensionApplied
+                    ExtensionRefused { cause } => MarkerExtensionRefused { cause: cause }
+                    ExtensionPropose { expected: _, content: _ } =>
+                      MarkerExtensionRefused { cause: LocalStoreMarkerExtensionContended { first_head: g1, second_head: g2 } }
+                  } }
+              }
+          }
+      }
+  }
+}
+
+fn local_store_marker_extension_read(root: MaterializationStoreRoot, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreMarkerExtension
+  admit_callers: [
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_stale_marker_extension_writer_loses_the_race_and_the_head_stands"),
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "sequential_marker_extensions_commit_both_widenings"),
+  ]
+{
+  local_store_marker_extension_publish_from(root: root, budgets: budgets, first: local_store_marker_observe(root: root))
+}
 
 type LocalStoreFamilyBudget {
   family: ArtifactKindId
@@ -1974,13 +2111,11 @@ fn local_store_probe(root: MaterializationStoreRoot, budgets: List<LocalStoreFam
       LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreGrantRefused { verb: Read, target: absolute_path_position(path: root_path), frame: materialization_store_frame } }
     Permit => {
       let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
-      match local_store_read(root: root, name: materialization_store_marker_name) {
-        FilesystemExactPathAbsent { path: _ } => LocalStoreUnprovisioned { marker_path: marker_path }
-        FilesystemExactPathUnreadable { path: _, kind: k, error: e } =>
-          LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: filesystem_fault(kind: k, error: e) } }
-        FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
-          LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultTransportVocabulary, detail: concat(o, ": ", e) } } }
-        FilesystemExactPathRead { path: _, content: c } =>
+      match local_store_marker_observe(root: root) {
+        MarkerAbsent => LocalStoreUnprovisioned { marker_path: marker_path }
+        MarkerUnreadable { cause: uc } =>
+          LocalStoreProbeUnavailable { root_path: root_path, cause: local_store_marker_unreadable_fault(cause: uc) }
+        MarkerHead { generation: _, content: c } =>
           match store_marker_decode(root: root, content: c) {
             StoreMarkerForeign => LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerUnrecognized { marker_path: marker_path } }
             StoreMarkerMalformed { detail: d } => LocalStoreProbeUnavailable { root_path: root_path, cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: d } }

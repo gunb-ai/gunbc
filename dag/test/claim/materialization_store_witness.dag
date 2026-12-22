@@ -86,6 +86,15 @@ import extdeps.realization.materialization_store_local {
   local_store_probe, LocalStoreProbed, LocalStoreUnprovisioned, LocalStoreProbeUnavailable,
   LocalStoreProbe, store_path,
   local_store_initialize, local_store_commit, LocalStoreInitialized, LocalStoreOpened, LocalStoreUnavailable,
+  LocalStoreMarkerObservation, LocalStoreMarkerExtension, LocalStoreMarkerExtensionDecision,
+  MarkerAbsent, MarkerHead, MarkerUnreadable,
+  MarkerExtensionNotNeeded, MarkerExtensionApplied, MarkerExtensionRefused,
+  local_store_marker_observe, local_store_marker_extension_read, local_store_marker_extension_publish_from,
+  LocalStoreUnavailableCause, LocalStoreMarkerExtensionContended,
+  store_marker_catalog_field, store_marker_family_row,
+}
+import std.durable_compare_and_set {
+  cas_generation_first, cas_generation_count,
 }
 import std.materialization_ladder { Frame, SharedStateFrame }
 import v2.std.operation_realization {
@@ -503,22 +512,22 @@ test fn a_store_opens_only_on_its_own_marker() -> Bool {
   let root = WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
   let two = [budget_row(family: "zeta", bytes: 7), budget_row(family: "alpha", bytes: 4096)]
   let marker = store_marker_content(root: root, instance_label: "witness", budgets: two)
-  let opened = match local_store_open_decide(root: root, marker_read: FilesystemExactPathRead { path: "/m", content: marker }, budgets: two) {
+  let opened = match local_store_open_decide(root: root, marker_read: MarkerHead { generation: cas_generation_first(), content: marker }, budgets: two) {
     LocalStorePreOpened { pre: p, durability: _ } =>
       p.binding.store.provider == materialization_store_local_id
         && (p.binding.budgets |> map(b => b.family as String)) == ["alpha", "zeta"]
         && (p.binding.budgets |> map(b => measure_count(m: b.budget))) == [4096, 7]
     LocalStorePreOpenRefused { root_path: _, cause: _ } => false
   }
-  let uninitialized = match local_store_open_decide(root: root, marker_read: FilesystemExactPathAbsent { path: "/m" }, budgets: two) {
+  let uninitialized = match local_store_open_decide(root: root, marker_read: MarkerAbsent, budgets: two) {
     LocalStorePreOpenRefused { root_path: _, cause: c } => match c { LocalStoreNotInitialized { marker_path: _ } => true, _ => false }
     LocalStorePreOpened { pre: _, durability: _ } => false
   }
-  let foreign = match local_store_open_decide(root: root, marker_read: FilesystemExactPathRead { path: "/m", content: store_marker_content(root: DurableHostVolume, instance_label: "witness", budgets: two) }, budgets: two) {
+  let foreign = match local_store_open_decide(root: root, marker_read: MarkerHead { generation: cas_generation_first(), content: store_marker_content(root: DurableHostVolume, instance_label: "witness", budgets: two) }, budgets: two) {
     LocalStorePreOpenRefused { root_path: _, cause: c } => match c { LocalStoreMarkerUnrecognized { marker_path: _ } => true, _ => false }
     LocalStorePreOpened { pre: _, durability: _ } => false
   }
-  let duplicate_offer = match local_store_open_decide(root: root, marker_read: FilesystemExactPathRead { path: "/m", content: marker }, budgets: [budget_row(family: "alpha", bytes: 4096), budget_row(family: "alpha", bytes: 4096), budget_row(family: "zeta", bytes: 7)]) {
+  let duplicate_offer = match local_store_open_decide(root: root, marker_read: MarkerHead { generation: cas_generation_first(), content: marker }, budgets: [budget_row(family: "alpha", bytes: 4096), budget_row(family: "alpha", bytes: 4096), budget_row(family: "zeta", bytes: 7)]) {
     LocalStorePreOpenRefused { root_path: _, cause: c } => match c { LocalStoreCatalogInadmissible { detail: _ } => true, _ => false }
     LocalStorePreOpened { pre: _, durability: _ } => false
   }
@@ -1120,7 +1129,7 @@ fn probe_answers_from_marker_reads(second_read_fails: Bool) -> Bool {
     Absent => false
     Present { value: seed_fs } => {
       let run = evaluate_in_witness_frame(
-        frame: probe_frame(initial: ProbeMarkerFixture { fs: seed_fs, marker_path: probe_marker_path(), marker_reads: 0 }, fail_second: second_read_fails),
+        frame: probe_frame(initial: ProbeMarkerFixture { fs: seed_fs, marker_path: concat(probe_marker_path(), ".1"), marker_reads: 0 }, fail_second: second_read_fails),
         subject: fn(_scope) { local_store_probe(root: probe_root(), budgets: budgets, req: bundle_req()) },
       )
       match run {
@@ -1144,3 +1153,94 @@ test fn a_probe_control_with_both_marker_reads_clean_by_hermetic_execution() -> 
   probe_answers_from_marker_reads(second_read_fails: false)
 }
 
+fn probe_budgets_widened(beta: String, gamma: String) -> List<LocalStoreFamilyBudget> {
+  let base = list_push(probe_budgets(), budget_row(family: beta, bytes: 1024))
+  if gamma == "-" {
+    base
+  } else {
+    list_push(base, budget_row(family: gamma, bytes: 1024))
+  }
+}
+
+fn probe_frame_clean(initial: ProbeMarkerFixture) -> WitnessEvaluationFrame<ProbeMarkerFixture> {
+  probe_frame(initial: initial, fail_second: false)
+}
+
+fn probe_head_catalog(content: String) -> String {
+  match store_marker_decode(root: probe_root(), content: content) {
+    StoreMarkerDecoded { catalog: rows } => store_marker_catalog_field(budgets: rows)
+    _ => "~"
+  }
+}
+
+fn probe_catalog_has_family(catalog: String, family: String) -> Bool {
+  string_contains(s: catalog, pattern: store_marker_family_row(b: budget_row(family: family, bytes: 1024)))
+}
+
+fn probe_contended(cause: LocalStoreUnavailableCause) -> Bool {
+  match cause {
+    LocalStoreMarkerExtensionContended { first_head: g1, second_head: g2 } =>
+      cas_generation_count(g: g1) == 1 && cas_generation_count(g: g2) == 2
+    _ => false
+  }
+}
+
+test fn a_stale_marker_extension_writer_loses_the_race_and_the_head_stands() -> Bool {
+  match probe_seed() {
+    Absent => false
+    Present { value: seed_fs } => {
+      let run = evaluate_in_witness_frame(
+        frame: probe_frame_clean(initial: ProbeMarkerFixture { fs: seed_fs, marker_path: concat(probe_marker_path(), ".1"), marker_reads: 0 }),
+        subject: fn(_scope) {
+          let stale = local_store_marker_observe(root: probe_root())
+          let winner = local_store_marker_extension_read(root: probe_root(), budgets: probe_budgets_widened(beta: "beta", gamma: "-"))
+          let raced = local_store_marker_extension_publish_from(root: probe_root(), budgets: probe_budgets_widened(beta: "beta", gamma: "gamma"), first: stale)
+          match local_store_marker_observe(root: probe_root()) {
+            MarkerHead { generation: g, content: c } =>
+              winner == MarkerExtensionApplied
+                && (match raced {
+                     MarkerExtensionRefused { cause: cause } => probe_contended(cause: cause)
+                     _ => false
+                   })
+                && cas_generation_count(g: g) == 2
+                && probe_catalog_has_family(catalog: probe_head_catalog(content: c), family: "beta")
+                && !probe_catalog_has_family(catalog: probe_head_catalog(content: c), family: "gamma")
+            _ => false
+          }
+        },
+      )
+      match run {
+        WitnessReturned { value: true, route: _, state: _ } => true
+        _ => false
+      }
+    }
+  }
+}
+
+test fn sequential_marker_extensions_commit_both_widenings() -> Bool {
+  match probe_seed() {
+    Absent => false
+    Present { value: seed_fs } => {
+      let run = evaluate_in_witness_frame(
+        frame: probe_frame_clean(initial: ProbeMarkerFixture { fs: seed_fs, marker_path: concat(probe_marker_path(), ".1"), marker_reads: 0 }),
+        subject: fn(_scope) {
+          let first_widening = local_store_marker_extension_read(root: probe_root(), budgets: probe_budgets_widened(beta: "beta", gamma: "-"))
+          let second_widening = local_store_marker_extension_read(root: probe_root(), budgets: probe_budgets_widened(beta: "beta", gamma: "gamma"))
+          match local_store_marker_observe(root: probe_root()) {
+            MarkerHead { generation: g, content: c } =>
+              first_widening == MarkerExtensionApplied
+                && second_widening == MarkerExtensionApplied
+                && cas_generation_count(g: g) == 3
+                && probe_catalog_has_family(catalog: probe_head_catalog(content: c), family: "beta")
+                && probe_catalog_has_family(catalog: probe_head_catalog(content: c), family: "gamma")
+            _ => false
+          }
+        },
+      )
+      match run {
+        WitnessReturned { value: true, route: _, state: _ } => true
+        _ => false
+      }
+    }
+  }
+}
