@@ -7,7 +7,7 @@ fn hole_is(h: product.printed_chassis.coupon.CouponOperation, d: Int, x: Int, y:
 
 fn with_slot(installed: extdeps.storage.types.NvmeFormFactor, post: extdeps.storage.types.NvmeFormFactor, thread_um: std.nat.Nat) -> product.printed_chassis.m2_length_extender.M2SlotObservation {
   let s = product.printed_chassis.m2_length_extender.collins_p15_slot_2026_12_22.value
-  product.printed_chassis.m2_length_extender.M2SlotObservation { slot: s.slot, installed_card: installed, mounting_post_for: post, post_screw_thread_outside_diameter: std.measure.micrometer(count: thread_um), frame: s.frame }
+  product.printed_chassis.m2_length_extender.M2SlotObservation { slot: s.slot, installed_card: installed, installed_card_part: s.installed_card_part, card_frame: s.card_frame, mounting_post_for: post, post_screw_thread_outside_diameter: std.measure.micrometer(count: thread_um), frame: s.frame }
 }
 
 test fn the_p15_extender_spans_the_thirty_millimetre_gap_between_the_2280_end_and_the_22110_post() -> Bool {
@@ -57,7 +57,7 @@ test fn a_post_at_the_installed_length_or_a_non_m2_form_factor_refuses() -> Bool
 
 test fn the_admitted_extender_emits_a_cadquery_program_with_its_stl_export() -> Bool {
   match product.printed_chassis.m2_extender_source.m2_extender_source(admission: product.printed_chassis.m2_length_extender.collins_p15_extender, name: "x") {
-    product.printed_chassis.m2_extender_source.M2ExtenderSourceReady { source: s } => string_contains(s: s, pattern: "x.stl")
+    product.printed_chassis.m2_extender_source.M2ExtenderSourceReady { source: s } => std.algebra.string_contains(s: s, pattern: "x.stl") && std.algebra.string_contains(s: s, pattern: "# fit prototype, not approved for installation; it raises the card end by 2000 um") && std.algebra.string_contains(s: s, pattern: "# open: the clearance between the drive-end screw tip and the board is unverified")
     product.printed_chassis.m2_extender_source.M2ExtenderSourceRefused { cause: _ } => false
   }
 }

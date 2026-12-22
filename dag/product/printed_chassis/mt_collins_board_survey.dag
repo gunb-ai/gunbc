@@ -19,6 +19,7 @@ type LengthReading
   | RulerHalfMillimetres { half_millimetres: std.nat.Nat }
   | ObservedFlush
   | CaliperTenthMillimetres { tenths: std.nat.Nat }
+  | ApproximateTenthMillimetres { tenths: std.nat.Nat, bound_tenths: std.nat.Nat }
   | MicrometerCentreToCentre { hundredths: std.nat.Nat, cross_offset_bound_micrometres: std.nat.Nat }
 
 type SurveySpan {
@@ -95,6 +96,7 @@ fn reading_nanometres(r: LengthReading) -> Int {
     RulerHalfMillimetres { half_millimetres: n } => n * 500000
     ObservedFlush => 0
     CaliperTenthMillimetres { tenths: n } => n * 100000
+    ApproximateTenthMillimetres { tenths: n, bound_tenths: _ } => n * 100000
     MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => ((n * 10000) as Int) - (((centre_reading_cosine_allowance_nm(distance_nm: n * 10000, cross_nm: c * 1000) + 1) / 2) as Int)
   }
 }
@@ -110,6 +112,7 @@ fn reading_half_width_nanometres(r: LengthReading) -> std.nat.Nat {
     RulerHalfMillimetres { half_millimetres: _ } => 250000
     ObservedFlush => 500000
     CaliperTenthMillimetres { tenths: _ } => 50000
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: b } => b * 100000
     MicrometerCentreToCentre { hundredths: n, cross_offset_bound_micrometres: c } => (centre_reading_cosine_allowance_nm(distance_nm: n * 10000, cross_nm: c * 1000) + 10000 + 1) / 2
   }
 }
@@ -122,6 +125,7 @@ fn centre_reading_cross_bound_nm(r: LengthReading) -> Int? {
     RulerHalfMillimetres { half_millimetres: _ } => none
     ObservedFlush => none
     CaliperTenthMillimetres { tenths: _ } => none
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: _ } => none
   }
 }
 
@@ -387,6 +391,7 @@ fn centre_reading_check(survey: CollinsBoardSurvey, s: SurveySpan) -> CentreRead
     RulerHalfMillimetres { half_millimetres: _ } => CentreReadingHolds
     ObservedFlush => CentreReadingHolds
     CaliperTenthMillimetres { tenths: _ } => CentreReadingHolds
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: _ } => CentreReadingHolds
   }
 }
 
@@ -574,6 +579,7 @@ fn centre_readings(survey: CollinsBoardSurvey) -> std.types.List<product.printed
     RulerHalfMillimetres { half_millimetres: _ } => []
     ObservedFlush => []
     CaliperTenthMillimetres { tenths: _ } => []
+    ApproximateTenthMillimetres { tenths: _, bound_tenths: _ } => []
   })
 }
 
@@ -755,7 +761,7 @@ data collins_keyhole_stud_2026_12_22: std.claim_evidence.RecordedFact<CollinsKey
     stud_base_diameter: CaliperTenthMillimetres { tenths: 90 },
     stud_seat_height: CaliperTenthMillimetres { tenths: 30 },
     stud_neck_diameter: CaliperTenthMillimetres { tenths: 30 },
-    stud_gap_under_rim: CaliperTenthMillimetres { tenths: 22 },
+    stud_gap_under_rim: ApproximateTenthMillimetres { tenths: 22, bound_tenths: 1 },
     stud_rim_diameter: CaliperTenthMillimetres { tenths: 70 },
     stud_tip_diameter: CaliperTenthMillimetres { tenths: 40 },
     stud_overall_height: CaliperTenthMillimetres { tenths: 85 },
@@ -799,6 +805,7 @@ fn collins_fastening(edges: std.types.List<SurveyedEdge>) -> product.printed_cha
     capture: product.printed_chassis.board_mechanical_reference.capture_standing(fit: collins_stud_fit(r: collins_keyhole_stud_2026_12_22.value, underside: underside)),
     original_stud: collins_stud_fit(r: collins_keyhole_stud_2026_12_22.value, underside: underside),
     original_stud_frame: collins_keyhole_stud_2026_12_22.value.stud_frame,
+    original_stud_precision: product.printed_chassis.board_mechanical_reference.CaliperResolutionAssumedGapApproximate,
     cone_base_diameter: collins_locator_cone_base_diameter,
     cone_slant_height: collins_locator_cone_slant_height,
     underside_protrusion_low_nm: reading_low_nm(r: underside),

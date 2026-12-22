@@ -18,6 +18,8 @@ fn m2_card_size(f: extdeps.storage.types.NvmeFormFactor) -> M2CardSize? {
 type M2SlotObservation {
   slot: std.types.NonEmptyStr
   installed_card: extdeps.storage.types.NvmeFormFactor
+  installed_card_part: std.types.NonEmptyStr
+  card_frame: product.electrical.photograph.Photograph
   mounting_post_for: extdeps.storage.types.NvmeFormFactor
   post_screw_thread_outside_diameter: std.measure.Micrometer
   frame: product.electrical.photograph.Photograph
@@ -28,6 +30,8 @@ data collins_p15_slot_2026_12_22: std.claim_evidence.RecordedFact<M2SlotObservat
   value: M2SlotObservation {
     slot: "P15",
     installed_card: extdeps.storage.types.M2_2280,
+    installed_card_part: "MZVLQ512HALU-000H1",
+    card_frame: product.printed_chassis.mt_collins_photographs.collins_photo_img_0385,
     mounting_post_for: extdeps.storage.types.M2_22110,
     post_screw_thread_outside_diameter: std.measure.micrometer(count: 2900),
     frame: product.printed_chassis.mt_collins_photographs.collins_photo_img_0396,
@@ -42,10 +46,26 @@ data extender_thickness: std.measure.Micrometer = std.measure.micrometer(count: 
 
 data extender_end_margin: std.measure.Micrometer = std.measure.micrometer(count: 4000)
 
+type ExtenderInstallCheck = PostHeightUnmeasured | CardSeatingHeightUnmeasured | ScrewEngagementUnverified | UndersideClearanceUnverified
+
+type ExtenderStanding = FitPrototypeOnly { raises_card_end: std.measure.Micrometer, open: std.types.List<ExtenderInstallCheck> }
+
 type M2ExtenderGeometry sole_constructor {
   plate: product.printed_chassis.coupon.PlateDimensions
   holes: std.types.List<product.printed_chassis.coupon.CouponOperation>
   card_end_to_post: std.measure.Micrometer
+  standing: ExtenderStanding
+}
+
+fn m2_extender_standing(g: M2ExtenderGeometry) -> ExtenderStanding { g.standing }
+
+fn install_check_line(c: ExtenderInstallCheck) -> String {
+  match c {
+    PostHeightUnmeasured => "the post's height above the board is unmeasured"
+    CardSeatingHeightUnmeasured => "the card's seating height in its connector is unmeasured"
+    ScrewEngagementUnverified => "the drive-end screw's engagement in the plastic is unverified"
+    UndersideClearanceUnverified => "the clearance between the drive-end screw tip and the board is unverified"
+  }
 }
 
 type M2ExtenderAdmission
@@ -86,6 +106,7 @@ fn admit_m2_extender(slot: M2SlotObservation, envelope: extdeps.printing.fdm.Bui
                 product.printed_chassis.coupon.OpThroughHole { diameter: m3_clearance_hole, center_x: std.measure.micrometer(count: w / 2), center_y: std.measure.micrometer(count: m + reach) },
               ],
               card_end_to_post: std.measure.micrometer(count: reach),
+              standing: FitPrototypeOnly { raises_card_end: extender_thickness, open: [PostHeightUnmeasured, CardSeatingHeightUnmeasured, ScrewEngagementUnverified, UndersideClearanceUnverified] },
             } }
           }
         }

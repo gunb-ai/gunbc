@@ -20,7 +20,7 @@ type BoardKeyhole {
 }
 
 type KeyholeStudFit
-  = StudCapturesBoard {
+  = StudGeometryCompatible {
       entry_clearance: NmInterval
       neck_side_play: NmInterval
       rim_overlap_per_side: NmInterval
@@ -34,6 +34,10 @@ type KeyholeStudFit
   | BoardDoesNotFitUnderRim { board: NmInterval, gap: NmInterval }
   | SeatDoesNotClearUnderside { seat: NmInterval, protrusion: NmInterval }
   | KeyholeTooShortForTravel { length: NmInterval, entry: NmInterval, neck: NmInterval }
+  | SeatDoesNotSupportBoard { base: NmInterval, entry: NmInterval }
+  | StudProfileInconsistent { defect: StudProfileDefect }
+
+type StudProfileDefect = TipWiderThanRim | NeckNotNarrowerThanRim | OverallBelowSeatAndGap
 
 fn minus(a: NmInterval, b: NmInterval) -> NmInterval {
   NmInterval { low_nm: a.low_nm - b.high_nm, high_nm: a.high_nm - b.low_nm }
@@ -48,7 +52,15 @@ fn keyhole_stud_fit(stud: KeyholeStud, hole: BoardKeyhole, board_thickness: NmIn
   let axial = minus(a: stud.gap_under_rim, b: board_thickness)
   let underside = minus(a: stud.seat_height, b: underside_protrusion)
   let travel = minus(a: minus(a: hole.overall_length, b: half(a: hole.entry_diameter)), b: half(a: stud.neck_diameter))
-  if entry_clearance.low_nm <= 0 {
+  if stud.tip_diameter.low_nm > stud.rim_diameter.high_nm {
+    StudProfileInconsistent { defect: TipWiderThanRim }
+  } else if stud.neck_diameter.low_nm >= stud.rim_diameter.high_nm {
+    StudProfileInconsistent { defect: NeckNotNarrowerThanRim }
+  } else if stud.overall_height.high_nm < stud.seat_height.low_nm + stud.gap_under_rim.low_nm {
+    StudProfileInconsistent { defect: OverallBelowSeatAndGap }
+  } else if stud.base_diameter.low_nm <= hole.entry_diameter.high_nm {
+    SeatDoesNotSupportBoard { base: stud.base_diameter, entry: hole.entry_diameter }
+  } else if entry_clearance.low_nm <= 0 {
     RimDoesNotPassEntry { rim: stud.rim_diameter, entry: hole.entry_diameter }
   } else if neck_play.low_nm <= 0 {
     NeckDoesNotPassSlot { neck: stud.neck_diameter, slot: hole.slot_width }
@@ -61,7 +73,7 @@ fn keyhole_stud_fit(stud: KeyholeStud, hole: BoardKeyhole, board_thickness: NmIn
   } else if travel.low_nm <= 0 {
     KeyholeTooShortForTravel { length: hole.overall_length, entry: hole.entry_diameter, neck: stud.neck_diameter }
   } else {
-    StudCapturesBoard {
+    StudGeometryCompatible {
       entry_clearance: entry_clearance,
       neck_side_play: neck_play,
       rim_overlap_per_side: overlap,
