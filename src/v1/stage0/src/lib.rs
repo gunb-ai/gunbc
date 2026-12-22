@@ -191,6 +191,17 @@ pub mod gunbc_host_memory_policy;
     suspicious_double_ref_op,
     clippy::all
 )]
+pub mod gunbc_invocation_termination;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub mod gunbc_namespace_cut_namespace_reference_derived_closure_admission;
 #[allow(
     unused_imports,

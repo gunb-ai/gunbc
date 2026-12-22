@@ -42,13 +42,13 @@ fn dai_witness_is(decl: AlgebraInhabitanceDecl, dotted: String) -> Bool {
 }
 
 test fn dai_int_inhabits_the_ordered_ring_and_carries_add() -> Bool {
-  dai_carries_field(decl: dag_int_algebra_inhabitance(), field: ^ring_field_add)
-    && !dai_carries_field(decl: dag_int_algebra_inhabitance(), field: ^lattice_field_join)
+  dai_carries_field(decl: dag_int_algebra_inhabitance(), field: ^add)
+    && !dai_carries_field(decl: dag_int_algebra_inhabitance(), field: ^join)
 }
 
 test fn dai_bool_inhabits_the_boolean_algebra_and_carries_join() -> Bool {
-  dai_carries_field(decl: dag_bool_algebra_inhabitance(), field: ^lattice_field_join)
-    && !dai_carries_field(decl: dag_bool_algebra_inhabitance(), field: ^ring_field_add)
+  dai_carries_field(decl: dag_bool_algebra_inhabitance(), field: ^join)
+    && !dai_carries_field(decl: dag_bool_algebra_inhabitance(), field: ^add)
 }
 
 test fn dai_each_witness_cites_the_std_value() -> Bool {
@@ -60,17 +60,17 @@ test fn dai_a_name_inside_an_operation_signature_is_not_a_declared_field() -> Bo
   let carrier = bool_node()
   let argument_mentioning_join = Node {
     kind: TypeNode { connective: Conj },
-    children: [binder_edge(name: ^lattice_field_join, type_node: carrier)],
+    children: [binder_edge(name: ^join, type_node: carrier)],
     occurrence_id: OccurrenceSynthetic
   }
   let structure = Node {
     kind: TypeNode { connective: Conj },
-    children: [binder_edge(name: ^boolean_algebra_field_complement, type_node: algebra_unary_fn_node(domain: argument_mentioning_join, codomain: carrier))],
+    children: [binder_edge(name: ^complement, type_node: algebra_unary_fn_node(domain: argument_mentioning_join, codomain: carrier))],
     occurrence_id: OccurrenceSynthetic
   }
   let inhabitance = algebra_inhabitance_node(algebra: structure, inhabitant: carrier)
-  dai_is_declared(d: algebra_inhabitance_field_declaration(inhabitance: inhabitance, field: ^boolean_algebra_field_complement))
-    && dai_is_not_declared(d: algebra_inhabitance_field_declaration(inhabitance: inhabitance, field: ^lattice_field_join))
+  dai_is_declared(d: algebra_inhabitance_field_declaration(inhabitance: inhabitance, field: ^complement))
+    && dai_is_not_declared(d: algebra_inhabitance_field_declaration(inhabitance: inhabitance, field: ^join))
 }
 
 test fn dai_a_malformed_inhabitance_is_reported_as_malformed() -> Bool {
@@ -79,7 +79,7 @@ test fn dai_a_malformed_inhabitance_is_reported_as_malformed() -> Bool {
     children: [Edge { label: Authored { name: ^inhabitant_edge }, target: bool_node(), declaration: NotADeclaration }],
     occurrence_id: OccurrenceSynthetic
   }
-  match algebra_inhabitance_field_declaration(inhabitance: missing_algebra, field: ^lattice_field_join) {
+  match algebra_inhabitance_field_declaration(inhabitance: missing_algebra, field: ^join) {
     InhabitanceMalformed { cause: c } => c == ^algebra_inhabitance_algebra_edge_missing
     FieldDeclared { field_type: _ } => false
     FieldNotDeclared => false
@@ -92,20 +92,20 @@ fn dai_contains(xs: List<Symbol>, x: Symbol) -> Bool {
 
 test fn dai_composing_fields_are_the_structure_typed_binders() -> Bool {
   dai_contains(xs: algebra_structure_composing_fields, x: ^ordered_ring_field_ring)
-    && dai_contains(xs: algebra_structure_composing_fields, x: ^ring_field_add)
+    && dai_contains(xs: algebra_structure_composing_fields, x: ^add)
     && dai_contains(xs: algebra_structure_composing_fields, x: ^boolean_algebra_field_bounded_lattice)
-    && !dai_contains(xs: algebra_structure_composing_fields, x: ^lattice_field_join)
-    && !dai_contains(xs: algebra_structure_composing_fields, x: ^ordered_ring_field_compare)
+    && !dai_contains(xs: algebra_structure_composing_fields, x: ^join)
+    && !dai_contains(xs: algebra_structure_composing_fields, x: ^compare)
 }
 
 test fn dai_a_matching_name_on_a_non_binder_is_malformed() -> Bool {
   let carrier = bool_node()
   let structure = Node {
     kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^ring_field_add }, target: carrier, declaration: NotADeclaration }],
+    children: [Edge { label: Authored { name: ^add }, target: carrier, declaration: NotADeclaration }],
     occurrence_id: OccurrenceSynthetic
   }
-  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^ring_field_add))
+  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^add))
 }
 
 test fn dai_a_composing_field_over_a_non_structure_is_malformed() -> Bool {
@@ -115,7 +115,7 @@ test fn dai_a_composing_field_over_a_non_structure_is_malformed() -> Bool {
     children: [binder_edge(name: ^ordered_ring_field_ring, type_node: carrier)],
     occurrence_id: OccurrenceSynthetic
   }
-  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^ring_field_add))
+  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^add))
 }
 
 fn dai_is_malformed(d: AlgebraFieldDeclaration) -> Bool {
@@ -131,12 +131,12 @@ test fn dai_a_declared_field_before_a_malformed_member_is_malformed() -> Bool {
   let structure = Node {
     kind: TypeNode { connective: Conj },
     children: [
-      binder_edge(name: ^ring_field_add, type_node: carrier),
-      Edge { label: Authored { name: ^ring_field_mul }, target: carrier, declaration: NotADeclaration }
+      binder_edge(name: ^add, type_node: carrier),
+      Edge { label: Authored { name: ^mul }, target: carrier, declaration: NotADeclaration }
     ],
     occurrence_id: OccurrenceSynthetic
   }
-  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^ring_field_add))
+  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^add))
 }
 
 test fn dai_a_declared_field_before_a_malformed_composing_field_is_malformed() -> Bool {
@@ -144,10 +144,10 @@ test fn dai_a_declared_field_before_a_malformed_composing_field_is_malformed() -
   let structure = Node {
     kind: TypeNode { connective: Conj },
     children: [
-      binder_edge(name: ^lattice_field_join, type_node: carrier),
+      binder_edge(name: ^join, type_node: carrier),
       binder_edge(name: ^ordered_ring_field_ring, type_node: carrier)
     ],
     occurrence_id: OccurrenceSynthetic
   }
-  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^lattice_field_join))
+  dai_is_malformed(d: algebra_inhabitance_field_declaration(inhabitance: algebra_inhabitance_node(algebra: structure, inhabitant: carrier), field: ^join))
 }

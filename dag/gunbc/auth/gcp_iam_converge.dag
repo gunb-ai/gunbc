@@ -33,8 +33,8 @@ import gunbc.review_sheet_federation { review_sheet_converge_dedicated_federatio
 import gunbc.native_product_federation { native_product_federations }
 import gunbc.auth.fleet_convergence_federation { fleet_convergence_federation }
 import gunbc.auth.managed_host_boot_federation_provision { boot_dedicated_federation }
-import gunbc.auth.mtjade1_arrival_federation_provision { mtjade1_arrival_dedicated_federation }
-import gunbc.auth.srv15_arrival_federation_provision { srv15_arrival_dedicated_federation }
+import gunbc.auth.arrival_federation_provision { arrival_dedicated_federation }
+import gunbc.auth.arrival_federation_pair { arrival_federation_pairs, bmc_secret_versions_read_pair }
 import gunbc.auth.managed_host_boot_federation { pinned_version_accessor_grant_for, provisioned_boot_federations }
 import gunbc.auth.approval_request_submission { approval_submission_mac_key_secret_ref }
 import gunbc.cloudflare.r2_mint_secret_access { r2_mint_custody_grants }
@@ -45,7 +45,6 @@ import gunbc.auth.bmc_assimilator_cells { BmcAssimilatorCells, bmc_assimilator_c
 import gunbc.auth.consent_preimage { consent_field, consent_list_field }
 import gunbc.auth.gcp_iam_bootstrap_federation { iam_bootstrap_service_account, gcp_iam_bootstrap_wif_pool_id }
 import std.list { distinct_by_key, duplicated_by_key, list_member }
-import gunbc.secret_provision { srv15_bmc_gunbc_secret_ref }
 import gunbc.auth.gcp_iam_converge_federation {
   gcp_iam_observe_wif_pool_id, gcp_iam_observe_wif_pool_display_name, gcp_iam_observe_wif_provider_id,
   gcp_iam_observe_wif_attribute_mapping, gcp_iam_observe_wif_attribute_condition, gcp_iam_observe_wif_principal_set,
@@ -131,11 +130,15 @@ fn gcp_iam_observe_dedicated_federation() -> DedicatedFederation {
   }
 }
 
+fn arrival_federation_targets() -> List<DedicatedFederation> {
+  map(arrival_federation_pairs(), pair => arrival_dedicated_federation(pair: pair))
+}
+
 data gcp_iam_converge_targets: List<DedicatedFederation> = concat(
   map(provisioned_boot_federations(), f => boot_dedicated_federation(f: f)),
   concat(
     concat(concat([namecheap_dedicated_federation(), fleet_convergence_federation(), printer_dedicated_federation(), hetzner_cloud_control_federation()], concat(fleet_run_scoped_new_federations(), host_run_scoped_federations())), native_product_federations()),
-    [mtjade1_arrival_dedicated_federation(), srv15_arrival_dedicated_federation(), review_sheet_converge_dedicated_federation()],
+    concat(arrival_federation_targets(), [review_sheet_converge_dedicated_federation()]),
   ),
 )
 
@@ -211,41 +214,41 @@ fn gcp_iam_converge_grant_sets_base() -> List<GrantSet> {
   GrantSet { label: "r2 mint custody cells", grants: r2_mint_custody_grants(), member: grant_member_resolution() },
   GrantSet { label: "fleet roster cells", grants: fleet_roster_grants(), member: grant_member_resolution() },
 ] + bmc_assimilator_grant_sets_over(c: bmc_assimilator_cells_over(grants: bmc_wif_signed_grants()))
- + srv15_bmc_metadata_observe_grant_sets()
+ + bmc_metadata_observe_grant_sets()
 }
 
-data srv15_bmc_metadata_observe_role: String = "roles/secretmanager.viewer"
+data bmc_metadata_observe_role: String = "roles/secretmanager.viewer"
 
-data srv15_bmc_metadata_observe_label: NonEmptyStr = "srv15 bmc metadata observe cells"
+data bmc_metadata_observe_label: NonEmptyStr = concat(bmc_secret_versions_read_pair.unit as String, " bmc metadata observe cells") as NonEmptyStr
 
-fn srv15_bmc_metadata_observe_member() -> GrantMemberResolution {
+fn bmc_metadata_observe_member() -> GrantMemberResolution {
   GrantMemberResolved {
     member: join(["serviceAccount:", iam_observe_service_account as String], ""),
   }
 }
 
-fn srv15_bmc_metadata_observe_grants() -> List<SecretAccessGrant> {
+fn bmc_metadata_observe_grants() -> List<SecretAccessGrant> {
   [
     SecretAccessGrant {
-      target: srv15_bmc_gunbc_secret_ref,
-      role: srv15_bmc_metadata_observe_role,
+      target: bmc_secret_versions_read_pair.container_ref,
+      role: bmc_metadata_observe_role,
       condition: none,
     },
   ]
 }
 
-fn srv15_bmc_metadata_observe_grant_sets() -> List<GrantSet> {
+fn bmc_metadata_observe_grant_sets() -> List<GrantSet> {
   [
     GrantSet {
-      label: srv15_bmc_metadata_observe_label,
-      grants: srv15_bmc_metadata_observe_grants(),
-      member: srv15_bmc_metadata_observe_member(),
+      label: bmc_metadata_observe_label,
+      grants: bmc_metadata_observe_grants(),
+      member: bmc_metadata_observe_member(),
     },
   ]
 }
 
-fn srv15_bmc_metadata_observe_grant_shape_ok(set: GrantSet) -> Bool {
-  (set.label as String) == (srv15_bmc_metadata_observe_label as String)
+fn bmc_metadata_observe_grant_shape_ok(set: GrantSet) -> Bool {
+  (set.label as String) == (bmc_metadata_observe_label as String)
     && match set.member {
       GrantMemberResolved { member: m } => (m as String)
         == join(["serviceAccount:", iam_observe_service_account as String], "")
@@ -253,15 +256,15 @@ fn srv15_bmc_metadata_observe_grant_shape_ok(set: GrantSet) -> Bool {
     }
     && length(set.grants) == 1
     && all(set.grants, g =>
-      (g.role as String) == (srv15_bmc_metadata_observe_role as String)
+      (g.role as String) == (bmc_metadata_observe_role as String)
         && match g.condition {
       Absent => true
       Present { value: v } => false
     }
     )
     && length(filter(set.grants, g =>
-      (g.target.project as String) == (srv15_bmc_gunbc_secret_ref.project as String)
-        && g.target.secret == srv15_bmc_gunbc_secret_ref.secret)) == 1
+      (g.target.project as String) == (bmc_secret_versions_read_pair.container_ref.project as String)
+        && g.target.secret == bmc_secret_versions_read_pair.container_ref.secret)) == 1
 }
 
 data secret_custody_policy_setter_label: NonEmptyStr = "secret custody policy-setter cells"
