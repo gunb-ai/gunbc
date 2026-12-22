@@ -872,17 +872,15 @@ fn resolve_coproduct_type_node(ctx: &InterpContext, parent_enum: &str) -> Option
         }
         return Some(item);
     }
-    for module in ctx.modules.iter() {
-        let env = module.type_env.clone();
-        let node =
-            crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), parent_enum.to_string())
-                .or_else(|| crate::v1_compiler_infer_env::lookup_type_by_name(env, bare.clone()))?;
-        if let Some(disj) = coproduct_disj_node(ctx, &node) {
-            return Some(disj);
-        }
-        if node.connective == Connective::Disj {
-            return Some(node);
-        }
+    // A coproduct no declaration in the prepared scope names cannot be read as "no coproduct":
+    // every caller would then answer "this arm does not match" and the match would fall through
+    // to a later arm on a question it never decided. The name is recorded and the match that owns
+    // this read refuses, located (`InterpError::CoproductTypeUnresolved`). The per-module type
+    // environments this used to fall back to are not carried by a prepared program
+    // (`cli_run::prepared_graph_without_typecheck_caches`).
+    let mut refusal = ctx.coproduct_type_refusal.borrow_mut();
+    if refusal.is_none() {
+        *refusal = Some(parent_enum.to_string());
     }
     None
 }
@@ -2158,6 +2156,13 @@ pub enum InterpError {
     VariantRealizationRefused {
         detail: String,
     },
+    /// A match arm's pattern named a coproduct that no declaration in the prepared scope carries,
+    /// so whether the scrutinee is one of its arms is undecided; the match refuses at `at` rather
+    /// than falling through to a later arm.
+    CoproductTypeUnresolved {
+        parent: String,
+        at: String,
+    },
     /// A REST response value did not inhabit the coproduct its declared output type names.
     /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
     RestResponseUndecodable {
@@ -2465,6 +2470,11 @@ impl fmt::Display for InterpError {
             InterpError::VariantRealizationRefused { detail } => {
                 write!(f, "{}", detail)
             }
+            InterpError::CoproductTypeUnresolved { parent, at } => write!(
+                f,
+                "match at {}: the pattern names coproduct `{}`, which no declaration in this program's scope carries, so whether the value is one of its arms is undecided",
+                at, parent
+            ),
             InterpError::PoolRootContributesNothing {
                 caller,
                 declared,
@@ -7447,6 +7457,10 @@ pub struct InterpContext {
     /// `InterpError::VariantRealizationRefused` -- so an undecidable native arm stops the match
     /// instead of falling through to the next arm.
     variant_realization_refusal: std::cell::RefCell<Option<String>>,
+    /// The coproduct name a pattern read asked for that no declaration in the prepared scope
+    /// carries, raised inside `match_pattern` by `resolve_coproduct_type_node` and taken by the
+    /// match that owns it as `InterpError::CoproductTypeUnresolved`.
+    coproduct_type_refusal: std::cell::RefCell<Option<String>>,
     // Same chokepoint, ExprCall callee name: eval_call re-sliced the callee name from its source
     // span (expr_call_func_at -> authored_name_at) on every call. Memoize the decoded name per
     // call node — keyed by node pointer, kept alive via call_func_name_cache_keepalive as above.
@@ -7927,6 +7941,7 @@ impl InterpContext {
             var_sym_cache: std::cell::RefCell::new(HashMap::new()),
             var_sym_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             variant_realization_refusal: std::cell::RefCell::new(None),
+            coproduct_type_refusal: std::cell::RefCell::new(None),
             call_func_name_cache: std::cell::RefCell::new(HashMap::new()),
             call_func_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             cast_kernel_cache: std::cell::RefCell::new(HashMap::new()),
@@ -10638,6 +10653,12 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
         let matched = match_pattern(pattern, &arm_value, ctx);
         if let Some(detail) = ctx.variant_realization_refusal.borrow_mut().take() {
             return Err(InterpError::VariantRealizationRefused { detail });
+        }
+        if let Some(parent) = ctx.coproduct_type_refusal.borrow_mut().take() {
+            return Err(InterpError::CoproductTypeUnresolved {
+                parent,
+                at: format!("{}:{}", node.span.file, node.span.start),
+            });
         }
         if let Some(bindings) = matched {
             let arm_env = Env::extend(env, bindings);
@@ -34630,5 +34651,119 @@ mod env_frame_scoping_tests {
             "the outer frame still answers"
         );
         assert_eq!(child.lookup(unbound), None, "an unbound name is unbound");
+    }
+}
+
+#[cfg(test)]
+mod coproduct_scope_refusal_tests {
+    use super::{match_pattern, ExecutionMode, InterpContext, InterpError, Value};
+    use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
+    use crate::v1_compiler_compile::{ResolvedGraph, SourceFile};
+    use crate::v1_std_core::{authored_name_at, MatchPattern};
+    use std::rc::Rc;
+
+    const FIXTURE: &str = "module fixture.coproduct_scope\ntype Tree = Leaf { n: Int } | Bare {}\nfn depth(t: Tree) -> Int {\n  match t {\n    Leaf { n } => n\n    Bare {} => 0\n  }\n}\nfn witness() -> Int { depth(t: Leaf { n: 3 }) }\n";
+
+    // The fixture's prepared scope, with the `Tree` declaration left out when `without_tree`: a
+    // program whose scope does not carry the coproduct a pattern names.
+    fn ctx(without_tree: bool) -> InterpContext {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "fixture/coproduct_scope.dag".to_string(),
+                    content: FIXTURE.to_string(),
+                }
+            )]));
+        let graph = result.graph.as_ref().expect("fixture resolves");
+        let si = result.source_indices.clone();
+        let modules: Vec<_> = graph
+            .modules
+            .iter()
+            .map(|m| {
+                let items: Vec<_> = m
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        !without_tree || authored_name_at(si.clone(), (*item).clone()) != "Tree"
+                    })
+                    .cloned()
+                    .collect();
+                Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    items: Rc::new(items.into()),
+                    ..(**m).clone()
+                })
+            })
+            .collect();
+        let scope = ResolvedGraph {
+            modules: Rc::new(modules.into()),
+            ..(**graph).clone()
+        };
+        InterpContext::new(&scope, si, ExecutionMode::Hermetic)
+    }
+
+    fn bare_arm_read(ctx: &InterpContext) -> bool {
+        let pattern = MatchPattern::VariantPattern {
+            name: "Bare".to_string(),
+            parent_enum: Some("fixture.coproduct_scope.Tree".to_string()),
+            field_bindings: Rc::new(im::vector![]),
+            parent_identity: Rc::new(VariantParentBeforeInference),
+        };
+        let value = Value::Variant {
+            type_name: ctx.sym("Tree"),
+            variant_name: ctx.sym("Bare"),
+            fields: Rc::new(vec![]),
+        };
+        match_pattern(&pattern, &value, ctx).is_some()
+    }
+
+    // The arm read on its own: a parent spelled `fixture.coproduct_scope.Tree` against a value
+    // carrying `Tree` is decided by resolving both spellings to the one declaration.
+    #[test]
+    fn an_arm_read_resolves_a_differently_spelled_parent_through_the_scope() {
+        let declared = ctx(false);
+        assert!(bare_arm_read(&declared));
+        assert_eq!(*declared.coproduct_type_refusal.borrow(), None);
+        let missing = ctx(true);
+        assert!(!bare_arm_read(&missing));
+        assert_eq!(
+            missing.coproduct_type_refusal.borrow().as_deref(),
+            Some("Tree"),
+            "an unresolved coproduct is recorded for the owning match, not read as no coproduct"
+        );
+    }
+
+    // Positive control on the evaluation route: with `Tree` in scope the match reads its arm.
+    #[test]
+    fn a_match_on_a_coproduct_the_scope_declares_reads_its_record_arm() {
+        match super::run_in_context_with_args(&ctx(false), "witness", &[]) {
+            Ok(Value::Int(3)) => {}
+            other => panic!("expected the Leaf arm's payload 3, got {other:?}"),
+        }
+    }
+
+    // The other half of the route: the match that owns an arm read turns a recorded refusal into
+    // a refusal at its own site, rather than reading the arm as unmatched and falling through.
+    // With `an_arm_read_resolves_a_differently_spelled_parent_through_the_scope` this is the whole
+    // path: a coproduct the scope does not carry is recorded by the read, and refused, located, by
+    // the match.
+    #[test]
+    fn the_owning_match_refuses_a_recorded_unresolved_coproduct_located() {
+        let ctx = ctx(false);
+        *ctx.coproduct_type_refusal.borrow_mut() = Some("Tree".to_string());
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
+            Err(InterpError::CoproductTypeUnresolved { parent, at }) => {
+                assert_eq!(parent, "Tree");
+                assert!(
+                    at.starts_with("fixture/coproduct_scope.dag:"),
+                    "located: {at}"
+                );
+            }
+            other => panic!("expected CoproductTypeUnresolved, got {other:?}"),
+        }
+        assert_eq!(
+            *ctx.coproduct_type_refusal.borrow(),
+            None,
+            "taken by the match"
+        );
     }
 }
