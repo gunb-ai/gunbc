@@ -12,29 +12,6 @@ import v2.workflow.roster_import_sweep {
 }
 import std.algebra { Cons, Empty, is_empty }
 
-// Per-site qualification control for std.unicode.scalar's cross-module heads,
-// built on the single declaration-identity rule
-// (v2.workflow.roster_import_sweep::roster_derived_head_row ->
-// roster_derived_head_from_reads -> roster_derived_scan).
-//
-// The rule names a home binding only when
-// v2.compiler.lexical_scope::declaration_names_value holds, which today is true
-// only for a function (TypeNode{connective: Arrow}). So:
-//   - cross-module FUNCTION heads derive a fully qualified row (GREEN today);
-//   - constructor (Ok, Err, Empty), value-constant
-//     (unicode_surrogate_first_code_point) and type (Result, Char, List) heads
-//     are named declarations with declaring homes, yet are filtered out at
-//     roster_derived_scan and come back DerivedRefused{DerivedUnknown}.
-// Those seven rows assert the qualification the plan requires
-// (gunbc.plans.names_without_imports: "already bound cross-module references,
-// including nested patterns, type positions"); they are PRE-REGISTERED
-// EXPECTED-RED probes, located at
-// v2.compiler.lexical_scope::declaration_names_value (and, for Ok/Err/Empty
-// which are sum-variant names rather than top-level bindings, the additional
-// requirement that the scan descend into a type's variant list). warm-stag-880
-// owns the one-rule generalization; no test here asserts DerivedRefused for a
-// bound head, so the shared-rule fix flips these to green without a masked
-// pass.
 
 fn n7_last_segment_matches(qn: QualifiedName, name: String) -> Bool {
   match qn {
@@ -66,7 +43,6 @@ fn n7_head_row_matches(head: String, home: String, leaf: String) -> Bool {
   }
 }
 
-// GREEN today: cross-module function heads qualify via the single rule.
 
 test fn n7_function_head_unicode_scalar_holds() -> Bool {
   n7_head_row_matches(head: "unicode_scalar", home: "std.unicode.types", leaf: "types")
@@ -84,10 +60,6 @@ test fn n7_function_head_string_split_on_holds() -> Bool {
   n7_head_row_matches(head: "string_split_on", home: "std.host_text", leaf: "host_text")
 }
 
-// PRE-REGISTERED EXPECTED-RED probes: named declarations with declaring homes
-// that the Arrow-only hit predicate does not yet name. Each asserts the fully
-// qualified row the plan requires; today each comes back DerivedRefused{
-// DerivedUnknown} at roster_derived_scan's declaration_names_value filter.
 
 test fn n7_constructor_head_ok_owed() -> Bool {
   n7_head_row_matches(head: "Ok", home: "std.error_primitives", leaf: "error_primitives")
