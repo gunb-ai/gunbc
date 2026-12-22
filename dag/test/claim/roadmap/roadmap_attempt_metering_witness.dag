@@ -54,7 +54,7 @@ fn reviewer_stream() -> String {
 }
 
 fn owner_of(role: MeteredRole) -> String {
-  metered_role_seat_owner(node_id: "node-x", attempt_key: "7", role: role)
+  metered_role_seat_owner(node_id: "rn_node-x", attempt_key: "7", role: role)
 }
 
 fn reference_for(owner: String, stamp: String) -> String {
@@ -119,7 +119,7 @@ fn sealed() -> MeteringRoster {
 }
 
 fn record_of(roles: List<MeteredRoleUsage>) -> AttemptMeteringRecord {
-  metering_record_from_usage(node_id: "node-x", attempt_key: "7", metered_at: 3000, sealed_roster: Present { value: metering_roster_digest(launches: roster()) }, roles: roles)
+  metering_record_from_usage(node_id: "rn_node-x", attempt_key: "7", metered_at: 3000, sealed_roster: Present { value: metering_roster_digest(launches: roster()) }, roles: roles)
 }
 
 fn tokens_complete(r: AttemptMeteringRecord) -> Bool {
@@ -137,7 +137,7 @@ fn seats_complete(r: AttemptMeteringRecord) -> Bool {
 }
 
 fn observe_under(record: AttemptMeteringRecord, roster_state: MeteringRoster) -> String {
-  match metering_observe_from_text(node_id: "node-x", attempt_key: "7", roster: roster_state, raw: attempt_metering_json(record: record)) {
+  match metering_observe_from_text(node_id: "rn_node-x", attempt_key: "7", roster: roster_state, raw: attempt_metering_json(record: record)) {
     MeteringObserved { record: _ } => "observed"
     MeteringProvisional { record: _ } => "provisional"
     MeteringNotYetWritten => "absent"
@@ -208,7 +208,7 @@ test fn an_empty_record_is_never_an_observed_zero() -> Bool {
 }
 
 test fn a_seat_pointer_from_another_launch_refuses() -> Bool {
-  let other_owner = metered_role_seat_owner(node_id: "node-x", attempt_key: "8", role: MeteredWorker)
+  let other_owner = metered_role_seat_owner(node_id: "rn_node-x", attempt_key: "8", role: MeteredWorker)
   let other_attempt = HarnessSeatPointer {
     partition: "group-b-tolerant-seat-c4-v1" as NonEmptyStr as PartitionId,
     reference: reference_for(owner: other_owner, stamp: "1") as NonEmptyStr,
@@ -320,11 +320,11 @@ test fn the_harness_writers_are_what_the_metering_totals() -> Bool {
 }
 
 fn entry(role: MeteredRole) -> RosterEntryText {
-  RosterEntryText { name: metering_launch_entry_name(role: role), content: metering_roster_entry_json(node_id: "node-x", attempt_key: "7", role: role) }
+  RosterEntryText { name: metering_launch_entry_name(role: role), content: metering_roster_entry_json(node_id: "rn_node-x", attempt_key: "7", role: role) }
 }
 
 fn open_launches(entries: List<RosterEntryText>) -> List<MeteredRole> {
-  match metering_roster_from_entries(node_id: "node-x", attempt_key: "7", entries: entries) {
+  match metering_roster_from_entries(node_id: "rn_node-x", attempt_key: "7", entries: entries) {
     RosterOpen { launches: ls } => ls
     RosterSealed { launches: _, digest: _ } => [] as List<MeteredRole>
     RosterRefused { cause: _ } => [] as List<MeteredRole>
@@ -341,18 +341,18 @@ test fn two_concurrent_admissions_both_survive() -> Bool {
 
 test fn a_misnamed_or_foreign_roster_entry_refuses() -> Bool {
   let misnamed = RosterEntryText { name: metering_launch_entry_name(role: MeteredAuditor { head: "h1" as NonEmptyStr }), content: entry(role: reviewer_role()).content }
-  let foreign = RosterEntryText { name: entry(role: reviewer_role()).name, content: metering_roster_entry_json(node_id: "node-x", attempt_key: "8", role: reviewer_role()) }
-  (match metering_roster_from_entries(node_id: "node-x", attempt_key: "7", entries: [misnamed]) { RosterRefused { cause: _ } => true _ => false })
-    && (match metering_roster_from_entries(node_id: "node-x", attempt_key: "7", entries: [foreign]) { RosterRefused { cause: _ } => true _ => false })
+  let foreign = RosterEntryText { name: entry(role: reviewer_role()).name, content: metering_roster_entry_json(node_id: "rn_node-x", attempt_key: "8", role: reviewer_role()) }
+  (match metering_roster_from_entries(node_id: "rn_node-x", attempt_key: "7", entries: [misnamed]) { RosterRefused { cause: _ } => true _ => false })
+    && (match metering_roster_from_entries(node_id: "rn_node-x", attempt_key: "7", entries: [foreign]) { RosterRefused { cause: _ } => true _ => false })
 }
 
 test fn a_complete_record_on_an_open_roster_is_provisional() -> Bool {
-  let r = metering_record_from_usage(node_id: "node-x", attempt_key: "7", metered_at: 3000, sealed_roster: none, roles: complete_usage())
+  let r = metering_record_from_usage(node_id: "rn_node-x", attempt_key: "7", metered_at: 3000, sealed_roster: none, roles: complete_usage())
   observe_under(record: r, roster_state: RosterOpen { launches: roster() }) == "provisional"
 }
 
 test fn a_sealed_roster_with_complete_rows_is_final() -> Bool {
-  match metering_roster_seal_decode(node_id: "node-x", attempt_key: "7", raw: metering_roster_seal_json(node_id: "node-x", attempt_key: "7", launches: roster())) {
+  match metering_roster_seal_decode(node_id: "rn_node-x", attempt_key: "7", raw: metering_roster_seal_json(node_id: "rn_node-x", attempt_key: "7", launches: roster())) {
     RosterSealed { launches: ls, digest: d } =>
       length(xs: ls) == 2 && observe_under(record: record_of(roles: complete_usage()), roster_state: RosterSealed { launches: ls, digest: d }) == "observed"
     _ => false
@@ -363,7 +363,7 @@ test fn a_record_bound_to_another_seal_refuses() -> Bool {
   let grown = concat(roster(), [MeteredAuditor { head: "ffffffffffffffffffffffffffffffffffffffff" as NonEmptyStr }])
   observe_under(record: record_of(roles: complete_usage()), roster_state: RosterSealed { launches: roster(), digest: metering_roster_digest(launches: grown) }) == "refused"
     && observe_under(record: record_of(roles: complete_usage()), roster_state: RosterOpen { launches: roster() }) == "refused"
-    && (match metering_roster_seal_decode(node_id: "node-x", attempt_key: "7", raw: replace(s: metering_roster_seal_json(node_id: "node-x", attempt_key: "7", launches: roster()), from: metering_roster_digest(launches: roster()), to: "0000")) {
+    && (match metering_roster_seal_decode(node_id: "rn_node-x", attempt_key: "7", raw: replace(s: metering_roster_seal_json(node_id: "rn_node-x", attempt_key: "7", launches: roster()), from: metering_roster_digest(launches: roster()), to: "0000")) {
       RosterRefused { cause: _ } => true
       _ => false
     })
@@ -373,13 +373,13 @@ test fn an_admission_racing_the_seal_lands_in_it_or_refuses() -> Bool {
   let auditor = MeteredAuditor { head: "h1" as NonEmptyStr }
   let listed_after_entry = open_launches(entries: [entry(role: reviewer_role()), entry(role: auditor)])
   let landed = (match metering_admission_after_entry(closing: OptionalFileAbsent) { RosterAdmitted => true RosterAdmissionRefused { cause: _ } => false })
-    && (match metering_roster_seal_decode(node_id: "node-x", attempt_key: "7", raw: metering_roster_seal_json(node_id: "node-x", attempt_key: "7", launches: listed_after_entry)) {
+    && (match metering_roster_seal_decode(node_id: "rn_node-x", attempt_key: "7", raw: metering_roster_seal_json(node_id: "rn_node-x", attempt_key: "7", launches: listed_after_entry)) {
       RosterSealed { launches: ls, digest: _ } => any(ls, r => metering_launch_entry_name(role: r) == metering_launch_entry_name(role: auditor))
       _ => false
     })
-  let sealed_first = metering_roster_seal_json(node_id: "node-x", attempt_key: "7", launches: open_launches(entries: [entry(role: reviewer_role())]))
+  let sealed_first = metering_roster_seal_json(node_id: "rn_node-x", attempt_key: "7", launches: open_launches(entries: [entry(role: reviewer_role())]))
   let refused_after_marker = (match metering_admission_after_entry(closing: OptionalFileContent { content: "closed" }) { RosterAdmissionRefused { cause: _ } => true RosterAdmitted => false })
-    && (match metering_roster_seal_decode(node_id: "node-x", attempt_key: "7", raw: sealed_first) {
+    && (match metering_roster_seal_decode(node_id: "rn_node-x", attempt_key: "7", raw: sealed_first) {
       RosterSealed { launches: ls, digest: _ } => length(xs: ls) == 2 && !any(ls, r => metering_launch_entry_name(role: r) == metering_launch_entry_name(role: auditor))
       _ => false
     })
@@ -388,7 +388,7 @@ test fn an_admission_racing_the_seal_lands_in_it_or_refuses() -> Bool {
 
 fn swapped(a: MeteredRole, a_stream: String, b: MeteredRole, b_stream: String) -> String {
   observe_under(
-    record: metering_record_from_usage(node_id: "node-x", attempt_key: "7", metered_at: 3000, sealed_roster: Present { value: metering_roster_digest(launches: [MeteredWorker, a, b]) }, roles: [
+    record: metering_record_from_usage(node_id: "rn_node-x", attempt_key: "7", metered_at: 3000, sealed_roster: Present { value: metering_roster_digest(launches: [MeteredWorker, a, b]) }, roles: [
       usage(role: MeteredWorker, tokens: role_tokens_from_events(body: worker_stream()), seat: worker_seat()),
       usage(role: a, tokens: role_tokens_from_events(body: a_stream), seat: SeatReleased { pointer: pointer_for(role: b, stamp: "2"), granted_at: 2000, released_at: 2010 }),
       usage(role: b, tokens: role_tokens_from_events(body: b_stream), seat: SeatReleased { pointer: pointer_for(role: a, stamp: "1"), granted_at: 2000, released_at: 2010 }),

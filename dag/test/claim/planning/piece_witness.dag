@@ -4,11 +4,23 @@ import gunbc.planning.ledger { goal_ledger }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Int, Bool, List }
 import gunbc.planning.piece { plan_index, reached_from,
+  NewModule, SeedClaims, NativeTyped, Tests, TestsThatExist, TestsOwed, Approval,
   Plan, Piece, Check, approval, plan_roots, creates, owed_tests, new_module, pid, minted, PlanningOwner, plan_refusals, plan_is_admitted, pieces_needed_by, pieces_left, pieces_ready,
   NameTooLong, NoChecks, NeedsUnknownPiece, DuplicatePiece, OwedTestsHaveNoProducer, NeedsCycle, IdentityUsedTwice, rid,
 }
-import gunbc.planning.result { Result, plan_with_results, result_refusals, results_are_admitted, DeliversUnknownResult, ResultHasNoDeliverer, ResultHasNoChecks }
+import gunbc.planning.result { Result, plan_with_results, result_refusals, results_are_admitted, deliverers, DeliversUnknownResult, ResultHasNoDeliverer, ResultHasNoChecks }
 import gunbc.planning.plan { plan, results }
+import gunbc.planning.result.repository_bindings_survive_import_removal { repository_bindings_survive_import_removal, repository_import_rewrite_witness_module }
+import gunbc.planning.result.converted_repository_rebuilds_with_v1 { converted_repository_rebuilds_with_v1, repository_source_cutover_witness_module }
+import gunbc.planning.piece.repository_source_cutover { repository_source_cutover }
+import gunbc.planning.piece.rewrite_repository_imports { rewrite_repository_imports }
+import gunbc.planning.piece.closure_is_import_free_control { closure_is_import_free_control }
+import gunbc.planning.piece.native_seven_names_homed { native_seven_names_homed, native_seven_closure_names_homed_module }
+import gunbc.planning.piece.compiler_closure_names_homed_and_types_merged { compiler_closure_names_homed_and_types_merged }
+import gunbc.planning.piece.one_standard_library { one_standard_library }
+import gunbc.planning.piece.import_grammar_and_lines_deleted { import_grammar_and_lines_deleted }
+import gunbc.planning.piece.universe_ingest_replaces_file_acquisition { universe_ingest_replaces_file_acquisition }
+import gunbc.planning.piece.native_production_admission { native_production_admission }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -21,6 +33,68 @@ fn small(id: String, name: String, needs: List<String>) -> Piece {
 fn refusal_count(plan: Plan) -> Int { count(plan_refusals(plan: plan)) }
 
 test fn native_seven_needs_all_seven_pieces() -> Bool { count(pieces_needed_by(plan: plan, piece: pid(s: "native-seven"))) == 7 }
+
+fn checks_subject(work: Piece, subject: NewModule) -> Bool {
+  any(work.checks, check => match check {
+    Tests { route: _, subject: TestsOwed { module_path } } => module_path == subject.path
+    Tests { route: _, subject: TestsThatExist { anchor } } => anchor.module_path == subject.path
+    Approval { principal: _ } => false
+  })
+}
+
+test fn the_repository_rewrite_can_start_and_has_its_own_binding_comparison() -> Bool {
+  let ready = pieces_ready(plan: plan, piece: import_grammar_and_lines_deleted.id, done: [])
+  let work = deliverers(plan: plan, result: repository_bindings_survive_import_removal.id)
+  any(ready, id => (id as String) == (rewrite_repository_imports.id as String))
+    && any(work, p => (p.id as String) == (rewrite_repository_imports.id as String)
+      && checks_subject(work: p, subject: repository_import_rewrite_witness_module))
+}
+
+fn seed_checks_only(work: Piece) -> Bool {
+  count(work.checks) > 0 && !any(work.checks, check => match check {
+    Tests { route: SeedClaims, subject: _ } => false
+    Tests { route: NativeTyped, subject: _ } => true
+    Approval { principal: _ } => true
+  })
+}
+
+test fn repository_cutover_requires_seed_evidence_and_leaves_native_recovery_to_the_compilers() -> Bool {
+  let index = plan_index(given: plan)
+  let rollout = reached_from(index: index, piece: repository_source_cutover.id)
+  let grammar = reached_from(index: index, piece: import_grammar_and_lines_deleted.id)
+  let work = deliverers(plan: plan, result: converted_repository_rebuilds_with_v1.id)
+  let selected = filter(plan.pieces, p => set_contains(rollout, p.id))
+  count(selected) == 2 && set_contains(rollout, rewrite_repository_imports.id)
+    && any(work, p => (p.id as String) == (repository_source_cutover.id as String)
+      && checks_subject(work: p, subject: repository_source_cutover_witness_module))
+    && !any(selected, p => !seed_checks_only(work: p))
+    && set_contains(grammar, repository_source_cutover.id)
+    && set_contains(grammar, compiler_closure_names_homed_and_types_merged.id)
+    && checks_subject(work: compiler_closure_names_homed_and_types_merged, subject: new_module(path: "v2.test.claim.derived_roster"))
+}
+
+test fn native_seven_and_compiler_closures_share_the_reporter_but_can_be_checked_separately() -> Bool {
+  let index = plan_index(given: plan)
+  let seven = reached_from(index: index, piece: native_seven_names_homed.id)
+  let compilers = reached_from(index: index, piece: compiler_closure_names_homed_and_types_merged.id)
+  set_contains(seven, closure_is_import_free_control.id)
+    && set_contains(compilers, closure_is_import_free_control.id)
+    && checks_subject(work: native_seven_names_homed, subject: native_seven_closure_names_homed_module)
+    && !set_contains(seven, rewrite_repository_imports.id)
+    && !set_contains(compilers, native_seven_names_homed.id)
+}
+
+test fn header_removal_needs_ingest_and_library_consolidation_stays_at_admission() -> Bool {
+  let index = plan_index(given: plan)
+  let grammar = reached_from(index: index, piece: import_grammar_and_lines_deleted.id)
+  let production = reached_from(index: index, piece: native_production_admission.id)
+  set_contains(grammar, universe_ingest_replaces_file_acquisition.id)
+    && set_contains(grammar, native_seven_names_homed.id)
+    && set_contains(grammar, compiler_closure_names_homed_and_types_merged.id)
+    && !set_contains(grammar, one_standard_library.id)
+    && set_contains(production, import_grammar_and_lines_deleted.id)
+    && set_contains(production, one_standard_library.id)
+}
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
   let plan = Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }

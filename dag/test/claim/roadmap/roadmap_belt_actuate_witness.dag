@@ -1,5 +1,6 @@
 module test.claim.roadmap.roadmap_belt_actuate_witness
 
+import gunbc.planning.piece { MintedIdentity }
 import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 import extdeps.shell
 import gunbc.host.host_layout { srv1_host_layout }
@@ -40,7 +41,6 @@ import gunbc.roadmap.roadmap_model {
   Pathless,
   RoadmapNodeId,
   RoadmapNode,
-  RoadmapNodeIdentity,
   PrsMerged,
   Dispatchable,
 }
@@ -140,6 +140,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   VerifyAsBelt,
   belt_workflow_attempt_presentation_json,
   belt_workflow_attempt_presentation_json_with_tick_read,
+  BeltItemNamed,
   belt_verification_presentation_detail,
   belt_tick_receipt_decode,
   belt_tick_receipt_read_from_observation,
@@ -324,7 +325,7 @@ fn roadmap_belt_actuate_nid(s: String) -> RoadmapNodeId { s }
 
 fn ready_node(id: String) -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_RWT4XRCGS4GR90YZXK0Y" as RoadmapNodeIdentity,
+    identity: join(["rnfx_", id], "") as MintedIdentity,
     node: roadmap_belt_actuate_nid(s: id),
     line: DerivableLine { prs: [1], title: id, description: "" },
     carriers: [],
@@ -338,7 +339,7 @@ fn ready_node(id: String) -> RoadmapNode {
 fn live_session(node_id: String, verdict: ObservationVerdict) -> DispatchLiveSession {
   DispatchLiveSession {
     session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+    node_id: node_id as MintedIdentity,
     windows: 1,
     lease_verdict: verdict,
     worker: worker_observation_without_provider_probe(
@@ -353,7 +354,7 @@ fn live_session_fat_with_process(
 ) -> DispatchLiveSession {
   DispatchLiveSession {
     session_name: "gunbc-dispatch-{node_id}",
-    node_id: node_id,
+    node_id: node_id as MintedIdentity,
     windows: 1,
     lease_verdict: Converged,
     worker: worker_observation_without_provider_probe_for_process(
@@ -652,7 +653,7 @@ test fn witness_uuid_deterministic() -> Bool {
 }
 
 test fn witness_uuid_distinct_nodes() -> Bool {
-  let a = belt_spawn_session_uuid(node_id: "node-a", attempt_key: "feedfacefeedface")
+  let a = belt_spawn_session_uuid(node_id: "rnfx_node-a", attempt_key: "feedfacefeedface")
   let b = belt_spawn_session_uuid(node_id: "node-b", attempt_key: "feedfacefeedface")
   !(a == b)
 }
@@ -677,7 +678,8 @@ fn is_node_found(l: BeltNodeLookup) -> Bool {
 }
 
 test fn witness_find_node_hits() -> Bool {
-  is_node_found(l: belt_find_node_in(nodes: [ready_node(id: "a"), ready_node(id: "b")], node_id: "b"))
+  is_node_found(l: belt_find_node_in(nodes: [ready_node(id: "a"), ready_node(id: "b")], node_id: "rnfx_b"))
+    && !is_node_found(l: belt_find_node_in(nodes: [ready_node(id: "a"), ready_node(id: "b")], node_id: "b"))
 }
 
 test fn witness_find_node_misses() -> Bool {
@@ -694,7 +696,7 @@ test fn witness_find_node_absent_id_is_exactly_node_missing() -> Bool {
 
 fn owned_node(id: String, owner: String) -> RoadmapNode {
   RoadmapNode {
-    identity: "rnfx_F2RWDMNTDKS0ZR1P4VNZ" as RoadmapNodeIdentity,
+    identity: join(["rnfx_", id], "") as MintedIdentity,
     node: roadmap_belt_actuate_nid(s: id),
     line: DerivableLine { prs: [1], title: id, description: "" },
     carriers: [],
@@ -716,7 +718,7 @@ fn found_owner(l: BeltNodeLookup) -> String {
 test fn witness_find_node_first_wins_on_duplicate() -> Bool {
   found_owner(l: belt_find_node_in(
     nodes: [owned_node(id: "dup", owner: "first"), owned_node(id: "dup", owner: "second")],
-    node_id: "dup",
+    node_id: "rnfx_dup",
   )) == "first"
 }
 
@@ -1190,7 +1192,7 @@ data fixture_verification_head: CommitSha = "cafecafecafecafecafecafecafecafecaf
 
 fn fixture_verification_subject(node_id: String) -> VerificationSubject {
   VerificationSubject {
-    node_identity: node_id as NonEmptyStr as RoadmapNodeIdentity,
+    node_identity: node_id as NonEmptyStr as MintedIdentity,
     criteria_digest: content_hash_atom(value: "belt-actuate-fixture"),
     attempt_key: "feedfacefeedface",
     branch: join(["dispatch/", node_id, "-afeedfacefeedface"], "") as NonEmptyStr,
@@ -1251,7 +1253,8 @@ fn completed_attempt_progress(node_id: String) -> WorkflowAttemptProgress {
 
 test fn attempt_wire_carries_decided_activity() -> Bool {
   let j = serialize_json(v: belt_workflow_attempt_presentation_json(
-    progress: completed_attempt_progress(node_id: "belt-wire-activity-node")))
+    progress: completed_attempt_progress(node_id: "belt-wire-activity-node"),
+    item: BeltItemNamed { node: "belt-wire-activity-node" }))
   string_contains(s: j, pattern: "\"activity\": {")
     && string_contains(s: j, pattern: "\"arm\": \"active\"")
     && string_contains(s: j, pattern: "Submission failed")
@@ -1523,6 +1526,7 @@ test fn the_attempt_obligation_receipt_decoder_is_total_and_subject_bound() -> B
 test fn verification_presentation_wire_carries_detail() -> Bool {
   let j = serialize_json(v: belt_workflow_attempt_presentation_json_with_tick_read(
     progress: completed_attempt_progress(node_id: "pres-wire-node"),
+    item: BeltItemNamed { node: "pres-wire-node" },
     tick_read: BeltTickReceiptAbsent,
     obligation_read: BeltAttemptObligationReceiptAbsent,
   ))
@@ -1683,7 +1687,7 @@ fn belt_pub_subject(head: CommitSha, node_id: String) -> RoadmapPublicationSubje
       private: false,
       default_branch: "main",
     },
-    branch: "dispatch/belt-pub-node-afeedfacefeedface" as NonEmptyStr,
+    branch: "dispatch/rnfx_belt-pub-node-afeedfacefeedface" as NonEmptyStr,
     expected_base: "main" as NonEmptyStr,
     expected_head: head,
   }
@@ -1704,7 +1708,7 @@ fn belt_pub_receipt(head: CommitSha, node_id: String) -> String {
               html_url: "https://github.com/gunb-ai/gunbc/pull/1234" as NonEmptyStr,
               user: GitHubUser { login: "someone", id: 1, type: User },
               head: PullRequestRef {
-                ref: "dispatch/belt-pub-node-afeedfacefeedface",
+                ref: "dispatch/rnfx_belt-pub-node-afeedfacefeedface",
                 sha: head,
                 label: "head",
               },
@@ -1719,7 +1723,7 @@ fn belt_pub_receipt(head: CommitSha, node_id: String) -> String {
         },
         remotes: RemoteBranchesRead { branches: [] },
         remote: "https://github.com/gunb-ai/gunbc.git" as NonEmptyStr,
-        branch: "dispatch/belt-pub-node-afeedfacefeedface" as NonEmptyStr,
+        branch: "dispatch/rnfx_belt-pub-node-afeedfacefeedface" as NonEmptyStr,
         expected_base: "main" as NonEmptyStr,
         expected_head: head,
       ),
@@ -1745,8 +1749,8 @@ fn belt_pub_gate_key(gate: BeltPublishGate) -> String {
 test fn an_absent_receipt_lets_the_publish_producer_proceed() -> Bool {
   belt_pub_gate_key(
     gate: belt_publish_gate(
-      node_id: "belt-pub-node",
-      subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
+      node_id: "rnfx_belt-pub-node",
+      subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
       existing: ReceiptSourceAbsent,
     ),
   ) == "proceed"
@@ -1755,24 +1759,24 @@ test fn an_absent_receipt_lets_the_publish_producer_proceed() -> Bool {
 test fn a_receipt_for_this_head_halts_the_publish_producer() -> Bool {
   belt_pub_gate_key(
     gate: belt_publish_gate(
-      node_id: "belt-pub-node",
-      subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
-      existing: ReceiptSourcePresent { text: belt_pub_receipt(head: belt_pub_head, node_id: "belt-pub-node") },
+      node_id: "rnfx_belt-pub-node",
+      subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
+      existing: ReceiptSourcePresent { text: belt_pub_receipt(head: belt_pub_head, node_id: "rnfx_belt-pub-node") },
     ),
   ) == "already-recorded"
 }
 
 test fn a_receipt_about_another_subject_is_not_overwritten() -> Bool {
   match belt_publish_gate(
-    node_id: "belt-pub-node",
-    subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
-    existing: ReceiptSourcePresent { text: belt_pub_receipt(head: belt_pub_head, node_id: "another-node") },
+    node_id: "rnfx_belt-pub-node",
+    subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
+    existing: ReceiptSourcePresent { text: belt_pub_receipt(head: belt_pub_head, node_id: "rnfx_another-node") },
   ) {
     PublishProceed => false
     PublishHalted { outcome } =>
       match outcome {
         PublishEvidenceUnreadable { node_id, detail } =>
-          node_id == "belt-pub-node"
+          node_id == "rnfx_belt-pub-node"
             && string_contains(s: detail, pattern: "another subject")
             && string_contains(s: detail, pattern: "node_id")
             && string_contains(s: detail, pattern: "refuses to overwrite")
@@ -1787,8 +1791,8 @@ test fn a_receipt_about_another_subject_is_not_overwritten() -> Bool {
 
 test fn an_unreadable_receipt_halts_rather_than_being_overwritten() -> Bool {
   match belt_publish_gate(
-    node_id: "belt-pub-node",
-    subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
+    node_id: "rnfx_belt-pub-node",
+    subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
     existing: ReceiptSourceUnreadable { detail: "input/output error" },
   ) {
     PublishProceed => false
@@ -1808,8 +1812,8 @@ test fn an_unreadable_receipt_halts_rather_than_being_overwritten() -> Bool {
 
 test fn a_present_but_empty_receipt_is_a_fault_not_an_absence() -> Bool {
   match belt_publish_gate(
-    node_id: "belt-pub-node",
-    subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
+    node_id: "rnfx_belt-pub-node",
+    subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
     existing: ReceiptSourcePresent { text: "  " },
   ) {
     PublishProceed => false
@@ -1827,8 +1831,8 @@ test fn a_present_but_empty_receipt_is_a_fault_not_an_absence() -> Bool {
 
 test fn an_undecodable_receipt_is_not_overwritten_either() -> Bool {
   match belt_publish_gate(
-    node_id: "belt-pub-node",
-    subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
+    node_id: "rnfx_belt-pub-node",
+    subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
     existing: ReceiptSourcePresent { text: "not a receipt" },
   ) {
     PublishProceed => false
@@ -1847,14 +1851,14 @@ test fn an_undecodable_receipt_is_not_overwritten_either() -> Bool {
 }
 
 test fn a_failed_write_reports_loss_rather_than_the_outcome_it_computed() -> Bool {
-  let subject = belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node")
+  let subject = belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node")
   let receipt = publication_receipt_of(
     subject: subject,
     outcome: adjudicate_publication(
       pulls: PullRequestsRead { pulls: [] },
       remotes: RemoteBranchesRead { branches: [] },
       remote: "https://github.com/gunb-ai/gunbc.git" as NonEmptyStr,
-      branch: "dispatch/belt-pub-node-afeedfacefeedface" as NonEmptyStr,
+      branch: "dispatch/rnfx_belt-pub-node-afeedfacefeedface" as NonEmptyStr,
       expected_base: "main" as NonEmptyStr,
       expected_head: belt_pub_head,
     ),
@@ -1862,14 +1866,14 @@ test fn a_failed_write_reports_loss_rather_than_the_outcome_it_computed() -> Boo
   let made = with_publish_attempt_directory(instance: belt_pub_fresh_instance(tag: "pubok"))
   let ok = belt_publish_attempt_receipt(
     instance: made,
-    node_id: "belt-pub-node",
+    node_id: "rnfx_belt-pub-node",
     attempt_key: "k1",
     subject: subject,
     receipt: receipt,
   )
   let lost = belt_publish_attempt_receipt(
     instance: belt_pub_fresh_instance(tag: "publost"),
-    node_id: "belt-pub-node",
+    node_id: "rnfx_belt-pub-node",
     attempt_key: "k1",
     subject: subject,
     receipt: receipt,
@@ -1940,7 +1944,7 @@ fn belt_pub_allocated_fixture(tag: String) -> BeltPubFixture? {
 }
 
 fn with_publish_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
-  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "belt-pub-node" as NonEmptyStr as RoadmapNodeId, attempt_key: "k1", directory: AttemptDirectoryPublication) as FilePath)
+  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: "rnfx_belt-pub-node" as NonEmptyStr as MintedIdentity, attempt_key: "k1", directory: AttemptDirectoryPublication) as FilePath)
   instance
 }
 
@@ -1953,9 +1957,9 @@ fn subject_key(observation: PublicationSubjectObservation) -> String {
 
 test fn an_unreadable_worktree_head_yields_no_publication_subject() -> Bool {
   let missing = belt_publication_subject_for(
-    node_id: "belt-pub-node",
+    node_id: "rnfx_belt-pub-node",
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/belt-pub-node-afeedfacefeedface",
+    branch: "dispatch/rnfx_belt-pub-node-afeedfacefeedface",
     base_branch: "main" as NonEmptyStr,
     repository: gunbc_repository,
     head: worktree_head_observation_of(
@@ -1967,9 +1971,9 @@ test fn an_unreadable_worktree_head_yields_no_publication_subject() -> Bool {
     ),
   )
   let observed = belt_publication_subject_for(
-    node_id: "belt-pub-node",
+    node_id: "rnfx_belt-pub-node",
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/belt-pub-node-afeedfacefeedface",
+    branch: "dispatch/rnfx_belt-pub-node-afeedfacefeedface",
     base_branch: "main" as NonEmptyStr,
     repository: gunbc_repository,
     head: worktree_head_observation_of(
@@ -2002,7 +2006,7 @@ fn belt_pub_unpublished_receipt(head: CommitSha, node_id: String) -> String {
         pulls: PullRequestsRead { pulls: [] },
         remotes: RemoteBranchesRead { branches: [] },
         remote: "https://github.com/gunb-ai/gunbc.git" as NonEmptyStr,
-        branch: "dispatch/belt-pub-node-afeedfacefeedface" as NonEmptyStr,
+        branch: "dispatch/rnfx_belt-pub-node-afeedfacefeedface" as NonEmptyStr,
         expected_base: "main" as NonEmptyStr,
         expected_head: head,
       ),
@@ -2013,16 +2017,16 @@ fn belt_pub_unpublished_receipt(head: CommitSha, node_id: String) -> String {
 test fn an_unsettled_receipt_is_re_observed_rather_than_halting_the_row() -> Bool {
   let settled = belt_pub_gate_key(
     gate: belt_publish_gate(
-      node_id: "belt-pub-node",
-      subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
-      existing: ReceiptSourcePresent { text: belt_pub_receipt(head: belt_pub_head, node_id: "belt-pub-node") },
+      node_id: "rnfx_belt-pub-node",
+      subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
+      existing: ReceiptSourcePresent { text: belt_pub_receipt(head: belt_pub_head, node_id: "rnfx_belt-pub-node") },
     ),
   )
   let unsettled = belt_pub_gate_key(
     gate: belt_publish_gate(
-      node_id: "belt-pub-node",
-      subject: belt_pub_subject(head: belt_pub_head, node_id: "belt-pub-node"),
-      existing: ReceiptSourcePresent { text: belt_pub_unpublished_receipt(head: belt_pub_head, node_id: "belt-pub-node") },
+      node_id: "rnfx_belt-pub-node",
+      subject: belt_pub_subject(head: belt_pub_head, node_id: "rnfx_belt-pub-node"),
+      existing: ReceiptSourcePresent { text: belt_pub_unpublished_receipt(head: belt_pub_head, node_id: "rnfx_belt-pub-node") },
     ),
   )
   settled == "already-recorded" && unsettled == "proceed" && settled != unsettled
@@ -2620,10 +2624,10 @@ test fn branch_head_check_distinguishes_absent_from_a_failed_command() -> Bool {
 test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool {
   let population = occurrence_population(
     containers: [ObservedContainerRow {
-      container: AttemptContainerSystemdUnit { unit: "gunbc-attempt-node-a-cd172fe81b806160.service" },
+      container: AttemptContainerSystemdUnit { unit: "gunbc-attempt-rnfx_node-a-cd172fe81b806160.service" },
       process: WorkerProcessRunning { command: "gunbc-harness" as NonEmptyStr },
     }],
-    records: [DurableAttemptRecord { node: "node-a", attempt: "cd172fe81b806160", spawn_identity: "cause=timer" }],
+    records: [DurableAttemptRecord { node: "rnfx_node-a", attempt: "cd172fe81b806160", spawn_identity: "cause=timer" }],
   )
   let rows = fold(population, init: [], f: fn(acc, o) {
     match occurrence_census_row(o: o) {
@@ -2631,7 +2635,7 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
       Present { value: row } => concat(acc, [row])
     }
   })
-  let live_refusal = match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "node-a") {
+  let live_refusal = match launch_gate_live(sessions: LaunchSessionsObserved { live: rows }, node_id: "rnfx_node-a") {
     GateRefused { refusal } =>
       match refusal {
         LaunchAlreadyLive { session_name: _ } => true
@@ -2642,7 +2646,7 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
   let decision = continuation_plan(
     obs: Present { value: PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
-      branch: "dispatch/node-a-acd172fe81b806160",
+      branch: "dispatch/rnfx_node-a-acd172fe81b806160",
       standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
       worker_terminal: false,
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
@@ -2946,11 +2950,11 @@ test fn the_belt_addresses_the_attempt_its_spawn_commands_were_built_for() -> Bo
           (addressing.attempt_key == "feedfacefeedface")
             && string_contains(
               s: join(commands.worktree_add.args, separator: "\0"),
-              pattern: join(["\0", dispatch_worktree_path_for_instance(instance: addressing.instance, node_id: addressing.node.node, attempt_key: addressing.attempt_key)], ""),
+              pattern: join(["\0", dispatch_worktree_path_for_instance(instance: addressing.instance, node_id: addressing.node.identity, attempt_key: addressing.attempt_key)], ""),
             )
             && string_contains(
               s: join(fold(commands.attempt_state_prepare, init: [], f: (acc, a) => concat(acc, a.args)), separator: "\0"),
-              pattern: join(["\0", attempt_state_directory_text(instance: addressing.instance, node_id: addressing.node.node, attempt_key: addressing.attempt_key, directory: AttemptDirectoryRoot)], ""),
+              pattern: join(["\0", attempt_state_directory_text(instance: addressing.instance, node_id: addressing.node.identity, attempt_key: addressing.attempt_key, directory: AttemptDirectoryRoot)], ""),
             )
       }
     }
@@ -3277,7 +3281,7 @@ test fn the_seat_ledger_reboot_reconciliation_never_judges_a_non_unit_backed_att
 
 test fn belt_review_round_unreadable_store_never_reads_as_round_zero_and_never_fabricates_an_advance() -> Bool {
   let inst = belt_pub_fresh_instance(tag: "roundfailclosed")
-  let nid = "belt-round-node" as NonEmptyStr as RoadmapNodeId
+  let nid = "rnfx_belt-round-node" as NonEmptyStr as MintedIdentity
   match belt_review_round_of_head(instance: inst, node_id: nid, attempt_key: "round-missing", head: "deadbeef") {
     ReviewRoundUnreadable { detail: _ } => true
     ReviewRoundRead { round: _ } => false
@@ -3327,18 +3331,18 @@ test fn the_continuation_cause_for_an_unreadable_log_is_unreadable_not_malformed
 
 fn never_started_fixture_slot(state: AttemptState) -> AttemptRecord {
   attempt_record_with_state(
-    r: session_attempt_record(node_id: "node-a", attempt_key: "cd172fe81b806160", unit: never_started_fixture_unit, granted: kibibyte(count: 1024), now: 1000),
+    r: session_attempt_record(node_id: "rnfx_node-a", attempt_key: "cd172fe81b806160", unit: never_started_fixture_unit, granted: kibibyte(count: 1024), now: 1000),
     state: state,
   )
 }
 
-data never_started_fixture_unit: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160.service" as NonEmptyStr
+data never_started_fixture_unit: NonEmptyStr = "gunbc-attempt-rnfx_node-a-cd172fe81b806160.service" as NonEmptyStr
 
 fn never_started_fixture_placement(state: AttemptState, grant: SessionGrantReading) -> SessionPlacementObservation {
   SessionPlacementObserved {
     slot: never_started_fixture_slot(state: state),
     grant: grant,
-    returned: SessionReleased { reason: "spawn did not complete", detail: "released gunbc-attempt-node-a-cd172fe81b806160.service on session-memory-srv1 (spawn did not complete)" },
+    returned: SessionReleased { reason: "spawn did not complete", detail: "released gunbc-attempt-rnfx_node-a-cd172fe81b806160.service on session-memory-srv1 (spawn did not complete)" },
   }
 }
 
@@ -3350,7 +3354,7 @@ fn never_started_fixture_continuation_joins(loaded: AttemptUnitObservation, plac
   match continuation_plan(
     obs: Present { value: PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
-      branch: "dispatch/node-a-acd172fe81b806160",
+      branch: "dispatch/rnfx_node-a-acd172fe81b806160",
       worker_terminal: belt_attempt_worker_terminal(provider: ProviderNotStarted, evidence: evidence),
       standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
@@ -3376,7 +3380,7 @@ fn never_started_fixture_closed() -> AttemptState { AttemptTerminal { verdict: A
 test fn a_spawn_that_never_reached_its_unit_is_not_joined_by_the_continuation() -> Bool {
   !never_started_fixture_continuation_joins(
     loaded: AttemptUnitAbsent,
-    placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantNotRecorded { path: "/state/session-placement-node-a-acd172fe81b806160-worker.json" }),
+    placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantNotRecorded { path: "/state/session-placement-rnfx_node-a-acd172fe81b806160-worker.json" }),
   )
 }
 
@@ -3395,11 +3399,11 @@ test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bo
     )
 }
 
-data resume_never_started_unit_0: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160.service" as NonEmptyStr
-data resume_never_started_unit_1: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160-worker-resumed-1.service" as NonEmptyStr
+data resume_never_started_unit_0: NonEmptyStr = "gunbc-attempt-rnfx_node-a-cd172fe81b806160.service" as NonEmptyStr
+data resume_never_started_unit_1: NonEmptyStr = "gunbc-attempt-rnfx_node-a-cd172fe81b806160-worker-resumed-1.service" as NonEmptyStr
 
 fn resume_never_started_base_exit() -> AttemptExitRecordObservation {
-  match attempt_exit_entry_decode(entry_name: "node-a+cd172fe81b806160+worker+d6b66747d3034398802980f850b7c249+exit-code+exited+1") {
+  match attempt_exit_entry_decode(entry_name: "rnfx_node-a+cd172fe81b806160+worker+d6b66747d3034398802980f850b7c249+exit-code+exited+1") {
     AttemptExitEntryDecoded { record } => AttemptExitRecordFound { record: record }
     AttemptExitEntryMalformed { entry_name: _, reason } => AttemptExitRecordUnreadable { reason: reason }
   }
@@ -3431,7 +3435,7 @@ fn resume_never_started_plan_joins(evidence: WorkerProcessEvidence) -> Bool {
   match continuation_plan(
     obs: Present { value: PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
-      branch: "dispatch/node-a-acd172fe81b806160",
+      branch: "dispatch/rnfx_node-a-acd172fe81b806160",
       worker_terminal: belt_attempt_worker_terminal(provider: ProviderRunning { activity: "request pending at round 50" }, evidence: evidence),
       standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },

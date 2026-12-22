@@ -10,6 +10,7 @@ import gunbc.stage0.stage0_emitted_edge_admission {
   Stage0PartitionModuleOwnerOwned,
   stage0_partition_module_owner_package_name
 }
+import gunbc.stage0.stage0_host_shell_modules { stage0_host_shell_modules }
 
 import std.types { List, Map }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -66,6 +67,23 @@ fn stage0_module_is_partition_owned(
     Stage0PartitionModuleOwnerOwned { package_name: _ } => true
     Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => true
   }
+}
+
+fn stage0_partition_owner_packages(
+  module_basename: String,
+  partition_rows: List<Stage0PartitionCrateRow>
+) -> List<String> {
+  fold(
+    partition_rows,
+    init: [],
+    f: fn(acc, row) {
+      if any(xs: row.modules, predicate: fn(m) { m == module_basename }) {
+        concat(acc, [row.package_name])
+      } else {
+        acc
+      }
+    }
+  )
 }
 
 fn stage0_retained_module_file_path(module_basename: String) -> String {
@@ -351,16 +369,9 @@ fn stage0_host_shell_declared_modules(
   declared_modules: List<String>,
   partition_rows: List<Stage0PartitionCrateRow>
 ) -> List<String> {
-  fold(
-    declared_modules,
-    init: [],
-    f: fn(acc, module_basename) {
-      if stage0_module_is_partition_owned(module_basename: module_basename, partition_rows: partition_rows) {
-        acc
-      } else {
-        concat(acc, [module_basename])
-      }
-    }
+  stage0_host_shell_modules(
+    declared_modules: declared_modules,
+    module_bearing_packages: map(xs: partition_rows, f: fn(row) { row.modules })
   )
 }
 
