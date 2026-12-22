@@ -88,12 +88,14 @@ fn array_field(v:JsonValue,key:String) -> List<JsonValue> {
 fn collins_fastening_json_holds(f:JsonValue) -> Bool {
  let locks=array_field(v:f,key:"locks")
  string_field_starts(v:f,key:"form",prefix:"slide-and-lock")
-  && match json_field(obj:f,key:"locator") {FieldRead {value:l}=>string_field_starts(v:l,key:"standing",prefix:"chosen by the operator") && int_field_is(v:l,key:"base_diameter_um",n:9000) && int_field_is(v:l,key:"slant_height_um",n:9000) FieldAbsent=>false FieldMalformed {cause:_}=>false}
-  && number_lexemes(vs:array_field(v:f,key:"underside_protrusion_nm"))==["2500000","3500000"]
-  && string_field_starts(v:f,key:"underside_coverage",prefix:"the socket backplates' protrusion only")
+  && match json_field(obj:f,key:"locator") {FieldRead {value:l}=>string_field_starts(v:l,key:"standing",prefix:"proposed by the operator") && int_field_is(v:l,key:"base_diameter_um",n:9000) && int_field_is(v:l,key:"slant_height_um",n:9000) FieldAbsent=>false FieldMalformed {cause:_}=>false}
+  && number_lexemes(vs:array_field(v:f,key:"underside_protrusion_nm"))==["2250000","2750000"]
+  && string_field_starts(v:f,key:"capture",prefix:"unestablished")
+  && string_field_starts(v:f,key:"underside_coverage",prefix:"the socket backplates are the tallest underside feature")
   && count(locks)==2
-  && all(locks,k=>number_lexemes(vs:array_field(v:k,key:"thread_diameter_nm"))==["2500000","3500000"] && string_field_starts(v:k,key:"position",prefix:"unsurveyed"))
-  && any(locks,k=>string_field_is(v:k,key:"silkscreen",want:"N1")) && any(locks,k=>string_field_is(v:k,key:"silkscreen",want:"N2"))
+  && all(locks,k=>number_lexemes(vs:array_field(v:k,key:"thread_outside_diameter_nm"))==["2500000","3500000"])
+  && any(locks,k=>string_field_is(v:k,key:"silkscreen",want:"N1") && match json_field(obj:k,key:"position") {FieldRead {value:q}=>string_field_starts(v:q,key:"placement",prefix:"a centre offset read from one surveyed edge and a centre-to-corner diagonal") && string_field_starts(v:q,key:"edge_assignment",prefix:"which edge each reading runs from was inferred") && number_lexemes(vs:array_field(v:q,key:"from_left_nm"))==["235088416","239678522"] && number_lexemes(vs:array_field(v:q,key:"from_front_nm"))==["329381250","332968750"] FieldAbsent=>false FieldMalformed {cause:_}=>false})
+  && any(locks,k=>string_field_is(v:k,key:"silkscreen",want:"N2") && match json_field(obj:k,key:"position") {FieldRead {value:q}=>string_field_starts(v:q,key:"placement",prefix:"a centre offset read from each of two surveyed edges") && string_field_starts(v:q,key:"edge_assignment",prefix:"stated by the observer") && number_lexemes(vs:array_field(v:q,key:"from_front_nm"))==["18500000","19500000"] FieldAbsent=>false FieldMalformed {cause:_}=>false})
 }
 test fn collins_review_json_keeps_every_qualification_of_the_survey() -> Bool {
  let v=mounting_reference_json(reference:mt_collins_profile.mounting)
@@ -102,6 +104,7 @@ test fn collins_review_json_keeps_every_qualification_of_the_survey() -> Bool {
  let provenance=match json_field(obj:v,key:"provenance") {FieldRead {value:p}=>string_field_starts(v:p,key:"agent",prefix:"operator") && string_field_starts(v:p,key:"activity",prefix:"manual-tape-ruler-and-micrometer-measurement") && string_field_starts(v:p,key:"entity",prefix:"operator-conversation/mt-collins-board-survey-2026-12-21") FieldAbsent=>false FieldMalformed {cause:_}=>false}
  provenance && collins_fastening_json_holds(f:match json_field(obj:v,key:"fastening") {FieldRead {value:f}=>f FieldAbsent=>JsonNull FieldMalformed {cause:_}=>JsonNull})
   && string_field_starts(v:v,key:"resolution",prefix:"assumed")
+  && count(array_field(v:v,key:"photographs"))==19 && all(array_field(v:v,key:"photographs"),ph=>string_field_starts(v:ph,key:"link",prefix:"drive.google.com/file/d/") && string_field_starts(v:ph,key:"file_name",prefix:"IMG_")) && any(array_field(v:v,key:"photographs"),ph=>string_field_is(v:ph,key:"file_name",want:"IMG_0394.HEIC") && string_field_is(v:ph,key:"sha256",want:"8157008d321584d0e9d8a979d93d5e45810e29522ac01b612d6745ccfd9835cf") && string_field_is(v:ph,key:"link",want:"drive.google.com/file/d/1BosSbW-rbiE_aAAednSCUssVywEzQi4o/view"))
   && count(array_field(v:v,key:"standard_features"))==6 && all(array_field(v:v,key:"standard_features"),f=>string_field_starts(v:f,key:"standing",prefix:"inferred by the assistant at the operator's request") && string_field_starts(v:f,key:"label_assignment",prefix:"which label sits nearest the cutout floor was read from a photograph") && string_field_starts(v:f,key:"placement",prefix:"each column is placed at the reference offset outside its own surveyed wall"))
   && count(array_field(v:v,key:"standard_spacing_checks"))==5
   && count(array_field(v:v,key:"centre_readings"))==1 && all(array_field(v:v,key:"centre_readings"),c=>int_field_is(v:c,key:"distance_hundredths_mm",n:13000) && int_field_is(v:c,key:"cross_offset_bound_um",n:3000) && string_field_is(v:c,key:"from",want:"MH1") && string_field_is(v:c,key:"to",want:"MH8") && string_field_is(v:c,key:"projected_axis",want:"X") && number_lexemes(vs:array_field(v:c,key:"projected_along_axis_nm"))==["129925768","130005000"])

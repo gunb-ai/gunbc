@@ -1,0 +1,67 @@
+module test.claim.mt_collins_board_identity_witness
+
+import std.types { Bool, List, NonEmptyStr, String }
+import std.optional { Absent, Present }
+import extdeps.bmc.ipmitool_observed_output { ipmitool_fru_print_0_mt_collins }
+import product.printed_chassis.mt_collins_board_identity {
+  collins_board_label_2026_12_22, assembly_revision_of, open_obligations_for, collins_open_obligations,
+  CollinsRevisionResolved, CollinsRevisionUnmapped, CollinsRevisionContradictsFru, CollinsBoardLabelReading,
+}
+import product.printed_chassis.cassette_profile { DesignObligation, ExactAssemblyRevision, transplant_obligations }
+import extdeps.ampere.mt_collins_getting_started_guide.board_revisions { MtCollinsDvt, MtCollinsPvt, MtCollinsMp, build_phase_of_revision }
+
+fn with_revision(revision: NonEmptyStr) -> CollinsBoardLabelReading {
+  let v = collins_board_label_2026_12_22.value
+  CollinsBoardLabelReading { assembly_part: v.assembly_part, serial: v.serial, motherboard_revision: revision, label_frame: v.label_frame, pcb_fab_revision: v.pcb_fab_revision, fab_frame: v.fab_frame }
+}
+
+fn keeps_all(os: List<DesignObligation>) -> Bool {
+  count(os) == count(transplant_obligations) && any(os, o => o == ExactAssemblyRevision)
+}
+
+test fn the_ex_label_agrees_with_the_fru_resolves_to_dvt_and_discharges_only_the_revision_obligation() -> Bool {
+  let resolved = match assembly_revision_of(reading: collins_board_label_2026_12_22.value, fru: ipmitool_fru_print_0_mt_collins) {
+    CollinsRevisionResolved { revision: r, phase: p } => (r as String) == "EX" && match p { MtCollinsDvt => true MtCollinsPvt => false MtCollinsMp => false }
+    CollinsRevisionUnmapped { revision: _ } => false
+    CollinsRevisionContradictsFru { revision: _ } => false
+  }
+  let open = collins_open_obligations()
+  resolved
+    && count(open) == count(transplant_obligations) - 1
+    && !any(open, o => o == ExactAssemblyRevision)
+    && all(transplant_obligations, t => t == ExactAssemblyRevision || any(open, o => o == t))
+}
+
+fn phase_code(revision: String) -> String {
+  match build_phase_of_revision(revision: revision) {
+    Present { value: p } => match p { MtCollinsDvt => "dvt" MtCollinsPvt => "pvt" MtCollinsMp => "mp" }
+    Absent => "unmapped"
+  }
+}
+
+test fn the_guide_table_maps_all_six_codes_and_nothing_else() -> Bool {
+  all(["BX", "DX", "EX"], r => phase_code(revision: r) == "dvt")
+    && all(["IX", "KX"], r => phase_code(revision: r) == "pvt")
+    && phase_code(revision: "0B") == "mp"
+    && all(["ZZ", "0C", "OB", ""], r => phase_code(revision: r) == "unmapped")
+}
+
+test fn an_unmapped_revision_or_one_the_fru_contradicts_keeps_every_obligation() -> Bool {
+  let fru_zz = concat(ipmitool_fru_print_0_mt_collins, " Board Extra           : PCBAVer:ZZ\n")
+  let unmapped = match assembly_revision_of(reading: with_revision(revision: "ZZ"), fru: fru_zz) {
+    CollinsRevisionUnmapped { revision: r } => keeps_all(os: open_obligations_for(revision: CollinsRevisionUnmapped { revision: r }))
+    CollinsRevisionResolved { revision: _, phase: _ } => false
+    CollinsRevisionContradictsFru { revision: _ } => false
+  }
+  let contradicted = match assembly_revision_of(reading: with_revision(revision: "IX"), fru: ipmitool_fru_print_0_mt_collins) {
+    CollinsRevisionContradictsFru { revision: r } => keeps_all(os: open_obligations_for(revision: CollinsRevisionContradictsFru { revision: r }))
+    CollinsRevisionResolved { revision: _, phase: _ } => false
+    CollinsRevisionUnmapped { revision: _ } => false
+  }
+  let other_board = match assembly_revision_of(reading: collins_board_label_2026_12_22.value, fru: "Board Serial          : 02030A800TEXFT99Z") {
+    CollinsRevisionContradictsFru { revision: _ } => true
+    CollinsRevisionResolved { revision: _, phase: _ } => false
+    CollinsRevisionUnmapped { revision: _ } => false
+  }
+  unmapped && contradicted && other_board
+}

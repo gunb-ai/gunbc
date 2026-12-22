@@ -1,5 +1,6 @@
 module product.printed_chassis.cassette_profiles
 import std.types {List}
+import product.printed_chassis.mt_collins_board_identity {collins_open_obligations}
 import product.printed_chassis.cassette_profile {CassetteProfile,BoardOutline,BoardOutlineKnown,BoardOutlinePending,RetainPlatformPowerAssembly,IndependentPowerCassette,transplant_obligations,retained_platform_subsystems}
 import product.printed_chassis.board_mechanical_reference {standard_location_reference,fit_confirmation_for,fit_confirmed_location_reference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending,jade_image_mount_reading,BoardMountingReference,MeasuredMountReading,MeasuredMountPoint,MeasuredOutlineEdge,PublishedExtent,KeyholePadRoundEnd,KeyholePadsOnly,FrontLeftBoundingBoxXRightDepthRear}
 import product.printed_chassis.mt_collins_board_survey {collins_board_survey_2026_12_21,collins_board_survey_provenance,centre_readings,guide_correspondence,guide_spacing_checks,collins_ocp_guide_spacing_2026_12_21,collins_ocp_guide_hole_diameter_2026_12_21,hole_assignment,survey_refusal_text,collins_fastening,collins_board_survey_solution,collins_board_survey_standing,CollinsSurveySolution,CollinsSurveySolved,CollinsSurveyRefused,edge_letter,edge_place,edge_position_axis,hole_silkscreen}
@@ -8,6 +9,9 @@ import extdeps.external_authority {CitedToAuthority}
 import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
 import extdeps.ocp.mt_jade.subject {mt_jade_subject_authority_anchor}
 import extdeps.portwell.aptsa_627211_b4 {collins_datasheet_mechanicals}
+import product.printed_chassis.mt_collins_photographs {mt_collins_photographs}
+import product.placement_supply {physical_asset_identity_eq}
+import gunbc.fleet.fleet_asset_identity {mtcollins1_board}
 import extdeps.standards.ocp_nic_3_0 {ocp_nic_3_sff_straddle_guide_reference}
 import extdeps.boards.asrock_rack {asrock_altrad8ud_extent_along_rear_io,asrock_altrad8ud_extent_depth,asrock_altrad8ud_standard_location_roster,extdeps_external_authority_anchor}
 import extdeps.standards.motherboard_mounting_location {MountingLocationId}
@@ -63,15 +67,15 @@ fn collins_mounting() -> BoardMountingReference {
  envelope_width:e.width,envelope_depth:e.depth,
  centre_readings:centre_readings(survey:collins_board_survey_2026_12_21.value),
  standard_features:guide_correspondence(edges:es,g:ocp_nic_3_sff_straddle_guide_reference),
- standard_spacing:guide_spacing_checks(g:ocp_nic_3_sff_straddle_guide_reference,readings:collins_ocp_guide_spacing_2026_12_21.value,observed_diameter:collins_ocp_guide_hole_diameter_2026_12_21.value),
+ photographs:filter(mt_collins_photographs,ph=>physical_asset_identity_eq(a:ph.board,b:mtcollins1_board)),standard_spacing:guide_spacing_checks(g:ocp_nic_3_sff_straddle_guide_reference,readings:collins_ocp_guide_spacing_2026_12_21.value,observed_diameter:collins_ocp_guide_hole_diameter_2026_12_21.value),
  published:[PublishedExtent {source:extdeps.portwell.aptsa_627211_b4.extdeps_external_authority_anchor,width:collins_datasheet_mechanicals.second_board_dimension,depth:collins_datasheet_mechanicals.first_board_dimension}],
- fastening:collins_fastening(),resolution:collins_board_survey_2026_12_21.value.resolution,coverage:KeyholePadsOnly,provenance:collins_board_survey_provenance,standing:collins_board_survey_standing()
+ fastening:collins_fastening(edges:es),resolution:collins_board_survey_2026_12_21.value.resolution,coverage:KeyholePadsOnly,provenance:collins_board_survey_provenance,standing:collins_board_survey_standing()
  }}
  }
 }
 data mt_collins_profile:CassetteProfile = CassetteProfile {
  id:"mt-collins",requested_hardware:"Ampere Mt. Collins board transplant (mtcollins1, measured out of its 1U chassis)",outline:collins_outline(),
  mounting:collins_mounting(),
- power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:transplant_obligations
+ power:RetainPlatformPowerAssembly,retain:retained_platform_subsystems,open:collins_open_obligations()
 }
 data cassette_profiles:List<CassetteProfile> = [altra_profile,h11ssl_i_profile,gh200_p4261_profile,mt_collins_profile,mt_jade_profile]

@@ -5,7 +5,7 @@ import std.list { first_where }
 import std.measure { FiniteByteSize }
 import std.nat { Nat }
 import std.optional { Absent, Present }
-import std.types { Bool, List, NonEmptyStr }
+import std.types { Bool, List, NonEmptyStr, String }
 import v2.std.text { string_eq }
 import product.electrical.connectivity { ComponentInstanceIdentity, component_identity_eq }
 import product.placement_supply { PhysicalAssetIdentity }
@@ -34,10 +34,42 @@ type PhotographOrigin
       atlas_revision: NonEmptyStr,
     }
 
-type StoreLocation {
-  folder_id: NonEmptyStr,
-  folder_name: NonEmptyStr,
-  file_name: NonEmptyStr,
+type StoreLocation
+  = DriveFolderEntry { folder_id: NonEmptyStr, folder_name: NonEmptyStr, file_name: NonEmptyStr }
+  | DriveFileLink { file_id: NonEmptyStr, file_name: NonEmptyStr }
+
+fn store_file_name(s: StoreLocation) -> NonEmptyStr {
+  match s {
+    DriveFolderEntry { folder_id: _, folder_name: _, file_name: f } => f
+    DriveFileLink { file_id: _, file_name: f } => f
+  }
+}
+
+fn store_link(s: StoreLocation) -> String {
+  match s {
+    DriveFolderEntry { folder_id: d, folder_name: _, file_name: _ } => join(["drive.google.com/drive/folders/", d as String], "")
+    DriveFileLink { file_id: f, file_name: _ } => join(["drive.google.com/file/d/", f as String, "/view"], "")
+  }
+}
+
+fn store_folder_is(s: StoreLocation, name: String) -> Bool {
+  match s {
+    DriveFolderEntry { folder_id: _, folder_name: n, file_name: _ } => string_eq(a: n as String, b: name)
+    DriveFileLink { file_id: _, file_name: _ } => false
+  }
+}
+
+fn store_location_eq(a: StoreLocation, b: StoreLocation) -> Bool {
+  match a {
+    DriveFolderEntry { folder_id: ia, folder_name: _, file_name: fa } => match b {
+      DriveFolderEntry { folder_id: ib, folder_name: _, file_name: fb } => string_eq(a: ia as String, b: ib as String) && string_eq(a: fa as String, b: fb as String)
+      DriveFileLink { file_id: _, file_name: _ } => false
+    }
+    DriveFileLink { file_id: ia, file_name: _ } => match b {
+      DriveFolderEntry { folder_id: _, folder_name: _, file_name: _ } => false
+      DriveFileLink { file_id: ib, file_name: _ } => string_eq(a: ia as String, b: ib as String)
+    }
+  }
 }
 
 type Photograph {

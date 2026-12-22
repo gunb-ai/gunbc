@@ -7,7 +7,7 @@ import extdeps.boards.asrock_rack {asrock_altrad8ud_standard_location_correspond
 import extdeps.boards.supermicro_h11ssl {supermicro_h11ssl_standard_location_correspondence}
 import std.measure {micrometer,micrometer_count}
 import std.optional {Present,Absent}
-import product.printed_chassis.cassette_profile {board_grid_tiles,RetainPlatformPowerAssembly,IndependentPowerCassette}
+import product.printed_chassis.cassette_profile {board_grid_tiles,RetainPlatformPowerAssembly,IndependentPowerCassette,ExactAssemblyRevision}
 import product.printed_chassis.cassette_profiles {cassette_profiles,altra_profile,h11ssl_i_profile,gh200_p4261_profile,mt_jade_profile,mt_collins_profile}
 import product.printed_chassis.board_mechanical_reference {StandardLocationReference,ImageLocationReference,MeasuredLocationReference,MountingReferencePending,confirm_holes_present_by_fit,fit_confirmed_location_reference,FitConfirmedRoster,FitConfirmedRosterReady,FitBaseRosterRefused,FitContradictsRoster,FitRecordDrifted,fit_confirmation_for}
 import product.printed_chassis.fit_observations {altra_fit_gauge_set_fit,AltraFitGaugeSetProposition,FittedGauge}
@@ -26,7 +26,7 @@ test fn jade_requires_segmentation_and_invalid_bed_refuses() -> Bool {
  tiles && invalid
 }
 test fn transplant_projects_retain_platform_power_and_open_obligations() -> Bool {
- count(cassette_profiles)==5 && all(filter(cassette_profiles,p=>p.id!="altrad8ud" && p.id!="h11ssl-i"),p=>count(p.open)==12 && count(p.retain)==8 && match p.power {RetainPlatformPowerAssembly=>true IndependentPowerCassette=>false})
+ count(cassette_profiles)==5 && all(filter(cassette_profiles,p=>p.id!="altrad8ud" && p.id!="h11ssl-i"),p=>count(p.retain)==8 && match p.power {RetainPlatformPowerAssembly=>true IndependentPowerCassette=>false}) && all(filter(cassette_profiles,p=>p.id!="altrad8ud" && p.id!="h11ssl-i" && p.id!="mt-collins"),p=>count(p.open)==12 && any(p.open,o=>o==ExactAssemblyRevision)) && all(filter(cassette_profiles,p=>p.id=="mt-collins"),p=>count(p.open)==11 && !any(p.open,o=>o==ExactAssemblyRevision))
 }
 fn refused(r:BoardStandardLocationRoster?) -> Bool {match r {Absent=>true Present {value:_}=>false}}
 fn admits(s:BoardLocationStanding) -> Bool {match standoff_placement(standing:s) {StandoffAdmitted=>true StandoffProhibited {cause:_}=>false}}

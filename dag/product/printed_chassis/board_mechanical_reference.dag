@@ -4,6 +4,7 @@ import std.nat {Nat}
 import std.measure {Micrometer,micrometer_count}
 import product.printed_chassis.fit_observations {FittedGauge,AltraFitGaugeSetProposition}
 import std.claim_evidence {EvidenceProvenance}
+import product.electrical.photograph {Photograph,store_file_name,store_link}
 import extdeps.external_authority {ExternalAuthority,CitedFigureStanding,CitedToAuthority,TranscribedUncited,ObservedByReceipt,observed_receipt_ref}
 import extdeps.uri {uri_wire}
 import extdeps.ocp.mt_jade.platform {mt_jade_motherboard_mechanical}
@@ -32,12 +33,14 @@ type ImageMountReading {
 type SpanAssignmentStanding = SpanStatedByOperator | SpanPairOrderInferredFromPhotograph
 type ReadingResolutionStanding = | ResolutionAssumedFromStatedUnit
 type MeasuredMountKind = | KeyholePadRoundEnd
-type MountLocatorStanding = | ConeFormChosenByOperator
-type LockScrewPosition = | LockScrewPositionUnsurveyed
-type UndersideReliefCoverage = | BackplateProtrusionOnly
+type MountLocatorStanding = | ConeLocatorProposedByOperator
+type BoardCaptureStanding = | CaptureAgainstLiftUnestablished
+type LockScrewPlacement = PlacedFromTwoEdgeOffsets | PlacedFromEdgeOffsetAndCornerDiagonal
+type LockScrewPosition = | LockScrewPositionFromSurveyedEdges {placement:LockScrewPlacement,assignment:SpanAssignmentStanding,from_left_low_nm:Int,from_left_high_nm:Int,from_front_low_nm:Int,from_front_high_nm:Int}
+type UndersideReliefCoverage = | BackplatesTallestPerOperator
 type MeasuredLockScrew {silkscreen:NonEmptyStr,thread_diameter_low_nm:Int,thread_diameter_high_nm:Int,position:LockScrewPosition}
 type MeasuredMountFastening = | KeyholeLocatorsWithLockScrews {
- locator:MountLocatorStanding,cone_base_diameter:Micrometer,cone_slant_height:Micrometer,
+ locator:MountLocatorStanding,capture:BoardCaptureStanding,cone_base_diameter:Micrometer,cone_slant_height:Micrometer,
  underside_protrusion_low_nm:Int,underside_protrusion_high_nm:Int,underside_coverage:UndersideReliefCoverage,
  locks:List<MeasuredLockScrew>
 }
@@ -61,7 +64,7 @@ type MeasuredCentreReading {from:NonEmptyStr,to:NonEmptyStr,along_axis:NonEmptyS
 type MeasuredMountReading {
  datum:RasterDatum,edges:List<MeasuredOutlineEdge>,points:List<MeasuredMountPoint>,
  envelope_width:Micrometer,envelope_depth:Micrometer,
- published:List<PublishedExtent>,centre_readings:List<MeasuredCentreReading>,standard_features:List<StandardFeatureCorrespondence>,standard_spacing:List<StandardSpacingCheck>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,provenance:EvidenceProvenance,standing:CitedFigureStanding
+ published:List<PublishedExtent>,centre_readings:List<MeasuredCentreReading>,standard_features:List<StandardFeatureCorrespondence>,standard_spacing:List<StandardSpacingCheck>,photographs:List<Photograph>,fastening:MeasuredMountFastening,resolution:ReadingResolutionStanding,coverage:MeasuredMountCoverage,provenance:EvidenceProvenance,standing:CitedFigureStanding
 }
 type BoardMountingReference
  = StandardLocationReference {roster:BoardStandardLocationRoster}
@@ -165,18 +168,23 @@ fn standard_location_label(id:MountingLocationId) -> String {
 }
 fn measured_fastening_json(f:MeasuredMountFastening) -> JsonValue {
  match f {
- KeyholeLocatorsWithLockScrews {locator:l,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks}=>json_object(members:[
+ KeyholeLocatorsWithLockScrews {locator:l,capture:cap,cone_base_diameter:b,cone_slant_height:h,underside_protrusion_low_nm:ul,underside_protrusion_high_nm:uh,underside_coverage:c,locks:ks}=>json_object(members:[
  json_kv(key:"form",value:json_string(s:"slide-and-lock: each keyhole drops over a locator and slides to its narrow end, then lock screws stop it sliding back")),
  json_kv(key:"locator",value:json_object(members:[
-  json_kv(key:"standing",value:json_string(s:match l {ConeFormChosenByOperator=>"chosen by the operator: a cone centred on each keyhole's round end, its tip entering the slot and its body seating in the round end"})),
+  json_kv(key:"standing",value:json_string(s:match l {ConeLocatorProposedByOperator=>"proposed by the operator: a cone centred on each keyhole's round end, its tip entering the slot and its body seating in the round end"})),
   json_kv(key:"base_diameter_um",value:json_int(n:micrometer_count(m:b))),
   json_kv(key:"slant_height_um",value:json_int(n:micrometer_count(m:h)))])),
+ json_kv(key:"capture",value:json_string(s:match cap {CaptureAgainstLiftUnestablished=>"unestablished: a cone locates the board but has no head to hold it against lifting, and the lock screws' carrying capacity is not shown; the chassis's original headed studs are the reference until measured"})),
  json_kv(key:"underside_protrusion_nm",value:json_array(elements:[json_int(n:ul),json_int(n:uh)])),
- json_kv(key:"underside_coverage",value:json_string(s:match c {BackplateProtrusionOnly=>"the socket backplates' protrusion only; screw heads and other underside relief are not read"})),
+ json_kv(key:"underside_coverage",value:json_string(s:match c {BackplatesTallestPerOperator=>"the socket backplates are the tallest underside feature, as the observer stated; only the backplates were measured"})),
  json_kv(key:"locks",value:json_array(elements:map(ks,k=>json_object(members:[
   json_kv(key:"silkscreen",value:json_string(s:k.silkscreen)),
-  json_kv(key:"thread_diameter_nm",value:json_array(elements:[json_int(n:k.thread_diameter_low_nm),json_int(n:k.thread_diameter_high_nm)])),
-  json_kv(key:"position",value:json_string(s:match k.position {LockScrewPositionUnsurveyed=>"unsurveyed: no offset from a surveyed edge is read yet"}))]))))])
+  json_kv(key:"thread_outside_diameter_nm",value:json_array(elements:[json_int(n:k.thread_diameter_low_nm),json_int(n:k.thread_diameter_high_nm)])),
+  json_kv(key:"position",value:match k.position {LockScrewPositionFromSurveyedEdges {placement:pl,assignment:a,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>json_object(members:[
+   json_kv(key:"placement",value:json_string(s:match pl {PlacedFromTwoEdgeOffsets=>"a centre offset read from each of two surveyed edges" PlacedFromEdgeOffsetAndCornerDiagonal=>"a centre offset read from one surveyed edge and a centre-to-corner diagonal, the other leg derived from the two"})),
+   json_kv(key:"edge_assignment",value:json_string(s:match a {SpanStatedByOperator=>"stated by the observer" SpanPairOrderInferredFromPhotograph=>"which edge each reading runs from was inferred from a photograph"})),
+   json_kv(key:"from_left_nm",value:json_array(elements:[json_int(n:xl),json_int(n:xh)])),
+   json_kv(key:"from_front_nm",value:json_array(elements:[json_int(n:yl),json_int(n:yh)]))])})]))))])
  }
 }
 fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
@@ -197,6 +205,7 @@ fn mounting_reference_json(reference:BoardMountingReference) -> JsonValue {
  json_kv(key:"provenance",value:json_object(members:[json_kv(key:"entity",value:json_string(s:r.provenance.entity as String)),json_kv(key:"activity",value:json_string(s:r.provenance.activity as String)),json_kv(key:"agent",value:json_string(s:r.provenance.agent as String))])),
  json_kv(key:"datum",value:json_string(s:match r.datum {FrontLeftBoundingBoxXRightDepthRear {}=>"Front-left corner of the measured outline's bounding box; X right from the left edge, depth rearward from the front edge."})),
  json_kv(key:"fastening",value:measured_fastening_json(f:r.fastening)),
+ json_kv(key:"photographs",value:json_array(elements:map(r.photographs,ph=>json_object(members:[json_kv(key:"file_name",value:json_string(s:store_file_name(s:ph.store) as String)),json_kv(key:"sha256",value:json_string(s:ph.content.hex as String)),json_kv(key:"link",value:json_string(s:store_link(s:ph.store)))])))),
  json_kv(key:"coverage",value:json_string(s:match r.coverage {KeyholePadsOnly=>"keyhole pads only; square pads, riser holes and threaded standoffs are not measured"})),
  json_kv(key:"resolution",value:json_string(s:match r.resolution {ResolutionAssumedFromStatedUnit=>"assumed: each reading good to half its stated unit (tape 1/32 in, ruler 0.5 mm or 0.25 mm, micrometer 0.005 mm; a flush statement to 0.5 mm); instrument accuracy and centring error are not established; not stated by the observer"})),
  json_kv(key:"envelope_um",value:json_array(elements:[json_int(n:micrometer_count(m:r.envelope_width)),json_int(n:micrometer_count(m:r.envelope_depth))])),

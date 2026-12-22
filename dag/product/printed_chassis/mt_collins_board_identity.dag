@@ -1,0 +1,66 @@
+module product.printed_chassis.mt_collins_board_identity
+
+import std.types { List, NonEmptyStr, String }
+import std.algebra { string_contains }
+import extdeps.bmc.ipmitool_observed_output { ipmitool_fru_print_0_mt_collins }
+import std.optional { Absent, Present }
+import std.claim_evidence { RecordedFact }
+import product.electrical.photograph { Photograph }
+import product.printed_chassis.mt_collins_photographs { collins_photo_img_0385, collins_photo_img_0388 }
+import product.printed_chassis.cassette_profile { DesignObligation, ExactAssemblyRevision, transplant_obligations }
+import extdeps.ampere.mt_collins_getting_started_guide.board_revisions { MtCollinsBuildPhase, build_phase_of_revision }
+
+type CollinsBoardLabelReading {
+  assembly_part: NonEmptyStr
+  serial: NonEmptyStr
+  motherboard_revision: NonEmptyStr
+  label_frame: Photograph
+  pcb_fab_revision: NonEmptyStr
+  fab_frame: Photograph
+}
+
+data collins_board_label_2026_12_22: RecordedFact<CollinsBoardLabelReading> = RecordedFact {
+  id: "mt-collins-board-label-2026-12-22",
+  value: CollinsBoardLabelReading {
+    assembly_part: "02030A800-600-G",
+    serial: "02030A800TEXFT02L",
+    motherboard_revision: "EX",
+    label_frame: collins_photo_img_0385,
+    pcb_fab_revision: "0C",
+    fab_frame: collins_photo_img_0388,
+  },
+}
+
+type CollinsAssemblyRevision
+  = CollinsRevisionResolved { revision: NonEmptyStr, phase: MtCollinsBuildPhase }
+  | CollinsRevisionUnmapped { revision: NonEmptyStr }
+  | CollinsRevisionContradictsFru { revision: NonEmptyStr }
+
+fn fru_agrees(reading: CollinsBoardLabelReading, fru: String) -> Bool {
+  string_contains(s: fru, pattern: concat("Board Serial          : ", reading.serial as String))
+    && string_contains(s: fru, pattern: concat("Board Part Number     : ", reading.assembly_part as String))
+    && string_contains(s: fru, pattern: concat("PCBAVer:", reading.motherboard_revision as String))
+}
+
+fn assembly_revision_of(reading: CollinsBoardLabelReading, fru: String) -> CollinsAssemblyRevision {
+  if !fru_agrees(reading: reading, fru: fru) {
+    CollinsRevisionContradictsFru { revision: reading.motherboard_revision }
+  } else {
+    match build_phase_of_revision(revision: reading.motherboard_revision as String) {
+      Present { value: p } => CollinsRevisionResolved { revision: reading.motherboard_revision, phase: p }
+      Absent => CollinsRevisionUnmapped { revision: reading.motherboard_revision }
+    }
+  }
+}
+
+fn open_obligations_for(revision: CollinsAssemblyRevision) -> List<DesignObligation> {
+  match revision {
+    CollinsRevisionResolved { revision: _, phase: _ } => filter(transplant_obligations, o => o != ExactAssemblyRevision)
+    CollinsRevisionUnmapped { revision: _ } => transplant_obligations
+    CollinsRevisionContradictsFru { revision: _ } => transplant_obligations
+  }
+}
+
+fn collins_open_obligations() -> List<DesignObligation> {
+  open_obligations_for(revision: assembly_revision_of(reading: collins_board_label_2026_12_22.value, fru: ipmitool_fru_print_0_mt_collins))
+}

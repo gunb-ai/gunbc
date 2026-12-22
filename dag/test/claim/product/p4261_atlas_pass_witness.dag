@@ -49,7 +49,7 @@ import product.p4261.e1_candidate_source { same_candidate }
 import product.p4261.e1_b { p4261_e1_layout }
 import product.p4261.e1_body_sightings { BodySighting, e1_body_sightings }
 import product.p4261.e1_photographs { e1_photographs }
-import product.electrical.photograph { CitationVerdict, Checkable, Broken, citation_verdict, cite, photograph_in_store, same_boxed_frame }
+import product.electrical.photograph { CitationVerdict, Checkable, Broken, citation_verdict, cite, photograph_in_store, same_boxed_frame, store_file_name }
 import product.electrical.continuity { OperatorPhotograph }
 import gunbc.fleet.fleet_asset_identity { p4261_e1_b }
 
@@ -486,7 +486,7 @@ fn frame_is_held(s: LabelSighting) -> Bool {
     InStore { content: content, region: _ } =>
       match photograph_in_store(store: e1_photographs, content: content) {
         Present { value: p } =>
-          string_eq(a: p.store.file_name as String, b: s.file_name as String)
+          string_eq(a: store_file_name(s: p.store) as String, b: s.file_name as String)
         Absent { } => false
       }
     BytesNotInStore { taken_on: _, locator: _, obligation: _ } => false

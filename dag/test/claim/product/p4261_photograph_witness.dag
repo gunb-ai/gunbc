@@ -9,6 +9,9 @@ import std.types { Bool, List, NonEmptyStr, String }
 import product.electrical.connectivity { ComponentInstanceIdentity }
 import product.electrical.continuity { OperatorPhotograph }
 import product.electrical.photograph {
+  store_file_name,
+  store_folder_is,
+  store_location_eq,
   AndonstarMicroscopeScreen,
   AndonstarSdCardSensor,
   CaptureDevice,
@@ -29,7 +32,7 @@ import product.electrical.photograph {
   PhotographCitation,
   PhotographSurface,
   PixelRegion,
-  StoreLocation,
+  DriveFolderEntry,
   SurfaceUnrecorded,
   TopSurface,
   Broken,
@@ -150,14 +153,14 @@ fn same_name_two_frames(board: PhysicalAssetIdentity) -> List<Photograph> {
     board: board,
     origin: CapturedFrame { surface: TopSurface, capture: AndonstarMicroscopeScreen, taken_on: CapturedOn { on: "2026-11-02" } },
     bytes: finite_byte_size(count: positive_measure_count(predecessor: 99999)),
-    store: StoreLocation { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
+    store: DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
   },
   Photograph {
     content: Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as Sha256DigestHex },
     board: board,
     origin: CapturedFrame { surface: TopSurface, capture: AndonstarMicroscopeScreen, taken_on: CapturedOn { on: "2026-11-02" } },
     bytes: finite_byte_size(count: positive_measure_count(predecessor: 100199)),
-    store: StoreLocation { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
+    store: DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
   }]
 }
 
@@ -345,7 +348,7 @@ test fn the_store_holds_the_atlas_receipts() -> Bool {
     && count(frames_with_a_silent_device(store: held)) == 55
     && match e1_photograph(manifest_first_top_frame) {
       Present { value } => finite_byte_size_count(size: value.bytes) == 2108657
-        && (value.store.folder_name as String) == "E1/photos_top"
+        && store_folder_is(s: value.store, name: "E1/photos_top")
       Absent => false
     }
 }
@@ -393,7 +396,7 @@ test fn identity_is_the_bytes_and_not_the_file_name() -> Bool {
   let a = Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as Sha256DigestHex }
   let b = Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as Sha256DigestHex }
   let frames = same_name_two_frames(p4261_e1_layout.asset)
-  count(distinct_by_key(frames, p => p.store.file_name as String)) == 1
+  count(distinct_by_key(frames, p => store_file_name(s: p.store) as String)) == 1
     && count(distinct_by_key(frames, p => p.content.hex as String)) == 2
     && !content_hash_eq_cryptographic(left: a, right: b)
     && match photograph_in_store(store: frames, content: a) {
@@ -603,8 +606,7 @@ test fn a_frame_the_board_cites_is_a_frame_somebody_can_open() -> Bool {
     Absent => false
     Present { value: frame } => match e1_photograph(frame.content) {
       Present { value: found } =>
-        (found.store.folder_id as String) == (frame.store.folder_id as String)
-          && (found.store.file_name as String) == (frame.store.file_name as String)
+        store_location_eq(a: found.store, b: frame.store)
           && finite_byte_size_count(size: found.bytes) == finite_byte_size_count(size: frame.bytes)
       Absent => false
     }

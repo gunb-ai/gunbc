@@ -16,7 +16,7 @@ import std.claim_evidence { RecordedFact, EvidenceProvenance }
 import extdeps.units.nist_sp811 { nanometres_per_inch }
 import extdeps.standards.ocp_nic_3_0 { OcpNic3BaseboardGuideReference, ocp_nic_3_0_cad_0v91_authority }
 import extdeps.external_authority { CitedFigureStanding, ObservedByReceipt, observed_receipt }
-import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceInferredDespiteUnexplainedOffset, LabelRowOrderInferredFromPhotograph, OffsetFromEachSurveyedWall, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit, MeasuredMountFastening, KeyholeLocatorsWithLockScrews, ConeFormChosenByOperator, BackplateProtrusionOnly, MeasuredLockScrew, LockScrewPositionUnsurveyed }
+import product.printed_chassis.board_mechanical_reference { MeasuredCentreReading, StandardFeatureCorrespondence, StandardSpacingCheck, CorrespondenceInferredDespiteUnexplainedOffset, LabelRowOrderInferredFromPhotograph, OffsetFromEachSurveyedWall, SpanAssignmentStanding, SpanStatedByOperator, SpanPairOrderInferredFromPhotograph, ReadingResolutionStanding, ResolutionAssumedFromStatedUnit, MeasuredMountFastening, KeyholeLocatorsWithLockScrews, ConeLocatorProposedByOperator, CaptureAgainstLiftUnestablished, BackplatesTallestPerOperator, MeasuredLockScrew, LockScrewPosition, LockScrewPositionFromSurveyedEdges, LockScrewPlacement, PlacedFromTwoEdgeOffsets, PlacedFromEdgeOffsetAndCornerDiagonal }
 
 type CollinsBoardEdge
   = CollinsEdgeA | CollinsEdgeB | CollinsEdgeC | CollinsEdgeD | CollinsEdgeE
@@ -632,7 +632,7 @@ data collins_ocp_guide_hole_diameter_2026_12_21: RecordedFact<LengthReading> = R
 
 data collins_backplate_protrusion_2026_12_22: RecordedFact<LengthReading> = RecordedFact {
   id: "mt-collins-backplate-protrusion-2026-12-22",
-  value: RulerMillimetres { millimetres: 3 },
+  value: RulerHalfMillimetres { half_millimetres: 5 },
 }
 
 data collins_lock_screw_thread_diameter_2026_12_22: RecordedFact<LengthReading> = RecordedFact {
@@ -640,7 +640,29 @@ data collins_lock_screw_thread_diameter_2026_12_22: RecordedFact<LengthReading> 
   value: RulerMillimetres { millimetres: 3 },
 }
 
-data collins_lock_screw_silkscreens: List<NonEmptyStr> = ["N1", "N2"]
+type EdgeSense = TowardGreater | TowardLesser
+
+type LockScrewReading
+  = LockFromTwoEdges { silkscreen: NonEmptyStr, x_edge: CollinsBoardEdge, x_reading: LengthReading, x_sense: EdgeSense, y_edge: CollinsBoardEdge, y_reading: LengthReading, y_sense: EdgeSense, assignment: SpanAssignmentStanding }
+  | LockFromEdgeAndCornerDiagonal { silkscreen: NonEmptyStr, y_edge: CollinsBoardEdge, y_reading: LengthReading, y_sense: EdgeSense, corner_x_edge: CollinsBoardEdge, diagonal: LengthReading, x_sense: EdgeSense, assignment: SpanAssignmentStanding }
+
+data collins_lock_screws_2026_12_22: RecordedFact<List<LockScrewReading>> = RecordedFact {
+  id: "mt-collins-lock-screws-2026-12-22",
+  value: [
+    LockFromEdgeAndCornerDiagonal {
+      silkscreen: "N1",
+      y_edge: CollinsEdgeE, y_reading: RulerMillimetres { millimetres: 65 }, y_sense: TowardLesser,
+      corner_x_edge: CollinsEdgeD, diagonal: RulerMillimetres { millimetres: 75 }, x_sense: TowardLesser,
+      assignment: SpanPairOrderInferredFromPhotograph,
+    },
+    LockFromTwoEdges {
+      silkscreen: "N2",
+      x_edge: CollinsEdgeB, x_reading: TapeInchSixteenths { sixteenths: 132 }, x_sense: TowardLesser,
+      y_edge: CollinsEdgeA, y_reading: RulerMillimetres { millimetres: 19 }, y_sense: TowardGreater,
+      assignment: SpanStatedByOperator,
+    },
+  ],
+}
 
 data collins_locator_cone_base_diameter: Micrometer = micrometer(count: 9000)
 
@@ -650,22 +672,83 @@ fn reading_low_nm(r: LengthReading) -> Int { reading_nanometres(r: r) - (reading
 
 fn reading_high_nm(r: LengthReading) -> Int { reading_nanometres(r: r) + (reading_half_width_nanometres(r: r) as Int) }
 
-fn collins_fastening() -> MeasuredMountFastening {
-  let underside = collins_backplate_protrusion_2026_12_22.value
+fn isqrt_floor(n: Int) -> Int {
+  if n <= 0 { 0 } else {
+    fold([134217728, 67108864, 33554432, 16777216, 8388608, 4194304, 2097152, 1048576, 524288, 262144, 131072, 65536, 32768, 16384, 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1], init: 0, f: (r, b) => if (r + b) * (r + b) <= n { r + b } else { r })
+  }
+}
+
+fn isqrt_ceil(n: Int) -> Int {
+  let r = isqrt_floor(n: n)
+  if r * r < n { r + 1 } else { r }
+}
+
+fn offset_from(edge: SurveyedInterval, low: Int, high: Int, sense: EdgeSense) -> SurveyedInterval {
+  match sense {
+    TowardGreater => SurveyedInterval { low_nm: edge.low_nm + low, high_nm: edge.high_nm + high }
+    TowardLesser => SurveyedInterval { low_nm: edge.low_nm - high, high_nm: edge.high_nm - low }
+  }
+}
+
+fn diagonal_leg_low(perpendicular: LengthReading, diagonal: LengthReading) -> Int {
+  let d = reading_low_nm(r: diagonal)
+  let p = reading_high_nm(r: perpendicular)
+  isqrt_floor(n: d * d - p * p)
+}
+
+fn diagonal_leg_high(perpendicular: LengthReading, diagonal: LengthReading) -> Int {
+  let d = reading_high_nm(r: diagonal)
+  let p = reading_low_nm(r: perpendicular)
+  isqrt_ceil(n: d * d - p * p)
+}
+
+fn lock_position(x: SurveyedInterval, y: SurveyedInterval, placement: LockScrewPlacement, assignment: SpanAssignmentStanding) -> LockScrewPosition {
+  LockScrewPositionFromSurveyedEdges { placement: placement, assignment: assignment, from_left_low_nm: x.low_nm, from_left_high_nm: x.high_nm, from_front_low_nm: y.low_nm, from_front_high_nm: y.high_nm }
+}
+
+fn lock_screw(silkscreen: NonEmptyStr, position: LockScrewPosition) -> MeasuredLockScrew {
   let thread = collins_lock_screw_thread_diameter_2026_12_22.value
+  MeasuredLockScrew { silkscreen: silkscreen, thread_diameter_low_nm: reading_low_nm(r: thread), thread_diameter_high_nm: reading_high_nm(r: thread), position: position }
+}
+
+fn placed_lock(edges: List<SurveyedEdge>, r: LockScrewReading) -> List<MeasuredLockScrew> {
+  match r {
+    LockFromTwoEdges { silkscreen: n, x_edge: xe, x_reading: xr, x_sense: xs, y_edge: ye, y_reading: yr, y_sense: ys, assignment: a } =>
+      match edge_interval(edges: edges, e: xe) {
+        Absent => []
+        Present { value: xi } => match edge_interval(edges: edges, e: ye) {
+          Absent => []
+          Present { value: yi } => [lock_screw(silkscreen: n, position: lock_position(
+            x: offset_from(edge: xi, low: reading_low_nm(r: xr), high: reading_high_nm(r: xr), sense: xs),
+            y: offset_from(edge: yi, low: reading_low_nm(r: yr), high: reading_high_nm(r: yr), sense: ys),
+            placement: PlacedFromTwoEdgeOffsets, assignment: a))]
+        }
+      }
+    LockFromEdgeAndCornerDiagonal { silkscreen: n, y_edge: ye, y_reading: yr, y_sense: ys, corner_x_edge: xe, diagonal: d, x_sense: xs, assignment: a } =>
+      match edge_interval(edges: edges, e: xe) {
+        Absent => []
+        Present { value: xi } => match edge_interval(edges: edges, e: ye) {
+          Absent => []
+          Present { value: yi } => [lock_screw(silkscreen: n, position: lock_position(
+            x: offset_from(edge: xi, low: diagonal_leg_low(perpendicular: yr, diagonal: d), high: diagonal_leg_high(perpendicular: yr, diagonal: d), sense: xs),
+            y: offset_from(edge: yi, low: reading_low_nm(r: yr), high: reading_high_nm(r: yr), sense: ys),
+            placement: PlacedFromEdgeOffsetAndCornerDiagonal, assignment: a))]
+        }
+      }
+  }
+}
+
+fn collins_fastening(edges: List<SurveyedEdge>) -> MeasuredMountFastening {
+  let underside = collins_backplate_protrusion_2026_12_22.value
   KeyholeLocatorsWithLockScrews {
-    locator: ConeFormChosenByOperator,
+    locator: ConeLocatorProposedByOperator,
+    capture: CaptureAgainstLiftUnestablished,
     cone_base_diameter: collins_locator_cone_base_diameter,
     cone_slant_height: collins_locator_cone_slant_height,
     underside_protrusion_low_nm: reading_low_nm(r: underside),
     underside_protrusion_high_nm: reading_high_nm(r: underside),
-    underside_coverage: BackplateProtrusionOnly,
-    locks: map(collins_lock_screw_silkscreens, n => MeasuredLockScrew {
-      silkscreen: n,
-      thread_diameter_low_nm: reading_low_nm(r: thread),
-      thread_diameter_high_nm: reading_high_nm(r: thread),
-      position: LockScrewPositionUnsurveyed,
-    }),
+    underside_coverage: BackplatesTallestPerOperator,
+    locks: flat_map(collins_lock_screws_2026_12_22.value, r => placed_lock(edges: edges, r: r)),
   }
 }
 
