@@ -8,7 +8,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_append, list_snoc_item, Equal, Greater, Less, Ordering, fold_list, fold_list_right, is_empty, length, list_tail, empty_map, list_at_optional, map_insert, map_lookup, concat_roster_signature, count_roster_signature, list_map }
 import v2.std.text { String, string_replace, Char }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, CorrectionNotModeled, Diagnostic, Diagnostics, ExternalContractUnknown, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_merge, diagnostics_singleton, node_locus, outcome_accepted, outcome_rejected, invariant_port_locus, rejected_with_pending, None, outcome_with_diagnostics }
+import v2.std.diagnostic { Accepted, CorrectionNotModeled, Diagnostic, Diagnostics, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_merge, diagnostics_singleton, node_locus, outcome_accepted, outcome_rejected, invariant_port_locus, rejected_with_pending, None, outcome_with_diagnostics }
 import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
 import v2.std.compilers.lexing { AnnotationRule, KeywordPattern, LexPattern, LexRule, LexRules, LexicalPhrase, LiteralPattern, ModeledLexRules, TokenRule, ModeTransitionTokenRule, NotFollowedByPattern, lex_rule_set_matching_rules, lex_rule_token_class_optional, TriviaRule, VoidLexRules, CharClassPattern, CharPattern, ChoicePattern, DelimitedPattern, EmptyPattern, OneOrMorePattern, OptionalPattern, RepeatPattern, SequencePattern }
 import v2.std.find_witness { CandidateSet, PreservationPredicate, UniqueOnly, find_witness }
@@ -26,7 +26,7 @@ import std.integer { int_to_decimal_string }
 import v2.std.fold_assembly { node_list_from_node }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, UriScheme, uri_scheme_inhabitants }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.decl_ref { DeclarationRef, DeclField, NamedField, WholeDeclaration, TypeParameter, decl_field_ref, decl_ref, declaration_ref_eq }
 import v2.std.primitive_contract_ref { primitive_contract_declaration_ref, primitive_contract_qualified_name }
 
 
@@ -1482,16 +1482,10 @@ type OrderingPredicate
   | IsGreater
   | IsGreaterOrEqual
 
-type EqualityPredicate
-  = IsEqual
-  | IsNotEqual
-
-type CanonicalOperation
-  = AlgebraPrimitive { algebra_field: Symbol }
-  | AlgebraInverseCompose { binary_field: Symbol, inverse_field: Symbol }
-  | OrderingComparison { compare_field: Symbol, predicate: OrderingPredicate }
-  | EqualityComparison { eq_field: Symbol, predicate: EqualityPredicate }
-  | CoercionCrossing { homomorphism_rule: Symbol }
+type CanonicalOperation {
+  declaration: DeclarationRef
+  accepted_orderings: Optional<OrderingPredicate>
+}
 
 fn ordering_predicate_accepts(predicate: OrderingPredicate) -> List<Ordering> {
   match predicate {
@@ -1502,77 +1496,136 @@ fn ordering_predicate_accepts(predicate: OrderingPredicate) -> List<Ordering> {
   }
 }
 
-fn equality_predicate_accepts(predicate: EqualityPredicate) -> Bool {
-  match predicate {
-    IsEqual => true
-    IsNotEqual => false
+fn canonical_operation_orderings_equal(
+  left: Optional<OrderingPredicate>,
+  right: Optional<OrderingPredicate>
+) -> Bool {
+  match left {
+    Present { value: lp } =>
+      match right {
+        Present { value: rp } => ordering_predicate_equal(left: lp, right: rp)
+        Absent => false
+      }
+    Absent =>
+      match right {
+        Present { value: _ } => false
+        Absent => true
+      }
+  }
+}
+
+fn canonical_operation_of_field(
+  module_path: String,
+  decl_name: String,
+  field_name: String
+) -> CanonicalOperation {
+  CanonicalOperation {
+    declaration: decl_field_ref(
+      module_path: module_path,
+      decl_name: decl_name,
+      field_name: field_name
+    ),
+    accepted_orderings: optional_absent()
+  }
+}
+
+fn canonical_operation_comparing(
+  module_path: String,
+  decl_name: String,
+  field_name: String,
+  predicate: OrderingPredicate
+) -> CanonicalOperation {
+  CanonicalOperation {
+    declaration: decl_field_ref(
+      module_path: module_path,
+      decl_name: decl_name,
+      field_name: field_name
+    ),
+    accepted_orderings: optional_present(value: predicate)
   }
 }
 
 fn canonical_operation_op_add() -> CanonicalOperation {
-  AlgebraPrimitive { algebra_field: ^ring_field_add }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "Ring", field_name: "add")
 }
 
 fn canonical_operation_op_mul() -> CanonicalOperation {
-  AlgebraPrimitive { algebra_field: ^ring_field_mul }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "Ring", field_name: "mul")
 }
 
 fn canonical_operation_op_negate() -> CanonicalOperation {
-  AlgebraPrimitive { algebra_field: ^group_field_inverse }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "Ring", field_name: "negate")
 }
 
 fn canonical_operation_op_and() -> CanonicalOperation {
-  AlgebraPrimitive { algebra_field: ^lattice_field_meet }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "Lattice", field_name: "meet")
 }
 
 fn canonical_operation_op_or() -> CanonicalOperation {
-  AlgebraPrimitive { algebra_field: ^lattice_field_join }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "Lattice", field_name: "join")
 }
 
 fn canonical_operation_op_not() -> CanonicalOperation {
-  AlgebraPrimitive { algebra_field: ^boolean_algebra_field_complement }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "BooleanAlgebra", field_name: "complement")
 }
 
 fn canonical_operation_op_sub() -> CanonicalOperation {
-  AlgebraInverseCompose {
-    binary_field: ^ring_field_add,
-    inverse_field: ^group_field_inverse
-  }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "OrderedRing", field_name: "sub")
 }
 
 fn canonical_operation_op_div() -> CanonicalOperation {
-  AlgebraInverseCompose {
-    binary_field: ^ring_field_mul,
-    inverse_field: ^field_field_reciprocal
-  }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "OrderedRing", field_name: "div")
 }
 
 fn canonical_operation_op_lt() -> CanonicalOperation {
-  OrderingComparison { compare_field: ^ordered_ring_field_compare, predicate: IsLess }
+  canonical_operation_comparing(
+    module_path: "std.algebra",
+    decl_name: "TotalOrder",
+    field_name: "compare",
+    predicate: IsLess
+  )
 }
 
 fn canonical_operation_op_le() -> CanonicalOperation {
-  OrderingComparison { compare_field: ^ordered_ring_field_compare, predicate: IsLessOrEqual }
+  canonical_operation_comparing(
+    module_path: "std.algebra",
+    decl_name: "TotalOrder",
+    field_name: "compare",
+    predicate: IsLessOrEqual
+  )
 }
 
 fn canonical_operation_op_gt() -> CanonicalOperation {
-  OrderingComparison { compare_field: ^ordered_ring_field_compare, predicate: IsGreater }
+  canonical_operation_comparing(
+    module_path: "std.algebra",
+    decl_name: "TotalOrder",
+    field_name: "compare",
+    predicate: IsGreater
+  )
 }
 
 fn canonical_operation_op_ge() -> CanonicalOperation {
-  OrderingComparison { compare_field: ^ordered_ring_field_compare, predicate: IsGreaterOrEqual }
+  canonical_operation_comparing(
+    module_path: "std.algebra",
+    decl_name: "TotalOrder",
+    field_name: "compare",
+    predicate: IsGreaterOrEqual
+  )
 }
 
 fn canonical_operation_op_eq() -> CanonicalOperation {
-  EqualityComparison { eq_field: ^equivalence_field_eq, predicate: IsEqual }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "OrderedRing", field_name: "eq")
 }
 
 fn canonical_operation_op_ne() -> CanonicalOperation {
-  EqualityComparison { eq_field: ^equivalence_field_eq, predicate: IsNotEqual }
+  canonical_operation_of_field(module_path: "std.algebra", decl_name: "OrderedRing", field_name: "ne")
 }
 
 fn canonical_operation_op_coerce() -> CanonicalOperation {
-  CoercionCrossing { homomorphism_rule: ^homomorphism_rule_exact_structural_equality }
+  CanonicalOperation {
+    declaration: decl_ref(module_path: "v2.std.coercion", decl_name: "coercion_cast_crossing"),
+    accepted_orderings: optional_absent()
+  }
 }
 
 type TargetOperatorShape
@@ -1919,98 +1972,73 @@ fn ordering_predicate_equal(left: OrderingPredicate, right: OrderingPredicate) -
   ordering_predicate_wire_symbol(predicate: left) == ordering_predicate_wire_symbol(predicate: right)
 }
 
-fn equality_predicate_wire_symbol(predicate: EqualityPredicate) -> Symbol {
-  match predicate {
-    IsEqual => ^equality_predicate_is_equal
-    IsNotEqual => ^equality_predicate_is_not_equal
-  }
-}
-
-fn equality_predicate_from_wire_symbol(id: Symbol) -> Optional<EqualityPredicate> {
-  if id == ^equality_predicate_is_equal {
-    optional_present(value: IsEqual)
-  } else {
-    if id == ^equality_predicate_is_not_equal {
-      optional_present(value: IsNotEqual)
-    } else {
-      optional_absent()
-    }
-  }
-}
-
-fn equality_predicate_equal(left: EqualityPredicate, right: EqualityPredicate) -> Bool {
-  equality_predicate_wire_symbol(predicate: left) == equality_predicate_wire_symbol(predicate: right)
-}
-
 fn target_model_canonical_operation_wire_node(operation: CanonicalOperation) -> Node {
-  match operation {
-    AlgebraPrimitive { algebra_field: f } =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: discriminant(v: AlgebraPrimitive {}) } },
-        children: [
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_algebra_field,
-            target: target_model_type_atom_node(identity: f)
+  target_model_type_conj_node(
+    children: canonical_operation_wire_edges(operation: operation)
+  )
+}
+
+fn canonical_operation_wire_edges(operation: CanonicalOperation) -> List<Edge> {
+  list_append(
+    left: [
+      target_model_named_edge(
+        name: ^target_canonical_operation_field_declaration_module_path,
+        target: target_model_type_atom_node(
+          identity: symbol_intern_lexeme(lexeme: operation.declaration.module_path as String)
+        )
+      ),
+      target_model_named_edge(
+        name: ^target_canonical_operation_field_declaration_decl_name,
+        target: target_model_type_atom_node(
+          identity: symbol_intern_lexeme(lexeme: operation.declaration.decl_name as String)
+        )
+      )
+    ],
+    right: canonical_operation_wire_field_edges(
+      field: operation.declaration.field,
+      orderings: operation.accepted_orderings
+    )
+  )
+}
+
+fn canonical_operation_wire_field_edges(
+  field: DeclField,
+  orderings: Optional<OrderingPredicate>
+) -> List<Edge> {
+  list_append(
+    left: canonical_operation_wire_named_field_edges(field: field),
+    right: canonical_operation_wire_orderings_edges(orderings: orderings)
+  )
+}
+
+fn canonical_operation_wire_named_field_edges(field: DeclField) -> List<Edge> {
+  match field {
+    NamedField { field_name: f } =>
+      [
+        target_model_named_edge(
+          name: ^target_canonical_operation_field_declaration_field_name,
+          target: target_model_type_atom_node(identity: symbol_intern_lexeme(lexeme: f as String))
+        )
+      ]
+    WholeDeclaration => []
+    TypeParameter { name: _ } => []
+  }
+}
+
+fn canonical_operation_wire_orderings_edges(
+  orderings: Optional<OrderingPredicate>
+) -> List<Edge> {
+  match orderings {
+    Present { value: predicate } =>
+      [
+        target_model_named_edge(
+          name: ^target_canonical_operation_field_accepted_orderings,
+          target: target_model_type_atom_node(
+            identity: ordering_predicate_wire_symbol(predicate: predicate)
           )
-        ],
-        occurrence_id: OccurrenceSynthetic
-      }
-    AlgebraInverseCompose { binary_field: b, inverse_field: i } =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: discriminant(v: AlgebraInverseCompose {}) } },
-        children: [
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_binary_field,
-            target: target_model_type_atom_node(identity: b)
-          ),
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_inverse_field,
-            target: target_model_type_atom_node(identity: i)
-          )
-        ],
-        occurrence_id: OccurrenceSynthetic
-      }
-    OrderingComparison { compare_field: c, predicate: p } =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: discriminant(v: OrderingComparison {}) } },
-        children: [
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_compare_field,
-            target: target_model_type_atom_node(identity: c)
-          ),
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_predicate,
-            target: target_model_type_atom_node(identity: ordering_predicate_wire_symbol(predicate: p))
-          )
-        ],
-        occurrence_id: OccurrenceSynthetic
-      }
-    EqualityComparison { eq_field: e, predicate: p } =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: discriminant(v: EqualityComparison {}) } },
-        children: [
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_eq_field,
-            target: target_model_type_atom_node(identity: e)
-          ),
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_predicate,
-            target: target_model_type_atom_node(identity: equality_predicate_wire_symbol(predicate: p))
-          )
-        ],
-        occurrence_id: OccurrenceSynthetic
-      }
-    CoercionCrossing { homomorphism_rule: r } =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: discriminant(v: CoercionCrossing {}) } },
-        children: [
-          target_model_named_edge(
-            name: ^target_canonical_operation_field_homomorphism_rule,
-            target: target_model_type_atom_node(identity: r)
-          )
-        ],
-        occurrence_id: OccurrenceSynthetic
-      }
+        )
+      ]
+    Absent => []
   }
 }
 
@@ -2102,35 +2130,11 @@ fn target_model_ordering_predicate_type_node() -> Node {
   target_model_type_atom_node(identity: ^ordering_predicate_type_atom)
 }
 
-fn target_model_equality_predicate_type_node() -> Node {
-  target_model_type_atom_node(identity: ^equality_predicate_type_atom)
-}
-
-fn target_model_canonical_operation_wire_predicate_type(wire: Node) -> Optional<Node> {
-  match wire.kind {
-    TypeNode { connective: Atom { identity: variant } } =>
-      if variant == discriminant(v: OrderingComparison {}) {
-        optional_present(value: target_model_ordering_predicate_type_node())
-      } else {
-        if variant == discriminant(v: EqualityComparison {}) {
-          optional_present(value: target_model_equality_predicate_type_node())
-        } else {
-          optional_absent()
-        }
-      }
-    TypeNode { connective: Conj } => optional_absent()
-    TypeNode { connective: Disj } => optional_absent()
-    TypeNode { connective: Arrow } => optional_absent()
-    TypeNode { connective: Instantiation } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
-  }
-}
-
 fn target_model_canonical_operation_wire_child_declared_type(wire: Node, edge: Edge) -> Optional<Node> {
   match edge.label {
     Authored { name: field } =>
-      if field == ^target_canonical_operation_field_predicate {
-        target_model_canonical_operation_wire_predicate_type(wire: wire)
+      if field == ^target_canonical_operation_field_accepted_orderings {
+        optional_present(value: target_model_ordering_predicate_type_node())
       } else {
         optional_present(value: symbol_kernel_type_node())
       }
@@ -2197,191 +2201,107 @@ fn canonical_operation_equal(
   left: CanonicalOperation,
   right: CanonicalOperation
 ) -> Bool {
-  match left {
-    AlgebraPrimitive { algebra_field: lf } =>
-      match right {
-        AlgebraPrimitive { algebra_field: rf } => lf == rf
-        AlgebraInverseCompose { binary_field: _, inverse_field: _ } => false
-        OrderingComparison { compare_field: _, predicate: _ } => false
-        EqualityComparison { eq_field: _, predicate: _ } => false
-        CoercionCrossing { homomorphism_rule: _ } => false
-      }
-    AlgebraInverseCompose { binary_field: lb, inverse_field: li } =>
-      match right {
-        AlgebraPrimitive { algebra_field: _ } => false
-        AlgebraInverseCompose { binary_field: rb, inverse_field: ri } =>
-          lb == rb && li == ri
-        OrderingComparison { compare_field: _, predicate: _ } => false
-        EqualityComparison { eq_field: _, predicate: _ } => false
-        CoercionCrossing { homomorphism_rule: _ } => false
-      }
-    OrderingComparison { compare_field: lc, predicate: lp } =>
-      match right {
-        AlgebraPrimitive { algebra_field: _ } => false
-        AlgebraInverseCompose { binary_field: _, inverse_field: _ } => false
-        OrderingComparison { compare_field: rc, predicate: rp } =>
-          lc == rc && ordering_predicate_equal(left: lp, right: rp)
-        EqualityComparison { eq_field: _, predicate: _ } => false
-        CoercionCrossing { homomorphism_rule: _ } => false
-      }
-    EqualityComparison { eq_field: le, predicate: lp } =>
-      match right {
-        AlgebraPrimitive { algebra_field: _ } => false
-        AlgebraInverseCompose { binary_field: _, inverse_field: _ } => false
-        OrderingComparison { compare_field: _, predicate: _ } => false
-        EqualityComparison { eq_field: re, predicate: rp } =>
-          le == re && equality_predicate_equal(left: lp, right: rp)
-        CoercionCrossing { homomorphism_rule: _ } => false
-      }
-    CoercionCrossing { homomorphism_rule: lr } =>
-      match right {
-        CoercionCrossing { homomorphism_rule: rr } => lr == rr
-        AlgebraPrimitive { algebra_field: _ } => false
-        AlgebraInverseCompose { binary_field: _, inverse_field: _ } => false
-        OrderingComparison { compare_field: _, predicate: _ } => false
-        EqualityComparison { eq_field: _, predicate: _ } => false
-      }
-  }
+  declaration_ref_eq(a: left.declaration, b: right.declaration)
+    && canonical_operation_orderings_equal(
+      left: left.accepted_orderings,
+      right: right.accepted_orderings
+    )
 }
 
 fn canonical_operation_from_wire_node(wire: Node) -> Outcome<CanonicalOperation> {
   match wire.kind {
-    TypeNode { connective: Atom { identity: id } } =>
-      if id == discriminant(v: AlgebraPrimitive {}) {
-        match target_model_canonical_operation_atom_field_from_wire(
-          wire: wire,
-          field_name: ^target_canonical_operation_field_algebra_field
-        ) {
-          Present { value: algebra_field } =>
-            outcome_accepted(AlgebraPrimitive { algebra_field: algebra_field })
-          Absent =>
-            outcome_rejected(
-              target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-            )
-        }
-      } else {
-        if id == discriminant(v: AlgebraInverseCompose {}) {
-          match target_model_canonical_operation_atom_field_from_wire(
-            wire: wire,
-            field_name: ^target_canonical_operation_field_binary_field
-          ) {
-            Present { value: binary_field } =>
-              match target_model_canonical_operation_atom_field_from_wire(
-                wire: wire,
-                field_name: ^target_canonical_operation_field_inverse_field
-              ) {
-                Present { value: inverse_field } =>
-                  outcome_accepted(
-                    AlgebraInverseCompose {
-                      binary_field: binary_field,
-                      inverse_field: inverse_field
-                    }
-                  )
-                Absent =>
-                  outcome_rejected(
-                    target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                  )
-              }
-            Absent =>
-              outcome_rejected(
-                target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-              )
-          }
-        } else {
-          if id == discriminant(v: OrderingComparison {}) {
-            match target_model_canonical_operation_atom_field_from_wire(
-              wire: wire,
-              field_name: ^target_canonical_operation_field_compare_field
-            ) {
-              Present { value: compare_field } =>
-                match target_model_canonical_operation_atom_field_from_wire(
-                  wire: wire,
-                  field_name: ^target_canonical_operation_field_predicate
-                ) {
-                  Present { value: predicate_id } =>
-                    match ordering_predicate_from_wire_symbol(id: predicate_id) {
-                      Present { value: predicate } =>
-                        outcome_accepted(
-                          OrderingComparison {
-                            compare_field: compare_field,
-                            predicate: predicate
-                          }
-                        )
-                      Absent =>
-                        outcome_rejected(
-                          target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                        )
-                    }
-                  Absent =>
-                    outcome_rejected(
-                      target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                    )
-                }
-              Absent =>
-                outcome_rejected(
-                  target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                )
-            }
-          } else {
-            if id == discriminant(v: EqualityComparison {}) {
-              match target_model_canonical_operation_atom_field_from_wire(
-                wire: wire,
-                field_name: ^target_canonical_operation_field_eq_field
-              ) {
-                Present { value: eq_field } =>
-                  match target_model_canonical_operation_atom_field_from_wire(
-                    wire: wire,
-                    field_name: ^target_canonical_operation_field_predicate
-                  ) {
-                    Present { value: predicate_id } =>
-                      match equality_predicate_from_wire_symbol(id: predicate_id) {
-                        Present { value: predicate } =>
-                          outcome_accepted(
-                            EqualityComparison {
-                              eq_field: eq_field,
-                              predicate: predicate
-                            }
-                          )
-                        Absent =>
-                          outcome_rejected(
-                            target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                          )
-                      }
-                    Absent =>
-                      outcome_rejected(
-                        target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                      )
-                  }
-                Absent =>
-                  outcome_rejected(
-                    target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                  )
-              }
-            } else if id == discriminant(v: CoercionCrossing {}) {
-              match target_model_canonical_operation_atom_field_from_wire(
-                wire: wire,
-                field_name: ^target_canonical_operation_field_homomorphism_rule
-              ) {
-                Present { value: rule } =>
-                  outcome_accepted(CoercionCrossing { homomorphism_rule: rule })
-                Absent =>
-                  outcome_rejected(
-                    target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-                  )
-              }
-            } else {
-              outcome_rejected(
-                target_canonical_operation_wire_malformed_diagnostic(wire: wire)
-              )
-            }
-          }
-        }
-      }
-    TypeNode { connective: Conj } => canonical_operation_from_wire_node_otherwise(wire: wire)
+    TypeNode { connective: Conj } => canonical_operation_from_wire_conj(wire: wire)
+    TypeNode { connective: Atom { identity: _ } } => canonical_operation_from_wire_node_otherwise(wire: wire)
     TypeNode { connective: Disj } => canonical_operation_from_wire_node_otherwise(wire: wire)
     TypeNode { connective: Arrow } => canonical_operation_from_wire_node_otherwise(wire: wire)
     TypeNode { connective: Instantiation } => canonical_operation_from_wire_node_otherwise(wire: wire)
     ComputationNode { behavior: _ } => canonical_operation_from_wire_node_otherwise(wire: wire)
+  }
+}
+
+fn canonical_operation_from_wire_conj(wire: Node) -> Outcome<CanonicalOperation> {
+  match target_model_canonical_operation_atom_field_from_wire(
+    wire: wire,
+    field_name: ^target_canonical_operation_field_declaration_module_path
+  ) {
+    Present { value: module_sym } =>
+      match target_model_canonical_operation_atom_field_from_wire(
+        wire: wire,
+        field_name: ^target_canonical_operation_field_declaration_decl_name
+      ) {
+        Present { value: decl_sym } =>
+          canonical_operation_from_wire_field(
+            wire: wire,
+            module_path: symbol_lexeme(sym: module_sym),
+            decl_name: symbol_lexeme(sym: decl_sym)
+          )
+        Absent =>
+          outcome_rejected(
+            target_canonical_operation_wire_malformed_diagnostic(wire: wire)
+          )
+      }
+    Absent =>
+      outcome_rejected(
+        target_canonical_operation_wire_malformed_diagnostic(wire: wire)
+      )
+  }
+}
+
+fn canonical_operation_from_wire_field(
+  wire: Node,
+  module_path: String,
+  decl_name: String
+) -> Outcome<CanonicalOperation> {
+  match target_model_canonical_operation_atom_field_from_wire(
+    wire: wire,
+    field_name: ^target_canonical_operation_field_declaration_field_name
+  ) {
+    Present { value: field_sym } =>
+      canonical_operation_from_wire_orderings(
+        wire: wire,
+        declaration: decl_field_ref(
+          module_path: module_path,
+          decl_name: decl_name,
+          field_name: symbol_lexeme(sym: field_sym)
+        )
+      )
+    Absent =>
+      canonical_operation_from_wire_orderings(
+        wire: wire,
+        declaration: decl_ref(module_path: module_path, decl_name: decl_name)
+      )
+  }
+}
+
+fn canonical_operation_from_wire_orderings(
+  wire: Node,
+  declaration: DeclarationRef
+) -> Outcome<CanonicalOperation> {
+  match target_model_canonical_operation_atom_field_from_wire(
+    wire: wire,
+    field_name: ^target_canonical_operation_field_accepted_orderings
+  ) {
+    Present { value: orderings_sym } =>
+      match ordering_predicate_from_wire_symbol(id: orderings_sym) {
+        Present { value: predicate } =>
+          outcome_accepted(
+            CanonicalOperation {
+              declaration: declaration,
+              accepted_orderings: optional_present(value: predicate)
+            }
+          )
+        Absent =>
+          outcome_rejected(
+            target_canonical_operation_wire_malformed_diagnostic(wire: wire)
+          )
+      }
+    Absent =>
+      outcome_accepted(
+        CanonicalOperation {
+          declaration: declaration,
+          accepted_orderings: optional_absent()
+        }
+      )
   }
 }
 
@@ -6217,59 +6137,98 @@ fn target_operator_realization_catalog_lookup_step(
   }
 }
 
+type TargetOperatorRealizationRefusal
+  = TargetOperatorRealizationRowMissing { operation: DeclarationRef }
+  | TargetOperatorRealizationRowAmbiguous { operation: DeclarationRef }
+  | TargetOperatorRealizationRowDecodeInvalid { row: Node }
+  | TargetOperatorRealizationCatalogUnreadable
+
+type TargetOperatorRealizationRowVerdict
+  = TargetOperatorRealizationRowHit { row: TargetOperatorRealization }
+  | TargetOperatorRealizationRowRefused { cause: TargetOperatorRealizationRefusal, diagnostics: NonEmptyDiagnostics }
+
+fn target_operator_realization_row_refused(
+  cause: TargetOperatorRealizationRefusal,
+  diagnostic: Diagnostic
+) -> TargetOperatorRealizationRowVerdict {
+  TargetOperatorRealizationRowRefused { cause: cause, diagnostics: diagnostics_singleton(d: diagnostic) }
+}
+
 fn target_operator_realization_catalog_lookup(
   catalog: Node,
   canonical_op: CanonicalOperation
-) -> Outcome<TargetOperatorRealization> {
-  bind_outcome(
-    o: target_operator_realization_catalog_wire_schema_valid(catalog: catalog),
-    f: fn(_) {
-      match catalog.kind {
-        TypeNode { connective: Conj } =>
-          match fold(
-            catalog.children,
-            init: NoPassingCandidate,
-            f: fn(acc, e) {
-              match e.label {
-                Authored { name: n } =>
-                  if n == ^target_operator_realization_row_edge {
-                    target_operator_realization_catalog_lookup_step(
-                      acc: acc,
-                      row_node: e.target,
-                      canonical_op: canonical_op
-                    )
-                  } else {
-                    acc
-                  }
-                StructuralLabel { label: _ } => acc
-                Positional => acc
-              }
-            }
-          ) {
-            NoPassingCandidate =>
-              outcome_rejected(
-                target_operator_realization_catalog_miss_diagnostic(catalog: catalog)
-              )
-            OnePassingCandidate { candidate: row_node } =>
-              target_operator_realization_from_wire_row(row: row_node)
-            ManyPassingCandidates =>
-              outcome_rejected(
-                target_operator_realization_catalog_ambiguous_diagnostic(catalog: catalog)
-              )
-          }
-        TypeNode { connective: Atom { identity: _ } } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
-        TypeNode { connective: Disj } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
-        TypeNode { connective: Arrow } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
-        TypeNode { connective: Instantiation } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
-        ComputationNode { behavior: _ } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
+) -> TargetOperatorRealizationRowVerdict {
+  match target_operator_realization_catalog_wire_schema_valid(catalog: catalog) {
+    Accepted { value: _, diagnostics: _ } =>
+      target_operator_realization_catalog_rows_lookup(catalog: catalog, canonical_op: canonical_op)
+    Rejected { diagnostics: r } =>
+      TargetOperatorRealizationRowRefused {
+        cause: TargetOperatorRealizationCatalogUnreadable,
+        diagnostics: r
       }
-    }
-  )
+  }
 }
 
-fn target_operator_realization_catalog_lookup_otherwise(catalog: Node) -> Outcome<TargetOperatorRealization> {
-  outcome_rejected(
-    target_operator_realization_catalog_miss_diagnostic(catalog: catalog)
+fn target_operator_realization_catalog_rows_lookup(
+  catalog: Node,
+  canonical_op: CanonicalOperation
+) -> TargetOperatorRealizationRowVerdict {
+  match catalog.kind {
+    TypeNode { connective: Conj } =>
+      match fold(
+        catalog.children,
+        init: NoPassingCandidate,
+        f: fn(acc, e) {
+          match e.label {
+            Authored { name: n } =>
+              if n == ^target_operator_realization_row_edge {
+                target_operator_realization_catalog_lookup_step(
+                  acc: acc,
+                  row_node: e.target,
+                  canonical_op: canonical_op
+                )
+              } else {
+                acc
+              }
+            StructuralLabel { label: _ } => acc
+            Positional => acc
+          }
+        }
+      ) {
+        NoPassingCandidate =>
+          target_operator_realization_row_refused(
+            cause: TargetOperatorRealizationRowMissing { operation: canonical_op.declaration },
+            diagnostic: target_operator_realization_catalog_miss_diagnostic(catalog: catalog)
+          )
+        OnePassingCandidate { candidate: row_node } =>
+          match target_operator_realization_from_wire_row(row: row_node) {
+            Accepted { value: row, diagnostics: _ } => TargetOperatorRealizationRowHit { row: row }
+            Rejected { diagnostics: r } =>
+              TargetOperatorRealizationRowRefused {
+                cause: TargetOperatorRealizationRowDecodeInvalid { row: row_node },
+                diagnostics: r
+              }
+          }
+        ManyPassingCandidates =>
+          target_operator_realization_row_refused(
+            cause: TargetOperatorRealizationRowAmbiguous { operation: canonical_op.declaration },
+            diagnostic: target_operator_realization_catalog_ambiguous_diagnostic(catalog: catalog)
+          )
+      }
+    TypeNode { connective: Atom { identity: _ } } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
+    TypeNode { connective: Disj } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
+    TypeNode { connective: Arrow } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
+    TypeNode { connective: Instantiation } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
+    ComputationNode { behavior: _ } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
+  }
+}
+
+fn target_operator_realization_catalog_lookup_otherwise(
+  catalog: Node
+) -> TargetOperatorRealizationRowVerdict {
+  target_operator_realization_row_refused(
+    cause: TargetOperatorRealizationCatalogUnreadable,
+    diagnostic: target_operator_realization_catalog_miss_diagnostic(catalog: catalog)
   )
 }
 
@@ -6535,20 +6494,20 @@ fn target_value_expression_primitive_apply_to_concrete_tokens(
           bind_outcome(
             o: target_value_expr_primitive_apply_operand_bindings(wire: expr.node),
             f: fn(bindings) {
-              bind_outcome(
-                o: target_operator_realization_catalog_lookup(
-                  catalog: catalog.operators,
-                  canonical_op: canonical_op
-                ),
-                f: fn(operator_row) {
+              match target_operator_realization_catalog_lookup(
+                catalog: catalog.operators,
+                canonical_op: canonical_op
+              ) {
+                TargetOperatorRealizationRowHit { row: operator_row } =>
                   target_operator_shape_emit_primitive_apply_tokens(
                     shape: operator_row.shape,
                     projection: projection,
                     bindings: bindings,
                     expr: expr
                   )
-                }
-              )
+                TargetOperatorRealizationRowRefused { cause: _, diagnostics: r } =>
+                  Rejected { diagnostics: r }
+              }
             }
           )
         }
@@ -15034,17 +14993,10 @@ fn target_project_transform_primitive_apply_in_arrow_scope(
   canonical_op: CanonicalOperation,
   target: TargetModel
 ) -> Outcome<TargetValueExpression> {
-  match canonical_op {
-    CoercionCrossing { homomorphism_rule: _ } =>
-      target_project_cast_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
-    AlgebraPrimitive { algebra_field: _ } =>
-      target_project_binary_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
-    AlgebraInverseCompose { binary_field: _, inverse_field: _ } =>
-      target_project_binary_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
-    OrderingComparison { compare_field: _, predicate: _ } =>
-      target_project_binary_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
-    EqualityComparison { eq_field: _, predicate: _ } =>
-      target_project_binary_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
+  if canonical_operation_equal(left: canonical_op, right: canonical_operation_op_coerce()) {
+    target_project_cast_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
+  } else {
+    target_project_binary_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
   }
 }
 

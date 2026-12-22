@@ -61,9 +61,9 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_mtcollins1,
   operator_host_srv1,
   operator_host_srv3,
-  operator_host_srv9,
-  operator_host_srv14,
-  operator_host_srv15,
+  operator_host_5b57b9,
+  operator_host_3598aa,
+  operator_host_021171,
 }
 import gunbc.hostname_allocation { fleet_machine_registry, fleet_machine_mtcollins1, allocated_canonical_hostname }
 import gunbc.fleet.fleet_enrollment {
@@ -389,13 +389,13 @@ test fn a_participation_change_that_changes_nothing_refuses() -> Bool {
 }
 
 test fn a_participation_change_for_a_machine_the_roster_has_no_row_for_refuses_naming_it() -> Bool {
-  machine_is_registered(machine: operator_host_srv9)
-    && !any(fleet_enrollments, e => host_identity_eq(a: e.host, b: operator_host_srv9))
+  machine_is_registered(machine: operator_host_5b57b9)
+    && !any(fleet_enrollments, e => host_identity_eq(a: e.host, b: operator_host_5b57b9))
     && match admit_machine_transition(
-      t: ChangeParticipation { machine: operator_host_srv9, to: [CiRunnerParticipation] },
+      t: ChangeParticipation { machine: operator_host_5b57b9, to: [CiRunnerParticipation] },
     ) {
       TransitionRefused { transition: _, cause: ParticipationNotAdmitted { machine: m } } =>
-        host_identity_eq(a: m, b: operator_host_srv9)
+        host_identity_eq(a: m, b: operator_host_5b57b9)
       _ => false
     }
 }
@@ -446,13 +446,13 @@ test fn retire_and_replace_refuses_a_successor_that_reissues_the_retired_handle(
 test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
   match admit_machine_transition_in(
     ledger: retired_ledger(),
-    t: ReplaceRetiredMachine { retired: operator_host_mtcollins1, replacement: operator_host_srv14 },
+    t: ReplaceRetiredMachine { retired: operator_host_mtcollins1, replacement: operator_host_3598aa },
   ) {
     TransitionAdmitted { transition: _, effect: e, route: _ } =>
       match e {
         MachineReplaced { retired: r, replacement: n } =>
           host_identity_eq(a: r, b: operator_host_mtcollins1)
-            && host_identity_eq(a: n, b: operator_host_srv14)
+            && host_identity_eq(a: n, b: operator_host_3598aa)
         _ => false
       }
     TransitionRefused { transition: _, cause: _ } => false
@@ -461,9 +461,9 @@ test fn replace_admits_a_distinct_successor_with_no_facts_inherited() -> Bool {
 
 test fn replacing_a_live_handle_refuses() -> Bool {
   match admit_machine_transition(
-    t: ReplaceRetiredMachine { retired: operator_host_srv9, replacement: operator_host_srv15 },
+    t: ReplaceRetiredMachine { retired: operator_host_5b57b9, replacement: operator_host_021171 },
   ) {
-    TransitionRefused { transition: _, cause: MachineNotRetired { machine: m } } => host_identity_eq(a: m, b: operator_host_srv9)
+    TransitionRefused { transition: _, cause: MachineNotRetired { machine: m } } => host_identity_eq(a: m, b: operator_host_5b57b9)
     _ => false
   }
 }
@@ -558,9 +558,9 @@ test fn an_enrolled_registered_machine_reads_active_and_a_row_alone_reads_regist
         }
     _ => false
   }
-    && match machine_lifecycle_standing(machine: operator_host_srv9) {
+    && match machine_lifecycle_standing(machine: operator_host_5b57b9) {
       MachineStanding { machine: m, status: s } =>
-        host_identity_eq(a: m, b: operator_host_srv9)
+        host_identity_eq(a: m, b: operator_host_5b57b9)
           && match s {
             Registered => true
             _ => false
@@ -612,7 +612,7 @@ test fn every_o4_transition_has_a_modeled_route_and_none_is_a_hand_step() -> Boo
     machine: operator_host_mtcollins1,
     replacement: swap,
     held_receipts: [receipt_for(unit: current_unit_key())],
-    successor: operator_host_srv14,
+    successor: operator_host_3598aa,
   )
 }
 
@@ -635,9 +635,9 @@ test fn the_rename_and_rebind_routes_cite_their_real_producers() -> Bool {
 }
 
 test fn a_rename_without_a_drawn_pending_name_refuses() -> Bool {
-  match admit_machine_transition(t: Rename { machine: operator_host_srv14 }) {
+  match admit_machine_transition(t: Rename { machine: operator_host_3598aa }) {
     TransitionRefused { transition: _, cause: RenameWithoutPendingName { machine: m } } =>
-      host_identity_eq(a: m, b: operator_host_srv14)
+      host_identity_eq(a: m, b: operator_host_3598aa)
     _ => false
   }
 }
@@ -828,7 +828,7 @@ test fn every_real_route_citation_is_a_declaration_the_corpus_declares() -> Bool
     machine: operator_host_mtcollins1,
     replacement: swap,
     held_receipts: [receipt_for(unit: current_unit_key())],
-    successor: operator_host_srv14,
+    successor: operator_host_3598aa,
   )
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -951,9 +951,9 @@ test fn the_planned_route_legs_are_exactly_the_pinned_sites() -> Bool {
     machine: operator_host_mtcollins1,
     replacement: swap,
     held_receipts: [receipt_for(unit: current_unit_key())],
-    successor: operator_host_srv14,
+    successor: operator_host_3598aa,
   )
-  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_srv15 }])
+  let with_network_boot = concat(transitions, [Reprovision { machine: operator_host_021171 }])
   !any(route_legs(r: machine_transition_route(t: Reprovision { machine: operator_host_mtcollins1 })), leg =>
     any(pinned_planned_route_sites, pinned => pinned == planned_leg_key(leg: leg)))
     && all(with_network_boot, t =>
@@ -996,9 +996,9 @@ test fn a_provider_guest_reprovision_reports_its_gap_instead_of_counting_as_mode
       machine: operator_host_mtcollins1,
       replacement: swap,
       held_receipts: [receipt_for(unit: current_unit_key())],
-      successor: operator_host_srv14,
+      successor: operator_host_3598aa,
     )
-    && all(o4_transition_population(machine: guest, replacement: swap, held_receipts: [], successor: operator_host_srv15),
+    && all(o4_transition_population(machine: guest, replacement: swap, held_receipts: [], successor: operator_host_021171),
       t => guest_route_except_reprovision_is_modeled(t: t, guest: guest),
     )
 }

@@ -1,5 +1,6 @@
 module gunbc.compute.remote_build_serve
 
+import gunbc.compute.installed_compute_identity { installed_compute_key }
 import std.types { String, Bool, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.algebra { trim }
@@ -37,7 +38,7 @@ import extdeps.ssh.keys {
 import gunbc.remote_shell_command { ShellSimpleCommand, ShellCommandInDirectory, emit_remote_shell_in_directory }
 import gunbc.compute.work_request { WorkOperation }
 import gunbc.compute.remote_build_wire {
-  RemoteBuildWall, remote_build_start_by,
+  RemoteBuildWall, remote_build_leg_deadline,
   remote_build_capacity_body, remote_build_capacity_retry_floor,
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
@@ -64,7 +65,7 @@ import gunbc.compute.remote_build_serve_principal {
 }
 
 fn remote_build_start_admitted(wall: RemoteBuildWall, launch_now: EpochSecs) -> Bool {
-  launch_now < remote_build_start_by(wall: wall)
+  launch_now < remote_build_leg_deadline(wall: wall)
 }
 
 type RemoteBuildLaunchClock
@@ -390,7 +391,7 @@ fn remote_build_forced_command_words(candidate: RemoteBuildCandidate, times: Rem
   remote_build_serve_front_door_run_words(
     serve_binary: candidate.instance.serve_binary as NonEmptyStr,
     repo_root: candidate.instance.repo_root as NonEmptyStr,
-    host: candidate.host as String,
+    host: installed_compute_key(host: candidate.host as NonEmptyStr) as String,
     leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
     command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
   )
