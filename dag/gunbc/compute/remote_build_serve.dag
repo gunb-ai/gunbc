@@ -1,5 +1,6 @@
 module gunbc.compute.remote_build_serve
 
+import gunbc.compute.installed_compute_identity { installed_compute_key }
 import std.types { String, Bool, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.algebra { trim }
@@ -390,7 +391,7 @@ fn remote_build_forced_command_words(candidate: RemoteBuildCandidate, times: Rem
   remote_build_serve_front_door_run_words(
     serve_binary: candidate.instance.serve_binary as NonEmptyStr,
     repo_root: candidate.instance.repo_root as NonEmptyStr,
-    host: candidate.host as String,
+    host: installed_compute_key(host: candidate.host as NonEmptyStr) as String,
     leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
     command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
   )

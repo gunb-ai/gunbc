@@ -1,5 +1,6 @@
 module gunbc.compute.remote_build_serve_front_door
 
+import gunbc.compute.installed_compute_identity { machine_for_installed_door }
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.nat { Nat, nat_to_decimal_string }
 import std.optional { Present, Absent }
@@ -507,6 +508,7 @@ fn remote_build_front_door_note(answer: CliWireResponse, note: String) -> CliWir
 }
 
 fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_root: String, leg_ceiling: String, command_seconds: String = "") -> CliWireResponse {
+  let machine = machine_for_installed_door(argument: host)
   match clock_unix_millis_read() {
     ClockUnixMillisRefused { detail } =>
       remote_build_serve_answer(ending: ServeHostCannotServe, text: concat("remote-build: the front door cannot read its clock to bound the request: ", detail))
@@ -514,21 +516,21 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
       let accepted_at = int_to_decimal_string(value: epoch_secs_of_millis(millis: accepted))
       let command = shell.Env.Get(name: remote_build_ssh_command_variable).value
       match remote_build_serve_front_door_turn(
-        host: host,
+        host: machine,
         serve_binary: serve_binary,
         repo_root: repo_root,
         leg_ceiling: leg_ceiling,
         command_seconds: command_seconds,
         accept_instant: accepted_at,
         raw_command: command,
-        principal: remote_build_serve_probe_principal(host: host as HostIdentity),
+        principal: remote_build_serve_probe_principal(host: machine as HostIdentity),
         ask_admission: (h, k) => remote_build_door_admission_listening(service: remote_build_build_service_observed(), admit: _ => remote_build_serve_front_door_admission(host: h, key: k)),
         open_attempt: (h, k) => remote_build_serve_front_door_open_attempt(host: h, key: k, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accepted_at),
       ) {
         FrontDoorAnswer { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         FrontDoorHandOffToChild { hand_off, attempt } => {
-          let handed = remote_build_front_door_hand_off_answer(host: host, attempt: attempt, hand_off: hand_off, command: command, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accepted_at)
-          remote_build_front_door_settle_attempt(host: host, attempt: attempt, answer: handed.answer, end: handed.end)
+          let handed = remote_build_front_door_hand_off_answer(host: machine, attempt: attempt, hand_off: hand_off, command: command, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accepted_at)
+          remote_build_front_door_settle_attempt(host: machine, attempt: attempt, answer: handed.answer, end: handed.end)
         }
       }
     }
