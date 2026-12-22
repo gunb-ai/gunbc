@@ -3,14 +3,8 @@
 
 use self::ExactDecimalAdmission::*;
 use self::ExactDecimalDifference::*;
-use crate::std_checked_arithmetic::CheckedInt::{CheckedIntOverflow, CheckedIntReady};
-pub use crate::std_checked_arithmetic::{
-    checked_int_multiply, checked_int_subtract, CheckedInt, IntegerOverflow,
-};
-pub use crate::std_error_primitives::pure_dag_seam_unreachable_int;
-pub use crate::std_host_text::concat_separated;
-pub use crate::std_render_repeat_string_bootstrap::repeat_string;
-pub use crate::std_types::{range, Bool};
+pub use crate::std_checked_arithmetic::CheckedInt;
+use crate::std_checked_arithmetic::CheckedInt::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -173,9 +167,15 @@ pub fn exact_decimal_equal(a: ExactDecimal, b: ExactDecimal) -> bool {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ExactDecimalDifference {
-    ExactDifference { value: ExactDecimal },
-    ExactDifferenceUnrepresentable { cause: Rc<IntegerOverflow> },
-    ExactDifferenceOperandScaleRefused { observed_fraction_digits: i64 },
+    ExactDifference {
+        value: ExactDecimal,
+    },
+    ExactDifferenceUnrepresentable {
+        cause: Rc<crate::std_checked_arithmetic::IntegerOverflow>,
+    },
+    ExactDifferenceOperandScaleRefused {
+        observed_fraction_digits: i64,
+    },
 }
 
 pub fn checked_decimal_pow10(exponent: i64) -> Rc<CheckedInt> {

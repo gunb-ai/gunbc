@@ -3,55 +3,24 @@
 
 use self::RustHostSeamBridgeDecision::*;
 use self::RustHostSeamCallShape::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_languages_rust_capabilities::RustCapability;
 use crate::extdeps_languages_rust_capabilities::RustCapability::*;
-pub use crate::extdeps_languages_rust_capabilities::{
-    nullary_coproduct_derive_traits, payload_coproduct_derive_traits, record_derive_traits_copy,
-    record_derive_traits_heap, RustCapability,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_join_shape, collection_map_shape,
-    list_flat_map, map_lookup,
-};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 pub use crate::std_emit_model::SimpleMethodSpec;
-use crate::std_host_seam_realization::HostSeamDeclarationSelection::{
-    AmbiguousProjectionRows, NotAHostRealizedSeam, SeamSelected,
-};
-pub use crate::std_host_seam_realization::{
-    host_seam_first_matching_projection_row, host_seam_matching_row_count, host_seam_primitive_eq,
-    host_seam_select_declaration, HostSeamDeclarationSelection, HostSeamRealization,
-};
-pub use crate::std_integer::int_to_decimal_string;
-pub use crate::std_optional::Optional;
-pub use crate::std_primitive_projection::{
-    primitive_identity_runtime_name, primitive_identity_slug, primitive_projection_roster,
-    PrimitiveIdentity, PrimitiveProjection,
-};
+pub use crate::std_primitive_projection::{PrimitiveIdentity, PrimitiveProjection};
 pub use crate::std_syntax::BinOp;
 use crate::std_syntax::BinOp::*;
-use crate::std_trait_derive_shape::PairCompletionBody::{
-    PairCompletionCanonicalQuotient, PairCompletionNegatedAddend, PairCompletionSumOfProducts,
-};
-use crate::std_trait_derive_shape::PairCompletionComponent::{
-    PairCompletionNeg, PairCompletionPos,
-};
-use crate::std_trait_derive_shape::PairCompletionOp::{
-    PairCompletionOpAdd, PairCompletionOpDiv, PairCompletionOpMul, PairCompletionOpNeg,
-    PairCompletionOpSub,
-};
-use crate::std_trait_derive_shape::PairCompletionOperand::{PairCompletionRhs, PairCompletionSelf};
+use crate::std_trait_derive_shape::PairCompletionBody::*;
+use crate::std_trait_derive_shape::PairCompletionOp::*;
 pub use crate::std_trait_derive_shape::{
-    pair_completion_body_uses_rhs, pair_completion_op_rows, PairCompletionArm, PairCompletionBody,
-    PairCompletionComponent, PairCompletionFactor, PairCompletionOp, PairCompletionOpRow,
-    PairCompletionOperand, PairCompletionTerm,
+    PairCompletionArm, PairCompletionBody, PairCompletionFactor, PairCompletionOp,
+    PairCompletionOpRow, PairCompletionTerm,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
@@ -63,8 +32,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "doc.rust-lang.org/reference/".to_string(),
     }),
@@ -77,9 +46,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.languages.rust.emit".to_string(),
         decl_name: "rust_host_bridge_shapes".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -278,11 +247,7 @@ pub fn fresh_rust_value_binding_name(blocked: Rc<Vec<String>>, prefix: String) -
         candidates.iter().cloned().fold(
             std::option::Option::None,
             |found: Option<String>, candidate: String| {
-                rust_value_binding_choose_unblocked(
-                    found.clone(),
-                    candidate.clone(),
-                    blocked.clone(),
-                )
+                rust_value_binding_choose_unblocked(found, candidate.clone(), blocked.clone())
             },
         )
     }
@@ -793,7 +758,7 @@ pub fn rust_refusing_int_negation_helper() -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RustHostBridgeShape {
-    pub primitive: Rc<PrimitiveIdentity>,
+    pub primitive: Rc<crate::std_primitive_projection::PrimitiveIdentity>,
     pub bridge_name: String,
     pub passes_by_ref: bool,
     pub wraps_result: bool,
@@ -801,8 +766,8 @@ pub struct RustHostBridgeShape {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RustHostSeamBridge {
-    pub primitive: Rc<PrimitiveIdentity>,
-    pub declaration: Rc<DeclarationRef>,
+    pub primitive: Rc<crate::std_primitive_projection::PrimitiveIdentity>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     pub bridge_name: String,
     pub passes_by_ref: bool,
     pub wraps_result: bool,
@@ -1174,16 +1139,16 @@ pub enum RustHostSeamBridgeDecision {
         bridge: Rc<RustHostSeamBridge>,
     },
     NotAHostSeam {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     AmbiguousHostSeam {
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
         row_count: i64,
         host_row_count: i64,
     },
     HostSeamRealizationAbsent {
-        declaration: Rc<DeclarationRef>,
-        primitive: Rc<PrimitiveIdentity>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+        primitive: Rc<crate::std_primitive_projection::PrimitiveIdentity>,
     },
 }
 
@@ -1230,11 +1195,13 @@ pub fn rust_host_seam_bridge_selection(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum RustHostSeamCallShape {
-    CarriesDeclaration { declaration: Rc<DeclarationRef> },
+    CarriesDeclaration {
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
     CarriesNoDeclaration,
 }
 impl RustHostSeamCallShape {
-    pub fn declaration(&self) -> Rc<DeclarationRef> {
+    pub fn declaration(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             RustHostSeamCallShape::CarriesDeclaration {
                 declaration: __val, ..
@@ -1552,7 +1519,7 @@ pub fn rust_qualified_module_mod_filename(qualified_module: String) -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RustPairCompletionSpelling {
-    pub capability_key: PairCompletionOp,
+    pub capability_key: crate::std_trait_derive_shape::PairCompletionOp,
     pub method: String,
     pub trait_path: String,
     pub where_bounds: String,
