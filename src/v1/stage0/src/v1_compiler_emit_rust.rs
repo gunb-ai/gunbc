@@ -2148,17 +2148,20 @@ pub fn rust_type_arg_identity_spelling(
         } else {
             match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), name.clone())).clone() {
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => Some(name.clone()),
-    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => if (crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) && !width_position.clone()) {
-                Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
-            } else {
-                if crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone()) {
-                    match crate::v1_std_core::expr_literal_int_optional(n.clone()) {
+    crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => {
+                let width_nat_literal = crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone());
+if width_nat_literal.clone() {
+                    if !width_position.clone() {
+                        Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
+                    } else {
+                        match crate::v1_std_core::expr_literal_int_optional(n.clone()) {
     Some(v) => match crate::v1_compiler_infer_env::static_width_index_declaring_module(env.clone()) {
     Some(declaring) => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("crate::".to_string(), crate::gunbc_rust_emitted_edge::module_to_filename(declaring.clone())), "::".to_string()), crate::v1_compiler_infer_env::static_width_index_arm_name()), "<".to_string()), crate::v1_compiler_emit_core_support::to_string(v.clone())), ">".to_string())),
     std::option::Option::None => Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone())),
 },
     std::option::Option::None => Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone())),
 }
+                    }
                 } else {
                     if is_machine_width_phantom_token(name.clone()) {
                         Some(emit_width_type_arg_identity_refusal(n.clone(), name.clone(), source_indices.clone()))
@@ -2166,7 +2169,7 @@ pub fn rust_type_arg_identity_spelling(
                         std::option::Option::None
                     }
                 }
-            },
+},
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => Some(emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for ".to_string(), name.clone()), " at ".to_string()), crate::v1_std_core::render_span_location(n.span.clone(), source_indices.clone())))),
 }
         }
@@ -2415,58 +2418,58 @@ pub fn render_rust_applied_type_arg(
             env.clone(),
         )
     } else {
-        if (rust_type_arg_identity_spelling(
-            n.clone(),
-            generic_param_names.clone(),
-            source_indices.clone(),
-            env.clone(),
-            width_position.clone(),
-        ) != std::option::Option::None)
         {
-            rust_type_arg_identity_spelling(
+            let identity_spelling = rust_type_arg_identity_spelling(
                 n.clone(),
                 generic_param_names.clone(),
                 source_indices.clone(),
                 env.clone(),
-                width_position.clone(),
-            )
-            .clone()
-            .unwrap()
-        } else {
-            if type_node_has_unbound_type_variable(
-                n.clone(),
-                generic_param_names.clone(),
-                source_indices.clone(),
-            ) {
-                "_".to_string()
-            } else {
-                match n.inferred.clone().as_deref().cloned() {
-                    Some(crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. }) => {
-                        if type_var_in_fn_generic_scope(tv.clone(), generic_param_names.clone()) {
-                            rust_carrier_optional_wrap(
+                width_position,
+            );
+            match identity_spelling.clone() {
+                Some(identity) => identity.clone(),
+                std::option::Option::None => {
+                    if type_node_has_unbound_type_variable(
+                        n.clone(),
+                        generic_param_names.clone(),
+                        source_indices.clone(),
+                    ) {
+                        "_".to_string()
+                    } else {
+                        match n.inferred.clone().as_deref().cloned() {
+                            Some(crate::v1_std_core::InferredNode::TypeVariable {
+                                id: tv, ..
+                            }) => {
+                                if type_var_in_fn_generic_scope(
+                                    tv.clone(),
+                                    generic_param_names.clone(),
+                                ) {
+                                    rust_carrier_optional_wrap(
+                                        n.clone(),
+                                        crate::v1_compiler_emit_core_support::to_pascal(tv.clone()),
+                                    )
+                                } else {
+                                    "_".to_string()
+                                }
+                            }
+                            _ => match rust_render_checkpoint_scalar_bare(
                                 n.clone(),
-                                crate::v1_compiler_emit_core_support::to_pascal(tv.clone()),
-                            )
-                        } else {
-                            "_".to_string()
+                                source_indices.clone(),
+                                shared_types.clone(),
+                                env.clone(),
+                            ) {
+                                Some(scalar) => scalar.clone(),
+                                std::option::Option::None => render_rust_decl_type(
+                                    n.clone(),
+                                    generic_param_names.clone(),
+                                    shared_types.clone(),
+                                    source_indices.clone(),
+                                    variant_to_enum.clone(),
+                                    env.clone(),
+                                ),
+                            },
                         }
                     }
-                    _ => match rust_render_checkpoint_scalar_bare(
-                        n.clone(),
-                        source_indices.clone(),
-                        shared_types.clone(),
-                        env.clone(),
-                    ) {
-                        Some(scalar) => scalar.clone(),
-                        std::option::Option::None => render_rust_decl_type(
-                            n.clone(),
-                            generic_param_names.clone(),
-                            shared_types.clone(),
-                            source_indices.clone(),
-                            variant_to_enum.clone(),
-                            env.clone(),
-                        ),
-                    },
                 }
             }
         }
@@ -2966,17 +2969,20 @@ pub fn render_rust_decl_type(
 let peel = is_parametric_opaque_type_by_name(env.clone(), name.clone());
 let arg_list = Rc::new({ let mut __result = Vec::new(); for arg in n.children.clone().iter().cloned() { __result.push({
                                             let typed_arg = render_rust_decl_type_container_arg(arg.clone(), source_indices.clone(), env.clone());
+let arg_width_position = crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone());
 if peel.clone() {
-                                                render_rust_phantom_opaque_applied_decl_arg(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone()))
+                                                render_rust_phantom_opaque_applied_decl_arg(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone(), arg_width_position.clone())
                                             } else {
-                                                if (rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone())) != std::option::Option::None) {
-                                                    rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), crate::v1_compiler_infer_resolve::applied_arg_is_width_resolution_position(n.clone(), arg.clone(), env.clone())).clone().unwrap()
-                                                } else {
-                                                    match rust_render_checkpoint_scalar_bare(typed_arg.clone(), source_indices.clone(), shared_types.clone(), env.clone()) {
+                                                {
+                                                    let identity_spelling = rust_type_arg_identity_spelling(typed_arg.clone(), generic_param_names.clone(), source_indices.clone(), env.clone(), arg_width_position.clone());
+match identity_spelling.clone() {
+    Some(identity) => identity.clone(),
+    std::option::Option::None => match rust_render_checkpoint_scalar_bare(typed_arg.clone(), source_indices.clone(), shared_types.clone(), env.clone()) {
     Some(scalar) => scalar.clone(),
     std::option::Option::None => render_rust_decl_type(typed_arg.clone(), generic_param_names.clone(), shared_types.clone(), source_indices.clone(), variant_to_enum.clone(), env.clone()),
+},
 }
-                                                }
+}
                                             }
 }); } __result });
 let applied_ty = if (name.clone() == tuple_type_name()) {
