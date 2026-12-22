@@ -1,7 +1,7 @@
 module test.claim.front_end_input_parse_consumer
 
 import std.types { Bool, List, String }
-import std.algebra { empty_map, map_insert }
+import std.algebra { empty_map, fold_list, map_insert }
 import std.optional { Absent, Present }
 import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PopulationParse, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
 import v2.cli.repository_layout { repository_storage_layout }
@@ -9,6 +9,7 @@ import v2.cli.shared_input_view {
   SharedInputFilePresent,
   SharedInputView,
   shared_input_census_phase_tag_count,
+  shared_input_view_tags,
   shared_input_declare,
   shared_input_retained_files,
   shared_input_retained_lexes,
@@ -29,13 +30,13 @@ data fixture_supplied_relative: String = "test/claim/fe_inputs_supplied_unparsea
 
 data fixture_supplied_content: String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> Int {\n"
 
-data fixture_roster_root: String = "test_fe_fixture"
+data fixture_roster_root: String = "dag"
 
-data fixture_fe_row_alpha: String = "gunbc.rung_drop.fe_alpha_row"
+data fixture_roster_row: String = "gunbc.layout_namespace_row.gunbc_tree"
 
-data fixture_fe_row_beta: String = "gunbc.rung_drop.fe_beta_row"
+data fixture_roster_name: String = "gunbc.layout_namespace_row.roster"
 
-data fixture_fe_roster_name: String = "gunbc.rung_drop.roster"
+data fixture_row_file_key: String = "dag:gunbc/layout_namespace_row/gunbc_tree.dag"
 
 fn bindings_at(root: String) -> List<SourceRootBinding> {
   [SourceRootBinding { tree: DagTree {}, host_directory: root }]
@@ -95,35 +96,44 @@ test fn parse_consumer_reparse_after_release_is_counted_and_equal_holds() -> Boo
   })
 }
 
-fn fe_walk(f: fn(PopulationParse) -> Bool) -> Bool {
+fn roster_walk(f: fn(PopulationParse) -> Bool) -> Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
-      let names = [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
+      let names = [fixture_roster_row, fixture_roster_name]
       let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
       f(step.tally) && census_ok(view: step.view)
     })
   })
 }
 
+fn key_phase_count(view: SharedInputView, name: String, phase: String) -> Int {
+  fold_list(xs: shared_input_view_tags(view: view, name: name), empty: 0, cons: fn(acc, tag) { if tag == phase { acc + 1 } else { acc } })
+}
+
 fn census_ok(view: SharedInputView) -> Bool {
-  shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 3
-    && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 3
-    && shared_input_census_phase_tag_count(view: view, allowed: ["derived_row_read"]) == 2
+  shared_input_census_phase_tag_count(view: view, allowed: ["read"]) == 2
+    && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 2
+    && shared_input_census_phase_tag_count(view: view, allowed: ["derived_row_read"]) == 1
+    && key_phase_count(view: view, name: fixture_roster_row, phase: "read") == 1
+    && key_phase_count(view: view, name: fixture_roster_name, phase: "read") == 1
+    && key_phase_count(view: view, name: fixture_row_file_key, phase: "derived_row_read") == 1
+    && key_phase_count(view: view, name: fixture_row_file_key, phase: "read") == 0
 }
 
 test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> Bool {
-  fe_walk(fn(tally) { tally.parsed == 3 })
+  roster_walk(fn(tally) { tally.parsed == 2 })
 }
 
 test fn nothing_resides_after_the_walk_releases_the_roster_and_its_inputs_holds() -> Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
-      let names = [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
+      let names = [fixture_roster_row, fixture_roster_name]
       let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
-      step.tally.parsed == 3
+      step.tally.parsed == 2
         && shared_input_retained_sources(view: step.view) == 0
         && shared_input_retained_files(view: step.view) == 0
         && shared_input_retained_lexes(view: step.view) == 0
+        && census_ok(view: step.view)
     })
   })
 }
