@@ -3,6 +3,7 @@ module v2.test.claim.checked_program_admission
 import gunbc.compile_diagnostic_census {
   CensusNotRunnable,
   CensusObserved,
+  census_blocking_rows_of_class_at_subject,
   census_rows_of_class,
   census_total_count,
   compile_dag_diagnostic_census
@@ -377,6 +378,13 @@ fn cpa_refusals(source: String, wanted: String) -> Int {
   }
 }
 
+fn cpa_blocking_refusals_at_subject(source: String, wanted: String, subject: String) -> Int {
+  match compile_dag_diagnostic_census(source: source) {
+    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted, wanted_subject: subject))
+    CensusNotRunnable { cause: _ } => 0 - 1
+  }
+}
+
 data cpa_forged_grounded_source: String = "module cpa_forged_grounded\nimport std.algebra { PartialFunction }\nimport std.optional { Absent, Optional }\nimport v2.compiler.checked_program { GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge() -> GroundedProgram = GroundedProgram { root: node_synthetic(kind: TypeNode { connective: Atom { identity: ^cpa_forge_leaf } }, children: []), facts: PartialFunction { lookup: fn(n) { Absent } } }\n"
 
 data cpa_forged_checked_source: String = "module cpa_forged_checked\nimport std.algebra { PartialFunction }\nimport std.optional { Absent }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Atom, Node, TypeNode, node_synthetic }\nfn cpa_forge(root: Node, facts: PartialFunction<Node, InferredFacts>, complete: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: GroundedProgram { root: root, facts: facts }, discharged: complete }\n"
@@ -447,6 +455,22 @@ test fn forged_rescope_call_refuses() -> Bool {
 
 test fn forged_reproject_call_refuses() -> Bool {
   cpa_refusals(source: cpa_forged_reproject_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+}
+
+data cpa_forged_checked_only_source: String = "module cpa_forged_checked_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> CheckedProgram = CheckedProgram { grounded: grounded, discharged: discharged }\n"
+
+data cpa_checked_consumed_only_source: String = "module cpa_checked_consumed_only\nimport std.algebra { PartialFunction }\nimport v2.compiler.checked_program { CheckedProgram, DischargeComplete, GroundedProgram }\nimport v2.compiler.inferred_tree { InferredFacts }\nimport v2.std.node { Node }\nfn cpa_forge(grounded: GroundedProgram, discharged: DischargeComplete) -> DischargeComplete = discharged\n"
+
+test fn a_forged_checked_program_literal_refuses_at_its_own_subject() -> Bool {
+  cpa_blocking_refusals_at_subject(source: cpa_forged_checked_only_source, wanted: "SoleConstructorViolation", subject: "CheckedProgram") == 1
+}
+
+test fn a_consumed_checked_program_adds_no_violation_at_its_subject() -> Bool {
+  cpa_blocking_refusals_at_subject(source: cpa_checked_consumed_only_source, wanted: "SoleConstructorViolation", subject: "CheckedProgram") == 0
+}
+
+test fn a_forged_checked_program_violation_is_not_borrowed_from_a_nested_seal() -> Bool {
+  cpa_blocking_refusals_at_subject(source: cpa_forged_checked_only_source, wanted: "SoleConstructorViolation", subject: "GroundedProgram") == 0
 }
 
 data cpa_planted_underived_specimen: Node = Node {
