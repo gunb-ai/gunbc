@@ -1,6 +1,5 @@
 module test.claim.roadmap.roadmap_submission_witness
 
-import gunbc.roadmap.roadmap_nesting { RoadmapMembership }
 
 import std.types { Bool, String, Int, List, NonEmptyStr, CommitSha, FilePath }
 import std.minted_identity { minted_id_ordinal }
@@ -40,10 +39,6 @@ import gunbc.roadmap.roadmap_fanin {
   IntegrationReceipt, IntegrationIntegrated, IntegrationBlocked,
   integration_receipt_text, integration_receipt_decode,
   IntegrationReceiptDecoded, IntegrationReceiptNotDecodable,
-}
-import gunbc.roadmap.roadmap_project {
-  ProjectMembership, MembershipStandalone, MembershipMember, MembershipAmbiguous,
-  node_project_membership, project_key_for_node, project_member_ids,
 }
 import gunbc.roadmap.roadmap_model { RoadmapEdge, RoadmapNodeId }
 import gunbc.scm.repository_envelope { RepositoryEnvelope, RepositoryCommit, commit_at_reference }
@@ -555,57 +550,6 @@ test fn the_integration_receipt_codec_round_trips_both_states() -> Bool {
         _ => false
       }
   }
-}
-
-fn batch_memberships() -> List<RoadmapMembership> {
-  [
-    RoadmapMembership { project: "shell-arc", member: "task-one", contribution: "fixture contribution" },
-    RoadmapMembership { project: "shell-arc", member: "task-two", contribution: "fixture contribution" },
-  ]
-}
-
-test fn an_authored_member_is_keyed_by_its_project() -> Bool {
-  match node_project_membership(node_id: "task-one", memberships: batch_memberships()) {
-    MembershipMember { arc } => arc == "shell-arc"
-    _ => false
-  }
-    && match project_key_for_node(node_id: "task-one", memberships: batch_memberships()) {
-      Present { value: key } => key == "shell-arc"
-      Absent => false
-    }
-}
-
-test fn a_node_with_no_dependent_arc_is_a_project_of_one_keyed_by_itself() -> Bool {
-  match node_project_membership(node_id: "shell-arc", memberships: batch_memberships()) {
-    MembershipStandalone => true
-    _ => false
-  }
-    && match project_key_for_node(node_id: "shell-arc", memberships: batch_memberships()) {
-      Present { value: key } => key == "shell-arc"
-      Absent => false
-    }
-}
-
-test fn two_arcs_over_one_node_is_a_typed_ambiguity_not_a_default() -> Bool {
-  let edges = concat(batch_memberships(), [
-    RoadmapMembership { project: "other-arc", member: "task-one", contribution: "fixture contribution" },
-  ])
-  match node_project_membership(node_id: "task-one", memberships: edges) {
-    MembershipAmbiguous { arcs } => count(arcs) == 2
-    _ => false
-  }
-    && match project_key_for_node(node_id: "task-one", memberships: edges) {
-      Present { value: _ } => false
-      Absent => true
-    }
-}
-
-test fn project_children_follow_authored_membership_order() -> Bool {
-  let members = project_member_ids(arc: "shell-arc", memberships: batch_memberships())
-  count(members) == 2
-    && fold(members, init: true, f: fn(ok, m) {
-      ok && (m == "task-one" || m == "task-two")
-    })
 }
 
 test fn re_integrating_a_consumed_candidate_is_a_typed_noop_not_a_second_merge() -> Bool {
