@@ -10,7 +10,7 @@ import std.allocation_roster { AllocationAdmitted, AllocationPrimaryKeyRepeated,
 import product.host_identity { HostIdentity }
 import extdeps.dns.domain_name { DnsLabel, parse_dns_label_raw }
 import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_183527,
+  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_183527,
   operator_host_6ce85c,
 }
 import gunbc.hostname_allocation {
@@ -301,15 +301,15 @@ test fn witness_unknown_selector_is_unknown() -> Bool {
   }
 }
 
-test fn witness_butch_and_its_identity_resolve_to_srv14() -> Bool {
+test fn witness_butch_and_its_identity_resolve_to_one_host() -> Bool {
   let by_name = match resolve_host_selector(selector: "butch") {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_srv14 as String)
+    HostSelectorResolved { host: h } => (h as String) == (operator_host_3598aa as String)
     HostSelectorAmbiguous { selector: _, candidates: _ } => false
     HostSelectorUnknown { selector: _ } => false
     HostSelectorRegistryRefused { key: _ } => false
   }
-  let by_identity = match resolve_host_selector(selector: "srv14") {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_srv14 as String)
+  let by_identity = match resolve_host_selector(selector: (operator_host_3598aa as String)) {
+    HostSelectorResolved { host: h } => (h as String) == (operator_host_3598aa as String)
     HostSelectorAmbiguous { selector: _, candidates: _ } => false
     HostSelectorUnknown { selector: _ } => false
     HostSelectorRegistryRefused { key: _ } => false

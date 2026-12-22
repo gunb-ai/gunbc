@@ -6,7 +6,7 @@ import std.algebra { Cons, Empty, list_snoc_item, zip_map, collection_concat_sha
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import v2.std.arrow_contract { arrow_contract_conforms }
 import v2.std.arrow_signature { signature_order_edge, arrow_signature_order_head_is_list_introduction }
-import v2.std.node_query { binder_node_parts, find_labeled_child, find_named_child, named_child_lookup, NamedChildFound, NamedChildMissing, NamedChildAmbiguous }
+import v2.std.node_query { binder_node_parts, find_core_child, find_labeled_child, find_named_child, named_child_lookup, NamedChildFound, NamedChildMissing, NamedChildAmbiguous }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.extdeps.languages.dag_surface_item_standing {
   DagSurfaceNonTypeDeclaration,
@@ -85,6 +85,13 @@ fn edge_is_type_body(e: Edge) -> Bool {
 
 fn type_params_edge(conj: Node) -> Edge {
   Edge { label: core_edge_label(marker: TypeParamsEdge), target: conj, declaration: NotADeclaration }
+}
+
+fn node_declared_type_params_conj_optional(target: Node) -> Optional<Node> {
+  match find_core_child(root: target, marker: TypeParamsEdge) {
+    Accepted { value: conj, diagnostics: _ } => optional_present(value: conj)
+    Rejected { diagnostics: _ } => optional_absent()
+  }
 }
 
 fn type_decl_wrapper(binders: Node, member: Node) -> Node {

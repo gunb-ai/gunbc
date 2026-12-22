@@ -1,0 +1,22 @@
+module gunbc.planning.piece.roadmap_authority_reads_its_carrier_once
+
+import gunbc.planning.piece { Piece, pid, minted, RoadmapOwner, creates, changes, owed_tests, NewModule, new_module }
+
+data roadmap_authority_single_read_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_authority_single_read_witness")
+
+data roadmap_authority_reads_its_carrier_once: Piece = Piece {
+  id: pid(s: "roadmap-authority-reads-its-carrier-once"),
+  identity: minted(s: "rn_70H8XC4TBCH639SADYHK29125Q"),
+  owner: RoadmapOwner,
+  name: "One roadmap authority render reads the event carrier once and replays it once",
+  produces: [
+    changes(module_path: "gunbc.roadmap.roadmap_authority", decl_name: "roadmap_acceptance_event_history_load_over"),
+    changes(module_path: "gunbc.roadmap.roadmap_authority", decl_name: "roadmap_retired_node_ids_load_over"),
+    changes(module_path: "gunbc.roadmap.roadmap_authority", decl_name: "frontier_sets_projection"),
+    changes(module_path: "gunbc.roadmap.roadmap_operator_acceptance", decl_name: "roadmap_operator_acceptance_history_of_read"),
+    creates(module_path: roadmap_authority_single_read_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [owed_tests(module_path: roadmap_authority_single_read_witness_module)],
+}

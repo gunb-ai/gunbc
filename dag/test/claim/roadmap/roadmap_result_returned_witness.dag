@@ -374,7 +374,7 @@ test fn the_result_writer_derives_the_claim_from_the_attempts_record_so_a_later_
   let c1 = rr_claim_by(identity: rr_identity(), requester: rr_alice(), parent: none, at: "t1")
   let c2 = rr_claim_by(identity: rr_identity(), requester: rr_bob(), parent: Present { value: c1.id }, at: "t2")
   let log = [c1, c2]
-  let established = roadmap_result_authority_of_record(identity: rr_identity(), node: rr_node(), attempt: rr_attempt, record: rr_bound(claim: c1.id))
+  let established = roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: rr_bound(claim: c1.id))
   let derives_c1 = established == ResultAuthorityEstablished { binding: rr_binding(claim: c1.id) }
   let poison = RoadmapEvent { identity: rr_identity(), author: rr_fabric(), parent: Present { value: c2.id }, kind: ResultReturned { attempt: rr_attempt as NonEmptyStr, claim: c2.id, outcome: rr_published() }, recorded_at: "t3" }
   let c2_refused = !roadmap_event_admitted_after(envs: log, event: poison)
@@ -387,10 +387,10 @@ test fn the_result_writer_derives_the_claim_from_the_attempts_record_so_a_later_
         ResultNotAdmitted { step: _, reason: _ } => false
       }
   }
-  let no_authority = rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), node: rr_node(), attempt: rr_attempt, record: RequestBindingAbsent), step: "result-binding")
-    && rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), node: rr_node(), attempt: rr_attempt, record: RequestBindingRead { binding: RequestAutonomous }), step: "result-binding")
-    && rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), node: rr_node(), attempt: rr_attempt, record: RequestBindingUnreadable { reason: "denied" }), step: "result-binding")
-    && rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), node: rr_node(), attempt: "", record: rr_bound(claim: c1.id)), step: "result-attempt")
+  let no_authority = rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: RequestBindingAbsent), step: "result-binding")
+    && rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: RequestBindingRead { binding: RequestAutonomous }), step: "result-binding")
+    && rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), attempt: rr_attempt, record: RequestBindingUnreadable { reason: "denied" }), step: "result-binding")
+    && rr_authority_refused_at(a: roadmap_result_authority_of_record(identity: rr_identity(), attempt: "", record: rr_bound(claim: c1.id)), step: "result-attempt")
   let outcome_maps = roadmap_result_append_of(append: EventAppended { id: c1.id, published_as: Absent }) == ResultAppended { id: c1.id }
     && roadmap_result_append_of(append: EventAlreadyPresent { id: c1.id }) == ResultAppendAlreadyPresent { id: c1.id }
     && roadmap_result_append_of(append: EventAppendRefused { id: c1.id, step: "revision-conflict", reason: "moved" }) == ResultAppendRefused { step: "revision-conflict", reason: "moved" }

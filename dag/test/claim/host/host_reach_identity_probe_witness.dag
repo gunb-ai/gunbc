@@ -1,5 +1,6 @@
 module test.claim.host.host_reach_identity_probe_witness
 
+import gunbc.fleet.fleet_host_identity { operator_host_3598aa }
 import test.fixture.machine_identity { fixture_handle, SyntheticFixtureUnregistered, SyntheticNoSuchHost }
 import gunbc.network_identity_subsumption { srv3_post_install_lease_table_fixture }
 import gunbc.srv3.srv3_os_install_diagnostic { srv3_install_hang_no_router_lease_ms }
@@ -178,7 +179,7 @@ test fn mismatch_expectation_threads_without_fabrication() -> Bool {
 test fn registry_hosts_resolve_to_tailnet_names_and_sold_names_have_no_endpoint() -> Bool {
   fleet_probe_endpoint_for(host: "srv1") == "srv1.tailecbe08.ts.net"
     && fleet_probe_endpoint_for(host: "host-e2d4b7") == "ken.tailecbe08.ts.net"
-    && fleet_probe_endpoint_for(host: "srv14") == "butch.tailecbe08.ts.net"
+    && fleet_probe_endpoint_for(host: (operator_host_3598aa as String)) == "butch.tailecbe08.ts.net"
     && all(disposed_spark_identities(units: dgx_spark_disposed_units), h =>
       fleet_probe_endpoint_for(host: h as String) == "")
     && all(dgx_spark_disposed_units, unit => fleet_probe_endpoint_for(host: unit.former_slot as String) == "")
