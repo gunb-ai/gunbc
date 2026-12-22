@@ -1,0 +1,234 @@
+module test.claim.n7_derived_qualification
+
+import v2.compiler.normalize { NormalizeWithIsolatedAllocator, normalize_with }
+import v2.compiler.parse { PreparedGrammar, parse_artifact_span_index, parse_module_prepared }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { tokenize_prepared }
+import v2.compiler.reference_site_collector {
+  ScopedReferenceSite,
+  collect_scoped_module_reference_sites
+}
+import v2.compiler.resolution_provenance { ReferenceSite }
+import v2.compiler.module_file_read { HomeModuleRead }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Symbol, symbol_lexeme }
+import v2.std.qualified_name { QualifiedName }
+import v2.workflow.roster_import_sweep {
+  BinderAtFrame,
+  BoundAtReferrerRoot,
+  DerivedAmbiguous,
+  DerivedBare,
+  DerivedHead,
+  DerivedHomeUnread,
+  DerivedRefused,
+  DerivedRow,
+  DerivedUnknown,
+  QualifyHead,
+  RosterHeadRow,
+  roster_derived_head_for_site,
+  roster_derived_head_from_reads,
+  roster_derived_head_row,
+  roster_home_text_read
+}
+import std.algebra { Cons, Empty, FreeMonoid, fold_list, is_empty, length, list_at_optional, list_map, string_contains }
+import std.optional { Absent, Optional, Present }
+
+data ndq_cross_helper_referrer: String = "module probe.n7dq\n\nfn f() -> Int {\n  helper(1)\n}\n"
+
+data ndq_same_module_helper: String = "module probe.n7dq\n\nfn helper(x: Int) -> Int {\n  x\n}\n\nfn f() -> Int {\n  helper(1)\n}\n"
+
+data ndq_frame_binder_helper: String = "module probe.n7dq\n\nfn f(helper: Int) -> Int {\n  helper\n}\n"
+
+data ndq_home_helper_text: String = "module probe.n7dqhome\n\nfn helper(x: Int) -> Int {\n  x\n}\n"
+
+data ndq_home_a_text: String = "module probe.n7dqa\n\nfn twin(x: Int) -> Int {\n  x\n}\n"
+
+data ndq_home_b_text: String = "module probe.n7dqb\n\nfn twin(x: Int) -> Int {\n  x\n}\n"
+
+data ndq_home_unread_text: String = "module probe.n7dqbad\n\nfn broken( {\n"
+
+fn ndq_last_segment_matches(qn: QualifiedName, name: String) -> Bool {
+  match qn {
+    Empty => false
+    Cons { head: h, tail: t } =>
+      match t {
+        Empty => symbol_lexeme(sym: h) == name
+        _ => ndq_last_segment_matches(qn: t, name: name)
+      }
+  }
+}
+
+fn ndq_site_by_name(text: String, name: String) -> Optional<ScopedReferenceSite> {
+  match tokenize_prepared(text: text, file: ^ndq_probe_file, prepared: dag_prepared_lex()) {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: stream, diagnostics: _ } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => Absent
+        Accepted { value: grammar, diagnostics: _ } =>
+          match parse_module_prepared(tokens: stream, prepared: grammar) {
+            Rejected { diagnostics: _ } => Absent
+            Accepted { value: artifact, diagnostics: _ } =>
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                Rejected { diagnostics: _ } => Absent
+                Accepted { value: scoped, diagnostics: _ } =>
+                  ndq_fold_site(
+                    sites: collect_scoped_module_reference_sites(
+                      root: scoped.tree.root,
+                      imported: list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding })
+                    ).sites,
+                    name: name
+                  )
+              }
+          }
+      }
+  }
+}
+
+fn ndq_fold_site(sites: FreeMonoid<ScopedReferenceSite>, name: String) -> Optional<ScopedReferenceSite> {
+  match sites {
+    Empty => Absent
+    Cons { head: st, tail: rest } =>
+      if ndq_last_segment_matches(qn: st.site.spelling, name: name) {
+        Present { value: st }
+      } else {
+        ndq_fold_site(sites: rest, name: name)
+      }
+  }
+}
+
+fn ndq_home_text_read(home: String, file: String, text: String, prepared: PreparedGrammar) -> HomeModuleRead {
+  roster_home_text_read(home: home, file: file, text: text, prepared: prepared, lex: dag_prepared_lex())
+}
+
+fn ndq_join_homes(homes: List<String>) -> String {
+  fold_list(xs: homes, empty: "", cons: fn(acc, h) {
+    if is_empty(xs: acc) { concat(h, ",") } else { concat(acc, h, ",") }
+  })
+}
+
+fn ndq_positional_first(p: List<String>, want: String) -> Bool {
+  length(xs: p) == 1 &&
+    match list_at_optional(xs: p, index: 0) {
+      Present { value: first } => first == want
+      Absent => false
+    }
+}
+
+test fn ndq_discriminant_derived_holds() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: grammar, diagnostics: _ } =>
+      match roster_derived_head_row(head: "discriminant", homes: ["std.reflection"], prepared: grammar, lex: dag_prepared_lex()) {
+        DerivedRow { row: row } =>
+          row.call == "discriminant" &&
+            row.key == "discriminant" &&
+            row.import_name == "discriminant" &&
+            ndq_last_segment_matches(qn: row.home, name: "reflection") &&
+            match row.head {
+              QualifyHead { to: to, positional: p, appended: a } => to == "std.reflection.discriminant" && ndq_positional_first(p: p, want: "v") && is_empty(xs: a)
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndq_unknown_refused_holds() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: grammar, diagnostics: _ } =>
+      match roster_derived_head_row(head: "ndq_no_such_head", homes: ["std.reflection"], prepared: grammar, lex: dag_prepared_lex()) {
+        DerivedRefused { head: h, cause: c } =>
+          h == "ndq_no_such_head" &&
+            match c {
+              DerivedUnknown => true
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndq_ambiguous_refused_holds() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: grammar, diagnostics: _ } =>
+      match roster_derived_head_from_reads(head: "twin", reads: [
+        ndq_home_text_read(home: "probe.n7dqa", file: "probe/n7dqa.dag", text: ndq_home_a_text, prepared: grammar),
+        ndq_home_text_read(home: "probe.n7dqb", file: "probe/n7dqb.dag", text: ndq_home_b_text, prepared: grammar)
+      ]) {
+        DerivedRefused { head: h, cause: c } =>
+          h == "twin" &&
+            match c {
+              DerivedAmbiguous { homes: homes } => length(xs: homes) == 2 && string_contains(s: ndq_join_homes(homes: homes), pattern: "probe.n7dqa") && string_contains(s: ndq_join_homes(homes: homes), pattern: "probe.n7dqb")
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndq_unread_refused_holds() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: grammar, diagnostics: _ } =>
+      match roster_derived_head_from_reads(head: "broken", reads: [ndq_home_text_read(home: "probe.n7dqbad", file: "probe/n7dqbad.dag", text: ndq_home_unread_text, prepared: grammar)]) {
+        DerivedRefused { head: h, cause: c } =>
+          h == "broken" &&
+            match c {
+              DerivedHomeUnread { causes: _ } => true
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndq_cross_site_derives_holds() -> Bool {
+  match ndq_site_by_name(text: ndq_cross_helper_referrer, name: "helper") {
+    Absent => false
+    Present { value: st } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: grammar, diagnostics: _ } =>
+          match roster_derived_head_for_site(site: st, head: "helper", reads: [ndq_home_text_read(home: "probe.n7dqhome", file: "probe/n7dqhome.dag", text: ndq_home_helper_text, prepared: grammar)]) {
+            DerivedRow { row: row } =>
+              match row.head {
+                QualifyHead { to: to, positional: p, appended: _ } => to == "probe.n7dqhome.helper" && ndq_positional_first(p: p, want: "x")
+                _ => false
+              }
+            _ => false
+          }
+      }
+  }
+}
+
+test fn ndq_same_module_site_stays_bare_holds() -> Bool {
+  match ndq_site_by_name(text: ndq_same_module_helper, name: "helper") {
+    Absent => false
+    Present { value: st } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: grammar, diagnostics: _ } =>
+          match roster_derived_head_for_site(site: st, head: "helper", reads: [ndq_home_text_read(home: "probe.n7dqhome", file: "probe/n7dqhome.dag", text: ndq_home_helper_text, prepared: grammar)]) {
+            DerivedBare { reason: BoundAtReferrerRoot } => true
+            _ => false
+          }
+      }
+  }
+}
+
+test fn ndq_frame_binder_site_stays_bare_holds() -> Bool {
+  match ndq_site_by_name(text: ndq_frame_binder_helper, name: "helper") {
+    Absent => false
+    Present { value: st } =>
+      match dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: grammar, diagnostics: _ } =>
+          match roster_derived_head_for_site(site: st, head: "helper", reads: [ndq_home_text_read(home: "probe.n7dqhome", file: "probe/n7dqhome.dag", text: ndq_home_helper_text, prepared: grammar)]) {
+            DerivedBare { reason: BinderAtFrame } => true
+            _ => false
+          }
+      }
+  }
+}
